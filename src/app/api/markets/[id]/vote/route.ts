@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { clearMarketCache } from '@/lib/markets';
 import { revalidatePath } from 'next/cache';
-import { publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
+import { publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, arcChain } from '@/lib/contracts';
 import { decodeEventLog, parseUnits, type Address } from 'viem';
 import { getSql } from '@/lib/db';
 
@@ -120,11 +120,11 @@ export async function POST(
         tx`
           insert into markets_index
             (market_id, category, question, analysis_json, resolution_time, follow_pool, fade_pool,
-             resolved, outcome, created_block, updated_block)
+             resolved, outcome, created_block, updated_block, chain_id, contract_address)
           values
             (${market.marketId}, ${market.category}, ${market.question}, ${market.analysisJson || null},
              ${market.resolutionTime}, ${market.followPool}, ${market.fadePool}, ${market.resolved},
-             ${market.outcome}, ${blockNumber}, ${blockNumber})
+             ${market.outcome}, ${blockNumber}, ${blockNumber}, ${arcChain.id}, ${ARCSIGNAL_ADDRESS.toLowerCase()})
           on conflict (market_id) do update set
             category = excluded.category,
             question = excluded.question,
@@ -134,6 +134,8 @@ export async function POST(
             fade_pool = excluded.fade_pool,
             resolved = excluded.resolved,
             outcome = excluded.outcome,
+            chain_id = excluded.chain_id,
+            contract_address = excluded.contract_address,
             created_block = case
               when markets_index.created_block = 0 then excluded.created_block
               else least(markets_index.created_block, excluded.created_block)

@@ -5,6 +5,7 @@ import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { getSql } from '@/lib/db';
+import { isV1IndexingAllowed, v1SyncId } from '@/lib/indexed-markets';
 import {
   chunkEnd,
   finalizedBlock,
@@ -115,7 +116,7 @@ async function reconcileDueMarkets(
   const rows = await sql`
     select market_id
     from markets_index
-    where resolved = false and resolution_time <= extract(epoch from now())::bigint
+    where chain_id = ${arcChain.id} and resolved = false and resolution_time <= extract(epoch from now())::bigint
     order by resolution_time asc
     limit 100
   `;
@@ -130,7 +131,7 @@ async function reconcileDueMarkets(
       resolution_time = ${market.resolutionTime}, follow_pool = ${market.followPool}, fade_pool = ${market.fadePool},
       resolved = ${market.resolved}, outcome = ${market.outcome}, status = ${market.status},
       updated_block = greatest(coalesce(updated_block, 0), ${blockNumber}), updated_at = now()
-    where market_id = ${market.marketId}
+    where market_id = ${market.marketId} and chain_id = ${arcChain.id}
   `));
   return changed.length;
 }
@@ -139,13 +140,17 @@ async function sync(req: Request) {
   const authorization = authorizeCronRequest(req);
   if (!authorization.ok) return authorization.response;
 
-  if (!activeArcNetwork.testnet) {
+  // Read-only: this route never signs. On mainnet it indexes the paused V1 contract (5 markets) only when enabled.
+  if (!isV1IndexingAllowed(process.env.ENABLE_V1_MAINNET_INDEXING, activeArcNetwork.testnet)) {
     return NextResponse.json({
       indexed: false,
       skipped: true,
-      reason: 'V1 indexing is disabled on Arc Mainnet. Mainnet uses ArcSignal V2 only.',
+      reason: 'V1 indexing on Arc Mainnet is off. Set ENABLE_V1_MAINNET_INDEXING=true to index the paused V1 contract read-only.',
     });
   }
+  const syncId = v1SyncId(arcChain.id);
+  const chainId = arcChain.id;
+  const contractAddress = ARCSIGNAL_ADDRESS.toLowerCase();
 
   const token = randomUUID();
   let sql: ReturnType<typeof getSql> | undefined;
@@ -155,7 +160,9 @@ async function sync(req: Request) {
     const chunkSize = BigInt(readPositiveInteger(process.env.INDEX_CHUNK_SIZE, 9_000, 'INDEX_CHUNK_SIZE'));
     const maxChunks = readPositiveInteger(process.env.INDEX_MAX_CHUNKS_PER_RUN, 8, 'INDEX_MAX_CHUNKS_PER_RUN');
     const confirmations = BigInt(readPositiveInteger(process.env.INDEX_CONFIRMATIONS, 1, 'INDEX_CONFIRMATIONS'));
-    const configuredStart = BigInt(process.env.ARCSIGNAL_DEPLOYMENT_BLOCK ?? '50346816');
+    const startEnv = activeArcNetwork.testnet ? (process.env.ARCSIGNAL_DEPLOYMENT_BLOCK ?? '50346816') : process.env.ARCSIGNAL_V1_MAINNET_DEPLOYMENT_BLOCK;
+    if (!startEnv) throw new Error('ARCSIGNAL_V1_MAINNET_DEPLOYMENT_BLOCK is required to index V1 on Arc Mainnet');
+    const configuredStart = BigInt(startEnv);
     if (configuredStart < 0n) throw new Error('ARCSIGNAL_DEPLOYMENT_BLOCK must not be negative');
     const minimumLastBlock = configuredStart - 1n;
     const deadline = Date.now() + RUN_BUDGET_MS;
@@ -163,7 +170,7 @@ async function sync(req: Request) {
     sql = getSql();
     const stateRows = await sql`
       insert into sync_state (id, last_block, lease_token, lease_expires_at)
-      values ('arc-main', ${minimumLastBlock}, ${token}, now() + (${LEASE_SECONDS} * interval '1 second'))
+      values (${syncId}, ${minimumLastBlock}, ${token}, now() + (${LEASE_SECONDS} * interval '1 second'))
       on conflict (id) do update set
         lease_token = excluded.lease_token,
         lease_expires_at = excluded.lease_expires_at
@@ -253,20 +260,23 @@ async function sync(req: Request) {
         const queries = markets.map((market) => tx`
           insert into markets_index (
             market_id, category, question, analysis_json, resolution_time,
-            follow_pool, fade_pool, resolved, outcome, status, created_block, updated_block
+            follow_pool, fade_pool, resolved, outcome, status, created_block, updated_block,
+            chain_id, contract_address
           )
           select ${market.marketId}, ${market.category}, ${market.question}, ${market.analysisJson || null},
             ${market.resolutionTime}, ${market.followPool}, ${market.fadePool}, ${market.resolved},
-            ${market.outcome}, ${market.status}, ${firstObservedBlock.get(market.marketId) ?? end}, ${end}
+            ${market.outcome}, ${market.status}, ${firstObservedBlock.get(market.marketId) ?? end}, ${end},
+            ${chainId}, ${contractAddress}
           where exists (
             select 1 from sync_state
-            where id = 'arc-main' and lease_token = ${token} and lease_expires_at > now()
+            where id = ${syncId} and lease_token = ${token} and lease_expires_at > now()
           )
           on conflict (market_id) do update set
             category = excluded.category, question = excluded.question,
             analysis_json = excluded.analysis_json, resolution_time = excluded.resolution_time,
             follow_pool = excluded.follow_pool, fade_pool = excluded.fade_pool,
             resolved = excluded.resolved, outcome = excluded.outcome, status = excluded.status,
+            chain_id = excluded.chain_id, contract_address = excluded.contract_address,
             created_block = case
               when markets_index.created_block = 0 then excluded.created_block
               else least(markets_index.created_block, excluded.created_block)
@@ -284,7 +294,7 @@ async function sync(req: Request) {
                 select ${event.transactionHash}, ${event.logIndex}, ${event.eventName}, ${event.blockNumber}
                 where exists (
                   select 1 from sync_state
-                  where id = 'arc-main' and lease_token = ${token} and lease_expires_at > now()
+                  where id = ${syncId} and lease_token = ${token} and lease_expires_at > now()
                 )
                 on conflict (transaction_hash, log_index) do nothing
                 returning 1
@@ -305,7 +315,7 @@ async function sync(req: Request) {
                 select ${event.transactionHash}, ${event.logIndex}, ${event.eventName}, ${event.blockNumber}
                 where exists (
                   select 1 from sync_state
-                  where id = 'arc-main' and lease_token = ${token} and lease_expires_at > now()
+                  where id = ${syncId} and lease_token = ${token} and lease_expires_at > now()
                 )
                 on conflict (transaction_hash, log_index) do nothing
                 returning 1
@@ -326,7 +336,7 @@ async function sync(req: Request) {
                 select ${event.transactionHash}, ${event.logIndex}, ${event.eventName}, ${event.blockNumber}
                 where exists (
                   select 1 from sync_state
-                  where id = 'arc-main' and lease_token = ${token} and lease_expires_at > now()
+                  where id = ${syncId} and lease_token = ${token} and lease_expires_at > now()
                 )
                 on conflict (transaction_hash, log_index) do nothing returning 1
               )
@@ -339,7 +349,7 @@ async function sync(req: Request) {
               select ${event.transactionHash}, ${event.logIndex}, ${event.eventName}, ${event.blockNumber}
               where exists (
                 select 1 from sync_state
-                where id = 'arc-main' and lease_token = ${token} and lease_expires_at > now()
+                where id = ${syncId} and lease_token = ${token} and lease_expires_at > now()
               )
               on conflict (transaction_hash, log_index) do nothing
               returning transaction_hash
@@ -356,7 +366,7 @@ async function sync(req: Request) {
               select ${market.marketId}, 'scheduled'
               where exists (
                 select 1 from sync_state
-                where id = 'arc-main' and lease_token = ${token} and lease_expires_at > now()
+                where id = ${syncId} and lease_token = ${token} and lease_expires_at > now()
               )
               on conflict (market_id) do nothing
               returning market_id
@@ -369,7 +379,7 @@ async function sync(req: Request) {
           set last_block = greatest(last_block, ${end}),
               lease_expires_at = now() + (${LEASE_SECONDS} * interval '1 second'),
               updated_at = now()
-          where id = 'arc-main' and lease_token = ${token} and lease_expires_at > now()
+          where id = ${syncId} and lease_token = ${token} and lease_expires_at > now()
           returning last_block
         `);
         return queries;
@@ -415,7 +425,7 @@ async function sync(req: Request) {
       try {
         await sql`
           update sync_state set lease_token = null, lease_expires_at = null
-          where id = 'arc-main' and lease_token = ${token}
+          where id = ${syncId} and lease_token = ${token}
         `;
       } catch (error) {
         console.error('Failed to release indexer lease:', error);

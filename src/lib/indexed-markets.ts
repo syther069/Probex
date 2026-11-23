@@ -1,7 +1,20 @@
 import { getSql } from './db';
 import type { Market } from './types';
 import { deriveMarketStatus, mapOutcome, mapCategory } from './parimutuel-math';
-import { CANCELLATION_REFUNDS_ENABLED } from './contracts';
+import { ARCSIGNAL_ADDRESS, CANCELLATION_REFUNDS_ENABLED, arcChain } from './contracts';
+
+/**
+ * The sync_state cursor for the V1 indexer on a chain. Testnet keeps its historical id 'arc-main'; every other
+ * chain gets its own 'arc-main:<chainId>' row (the same convention cron/index-v2 uses for 'arc-v2').
+ */
+export function v1SyncId(chainId: number | bigint): string {
+  return BigInt(chainId) === 5042002n ? 'arc-main' : `arc-main:${chainId}`;
+}
+
+/** V1 indexing is read-only. It always runs on testnet; on mainnet only with ENABLE_V1_MAINNET_INDEXING=true. */
+export function isV1IndexingAllowed(flag: string | undefined, isTestnet: boolean): boolean {
+  return isTestnet || flag?.trim().toLowerCase() === 'true';
+}
 
 const MARKET_INDEX_TIMEOUT_MS = 6_000;
 
@@ -118,7 +131,7 @@ export async function getMarketIndexHealth(): Promise<MarketIndexHealth | null> 
   const query = sql`
     select last_block, updated_at
     from sync_state
-    where id = 'arc-main'
+    where id = ${v1SyncId(arcChain.id)}
     limit 1
   `;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -154,15 +167,16 @@ export async function upsertGeneratedMarketIndex(record: GeneratedMarketIndexRec
       market_id, category, question, analysis_json, resolution_time,
       follow_pool, fade_pool, resolved, outcome, status, created_block, updated_block,
       protocol_version, contract_address, category_id, category_version,
-      oracle_policy_id, oracle_policy_version, terms_hash, resolution_source_hash
+      oracle_policy_id, oracle_policy_version, terms_hash, resolution_source_hash, chain_id
     ) values (
       ${record.marketId}, ${record.category}, ${record.question}, ${record.analysisJson},
       ${record.resolutionTime}, 0, 0, false, 0, 'OPEN',
       ${record.createdBlock}, ${record.createdBlock},
-      ${record.protocolVersion ?? 1}, ${record.contractAddress ?? null},
+      ${record.protocolVersion ?? 1},
+      ${(record.contractAddress ?? ((record.protocolVersion ?? 1) === 1 ? ARCSIGNAL_ADDRESS : null))?.toLowerCase() ?? null},
       ${record.categoryId ?? null}, ${record.categoryVersion ?? null},
       ${record.oraclePolicyId ?? null}, ${record.oraclePolicyVersion ?? null},
-      ${record.termsHash ?? null}, ${record.resolutionSourceHash ?? null}
+      ${record.termsHash ?? null}, ${record.resolutionSourceHash ?? null}, ${arcChain.id}
     )
     on conflict (market_id) do update set
       category = excluded.category,
@@ -177,6 +191,7 @@ export async function upsertGeneratedMarketIndex(record: GeneratedMarketIndexRec
       oracle_policy_version = excluded.oracle_policy_version,
       terms_hash = excluded.terms_hash,
       resolution_source_hash = excluded.resolution_source_hash,
+      chain_id = excluded.chain_id,
       created_block = case
         when markets_index.created_block is null or markets_index.created_block = 0
           then excluded.created_block
