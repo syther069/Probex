@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPublicClient, getAddress, http, isAddress, keccak256, parseAbi, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { manifestDifferences, roleHolderProblems, type RoleHolderCheck } from '../src/lib/deployment-manifest.ts';
 
 for (const file of ['.env.local', '.env']) if (existsSync(file)) process.loadEnvFile(file);
 
@@ -51,6 +52,7 @@ const POLICY_ABI = parseAbi([
   'function getVersion(uint32 policyId, uint32 version) view returns ((address adapter, address oracle, address bondCurrency, bytes32 identifier, uint64 minLiveness, uint64 maxLiveness, uint128 minBond, bytes32 rulesHash, string rulesURI, bool activeForNewMarkets))',
 ]);
 const FEE_ABI = parseAbi(['function treasury() view returns (address)', 'function latestFeeVersion() view returns (uint32)']);
+const ORACLE_ABI = parseAbi(['function owner() view returns (address)', 'function arbiter() view returns (address)']);
 
 function fail(message: string): never {
   console.error(`STOP: ${message}`);
@@ -97,14 +99,36 @@ const [treasury, feeVersion] = await Promise.all([
   client.readContract({ address: feeController, abi: FEE_ABI, functionName: 'latestFeeVersion' }),
 ]);
 
-// Confirm every role on chain before writing it down.
+// Confirm every role on chain before writing it down: the expected holder has it, and neither a compromised
+// wallet nor the deployer still holds it (DEFAULT_ADMIN_ROLE also checked on the registries and fee controller).
+const deployer = getAddress(broadcast.transactions[0].transaction.from);
 const [adminRole, creatorRole, resolverRole, pauserRole] = await Promise.all(
   ['DEFAULT_ADMIN_ROLE', 'MARKET_CREATOR_ROLE', 'RESOLUTION_OPERATOR_ROLE', 'PAUSER_ROLE'].map((fn) => read<Hex>(fn)),
 );
-for (const [role, account, name] of [[adminRole, admin, 'protocolAdmin'], [pauserRole, admin, 'pauseGuardian'],
-  [creatorRole, operator, 'marketCreator'], [resolverRole, operator, 'resolutionOperator']] as const) {
-  if (!(await read<boolean>('hasRole', [role, account]))) fail(`${name} ${account} does not hold its role on the factory`);
+const forbidden = [...COMPROMISED.map((a) => ({ account: getAddress(a), label: 'compromised wallet' })), { account: deployer, label: 'deployer' }];
+const checks: RoleHolderCheck[] = [];
+const hasRoleOn = (contract: Address, role: Hex, account: Address) =>
+  client.readContract({ address: contract, abi: FACTORY_ABI, functionName: 'hasRole', args: [role, account] });
+for (const [role, name, expected, label] of [[adminRole, 'DEFAULT_ADMIN_ROLE', admin, 'protocolAdmin'], [pauserRole, 'PAUSER_ROLE', admin, 'pauseGuardian'],
+  [creatorRole, 'MARKET_CREATOR_ROLE', operator, 'marketCreator'], [resolverRole, 'RESOLUTION_OPERATOR_ROLE', operator, 'resolutionOperator']] as const) {
+  checks.push({ role: `factory ${name}`, account: expected, label, mustHold: true, holds: await hasRoleOn(factory, role, expected) });
+  for (const f of forbidden) checks.push({ role: `factory ${name}`, account: f.account, label: f.label, mustHold: false, holds: await hasRoleOn(factory, role, f.account) });
 }
+for (const [contract, name] of [[categoryRegistry, 'category registry'], [oraclePolicyRegistry, 'oracle policy registry'], [feeController, 'fee controller']] as const) {
+  checks.push({ role: `${name} DEFAULT_ADMIN_ROLE`, account: admin, label: 'protocolAdmin', mustHold: true, holds: await hasRoleOn(contract, adminRole, admin) });
+  for (const f of forbidden) checks.push({ role: `${name} DEFAULT_ADMIN_ROLE`, account: f.account, label: f.label, mustHold: false, holds: await hasRoleOn(contract, adminRole, f.account) });
+}
+const problems = roleHolderProblems(checks);
+if (problems.length) fail(`role check failed:\n  ${problems.join('\n  ')}`);
+// The settlement oracle's owner and arbiter must be the admin; the treasury and operator must not be compromised.
+const [oracleOwner, oracleArbiter] = await Promise.all([
+  client.readContract({ address: policy.oracle, abi: ORACLE_ABI, functionName: 'owner' }),
+  client.readContract({ address: policy.oracle, abi: ORACLE_ABI, functionName: 'arbiter' }),
+]);
+if (oracleOwner !== admin) fail(`settlement oracle owner is ${oracleOwner}, expected admin ${admin}`);
+if (oracleArbiter !== admin) fail(`settlement oracle arbiter is ${oracleArbiter}, expected admin ${admin}`);
+address(treasury, 'fee controller treasury');
+address(operator, 'operator');
 
 const contracts: Record<string, Address> = {
   factory, marketDeployer, ammDeployer, categoryRegistry, oraclePolicyRegistry, feeController,
@@ -135,20 +159,28 @@ const manifest = {
   bytecodeHashes,
 };
 
-mkdirSync('deployments', { recursive: true });
-writeFileSync(OUTPUT, `${JSON.stringify(manifest, null, 2)}\n`);
-console.log(`Wrote ${OUTPUT}`);
-console.log(JSON.stringify(manifest, null, 2));
-
-if (process.argv.includes('--register')) {
+const register = process.argv.includes('--register');
+if (!register) {
+  mkdirSync('deployments', { recursive: true });
+  writeFileSync(OUTPUT, `${JSON.stringify(manifest, null, 2)}\n`);
+  console.log(`Wrote ${OUTPUT}`);
+  console.log(JSON.stringify(manifest, null, 2));
+} else {
+  // Register exactly the committed, reviewed file, and only if the chain still matches it. Nothing is rewritten.
   if (!process.argv.includes('--yes')) fail('--register writes to the live database; add --yes once the owner has approved');
+  if (!existsSync(OUTPUT)) fail(`${OUTPUT} not found; generate and commit it first`);
+  const committed = JSON.parse(readFileSync(OUTPUT, 'utf8'));
+  const differences = manifestDifferences(committed, manifest);
+  if (differences.length) fail(`the chain no longer matches ${OUTPUT} at: ${differences.join(', ')}. Regenerate, review and commit it first.`);
+  console.log(`${OUTPUT} matches the chain; registering it.`);
   const { neon } = await import('@neondatabase/serverless');
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!url) fail('DATABASE_URL is not set');
   const sql = neon(url);
   const rows = await sql`
     insert into protocol_deployments (chain_id, protocol_version, factory_address, deployment_block, deployment_tx_hash, bytecode_manifest, active_for_creation)
-    values (${CHAIN_ID}, 2, ${factory.toLowerCase()}, ${DEPLOYMENT_BLOCK}, ${manifest.deploymentTransactionHash}, ${JSON.stringify(manifest)}::jsonb, false)
+    values (${committed.chainId}, ${committed.protocolVersion}, ${String(committed.contracts.factory).toLowerCase()},
+      ${committed.deploymentBlock}, ${committed.deploymentTransactionHash}, ${JSON.stringify(committed)}::jsonb, false)
     on conflict (chain_id, protocol_version) do update set factory_address = excluded.factory_address,
       deployment_block = excluded.deployment_block, deployment_tx_hash = excluded.deployment_tx_hash,
       bytecode_manifest = excluded.bytecode_manifest, active_for_creation = excluded.active_for_creation

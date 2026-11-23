@@ -23,6 +23,14 @@ const HANDOFF = {
   marketDeployer: '0xAd3954114552a584839FD0397765E430DFc9Bd4b',
   ammDeployer: '0x1D55F3edA31E8853572E41852F00182eC045e1ef',
 };
+// HANDOFF.md "New wallets": admin owns V2 and is treasury and pauser; the operator creates and resolves markets.
+const ROLES = {
+  protocolAdmin: '0x6a9daC65A1F05B766D448360EaE885F76391FC8c',
+  pauseGuardian: '0x6a9daC65A1F05B766D448360EaE885F76391FC8c',
+  treasury: '0x6a9daC65A1F05B766D448360EaE885F76391FC8c',
+  marketCreator: '0x4c38dC03c3A7cc731e45F3d1AE52FA78095541fb',
+  resolutionOperator: '0x4c38dC03c3A7cc731e45F3d1AE52FA78095541fb',
+};
 const lower = (value: unknown) => String(value).toLowerCase();
 
 describe('mainnet V2 deployment manifest', () => {
@@ -52,6 +60,13 @@ describe('mainnet V2 deployment manifest', () => {
     for (const key of schema.properties.roles.required) expect(manifest.roles[key], key).toMatch(ADDRESS);
     for (const value of Object.values(manifest.contracts)) expect(value).toMatch(ADDRESS);
     for (const value of Object.values(manifest.roles)) expect(value).toMatch(ADDRESS);
+  });
+
+  it('names the role holders recorded in HANDOFF, and the factory CREATE transaction and source commit', () => {
+    expect(Object.keys(manifest.roles).sort()).toEqual(Object.keys(ROLES).sort());
+    for (const [role, holder] of Object.entries(ROLES)) expect(lower(manifest.roles[role]), role).toBe(lower(holder));
+    expect(manifest.deploymentTransactionHash).toBe('0x590e984755b3621ac853c3b350e43b5f0a8d07dc040948f13ed12ad48d39007e');
+    expect(manifest.gitCommit).toBe('4c94f7112016cb8fd15fb5938234b824e3d356b2');
   });
 
   it('uses no compromised wallet anywhere', () => {
