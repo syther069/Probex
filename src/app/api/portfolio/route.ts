@@ -1,11 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSql } from '@/lib/db';
-import {
-  publicClient,
-  ARCSIGNAL_ADDRESS,
-  ARCSIGNAL_ABI,
-  CANCELLATION_REFUNDS_ENABLED,
-} from '@/lib/contracts';
+import { publicClient, ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
 import { decodeEventLog, formatUnits, type Address } from 'viem';
 import { calculateParimutuelPnL, deriveMarketStatus, mapCategory } from '@/lib/parimutuel-math';
 import { getChainMarketSnapshot } from '@/lib/market-source';
@@ -258,7 +253,7 @@ export async function GET(req: Request) {
       join markets_index m on m.market_id = p.market_id
       left join claims_index c
         on c.market_id = p.market_id and lower(c.wallet_address) = lower(${address})
-      where lower(p.wallet_address) = lower(${address}) and p.amount > 0
+      where lower(p.wallet_address) = lower(${address}) and p.amount > 0 and m.chain_id = ${arcChain.id}
       order by p.last_staked_block desc nulls last
     `, getMarketIndexHealth(), publicClient.getBlockNumber()]);
     if (!indexHealth || !isMarketIndexUsable(indexHealth, latestBlock)) {

@@ -11,6 +11,14 @@ vi.mock('@/lib/market-source', () => ({
   getMarketSnapshot,
 }));
 
+// An empty chain, as the one-query SQL aggregate reports it (platform stats use it when the index is the source).
+vi.mock('@/lib/indexed-markets', () => ({
+  getIndexedTotals: vi.fn(async () => ({
+    totalMarkets: 0, openMarkets: 0, dueMarkets: 0, resolvedMarkets: 0, cancelledMarkets: 0,
+    followPoolUsdc: 0, fadePoolUsdc: 0, poolValueUsdc: 0, accuracyEligible: 0, accuracyCorrect: 0,
+  })),
+}));
+
 vi.mock('@/lib/platform-stats', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/platform-stats')>();
   return {

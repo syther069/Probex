@@ -1,6 +1,8 @@
 import { unstable_cache } from 'next/cache';
 import { formatUnits } from 'viem';
 import { getMarketSnapshot, type MarketSource } from './market-source';
+import { arcChain } from './contracts';
+import { getIndexedTotals } from './indexed-markets';
 
 export interface PlatformStats {
   totalVolume: number;
@@ -14,6 +16,19 @@ export interface PlatformStats {
 
 export async function loadPlatformStats(): Promise<PlatformStats> {
   const snapshot = await getMarketSnapshot(160, 0);
+  // When the index is the source, use one chain-wide SQL aggregate instead of summing the latest 160 rows.
+  if (snapshot.source === 'neon') {
+    const t = await getIndexedTotals(arcChain.id);
+    return {
+      totalVolume: t.poolValueUsdc,
+      activeMarkets: t.openMarkets,
+      totalMarkets: t.totalMarkets,
+      source: snapshot.source,
+      complete: true,
+      accuracySampleSize: t.accuracyEligible,
+      accuracy: t.accuracyEligible > 0 ? Math.round((t.accuracyCorrect / t.accuracyEligible) * 1_000) / 10 : null,
+    };
+  }
   const { markets } = snapshot;
 
   let totalVolumeUsdc = 0;

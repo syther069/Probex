@@ -2,13 +2,14 @@ import { getSql } from '@/lib/db';
 import { hashRecord } from '@/lib/signal-intelligence/audit';
 import { extractJson, grokSearch } from '@/lib/xai';
 import { evidencePrompt, parseEvidenceReply, type EvidencePack } from '@/lib/evidence-shared';
+import { arcChain } from '@/lib/contracts';
 
 /** Markets that closed in the last 6 hours and have no evidence pack yet. */
 export async function getEvidenceCandidates(limit = 3) {
   const rows = await getSql()`
     select m.market_id, m.question, m.resolution_time, m.analysis_json from markets_index m
     left join resolution_evidence e on e.market_id = m.market_id
-    where e.market_id is null
+    where e.market_id is null and m.chain_id = ${arcChain.id}
       and m.resolution_time <= extract(epoch from now()) and m.resolution_time > extract(epoch from now()) - 6 * 3600
     order by m.resolution_time asc limit ${Math.max(1, Math.min(10, limit))}
   `;

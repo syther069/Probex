@@ -3,6 +3,7 @@ import { validateAnalysis, verifyAnalysis } from './audit';
 import { expectedSignalCount } from './agents';
 import { buildLeaderboard, scorePrediction } from './scoring';
 import type { AIAgent, AISignal, SignalAnalysis, SignalCoverageRecord, SignalResolution } from './types';
+import { arcChain } from '@/lib/contracts';
 
 export async function getAgents(): Promise<AIAgent[]> {
   const rows = await getSql()`select profile, status, created_at from ai_agents order by id`;
@@ -47,7 +48,7 @@ export async function getSignalCoverage(marketId?: string, limit = 10_000): Prom
     -- Baselines (X crowd, market price) are scored for comparison but are not AI coverage.
     left join ai_signals s on s.market_id = m.market_id and s.agent_id not like 'baseline-%'
     left join signal_scores r on r.signal_id = s.id
-    where (${marketId ?? null}::text is null or m.market_id = ${marketId ?? null})
+    where m.chain_id = ${arcChain.id} and (${marketId ?? null}::text is null or m.market_id = ${marketId ?? null})
     group by m.market_id, m.question, m.category, m.status, m.resolution_time, m.resolved,
       j.status, j.attempt_count, j.last_error, j.last_attempt_at, j.next_attempt_at
     order by m.resolution_time desc, m.market_id
@@ -89,7 +90,7 @@ export async function storeSignal(agent: AIAgent, signal: SignalAnalysis): Promi
         select ${signal.id}, ${signal.marketId}, ${signal.agentId}, ${JSON.stringify(signal)}::jsonb,
           ${signal.analysisHash}, ${signal.generatedAt}::timestamptz, ${signal.previousSignalId}
         from markets_index m join ai_agents a on a.id = ${agent.id}
-        where m.market_id = ${signal.marketId} and not m.resolved and m.status = 'OPEN'
+        where m.market_id = ${signal.marketId} and m.chain_id = ${arcChain.id} and not m.resolved and m.status = 'OPEN'
           and m.resolution_time > extract(epoch from now()) and a.status = 'active'`,
     sql`insert into signal_scores (signal_id) values (${signal.id})`,
     ...signal.sources.map((source, i) => sql`insert into signal_sources (signal_id, ordinal, name, url, accessed_at)

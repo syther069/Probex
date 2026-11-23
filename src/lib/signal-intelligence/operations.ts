@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { generateMarketSignals } from './generation';
+import { arcChain } from '@/lib/contracts';
 
 const MAX_ERROR_LENGTH = 240;
 function safeError(error: unknown): string {
@@ -44,7 +45,7 @@ export async function generateScheduledSignals(options: { maxMarkets?: number; d
         status = case when m.resolved or m.status <> 'OPEN' or m.resolution_time <= extract(epoch from now()) then 'skipped' else 'retrying' end,
         last_error = ${message}, next_attempt_at = now() + make_interval(secs => least(3600, 30 * power(2, least(j.attempt_count, 7)))::int),
         lease_token = null, lease_expires_at = null, updated_at = now()
-        from markets_index m where j.market_id = ${marketId} and j.lease_token = ${leaseToken} and m.market_id = j.market_id
+        from markets_index m where j.market_id = ${marketId} and j.lease_token = ${leaseToken} and m.market_id = j.market_id and m.chain_id = ${arcChain.id}
         returning j.status`;
       if (rows[0]?.status === 'skipped') skipped.push(marketId);
       else retrying.push({ marketId, error: message });

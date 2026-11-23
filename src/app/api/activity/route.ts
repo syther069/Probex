@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSql } from '@/lib/db';
+import { arcChain } from '@/lib/contracts';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ export async function GET() {
         m.category
       from positions_index p
       join markets_index m on m.market_id = p.market_id
-      where p.amount > 0
+      where p.amount > 0 and m.chain_id = ${arcChain.id}
       order by p.last_staked_block desc nulls last
       limit 12
     `;

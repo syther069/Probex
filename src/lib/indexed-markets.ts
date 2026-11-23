@@ -75,7 +75,7 @@ export async function getIndexedMarkets(limit: number, offset: number): Promise<
     select market_id, category, question, analysis_json, resolution_time,
            follow_pool, fade_pool, resolved, outcome, status
     from markets_index
-    where coalesce(protocol_version, 1) = 1
+    where chain_id = ${arcChain.id} and coalesce(protocol_version, 1) = 1
     order by resolution_time desc
     limit ${limit} offset ${offset}
   `;
@@ -124,6 +124,60 @@ export async function getIndexedMarkets(limit: number, offset: number): Promise<
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+export interface IndexedTotals {
+  totalMarkets: number;
+  openMarkets: number;
+  dueMarkets: number;
+  resolvedMarkets: number;
+  cancelledMarkets: number;
+  followPoolUsdc: number;
+  fadePoolUsdc: number;
+  /** Current pool value (follow + fade), not traded volume. */
+  poolValueUsdc: number;
+  accuracyEligible: number;
+  accuracyCorrect: number;
+}
+
+/**
+ * Chain-wide V1 totals in ONE SQL aggregate, with no row cap. Replaces summing the latest 160 rows in JavaScript.
+ * Accuracy counts resolved FOLLOW/FADE markets whose settlement model is ai-agreement-v1 (FOLLOW = the AI was right).
+ */
+export async function getIndexedTotals(chainId: number): Promise<IndexedTotals> {
+  const sql = getSql();
+  const rows = await sql`
+    select
+      count(*)::int as total,
+      count(*) filter (where not resolved)::int as open,
+      count(*) filter (where not resolved and resolution_time <= extract(epoch from now()))::int as due,
+      count(*) filter (where resolved)::int as resolved,
+      count(*) filter (where resolved and outcome not in (1, 2))::int as cancelled,
+      coalesce(sum(follow_pool), 0)::text as follow_pool,
+      coalesce(sum(fade_pool), 0)::text as fade_pool,
+      count(*) filter (where resolved and outcome in (1, 2)
+        and analysis_json->'oracle'->>'settlementModel' = 'ai-agreement-v1')::int as eligible,
+      count(*) filter (where resolved and outcome = 1
+        and analysis_json->'oracle'->>'settlementModel' = 'ai-agreement-v1')::int as correct
+    from markets_index
+    where chain_id = ${chainId} and coalesce(protocol_version, 1) = 1
+  `;
+  const r = rows[0] ?? {};
+  const usdc = (v: unknown) => Number(BigInt(String(v ?? '0'))) / 1_000_000;
+  const followPoolUsdc = usdc(r.follow_pool);
+  const fadePoolUsdc = usdc(r.fade_pool);
+  return {
+    totalMarkets: Number(r.total ?? 0),
+    openMarkets: Number(r.open ?? 0),
+    dueMarkets: Number(r.due ?? 0),
+    resolvedMarkets: Number(r.resolved ?? 0),
+    cancelledMarkets: Number(r.cancelled ?? 0),
+    followPoolUsdc,
+    fadePoolUsdc,
+    poolValueUsdc: Math.round((followPoolUsdc + fadePoolUsdc) * 100) / 100,
+    accuracyEligible: Number(r.eligible ?? 0),
+    accuracyCorrect: Number(r.correct ?? 0),
+  };
 }
 
 export async function getMarketIndexHealth(): Promise<MarketIndexHealth | null> {
@@ -210,7 +264,7 @@ export async function getIndexedMarketById(marketId: string): Promise<Market | n
            contract_address, category_id, category_version, oracle_policy_id,
            oracle_policy_version, terms_hash, resolution_source_hash
     from markets_index
-    where market_id = ${marketId}
+    where market_id = ${marketId} and chain_id = ${arcChain.id}
     limit 1
   `;
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { extractJson, grokSearch, type GrokCitation } from '@/lib/xai';
 import { parsePulseReply, type XPulse } from '@/lib/x-pulse-shared';
+import { arcChain } from '@/lib/contracts';
 
 export type { XPulse } from '@/lib/x-pulse-shared';
 
@@ -11,7 +12,7 @@ export async function getPulseCandidates(limit: number, withinHours = 48, minAge
     select m.market_id, m.question, m.resolution_time, max(p.created_at) as last_pulse
     from markets_index m
     left join x_pulse p on p.market_id = m.market_id
-    where not m.resolved and m.status = 'OPEN'
+    where m.chain_id = ${arcChain.id} and not m.resolved and m.status = 'OPEN'
       and m.resolution_time > extract(epoch from now())
       and m.resolution_time <= extract(epoch from now()) + ${withinHours * 3600}
     group by m.market_id, m.question, m.resolution_time

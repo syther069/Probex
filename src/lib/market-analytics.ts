@@ -1,7 +1,12 @@
 import { formatUnits } from 'viem';
 import type { MarketSnapshot } from './market-source';
+import type { IndexedTotals } from './indexed-markets';
 
-export function buildMarketAnalytics(snapshot: MarketSnapshot) {
+/**
+ * Charts use the snapshot's latest markets. When chain-wide `totals` are given (the index is the source), the
+ * headline numbers come from them instead of from summing the snapshot, which is capped.
+ */
+export function buildMarketAnalytics(snapshot: MarketSnapshot, totals?: IndexedTotals | null) {
   const markets = snapshot.markets.map((market) => ({
     marketId: market.marketId,
     category: market.category,
@@ -115,6 +120,20 @@ export function buildMarketAnalytics(snapshot: MarketSnapshot) {
       aiAccuracy: validResolved.length
         ? Math.round(((cryptoCorrect + footballCorrect) / validResolved.length) * 100)
         : null,
+      ...(totals ? {
+        totalVolume: totals.poolValueUsdc,
+        totalStakedUsdc: totals.poolValueUsdc,
+        activeMarkets: totals.openMarkets,
+        pendingCount: totals.openMarkets,
+        totalMarkets: totals.totalMarkets,
+        resolvedCount: totals.resolvedMarkets,
+        cancelledCount: totals.cancelledMarkets,
+        averageLiquidity: totals.totalMarkets ? totals.poolValueUsdc / totals.totalMarkets : 0,
+        followPercent: totals.poolValueUsdc ? Math.round((totals.followPoolUsdc / totals.poolValueUsdc) * 100) : 0,
+        fadePercent: totals.poolValueUsdc ? Math.round((totals.fadePoolUsdc / totals.poolValueUsdc) * 100) : 0,
+        aiAccuracy: totals.accuracyEligible ? Math.round((totals.accuracyCorrect / totals.accuracyEligible) * 100) : null,
+        dataComplete: true,
+      } : {}),
     },
   };
 }

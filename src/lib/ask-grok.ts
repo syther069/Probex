@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import type { AskContext } from '@/lib/ask-grok-shared';
+import { arcChain } from '@/lib/contracts';
 
 const PER_IP_PER_HOUR = 10;
 
@@ -42,7 +43,7 @@ export async function consumeAskQuota(ip: string): Promise<string | null> {
 }
 
 export async function loadAskContext(marketId: string): Promise<AskContext | null> {
-  const rows = await getSql()`select question, category, resolution_time, analysis_json from markets_index where market_id = ${marketId}`;
+  const rows = await getSql()`select question, category, resolution_time, analysis_json from markets_index where market_id = ${marketId} and chain_id = ${arcChain.id}`;
   const r = rows[0];
   if (!r) return null;
   const analysis = (r.analysis_json ?? {}) as Record<string, unknown>;

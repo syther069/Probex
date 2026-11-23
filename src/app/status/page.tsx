@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Activity, AlertTriangle, CheckCircle2, Database, Shield } from 'lucide-react';
 import Sidebar from '@/components/layout/Sidebar';
-import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, CANCELLATION_REFUNDS_ENABLED, publicClient } from '@/lib/contracts';
+import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, CANCELLATION_REFUNDS_ENABLED, publicClient, arcChain } from '@/lib/contracts';
 import { getMarketIndexHealth, MARKET_INDEX_MAX_AGE_MS, MARKET_INDEX_MAX_LAG_BLOCKS } from '@/lib/indexed-markets';
 import { getSql } from '@/lib/db';
 import { activeArcNetwork } from '@/lib/arc-network';
@@ -23,6 +23,7 @@ async function getDatabaseStatus() {
       count(*) filter (where resolved)::int as resolved,
       max(updated_at) as latest_market_update
     from markets_index
+    where chain_id = ${arcChain.id}
   `;
   return rows[0];
 }

@@ -9,6 +9,7 @@ import { getSignals, storeSignal } from './repository';
 import type { AIAgent, SignalAnalysis, SignalSource, TimeHorizon } from './types';
 
 import { activeAgentStyles } from './agents';
+import { arcChain } from '@/lib/contracts';
 
 export { AGENT_STYLES, activeAgentStyles } from './agents';
 function safeHost(url: string): string {
@@ -22,7 +23,7 @@ export function timeHorizon(seconds: number): TimeHorizon {
 export async function generateMarketSignals(marketId: string) {
   const [rows, previous] = await Promise.all([
     getSql()`select market_id, question, category, analysis_json, resolution_time from markets_index
-      where market_id = ${marketId} and not resolved and status = 'OPEN' and resolution_time > extract(epoch from now())`,
+      where market_id = ${marketId} and chain_id = ${arcChain.id} and not resolved and status = 'OPEN' and resolution_time > extract(epoch from now())`,
     getSignals(marketId),
   ]);
   // A completed request is idempotent even if the market subsequently closes

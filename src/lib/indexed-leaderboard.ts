@@ -1,4 +1,5 @@
 import { getSql } from './db';
+import { arcChain } from '@/lib/contracts';
 
 export interface IndexedLeaderboardEntry {
   address: string;
@@ -48,7 +49,7 @@ export async function getIndexedLeaderboard(limit = 100) {
           )
         )::int as correct_predictions
       from market_positions mp
-      join markets_index m on m.market_id = mp.market_id
+      join markets_index m on m.market_id = mp.market_id and m.chain_id = ${arcChain.id}
       group by mp.wallet_address
     )
     select wallet_address, total_staked, resolved_staked, total_payout, total_predictions, correct_predictions

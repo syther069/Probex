@@ -22,7 +22,7 @@ export async function reconcileSignals(deadline = Date.now() + 45_000, confirmed
   ) });
   const candidates = confirmed ? [{ market_id: confirmed.marketId }] : await getSql()`select distinct s.market_id from ai_signals s
     join signal_scores r on r.signal_id = s.id join markets_index m on m.market_id = s.market_id
-    where r.status = 'pending' and (m.resolved or m.resolution_time <= extract(epoch from now()))
+    where r.status = 'pending' and m.chain_id = ${arcChain.id} and (m.resolved or m.resolution_time <= extract(epoch from now()))
     order by s.market_id limit 40`;
   const marketIds = candidates.map(row => String(row.market_id));
   let updated = 0;

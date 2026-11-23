@@ -3,6 +3,7 @@ import type { V2MarketRecord } from './v2-repository';
 import { getSql } from './db';
 import { aiPicksYes } from './market-insight';
 import { getExternalSettlementsByArcMarketIds } from './markets/externalSettlement';
+import { arcChain } from '@/lib/contracts';
 
 const CATEGORY_BY_ID: Record<number, MarketCategory> = {
   1: 'CRYPTO',
@@ -46,7 +47,7 @@ async function getV2DisplayRows(marketIds: string[]) {
   if (marketIds.length === 0) return new Map<string, { question?: string; analysis?: Market['analysis']; category?: string }>();
   const rows = await getSql()`
     select market_id, question, analysis_json, category from markets_index
-    where market_id = any(${marketIds})
+    where market_id = any(${marketIds}) and chain_id = ${arcChain.id}
   `;
   return new Map(rows.map((row) => [
     String(row.market_id),

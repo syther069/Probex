@@ -6,6 +6,7 @@ import {
   DRAFT_EXPIRY_HOURS, draftSymbols, isExpired, sameMarket, validateDraftIdea, validateSentiment,
   type Buzz, type DraftStatus, type MarketDraft,
 } from '@/lib/trend-drafts-shared';
+import { arcChain } from '@/lib/contracts';
 
 export function maxIdeas(): number {
   const n = Number(process.env.TREND_DRAFT_MAX_IDEAS ?? 5);
@@ -47,7 +48,7 @@ export async function existingTargets(): Promise<Existing[]> {
   const [markets, drafts] = await Promise.all([
     sql`select market_id, analysis_json->'oracle'->>'symbol' as symbol, (analysis_json->'oracle'->>'targetPrice')::double precision as target,
           resolution_time from markets_index
-        where not resolved and status = 'OPEN' and resolution_time > extract(epoch from now())
+        where chain_id = ${arcChain.id} and not resolved and status = 'OPEN' and resolution_time > extract(epoch from now())
           and analysis_json->'oracle'->>'provider' = 'coingecko'`,
     sql`select id, symbol, threshold, horizon_hours, created_at from market_drafts
         where status in ('draft', 'approved') and created_at > now() - interval '24 hours'`,
