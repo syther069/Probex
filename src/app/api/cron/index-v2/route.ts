@@ -10,7 +10,7 @@ import {
 } from 'viem';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { chainMismatch } from '@/lib/v2-settlement-readiness';
-import { arcTestnet, USDC_ABI } from '@/lib/contracts';
+import { arcChain, USDC_ABI } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import {
   ARCSIGNAL_FACTORY_V2_ABI,
@@ -43,7 +43,7 @@ const CHUNK_SIZE = 2_000n;
 const LEASE_SECONDS = 55;
 
 const client = createPublicClient({
-  chain: arcTestnet,
+  chain: arcChain,
   transport: http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 }),
 });
 
@@ -233,7 +233,7 @@ async function syncV2(request: Request) {
     return NextResponse.json({ indexed: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' });
   }
 
-  const chainId = BigInt(arcTestnet.id);
+  const chainId = BigInt(arcChain.id);
   // Refuse to index if the RPC is a different network than configured. On 2026-11-20 six testnet
   // markets were found stored as mainnet (chain 5042) rows, showing dead markets on the live site.
   const mismatch = chainMismatch(await client.getChainId().catch(() => null), Number(chainId));

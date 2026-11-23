@@ -4,7 +4,7 @@ import { createPublicClient, createWalletClient, http, type Address, type Hash, 
 import { SIGNAL_ANCHOR_ABI } from '@/lib/signal-intelligence/anchor-abi';
 import { privateKeyToAccount } from 'viem/accounts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { arcTestnet } from '@/lib/contracts';
+import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { getUnanchoredNotes, getUnanchoredSignals, storeAnchorBatch } from '@/lib/signal-intelligence/anchors';
 import { buildTree, leafFor, proofFor, rootOf } from '@/lib/signal-intelligence/merkle';
@@ -33,8 +33,8 @@ async function anchorSignals(request: Request) {
 
     const account = privateKeyToAccount(privateKey as Hash);
     const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-    const publicClient = createPublicClient({ chain: arcTestnet, transport });
-    const walletClient = createWalletClient({ chain: arcTestnet, transport, account });
+    const publicClient = createPublicClient({ chain: arcChain, transport });
+    const walletClient = createWalletClient({ chain: arcChain, transport, account });
     const address = contract as Address;
 
     const anchorer = await publicClient.readContract({ address, abi: SIGNAL_ANCHOR_ABI, functionName: 'anchorer' });
@@ -70,7 +70,7 @@ async function anchorSignals(request: Request) {
       blockNumber = receipt.blockNumber;
     }
 
-    await storeAnchorBatch({ id: batchId, merkleRoot: root, txHash, blockNumber, chainId: arcTestnet.id, contractAddress: address, leaves });
+    await storeAnchorBatch({ id: batchId, merkleRoot: root, txHash, blockNumber, chainId: arcChain.id, contractAddress: address, leaves });
     return NextResponse.json({ anchored: true, signals: candidates.length, root, txHash, blockNumber: blockNumber.toString() });
   } catch (error) {
     console.error('Signal anchoring failed:', error);

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, http, type Address, type Hash } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { arcTestnet } from '@/lib/contracts';
+import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
 import { fetchFixtureById } from '@/lib/apifootball';
@@ -69,9 +69,9 @@ async function run(request: Request) {
   try {
     const account = privateKeyToAccount(privateKey as Hash);
     const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-    const publicClient = createPublicClient({ chain: arcTestnet, transport });
-    const walletClient = createWalletClient({ chain: arcTestnet, transport, account });
-    const markets = await getV2SettlementMarkets(arcTestnet.id);
+    const publicClient = createPublicClient({ chain: arcChain, transport });
+    const walletClient = createWalletClient({ chain: arcChain, transport, account });
+    const markets = await getV2SettlementMarkets(arcChain.id);
     const observed: string[] = [];
     const results: { marketId: string; status: string; reason: string; txHash?: Hash }[] = [];
 

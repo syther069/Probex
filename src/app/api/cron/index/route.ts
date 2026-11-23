@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { decodeEventLog, http, createPublicClient } from 'viem';
-import { arcTestnet, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
+import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { getSql } from '@/lib/db';
@@ -22,7 +22,7 @@ const RUN_BUDGET_MS = 45_000;
 const LEASE_SECONDS = 55;
 
 const publicClient = createPublicClient({
-  chain: arcTestnet,
+  chain: arcChain,
   transport: http(RPC_URL, {
     retryCount: 0,
     timeout: 6_000,

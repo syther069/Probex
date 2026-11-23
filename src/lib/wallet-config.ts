@@ -3,10 +3,10 @@ import { createConfig, http } from 'wagmi';
 import { arbitrum, base, mainnet, sepolia } from 'wagmi/chains';
 import { injected } from 'wagmi/connectors/injected';
 import { walletConnect } from 'wagmi/connectors/walletConnect';
-import { arcChain, arcTestnet } from './contracts';
+import { arcChain } from './contracts';
 import { activeArcNetwork } from './arc-network';
 
-export { arcChain, arcTestnet };
+export { arcChain };
 
 const rpcUrl = activeArcNetwork.testnet
   ? (process.env.NEXT_PUBLIC_ARC_RPC_URL ?? process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL ?? arcChain.rpcUrls.default.http[0])
@@ -15,7 +15,7 @@ const rpcUrl = activeArcNetwork.testnet
 export const arcChainConfig = {
   chainId: arcChain.id,
   name: arcChain.name,
-  network: arcChain.network,
+  network: activeArcNetwork.network,
   nativeCurrency: arcChain.nativeCurrency,
   rpcUrl,
   blockExplorerUrl: arcChain.blockExplorers.default.url,
@@ -23,7 +23,6 @@ export const arcChainConfig = {
   usdcAddress: activeArcNetwork.usdc,
   decimals: 6,
 };
-export const arcTestnetConfig = arcChainConfig;
 
 const walletConnectProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
 

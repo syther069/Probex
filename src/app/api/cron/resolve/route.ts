@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createWalletClient, decodeEventLog, http, createPublicClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { arcTestnet, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
+import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
 import { fetchFixtureById } from '@/lib/apifootball';
@@ -26,7 +26,7 @@ const CONTRACT_ADDRESS = ARCSIGNAL_ADDRESS;
 const RPC_URL = resolveArcRpcUrl();
 
 const resolvePublicClient = createPublicClient({
-  chain: arcTestnet,
+  chain: arcChain,
   transport: http(RPC_URL, {
     retryCount: 3,
     retryDelay: 600,
@@ -147,7 +147,7 @@ export async function POST(req: Request) {
   }
   const walletClient = createWalletClient({
     account,
-    chain: arcTestnet,
+    chain: arcChain,
     transport: http(RPC_URL),
   });
 
@@ -365,7 +365,7 @@ export async function POST(req: Request) {
       // ── 6. Call resolveMarket on-chain ────────────────────────────────────
       const hash = await walletClient.writeContract({
         account,
-        chain: arcTestnet,
+        chain: arcChain,
         address: CONTRACT_ADDRESS,
         abi: ARCSIGNAL_ABI,
         functionName: 'resolveMarket',

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createWalletClient, decodeEventLog, http, keccak256, stringToHex, toBytes, type Address } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { arcTestnet, publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
+import { arcChain, publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import {
   ARCSIGNAL_FACTORY_V2_ABI,
@@ -187,7 +187,7 @@ export async function POST(req: Request) {
   }
   const walletClient = createWalletClient({
     account,
-    chain: arcTestnet,
+    chain: arcChain,
     transport: http(resolveArcRpcUrl()),
   });
 
@@ -210,7 +210,7 @@ export async function POST(req: Request) {
     if (!createOnV2) {
       const hash: Hash = await walletClient.writeContract({
         account,
-        chain: arcTestnet,
+        chain: arcChain,
         address: CONTRACT_ADDRESS,
         abi: ARCSIGNAL_ABI,
         functionName: 'createMarket',
@@ -266,7 +266,7 @@ export async function POST(req: Request) {
 
     const hash: Hash = await walletClient.writeContract({
       account,
-      chain: arcTestnet,
+      chain: arcChain,
       address: ARCSIGNAL_V2_FACTORY_ADDRESS as Address,
       abi: ARCSIGNAL_FACTORY_V2_ABI,
       functionName: 'createMarket',

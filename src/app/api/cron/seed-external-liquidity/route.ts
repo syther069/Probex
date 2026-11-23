@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, http, type Address, type Hash } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { arcTestnet } from '@/lib/contracts';
+import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { USDC_ABI, USDC_ADDRESS } from '@/lib/usdc';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
@@ -50,8 +50,8 @@ async function seedExternalLiquidity(request: Request) {
 
   const account = privateKeyToAccount(privateKey as Hash);
   const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-  const publicClient = createPublicClient({ chain: arcTestnet, transport });
-  const walletClient = createWalletClient({ chain: arcTestnet, transport, account });
+  const publicClient = createPublicClient({ chain: arcChain, transport });
+  const walletClient = createWalletClient({ chain: arcChain, transport, account });
 
   const results: Array<Record<string, unknown>> = [];
   for (const record of selected) {
@@ -90,19 +90,19 @@ async function seedExternalLiquidity(request: Request) {
       if (balance < seedAmount) throw new Error(`Operator has insufficient USDC for ${record.liveMarketId}`);
 
       if (allowance < seedAmount) {
-        const approveHash = await walletClient.writeContract({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [marketAddress, seedAmount], account, chain: arcTestnet });
+        const approveHash = await walletClient.writeContract({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [marketAddress, seedAmount], account, chain: arcChain });
         const receipt = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: 30_000 });
         if (receipt.status !== 'success') throw new Error(`USDC approval reverted: ${approveHash}`);
       }
 
-      const mintHash = await walletClient.writeContract({ address: marketAddress, abi: ARCSIGNAL_MARKET_V2_ABI, functionName: 'mintPositions', args: [seedAmount, account.address], account, chain: arcTestnet });
+      const mintHash = await walletClient.writeContract({ address: marketAddress, abi: ARCSIGNAL_MARKET_V2_ABI, functionName: 'mintPositions', args: [seedAmount, account.address], account, chain: arcChain });
       const mintReceipt = await publicClient.waitForTransactionReceipt({ hash: mintHash, confirmations: 1, timeout: 30_000 });
       if (mintReceipt.status !== 'success') throw new Error(`Mint positions reverted: ${mintHash}`);
 
       for (const token of [yesToken as Address, noToken as Address]) {
         const tokenAllowance = await publicClient.readContract({ address: token, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [account.address, ammAddress] });
         if (tokenAllowance >= seedAmount) continue;
-        const approveHash = await walletClient.writeContract({ address: token, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'approve', args: [ammAddress, seedAmount], account, chain: arcTestnet });
+        const approveHash = await walletClient.writeContract({ address: token, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'approve', args: [ammAddress, seedAmount], account, chain: arcChain });
         const receipt = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: 30_000 });
         if (receipt.status !== 'success') throw new Error(`Outcome token approval reverted: ${approveHash}`);
       }
@@ -113,7 +113,7 @@ async function seedExternalLiquidity(request: Request) {
         functionName: 'addLiquidity',
         args: [seedAmount, seedAmount, 1n, account.address],
         account,
-        chain: arcTestnet,
+        chain: arcChain,
       });
       const receipt = await publicClient.waitForTransactionReceipt({ hash: addLiquidityHash, confirmations: 1, timeout: 30_000 });
       if (receipt.status !== 'success') throw new Error(`Add liquidity reverted: ${addLiquidityHash}`);

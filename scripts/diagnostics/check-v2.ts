@@ -1,7 +1,7 @@
 import * as dotenv from 'dotenv';
 import { resolve } from 'node:path';
 import { createPublicClient, http, isAddress, parseAbi, type Address } from 'viem';
-import { arcTestnet, USDC_ADDRESS } from '../../src/lib/contracts';
+import { arcChain, USDC_ADDRESS } from '../../src/lib/contracts';
 
 dotenv.config({ path: resolve(process.cwd(), '.env.mainnet.local') });
 dotenv.config({ path: resolve(process.cwd(), '.env.local') });
@@ -38,7 +38,7 @@ async function main() {
     ?? process.env.ARC_TESTNET_RPC_URL
     ?? process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL
     ?? 'https://rpc.testnet.arc.io';
-  const client = createPublicClient({ chain: arcTestnet, transport: http(rpcUrl) });
+  const client = createPublicClient({ chain: arcChain, transport: http(rpcUrl) });
   const code = await client.getCode({ address: factory });
   if (!code || code === '0x') throw new Error(`No contract bytecode at ${factory}`);
 
@@ -100,7 +100,7 @@ async function main() {
 
   console.log(JSON.stringify({
     ok: true,
-    chainId: arcTestnet.id,
+    chainId: arcChain.id,
     factory,
     version: version.toString(),
     collateral,

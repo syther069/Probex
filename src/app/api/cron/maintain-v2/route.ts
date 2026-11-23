@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, http, type Address, type Hash } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { arcTestnet } from '@/lib/contracts';
+import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import {
   ARCSIGNAL_FACTORY_V2_ABI,
@@ -50,8 +50,8 @@ async function maintainV2(request: Request) {
   try {
     const account = privateKeyToAccount(privateKey as Hash);
     const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-    const publicClient = createPublicClient({ chain: arcTestnet, transport });
-    const walletClient = createWalletClient({ chain: arcTestnet, transport, account });
+    const publicClient = createPublicClient({ chain: arcChain, transport });
+    const walletClient = createWalletClient({ chain: arcChain, transport, account });
     const role = await publicClient.readContract({
       address: ARCSIGNAL_V2_FACTORY_ADDRESS,
       abi: ARCSIGNAL_FACTORY_V2_ABI,
@@ -68,7 +68,7 @@ async function maintainV2(request: Request) {
     const rows = await getSql()`
       select market_address, market_state, oracle_state, close_time, liveness, void_after, resolution_requested_at
       from markets_v2
-      where chain_id = ${BigInt(arcTestnet.id)} and market_state in ('OPEN', 'CLOSED')
+      where chain_id = ${BigInt(arcChain.id)} and market_state in ('OPEN', 'CLOSED')
       order by close_time asc limit 240
     ` as MaintenanceMarket[];
     const now = BigInt(Math.floor(Date.now() / 1000));

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, decodeEventLog, http, type Address, type Hash } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { arcTestnet } from '@/lib/contracts';
+import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import {
   ARCSIGNAL_FACTORY_V2_ABI,
@@ -143,8 +143,8 @@ async function promoteLiveMarkets(request: Request) {
 
   const account = privateKeyToAccount(privateKey as Hash);
   const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-  const publicClient = createPublicClient({ chain: arcTestnet, transport });
-  const walletClient = createWalletClient({ chain: arcTestnet, transport, account });
+  const publicClient = createPublicClient({ chain: arcChain, transport });
+  const walletClient = createWalletClient({ chain: arcChain, transport, account });
   const creatorRole = await publicClient.readContract({
     address: ARCSIGNAL_V2_FACTORY_ADDRESS,
     abi: ARCSIGNAL_FACTORY_V2_ABI,

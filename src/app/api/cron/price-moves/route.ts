@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createPublicClient, http, type Address } from 'viem';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { arcTestnet } from '@/lib/contracts';
+import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { v2YesProbability } from '@/lib/market-insight';
@@ -29,8 +29,8 @@ async function run(request: Request) {
     return NextResponse.json({ skipped: true, reason: 'ENABLE_PRICE_MOVES is not true' });
   }
   try {
-    const publicClient = createPublicClient({ chain: arcTestnet, transport: http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 }) });
-    const markets = await getOpenV2Markets(arcTestnet.id);
+    const publicClient = createPublicClient({ chain: arcChain, transport: http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 }) });
+    const markets = await getOpenV2Markets(arcChain.id);
     const now = Date.now();
     let notes = 0;
     const results: { marketId: string; pYes: number | null; note?: string; baselines?: string[]; error?: string }[] = [];

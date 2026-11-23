@@ -1,4 +1,5 @@
-import { createPublicClient, http, parseAbi } from 'viem';
+import { createPublicClient, defineChain, http, parseAbi } from 'viem';
+import { arc as viemArc, arcTestnet as viemArcTestnet } from 'viem/chains';
 import { activeArcNetwork } from './arc-network';
 
 const parsedChainId = Number(activeArcNetwork.testnet
@@ -19,11 +20,15 @@ const serverRpcUrl = activeArcNetwork.testnet
   ? (process.env.ARC_RPC_URL ?? process.env.ARC_TESTNET_RPC_URL ?? browserRpcUrl)
   : (process.env.ARC_RPC_URL ?? browserRpcUrl);
 
-export const arcChain = {
+/**
+ * The one Arc chain definition for the whole app, built on viem's own `arc` / `arcTestnet`.
+ * viem's `arc` ships with an EMPTY rpcUrls list and no explorer or multicall3, so they are always set here
+ * (Circle use-arc skill: pass the RPC explicitly). Follows the active network; mainnet by default.
+ */
+export const arcChain = defineChain({
+  ...(activeArcNetwork.testnet ? viemArcTestnet : viemArc),
   id: arcChainId,
   name: activeArcNetwork.name,
-  network: activeArcNetwork.network,
-  nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 },
   rpcUrls: {
     default: { http: [browserRpcUrl] },
     public: { http: [browserRpcUrl] },
@@ -37,9 +42,8 @@ export const arcChain = {
     },
   },
   testnet: activeArcNetwork.testnet,
-} as const;
+});
 
-export const arcTestnet = arcChain;
 export const activeArcChain = arcChain;
 
 export async function assertArcChainReady(client: { getChainId: () => Promise<number> }) {

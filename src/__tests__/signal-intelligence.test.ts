@@ -3,7 +3,7 @@ import { aggregateSignals, buildLeaderboard, scorePrediction } from '@/lib/signa
 import { hashAnalysis, validateAnalysis, verifyAnalysis } from '@/lib/signal-intelligence/audit';
 import type { AIAgent, AISignal, SignalAnalysis } from '@/lib/signal-intelligence/types';
 
-vi.mock('@/lib/contracts', () => ({ ARCSIGNAL_ABI: [], ARCSIGNAL_ADDRESS: '0x123', arcTestnet: {} }));
+vi.mock('@/lib/contracts', () => ({ ARCSIGNAL_ABI: [], ARCSIGNAL_ADDRESS: '0x123', arcChain: {} }));
 import { questionResult } from '@/lib/signal-intelligence/resolution';
 const agent: AIAgent = { id: 'test', name: 'Test fixture', description: 'Test only', reasoningStyle: 'Test', modelProvider: 'Test', modelName: 'Test', modelVersion: null, status: 'active', createdAt: '2026-01-01T00:00:00.000Z' };
 function original(): SignalAnalysis {

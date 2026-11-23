@@ -1,6 +1,6 @@
 import { createPublicClient, createWalletClient, http, Address } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { arcTestnet, ARCSIGNAL_ABI } from '../lib/contracts';
+import { arcChain, ARCSIGNAL_ABI } from '../lib/contracts';
 import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 
@@ -24,8 +24,8 @@ if (!privateKey || !/^0x[a-fA-F0-9]{64}$/.test(privateKey)) {
 }
 
 const account = privateKeyToAccount(privateKey as `0x${string}`);
-const publicClient = createPublicClient({ chain: arcTestnet, transport: http(RPC_URL) });
-const walletClient = createWalletClient({ account, chain: arcTestnet, transport: http(RPC_URL) });
+const publicClient = createPublicClient({ chain: arcChain, transport: http(RPC_URL) });
+const walletClient = createWalletClient({ account, chain: arcChain, transport: http(RPC_URL) });
 
 async function main() {
   console.log(`Starting migration from ${OLD_CONTRACT} to ${NEW_CONTRACT}...`);

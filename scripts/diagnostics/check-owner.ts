@@ -1,5 +1,5 @@
 import { createPublicClient, http } from 'viem';
-import { arcTestnet } from '../../src/lib/contracts';
+import { arcChain } from '../../src/lib/contracts';
 import * as dotenv from 'dotenv';
 import { resolve } from 'path';
 
@@ -16,7 +16,7 @@ const ARCSIGNAL_ADDRESS = (
 
 async function checkOwner() {
   const publicClient = createPublicClient({
-    chain: arcTestnet,
+    chain: arcChain,
     transport: http(RPC_URL),
   });
 

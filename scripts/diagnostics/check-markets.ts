@@ -1,10 +1,10 @@
 import { createPublicClient, http } from 'viem';
-import { arcTestnet, ARCSIGNAL_ABI } from '../../src/lib/contracts';
+import { arcChain, ARCSIGNAL_ABI } from '../../src/lib/contracts';
 
 const ARCSIGNAL_ADDRESS = '0x4f33115a18fe6a181be98610ddde3fab71efabed';
 
 const publicClient = createPublicClient({
-  chain: arcTestnet,
+  chain: arcChain,
   transport: http(process.env.ARC_RPC_URL ?? 'https://rpc.testnet.arc.io'),
 });
 
