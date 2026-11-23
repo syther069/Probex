@@ -16,7 +16,7 @@ import {
 import { fetchUpcomingFixtures } from '@/lib/apifootball';
 import { generateCryptoAnalysis, generateFootballAnalysis } from '@/lib/gemini';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { isMarketAutomationEnabled } from '@/lib/automation-policy';
+import { isMarketAutomationEnabled, isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
 import type { Hash } from 'viem';
 import {
   assertFreshGenerationObservation,
@@ -121,7 +121,7 @@ export async function POST(req: Request) {
       && ARCSIGNAL_V2_ENABLED
       && ARCSIGNAL_V2_FACTORY_ADDRESS,
   );
-  // Never create a V2 market that cannot be settled. Fall back to V1 instead.
+  // Never create a V2 market that cannot be settled. V1 is only a fallback where V1 writes are allowed.
   let v2Fallback: string | null = null;
   if (createOnV2) {
     const readiness = await checkV2SettlementReady({
@@ -133,6 +133,16 @@ export async function POST(req: Request) {
       v2Fallback = `V2 creation skipped: ${readiness.reason}`;
       console.warn(v2Fallback);
     }
+  }
+
+  // Hard stop before any wallet is built: no V1 market is ever created unless V1 writes are allowed.
+  if (!createOnV2 && !isV1WriteAllowed(process.env.ENABLE_V1_WRITES, activeArcNetwork.testnet)) {
+    return NextResponse.json({
+      created: [],
+      skipped: true,
+      reason: V1_WRITES_DISABLED_REASON,
+      v2: v2Fallback,
+    });
   }
 
   // V2 results are observed by the settle-v2 job, which runs on a ~5 minute schedule: allow the

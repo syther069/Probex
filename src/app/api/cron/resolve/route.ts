@@ -6,7 +6,7 @@ import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
 import { fetchFixtureById } from '@/lib/apifootball';
 import { authorizeCronRequest } from '@/lib/cron-auth';
-import { isMarketAutomationEnabled } from '@/lib/automation-policy';
+import { isMarketAutomationEnabled, isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
 import { getSql } from '@/lib/db';
 import {
   decideCryptoResolution,
@@ -111,6 +111,10 @@ export async function POST(req: Request) {
       message: 'V1 resolution is disabled on Arc Mainnet. Mainnet uses ArcSignal V2 optimistic oracle resolution only.',
       contractUsed: CONTRACT_ADDRESS,
     });
+  }
+
+  if (!isV1WriteAllowed(process.env.ENABLE_V1_WRITES, activeArcNetwork.testnet)) {
+    return NextResponse.json({ resolved: [], skipped: [], errors: [], message: V1_WRITES_DISABLED_REASON, contractUsed: CONTRACT_ADDRESS });
   }
 
   if (!isMarketAutomationEnabled(process.env.ENABLE_MARKET_AUTOMATION)) {
