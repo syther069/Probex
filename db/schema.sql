@@ -109,3 +109,5 @@ create index if not exists claims_index_wallet_idx
 alter table markets_index add column if not exists chain_id numeric(78, 0);
 create index if not exists markets_index_chain_idx
   on markets_index (chain_id, resolved, resolution_time desc);
+-- Migration 011 (after the backfill): chain_id required.
+alter table markets_index alter column chain_id set not null;

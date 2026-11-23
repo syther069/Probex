@@ -19,6 +19,10 @@ describe('migration 010: chain scope for markets_index', () => {
     for (const s of sql) expect(s).not.toMatch(/\b(drop|delete|update|truncate|not null)\b/i);
   });
 
+  it('is followed by 011, which only makes chain_id NOT NULL (after the backfill)', () => {
+    expect(statements('011_markets_index_chain_not_null.sql')).toEqual(['alter table markets_index alter column chain_id set not null']);
+  });
+
   it('is mirrored in db/schema.sql', () => {
     const schema = readFileSync(join(process.cwd(), 'db', 'schema.sql'), 'utf8');
     expect(schema).toMatch(/alter table markets_index add column if not exists chain_id numeric\(78, ?0\)/i);
