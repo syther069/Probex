@@ -172,10 +172,8 @@ function mapRow(row: SettlementRow): ExternalSettlementRecord {
   };
 }
 
-export async function ensureExternalSettlementSchema() {
-  const sql = getSql();
-  for (const statement of EXTERNAL_SETTLEMENT_SCHEMA) await sql.query(statement);
-}
+// EXTERNAL_SETTLEMENT_SCHEMA documents the table's DDL. It is no longer run at request time; the table exists
+// in the live database, and schema changes go through reviewed db/migrations files (HANDOFF rule 4).
 
 /**
  * Settlement rows for the active chain only.
@@ -266,7 +264,6 @@ export async function upsertExternalSettlementPromotion(input: {
   createTxHash?: Hash;
   status: ExternalSettlementStatus;
 }) {
-  await ensureExternalSettlementSchema();
   const { liveMarket, arcMarketId } = input;
   const rows = await getSql()`
     insert into external_market_settlements (
@@ -297,7 +294,6 @@ export async function upsertExternalSettlementPromotion(input: {
 }
 
 export async function markExternalSettlementFailure(liveMarket: ArcSignalLiveMarket, arcMarketId: Hash, message: string) {
-  await ensureExternalSettlementSchema();
   const rows = await getSql()`
     insert into external_market_settlements (
       chain_id, live_market_id, source, external_market_id, category, question, source_url,
@@ -314,7 +310,6 @@ export async function markExternalSettlementFailure(liveMarket: ArcSignalLiveMar
 }
 
 export async function listPromotedExternalSettlements(limit = 60) {
-  await ensureExternalSettlementSchema();
   const rows = await getSql()`
     select * from external_market_settlements
     where chain_id = ${BigInt(arcChain.id)}
@@ -328,7 +323,6 @@ export async function listPromotedExternalSettlements(limit = 60) {
 }
 
 export async function listExternalSettlementsForReconciliation(limit = 60) {
-  await ensureExternalSettlementSchema();
   const rows = await getSql()`
     select s.* from external_market_settlements s
     left join markets_v2 m on m.chain_id = s.chain_id and lower(m.market_id) = lower(s.arc_market_id)
@@ -349,7 +343,6 @@ export async function updateExternalSettlementOutcome(input: {
   evidence?: unknown;
   errorMessage?: string;
 }) {
-  await ensureExternalSettlementSchema();
   const rows = await getSql()`
     update external_market_settlements set
       status = ${input.status},

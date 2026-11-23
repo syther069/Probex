@@ -14,7 +14,6 @@ import { getLiveMarketIntelligence } from '@/lib/markets/liveMarketAggregator';
 import type { ArcSignalLiveMarket, LiveMarketCategory } from '@/lib/markets/liveMarketTypes';
 import {
   buildExternalMarketCommitment,
-  ensureExternalSettlementSchema,
   getExternalSettlementsByLiveIds,
   markExternalSettlementFailure,
   upsertExternalSettlementPromotion,
@@ -137,7 +136,6 @@ async function promoteLiveMarkets(request: Request) {
     return NextResponse.json({ promoted: false, dryRun: true, requestedId: requestedId ?? null, candidates: candidates.map((market) => ({ id: market.id, question: market.question, category: market.category, source: market.source })) });
   }
 
-  await ensureExternalSettlementSchema();
   const existing = await getExternalSettlementsByLiveIds(candidates.map((market) => market.id));
   const pending = candidates.filter((market) => !existing.has(market.id));
 

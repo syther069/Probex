@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import {
-  ensureExternalSettlementSchema,
   listExternalSettlementsForReconciliation,
   updateExternalSettlementOutcome,
 } from '@/lib/markets/externalSettlement';
@@ -170,7 +169,6 @@ async function settleExternalMarkets(request: Request) {
   if (process.env.ENABLE_EXTERNAL_SETTLEMENT_SYNC !== 'true') {
     return NextResponse.json({ settled: false, skipped: true, reason: 'ENABLE_EXTERNAL_SETTLEMENT_SYNC is not true' });
   }
-  await ensureExternalSettlementSchema();
   const url = new URL(request.url);
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 60)));
   const candidates = await listExternalSettlementsForReconciliation(limit);

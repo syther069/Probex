@@ -20,6 +20,11 @@ const MIGRATION_STATEMENTS = [
 export async function POST(request: Request) {
   const authorization = authorizeCronRequest(request);
   if (!authorization.ok) return authorization.response;
+  // Schema changes come only from reviewed db/migrations files, applied by hand (HANDOFF rule 4).
+  // This route used to run every 5 minutes from the indexer workflow; it is now off unless explicitly enabled.
+  if (process.env.ENABLE_RUNTIME_MIGRATIONS !== 'true') {
+    return NextResponse.json({ migrated: false, skipped: true, reason: 'ENABLE_RUNTIME_MIGRATIONS is not true' });
+  }
 
   try {
     const sql = getSql();
