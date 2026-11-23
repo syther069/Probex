@@ -104,3 +104,8 @@ create index if not exists indexed_events_event_block_idx
   on indexed_events (event_name, block_number desc);
 create index if not exists claims_index_wallet_idx
   on claims_index (lower(wallet_address));
+
+-- Migration 010: chain scope for the V1 market index (NOT NULL follows in 011, after the backfill).
+alter table markets_index add column if not exists chain_id numeric(78, 0);
+create index if not exists markets_index_chain_idx
+  on markets_index (chain_id, resolved, resolution_time desc);
