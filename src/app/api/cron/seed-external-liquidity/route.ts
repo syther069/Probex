@@ -29,6 +29,10 @@ function parseSeedAmount(value: string | null) {
 async function seedExternalLiquidity(request: Request) {
   const authorization = authorizeCronRequest(request);
   if (!authorization.ok) return authorization.response;
+  // Signs with the operator key and spends USDC, so it is off unless explicitly enabled.
+  if (process.env.ENABLE_EXTERNAL_LIQUIDITY_SEEDING !== 'true') {
+    return NextResponse.json({ seeded: false, skipped: true, reason: 'ENABLE_EXTERNAL_LIQUIDITY_SEEDING is not true' });
+  }
 
   const privateKey = process.env.RESOLVER_PRIVATE_KEY;
   if (!privateKey || !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {

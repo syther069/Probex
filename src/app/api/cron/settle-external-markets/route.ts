@@ -166,6 +166,10 @@ async function readSourceOutcome(source: LiveMarketSource, externalMarketId: str
 async function settleExternalMarkets(request: Request) {
   const authorization = authorizeCronRequest(request);
   if (!authorization.ok) return authorization.response;
+  // Off by default (HANDOFF rule 5). Checked after auth so the flag state is not public.
+  if (process.env.ENABLE_EXTERNAL_SETTLEMENT_SYNC !== 'true') {
+    return NextResponse.json({ settled: false, skipped: true, reason: 'ENABLE_EXTERNAL_SETTLEMENT_SYNC is not true' });
+  }
   await ensureExternalSettlementSchema();
   const url = new URL(request.url);
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 60)));

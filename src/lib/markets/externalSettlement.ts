@@ -177,15 +177,32 @@ export async function ensureExternalSettlementSchema() {
   for (const statement of EXTERNAL_SETTLEMENT_SCHEMA) await sql.query(statement);
 }
 
-export async function getExternalSettlementsByLiveIds(liveMarketIds: string[]) {
+/**
+ * Settlement rows for the active chain only.
+ * `onlyIndexedMarkets`: also require the Arc market to exist in the V2 index (markets_v2) for
+ * this chain. Use it for anything shown to users, so a row left over from an abandoned factory
+ * or deployment is never presented as "mirrored on Arc". The promote job omits it, because it
+ * needs every row to avoid promoting the same market twice.
+ */
+export async function getExternalSettlementsByLiveIds(liveMarketIds: string[], options: { onlyIndexedMarkets?: boolean } = {}) {
   if (liveMarketIds.length === 0) return new Map<string, ExternalSettlementRecord>();
   try {
-    const rows = await getSql()`
-      select * from external_market_settlements
-      where (chain_id = ${BigInt(arcChain.id)} or chain_id = 5042002 or chain_id = 5042)
-        and live_market_id = any(${liveMarketIds})
-      order by case when chain_id = ${BigInt(arcChain.id)} then 0 else 1 end
-    `;
+    const sql = getSql();
+    const rows = options.onlyIndexedMarkets
+      ? await sql`
+        select s.* from external_market_settlements s
+        where s.chain_id = ${BigInt(arcChain.id)}
+          and s.live_market_id = any(${liveMarketIds})
+          and exists (
+            select 1 from markets_v2 m
+            where m.chain_id = s.chain_id and lower(m.market_id) = lower(s.arc_market_id)
+          )
+      `
+      : await sql`
+        select * from external_market_settlements
+        where chain_id = ${BigInt(arcChain.id)}
+          and live_market_id = any(${liveMarketIds})
+      `;
     const map = new Map<string, ExternalSettlementRecord>();
     for (const row of rows) {
       const key = String(row.live_market_id);
@@ -207,9 +224,8 @@ export async function getExternalSettlementsByArcMarketIds(arcMarketIds: string[
   try {
     const rows = await getSql()`
       select * from external_market_settlements
-      where (chain_id = ${BigInt(arcChain.id)} or chain_id = 5042002 or chain_id = 5042)
+      where chain_id = ${BigInt(arcChain.id)}
         and lower(arc_market_id) = any(${arcMarketIds.map((id) => id.toLowerCase())})
-      order by case when chain_id = ${BigInt(arcChain.id)} then 0 else 1 end
     `;
     const map = new Map<string, ExternalSettlementRecord>();
     for (const row of rows) {
@@ -231,9 +247,8 @@ export async function getExternalSettlementByArcMarketId(marketId: string) {
   try {
     const rows = await getSql()`
       select * from external_market_settlements
-      where (chain_id = ${BigInt(arcChain.id)} or chain_id = 5042002 or chain_id = 5042)
+      where chain_id = ${BigInt(arcChain.id)}
         and lower(arc_market_id) = lower(${marketId})
-      order by case when chain_id = ${BigInt(arcChain.id)} then 0 else 1 end
       limit 1
     `;
     return rows[0] ? mapRow(rows[0] as SettlementRow) : null;

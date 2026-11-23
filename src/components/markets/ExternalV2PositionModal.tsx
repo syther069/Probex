@@ -285,15 +285,15 @@ export function ExternalV2PositionModal({
             <div className="grid grid-cols-2 gap-2">
               {(['FOLLOW', 'FADE'] as const).map((value) => (
                 <button key={value} type="button" onClick={() => { setSide(value); setError(null); }} className={`min-h-[48px] rounded-xl border px-4 text-sm font-bold transition ${side === value ? `${value === 'FOLLOW' ? 'border-[#4FDBC8] bg-[#4FDBC8] text-[#131313]' : 'border-[#F3A6C8] bg-[#F3A6C8] text-[#240B35]'}` : 'border-[#403947] bg-[#252229] text-[#B0ABB5] hover:text-white'}`}>
-                  {value === 'FOLLOW' ? 'Follow AI' : 'Fade AI'} · {sideBuysYes(value, market.aiSuggestedSide) ? 'YES' : 'NO'}
+                  Buy {sideBuysYes(value, market.aiSuggestedSide) ? 'YES' : 'NO'}
                 </button>
               ))}
             </div>
 
             <div className={`rounded-xl border ${accent.border} ${accent.soft} p-4`}>
               <div className="flex items-center justify-between text-sm">
-                <span className="text-[#B0ABB5]">Selected side</span>
-                <strong className={accent.text}>{side}</strong>
+                <span className="text-[#B0ABB5]">Buying</span>
+                <strong className={accent.text}>{tokenLabel}</strong>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs">
                 <div className="rounded-lg border border-[#403947] bg-[#131313] p-3">

@@ -390,7 +390,7 @@ export async function getLiveMarketIntelligence(): Promise<LiveMarketAggregatorR
 
   let settlements = new Map<string, ExternalSettlementRecord>();
   try {
-    settlements = await getExternalSettlementsByLiveIds(combined.map((market) => market.id));
+    settlements = await getExternalSettlementsByLiveIds(combined.map((market) => market.id), { onlyIndexedMarkets: true });
   } catch (error) {
     console.warn('External settlement status unavailable:', error);
   }

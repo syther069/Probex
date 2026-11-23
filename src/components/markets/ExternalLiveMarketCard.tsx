@@ -2,8 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, BarChart3, Bot, Check, LineChart, PlayCircle, ShieldAlert, X } from 'lucide-react';
+import { ArrowUpRight, BarChart3, LineChart, ShieldAlert } from 'lucide-react';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
+import { externalMarketSnapshot, modalSideForToken } from '@/lib/markets/external-snapshot';
 
 type ExternalPositionSide = 'FOLLOW' | 'FADE';
 
@@ -31,24 +32,25 @@ function sourceLabel(source: ArcSignalLiveMarket['source']) {
   return 'Internal';
 }
 
-function riskClass(risk: ArcSignalLiveMarket['aiRiskLevel']) {
-  if (risk === 'LOW') return 'border-[#4fdbc8]/30 bg-[#4fdbc8]/10 text-[#4fdbc8]';
-  if (risk === 'MEDIUM') return 'border-[#f2c66d]/30 bg-[#f2c66d]/10 text-[#f2c66d]';
-  return 'border-[#f3a6c8]/30 bg-[#f3a6c8]/10 text-[#f3a6c8]';
-}
-
 export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalLiveMarket; onTrade?: (side: ExternalPositionSide) => void }) {
   const [expanded, setExpanded] = useState(false);
-  const [simulatedAction, setSimulatedAction] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const yesProbability = percent(market.marketProbability);
   const noProbability = percent(1 - market.marketProbability);
   const yesPercentNumber = Math.max(0, Math.min(100, Number.isFinite(market.marketProbability) ? market.marketProbability * 100 : 50));
   const noPercentNumber = 100 - yesPercentNumber;
-  const edge = market.signalEdge === undefined ? '—' : `${market.signalEdge.toFixed(1)} pts`;
-  const suggestedSide: ExternalPositionSide = market.aiSuggestedSide === 'NO' ? 'FADE' : 'FOLLOW';
-  const suggestedSideClass = suggestedSide === 'FOLLOW' ? 'text-[#4fdbc8]' : 'text-[#f3a6c8]';
-  const suggestedSideBg = suggestedSide === 'FOLLOW' ? 'from-[#4fdbc8]/18 to-[#ddb7ff]/10' : 'from-[#f3a6c8]/18 to-[#ddb7ff]/10';
-  const promotionCommand = `npm run promote:live id=${market.id}`;
+  // External markets have no model forecast; show the source venue's own price only.
+  const snapshot = externalMarketSnapshot(market);
+  const leadingClass = snapshot.leadingSide === 'NO' ? 'text-[#f3a6c8]' : snapshot.leadingSide === 'YES' ? 'text-[#4fdbc8]' : 'text-[#f1eef4]';
+  const leadingLabel = snapshot.leadingSide && snapshot.leadingPercent !== null ? `${snapshot.leadingSide} ${snapshot.leadingPercent}%` : 'Even';
+  const canTrade = Boolean(snapshot.mirroredOnArc && onTrade);
+  const buy = (token: 'YES' | 'NO') => {
+    if (canTrade && onTrade) {
+      onTrade(modalSideForToken(token, market.aiSuggestedSide));
+      return;
+    }
+    setNotice('This market is not on Arc. Trade it on the source venue, or wait until it is listed on Arc.');
+  };
 
   return (
     <article className="group relative overflow-hidden rounded-xl border border-[#403947]/80 bg-[#171419] shadow-[0_18px_48px_rgba(0,0,0,0.28)] transition-colors duration-150 hover:border-[#ddb7ff]/45 motion-reduce:transition-none">
@@ -64,7 +66,7 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
               {sourceLabel(market.source)}
             </span>
             <span className="rounded-md border border-[#f2c66d]/25 bg-[#f2c66d]/10 px-2 py-1 font-semibold text-[#f2c66d]">
-              {market.arcSettlement ? 'Arc V2 settlement enabled' : 'External market signal - not Arc-native settlement yet'}
+              {snapshot.settlementLabel}
             </span>
           </div>
 
@@ -74,8 +76,8 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
           </a>
 
           <p className="mt-2 max-w-4xl text-sm leading-6 text-[#b0abb5]">
-            Live prediction market intelligence aggregated from external markets.
-            {market.arcSettlement ? ' This item has been mirrored into an Arc V2 market with on-chain settlement commitments.' : ''}
+            Odds from {sourceLabel(market.source)}, shown as reported. ArcSignal has no forecast for this market.
+            {snapshot.mirroredOnArc ? ' A copy of this market is listed on Arc.' : ''}
           </p>
 
           <div className="mt-4 grid gap-3 xl:grid-cols-[minmax(0,1fr)_220px]">
@@ -102,8 +104,8 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
                   <strong className="mt-0.5 block font-[family-name:var(--font-jetbrains-mono)] text-sm text-[#f1eef4]">{dateLabel(market.endDate)}</strong>
                 </div>
                 <div>
-                  <span className="block text-[11px] text-[#918995]">AI call</span>
-                  <strong className={`mt-0.5 block font-[family-name:var(--font-jetbrains-mono)] text-sm tabular-nums ${suggestedSideClass}`}>{suggestedSide}</strong>
+                  <span className="block text-[11px] text-[#918995]">Market leans</span>
+                  <strong className={`mt-0.5 block font-[family-name:var(--font-jetbrains-mono)] text-sm tabular-nums ${leadingClass}`}>{leadingLabel}</strong>
                 </div>
               </div>
             </div>
@@ -148,38 +150,16 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
 
         <aside className="border-t border-[#403947]/80 bg-[#121112] p-4 sm:p-5 lg:border-l lg:border-t-0">
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-[#ddb7ff]">
-                <Bot size={16} />
-                <span className="font-[family-name:var(--font-jetbrains-mono)] text-xs font-semibold uppercase tracking-[0.08em]">AI Signal</span>
-              </div>
-              <span className={`rounded-full border px-2 py-0.5 font-[family-name:var(--font-jetbrains-mono)] text-[10px] font-semibold uppercase tracking-[0.04em] ${riskClass(market.aiRiskLevel)}`}>
-                {market.aiRiskLevel ?? 'HIGH'} Risk
-              </span>
-            </div>
-
-            <div className={`rounded-lg border border-[#ddb7ff]/25 bg-gradient-to-br ${suggestedSideBg} p-3`}>
-              <span className="text-xs text-[#b0abb5]">Suggested position</span>
+            <div className="rounded-lg border border-[#403947]/80 bg-[#171419] p-3">
+              <span className="font-[family-name:var(--font-jetbrains-mono)] text-xs font-semibold uppercase tracking-[0.08em] text-[#ddb7ff]">Market snapshot</span>
               <div className="mt-1 flex items-end justify-between gap-3">
-                <strong className={`font-[family-name:var(--font-hanken)] text-3xl font-bold tracking-tight ${suggestedSideClass}`}>{suggestedSide}</strong>
-                <span className="font-[family-name:var(--font-jetbrains-mono)] text-xs text-[#f1eef4] tabular-nums">{market.aiConfidence ?? '—'}% confidence</span>
+                <strong className={`font-[family-name:var(--font-hanken)] text-3xl font-bold tracking-tight ${leadingClass}`}>{leadingLabel}</strong>
+                <span className="text-xs text-[#b0abb5]">{sourceLabel(market.source)} price</span>
               </div>
+              <p className="mt-2 text-xs leading-5 text-[#b0abb5]">No ArcSignal forecast yet. This is the source market&apos;s own price, not advice.</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-lg border border-[#403947]/80 bg-[#171419] p-2.5">
-                <span className="text-[#b0abb5]">Signal edge</span>
-                <strong className="block font-[family-name:var(--font-jetbrains-mono)] text-[#ddb7ff] tabular-nums">{edge}</strong>
-              </div>
-              <div className="rounded-lg border border-[#403947]/80 bg-[#171419] p-2.5">
-                <span className="text-[#b0abb5]">Wager model</span>
-                <strong className="block font-[family-name:var(--font-jetbrains-mono)] text-[#f1eef4] tabular-nums">{money(market.aiSuggestedWager)}</strong>
-              </div>
-            </div>
-
-            <p className="text-xs leading-5 text-[#b0abb5]">{market.aiReason}</p>
-
-            {market.arcSettlement && (
+            {snapshot.mirroredOnArc && market.arcSettlement && (
               <div className="rounded-lg border border-[#4fdbc8]/25 bg-[#4fdbc8]/10 p-3 text-xs leading-relaxed text-[#dffcf8]">
                 <div className="font-[family-name:var(--font-jetbrains-mono)] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#4fdbc8]">Arc Settlement</div>
                 <p className="mt-1">Status: <strong>{market.arcSettlement.status}</strong></p>
@@ -188,61 +168,35 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
               </div>
             )}
 
-            {market.arcSettlement?.marketId && !onTrade ? (
+            {snapshot.mirroredOnArc && market.arcSettlement?.marketId && !onTrade ? (
               <Link href={`/market/${market.arcSettlement.marketId}`} className="flex min-h-[44px] items-center justify-center rounded-lg border border-[#4fdbc8]/40 bg-[#4fdbc8] px-3 text-sm font-bold text-[#121112] transition-colors duration-150 hover:bg-[#a7fff3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
-                Place Position
+                Open on Arc
               </Link>
             ) : (
-              <button type="button" onClick={() => {
-                if (market.arcSettlement?.marketId && onTrade) {
-                  onTrade(suggestedSide);
-                  return;
-                }
-                setSimulatedAction(`Promote first, then trade: ${promotionCommand}`);
-              }} className="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#ddb7ff]/40 bg-[#ddb7ff]/10 px-3 text-sm font-bold text-[#ddb7ff] transition-colors duration-150 hover:bg-[#ddb7ff] hover:text-[#240b35] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
-                {market.arcSettlement?.marketId ? 'Place Position' : 'Promote to Arc V2'}
-              </button>
+              <a href={market.sourceUrl} target="_blank" rel="noreferrer" className="flex min-h-[44px] w-full items-center justify-center gap-1 rounded-lg border border-[#ddb7ff]/40 bg-[#ddb7ff]/10 px-3 text-sm font-bold text-[#ddb7ff] transition-colors duration-150 hover:bg-[#ddb7ff] hover:text-[#240b35] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
+                View on {sourceLabel(market.source)} <ArrowUpRight size={14} />
+              </a>
             )}
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button type="button" onClick={() => {
-                setExpanded((value) => !value);
-                setSimulatedAction('Analysis expanded. Settlement status is shown when this external item is mirrored into Arc V2.');
-              }} className="min-h-[38px] rounded-lg border border-[#403947]/80 bg-[#171419] px-3 text-xs font-semibold text-[#f1eef4] transition-colors duration-150 hover:bg-[#211c24] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
-                Analyze
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <button type="button" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded} className="min-h-[38px] rounded-lg border border-[#403947]/80 bg-[#171419] px-3 text-xs font-semibold text-[#f1eef4] transition-colors duration-150 hover:bg-[#211c24] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
+                {expanded ? 'Hide details' : 'Details'}
               </button>
-              <button type="button" onClick={() => {
-                if (onTrade) {
-                  onTrade('FOLLOW');
-                  return;
-                }
-                setSimulatedAction(`Promote first, then place a FOLLOW position on Arc V2: ${promotionCommand}`);
-              }} className="min-h-[38px] rounded-lg border border-[#ddb7ff]/40 bg-[#ddb7ff]/10 px-3 text-xs font-semibold text-[#ddb7ff] transition-colors duration-150 hover:bg-[#ddb7ff] hover:text-[#240b35] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
-                <span className="inline-flex items-center gap-1"><Check size={12} /> Follow AI</span>
+              <button type="button" onClick={() => buy('YES')} disabled={!canTrade} title={canTrade ? undefined : 'Only markets listed on Arc can be traded here'} className="min-h-[38px] rounded-lg border border-[#4fdbc8]/40 bg-[#4fdbc8]/10 px-3 text-xs font-semibold text-[#4fdbc8] transition-colors duration-150 hover:bg-[#4fdbc8] hover:text-[#121112] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-[#4fdbc8]/10 disabled:hover:text-[#4fdbc8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
+                Buy YES
               </button>
-              <button type="button" onClick={() => {
-                if (onTrade) {
-                  onTrade('FADE');
-                  return;
-                }
-                setSimulatedAction(`Promote first, then place a FADE position on Arc V2: ${promotionCommand}`);
-              }} className="min-h-[38px] rounded-lg border border-[#f3a6c8]/40 bg-[#f3a6c8]/10 px-3 text-xs font-semibold text-[#f3a6c8] transition-colors duration-150 hover:bg-[#f3a6c8] hover:text-[#240b35] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
-                <span className="inline-flex items-center gap-1"><X size={12} /> Fade AI</span>
-              </button>
-              <button type="button" onClick={() => {
-                if (market.arcSettlement?.marketId && onTrade) {
-                  onTrade(suggestedSide);
-                  return;
-                }
-                setSimulatedAction(market.arcSettlement?.marketId ? `Use Place Position to place ${suggestedSide}.` : `Promote first, then trade on Arc V2: ${promotionCommand}`);
-              }} className="min-h-[38px] rounded-lg border border-[#4fdbc8]/30 bg-[#4fdbc8]/10 px-3 text-xs font-semibold text-[#4fdbc8] transition-colors duration-150 hover:bg-[#4fdbc8]/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
-                <span className="inline-flex items-center gap-1"><PlayCircle size={12} /> Preview Position</span>
+              <button type="button" onClick={() => buy('NO')} disabled={!canTrade} title={canTrade ? undefined : 'Only markets listed on Arc can be traded here'} className="min-h-[38px] rounded-lg border border-[#f3a6c8]/40 bg-[#f3a6c8]/10 px-3 text-xs font-semibold text-[#f3a6c8] transition-colors duration-150 hover:bg-[#f3a6c8] hover:text-[#240b35] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-[#f3a6c8]/10 disabled:hover:text-[#f3a6c8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff] motion-reduce:transition-none">
+                Buy NO
               </button>
             </div>
 
-            {simulatedAction && (
-              <div className="rounded-lg border border-[#ddb7ff]/25 bg-[#ddb7ff]/10 p-2.5 text-xs leading-relaxed text-[#ead7ff]">
-                {simulatedAction}
+            {!canTrade && (
+              <p className="text-xs leading-5 text-[#918995]">Not listed on Arc. Buy YES and Buy NO turn on when a copy of this market is live on Arc.</p>
+            )}
+
+            {notice && (
+              <div role="status" className="rounded-lg border border-[#ddb7ff]/25 bg-[#ddb7ff]/10 p-2.5 text-xs leading-relaxed text-[#ead7ff]">
+                {notice}
               </div>
             )}
           </div>
