@@ -108,7 +108,7 @@ function selectMarkets(markets: ArcSignalLiveMarket[], category: LiveMarketCateg
 }
 
 async function promoteLiveMarkets(request: Request) {
-  const authorization = authorizeCronRequest(request);
+  const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
   if (!ARCSIGNAL_V2_ENABLED || !ARCSIGNAL_V2_FACTORY_ADDRESS) {
     return NextResponse.json({ promoted: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' }, { status: 503 });

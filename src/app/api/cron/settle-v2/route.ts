@@ -55,7 +55,7 @@ async function decide(market: V2SettlementMarket, now: number): Promise<{ decisi
  *    for manual review and never proposed. maintain-v2 settles after the dispute window.
  */
 async function run(request: Request) {
-  const authorization = authorizeCronRequest(request);
+  const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
   if (process.env.ENABLE_V2_SETTLEMENT !== 'true') {
     return NextResponse.json({ skipped: true, reason: 'ENABLE_V2_SETTLEMENT is not true' });

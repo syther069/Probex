@@ -14,7 +14,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 async function anchorSignals(request: Request) {
-  const authorization = authorizeCronRequest(request);
+  const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
   if (process.env.ENABLE_SIGNAL_ANCHORING !== 'true') {
     return NextResponse.json({ anchored: false, skipped: true, reason: 'ENABLE_SIGNAL_ANCHORING is not true' });

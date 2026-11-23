@@ -100,7 +100,7 @@ async function readWithRetry<T>(label: string, read: () => Promise<T>): Promise<
 }
 
 export async function POST(req: Request) {
-  const authorization = authorizeCronRequest(req);
+  const authorization = authorizeCronRequest(req, { signing: true });
   if (!authorization.ok) return authorization.response;
 
   if (!activeArcNetwork.testnet) {

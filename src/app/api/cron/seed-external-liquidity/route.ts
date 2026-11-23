@@ -27,7 +27,7 @@ function parseSeedAmount(value: string | null) {
 }
 
 async function seedExternalLiquidity(request: Request) {
-  const authorization = authorizeCronRequest(request);
+  const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
   // Signs with the operator key and spends USDC, so it is off unless explicitly enabled.
   if (process.env.ENABLE_EXTERNAL_LIQUIDITY_SEEDING !== 'true') {

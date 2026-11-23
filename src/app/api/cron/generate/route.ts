@@ -104,7 +104,7 @@ function resolutionTimestamp(hoursFromNow: number): bigint {
 }
 
 export async function POST(req: Request) {
-  const authorization = authorizeCronRequest(req);
+  const authorization = authorizeCronRequest(req, { signing: true });
   if (!authorization.ok) return authorization.response;
 
   if (!isMarketAutomationEnabled(process.env.ENABLE_MARKET_AUTOMATION)) {

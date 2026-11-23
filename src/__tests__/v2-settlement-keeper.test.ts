@@ -87,7 +87,7 @@ describe('settle-v2 job', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: (CLOSE + 600) * 1000, toFake: ['Date'] });
     vi.clearAllMocks();
-    vi.stubEnv('CRON_SECRET', 's');
+    vi.stubEnv('CRON_SIGNING_SECRET', 's'); vi.stubEnv('CRON_SECRET', 'read-only-secret');
     vi.stubEnv('ENABLE_V2_SETTLEMENT', 'true');
     vi.stubEnv('RESOLVER_PRIVATE_KEY', KEY);
     m.markets.mockResolvedValue([market]);

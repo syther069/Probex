@@ -110,15 +110,18 @@ describe('status page labels', () => {
 });
 
 describe('external market crons are off by default', () => {
-  const authorized = () => new Request('http://localhost/api/cron/x', { headers: { authorization: 'Bearer test-secret' } });
+  // settle-external is read-only (CRON_SECRET); seed-external signs, so it takes CRON_SIGNING_SECRET.
+  const secretFor = (name: string) => (name === 'seed-external-liquidity' ? 'test-signing-secret' : 'test-secret');
+  const authorized = (name: string) => new Request('http://localhost/api/cron/x', { headers: { authorization: `Bearer ${secretFor(name)}` } });
 
   it.each([
     ['settle-external-markets', settleExternal, 'ENABLE_EXTERNAL_SETTLEMENT_SYNC'],
     ['seed-external-liquidity', seedExternal, 'ENABLE_EXTERNAL_LIQUIDITY_SEEDING'],
-  ] as const)('%s skips without touching the database unless %s=true', async (_name, handler, flag) => {
+  ] as const)('%s skips without touching the database unless %s=true', async (name, handler, flag) => {
     vi.stubEnv('CRON_SECRET', 'test-secret');
+    vi.stubEnv('CRON_SIGNING_SECRET', 'test-signing-secret');
     vi.stubEnv(flag, 'false');
-    const response = await handler(authorized());
+    const response = await handler(authorized(name));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ skipped: true });
     expect(sqlCalls).toHaveLength(0);
@@ -129,6 +132,7 @@ describe('external market crons are off by default', () => {
     ['seed-external-liquidity', seedExternal],
   ] as const)('%s still rejects unauthenticated calls first', async (_name, handler) => {
     vi.stubEnv('CRON_SECRET', 'test-secret');
+    vi.stubEnv('CRON_SIGNING_SECRET', 'test-signing-secret');
     const response = await handler(new Request('http://localhost/api/cron/x'));
     expect(response.status).toBe(401);
   });

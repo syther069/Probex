@@ -30,7 +30,8 @@ const TEST_KEY = `0x${'11'.repeat(32)}`;
 beforeEach(() => {
   readContract.mockReset();
   createWalletClient.mockReset();
-  vi.stubEnv('CRON_SECRET', 'test-secret');
+  // generate and resolve can sign, so they take the signing secret.
+  vi.stubEnv('CRON_SIGNING_SECRET', 'test-secret'); vi.stubEnv('CRON_SECRET', 'read-only-secret');
   vi.stubEnv('ENABLE_MARKET_AUTOMATION', 'true');
   vi.stubEnv('RESOLVER_PRIVATE_KEY', TEST_KEY);
 });

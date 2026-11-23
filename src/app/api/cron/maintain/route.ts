@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const authorization = authorizeCronRequest(req);
+  const authorization = authorizeCronRequest(req, { signing: true });
   if (!authorization.ok) return authorization.response;
 
   try {
@@ -32,9 +32,10 @@ export async function POST(req: Request) {
       }, { status: resolveRes.status });
     }
 
+    // index-v2 is read-only, so it takes the read-only secret; resolve and maintain-v2 take the signing secret.
     const v2IndexRes = await fetch(`${baseUrl}/api/cron/index-v2`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authorization.secret}` },
+      headers: { Authorization: `Bearer ${process.env.CRON_SECRET?.trim() ?? ''}` },
     });
     const v2IndexText = await v2IndexRes.text();
     let v2IndexData: unknown = null;

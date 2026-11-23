@@ -58,7 +58,7 @@ const call = async () => {
 describe('anchor-signals cron', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('CRON_SECRET', 'test-secret');
+    vi.stubEnv('CRON_SIGNING_SECRET', 'test-secret'); vi.stubEnv('CRON_SECRET', 'read-only-secret');
     vi.stubEnv('ENABLE_SIGNAL_ANCHORING', 'true');
     vi.stubEnv('SIGNAL_ANCHOR_ADDRESS', `0x${'2'.repeat(40)}`);
     vi.stubEnv('ANCHOR_PRIVATE_KEY', KEY);

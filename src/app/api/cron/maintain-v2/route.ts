@@ -34,7 +34,7 @@ function batches<T>(values: T[], size = 40) {
 }
 
 async function maintainV2(request: Request) {
-  const authorization = authorizeCronRequest(request);
+  const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
   if (!ARCSIGNAL_V2_ENABLED || !ARCSIGNAL_V2_FACTORY_ADDRESS) {
     return NextResponse.json({ maintained: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' });
