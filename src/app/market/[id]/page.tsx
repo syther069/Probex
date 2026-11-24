@@ -8,6 +8,9 @@ import { getSignalCoverage, getSignals } from '@/lib/signal-intelligence/reposit
 import { validMarketId } from '@/lib/v2-api';
 import { getV2Market, v2Availability } from '@/lib/v2-repository';
 import { toSerializableV2Markets } from '@/lib/v2-market-adapter';
+import { getLiveMarketIntelligence } from '@/lib/markets/liveMarketAggregator';
+import { liveOddsVenues } from '@/lib/markets/promotion';
+import type { ArcSignalLiveMarket, LiveMarketSource } from '@/lib/markets/liveMarketTypes';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +50,16 @@ export default async function MarketDetailPage({
     getSignalCoverage(id).then(rows => rows[0]).catch(() => undefined),
   ]);
 
-  return <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} />;
+  // Odds-gap badge: only a mirrored market whose cross-venue match the operator confirmed stores otherVenues.
+  const analysis = serialized.analysis as { source?: LiveMarketSource; venuePrice?: number | null; otherVenues?: ArcSignalLiveMarket['otherVenues'] } | undefined;
+  const liveMarketId = serialized.proof?.externalSettlement?.liveMarketId;
+  const oddsVenues = analysis?.otherVenues?.length && analysis.source && liveMarketId
+    ? liveOddsVenues(
+      { source: analysis.source, liveMarketId, venuePrice: analysis.venuePrice, otherVenues: analysis.otherVenues },
+      (await getLiveMarketIntelligence().catch(() => null))?.markets ?? [],
+    )
+    : [];
+
+  return <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} oddsVenues={oddsVenues} />;
 }
 

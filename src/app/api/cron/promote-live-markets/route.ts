@@ -199,7 +199,11 @@ async function promoteLiveMarkets(request: Request) {
       }
       if (!marketAddress) throw new Error(`MarketCreatedV2 event missing for ${market.id}`);
 
-      const analysis = promotionAnalysis(market);
+      // The odds-gap badge is public only for a match the operator confirmed; prices refreshed from today's listing.
+      const confirmedVenues = candidate.matchConfirmed
+        ? candidate.otherVenues.map((venue) => market.otherVenues?.find((v) => v.liveMarketId === venue.liveMarketId) ?? venue)
+        : [];
+      const analysis = promotionAnalysis(market, { confirmedVenues });
       await upsertGeneratedMarketIndex({
         marketId: commitment.marketId,
         category: market.category.toUpperCase(),

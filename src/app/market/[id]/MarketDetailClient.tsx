@@ -63,6 +63,7 @@ import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
 import { aiPicksYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
 import { aiPickLabel, priceDisplay, sideForToken, tradeButton, type Token } from '@/lib/market-display';
 import { detailPriceModel, PayoutCards, PriceBar } from '@/components/markets/DetailTradeSummary';
+import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
 import { ResolutionCard } from '@/components/markets/ResolutionCard';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
 import type { ResolutionEvidence } from '@/lib/oracle-evidence';
@@ -106,6 +107,8 @@ interface MarketDetailClientProps {
   resolutionEvidence: ResolutionEvidence | null;
   initialSignals?: AISignal[];
   signalCoverage?: SignalCoverageRecord;
+  /** Confirmed cross-venue match: each venue's YES price for the odds-gap badge (empty otherwise). */
+  oddsVenues?: { source: import('@/lib/markets/liveMarketTypes').LiveMarketSource; price: number }[];
 }
 
 function getTimeframe(marketId: string) {
@@ -116,7 +119,7 @@ function safeAddress(value: string | undefined): `0x${string}` | undefined {
   return value && /^0x[a-fA-F0-9]{40}$/.test(value) ? value as `0x${string}` : undefined;
 }
 
-export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage }: MarketDetailClientProps) {
+export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [] }: MarketDetailClientProps) {
   const [stakeModalSide, setStakeModalSide] = useState<StakeSide | null>(null);
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
   const [quickBetLimit, setQuickBetLimit] = useState<number | null>(null);
@@ -576,6 +579,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
             <div className="lg:col-span-8 space-y-6">
 
               <TrendingBadge trend={market.trend} />
+              {oddsVenues.length > 1 ? <OddsGapBadge venues={oddsVenues} /> : null}
               {isV2 ? <PriceMoveNote marketId={market.marketId} /> : null}
 
               {/* Pool Snapshot & Probability Visualizer */}

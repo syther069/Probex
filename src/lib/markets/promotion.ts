@@ -1,4 +1,5 @@
-import type { ArcSignalLiveMarket, LiveMarketCategory } from './liveMarketTypes';
+import type { ArcSignalLiveMarket, LiveMarketCategory, LiveMarketSource } from './liveMarketTypes';
+import { oddsGap } from './venue-match';
 import { externalMarketScore } from '@/lib/market-sort';
 
 /**
@@ -17,7 +18,13 @@ export function venueThesisYes(market: Pick<ArcSignalLiveMarket, 'marketProbabil
   return !(Number.isFinite(p) && p < 0.5);
 }
 
-export function promotionAnalysis(market: ArcSignalLiveMarket) {
+type OtherVenue = NonNullable<ArcSignalLiveMarket['otherVenues']>[number];
+
+/**
+ * `confirmedVenues`: the other venues the operator confirmed ask the same question. Only then are they stored, so the
+ * public odds-gap badge never shows an unconfirmed automatic match.
+ */
+export function promotionAnalysis(market: ArcSignalLiveMarket, opts: { confirmedVenues?: OtherVenue[] } = {}) {
   const priced = Number.isFinite(market.marketProbability) && market.marketProbability >= 0 && market.marketProbability <= 1;
   const thesisSide: 'YES' | 'NO' = venueThesisYes(market) ? 'YES' : 'NO';
   return {
@@ -32,6 +39,13 @@ export function promotionAnalysis(market: ArcSignalLiveMarket) {
     ],
     sources: [market.sourceUrl, ...(market.contextSources ?? []).map((source) => source.url)],
     generatedAt: new Date().toISOString(),
+    ...(opts.confirmedVenues?.length && priced ? {
+      otherVenues: opts.confirmedVenues,
+      oddsGapAtPublish: oddsGap({ members: [
+        { source: market.source, price: market.marketProbability, liveMarketId: market.id, url: market.sourceUrl },
+        ...opts.confirmedVenues,
+      ] })?.gapPoints ?? null,
+    } : {}),
     oracle: {
       version: 2,
       settlementModel: 'ArcSignal V2 external-source commitment plus optimistic oracle settlement',
@@ -49,4 +63,26 @@ export function selectPromotionCandidates(markets: ArcSignalLiveMarket[], catego
     .filter((market) => market.source !== 'internal' && market.sourceUrl && market.sourceUrl !== '#')
     .sort((a, b) => externalMarketScore(b) - externalMarketScore(a))
     .slice(0, limit);
+}
+
+/**
+ * Venues for the public odds-gap badge on a mirrored Arc market: today's prices from the live listing when the venue
+ * still lists the market (the kept market carries the other venues' current prices), else the prices stored at publish.
+ * Empty when no confirmed match was stored.
+ */
+export function liveOddsVenues(
+  stored: { source: LiveMarketSource; liveMarketId: string; venuePrice: number | null | undefined; otherVenues?: OtherVenue[] },
+  live: ArcSignalLiveMarket[],
+): { source: LiveMarketSource; price: number }[] {
+  if (!stored.otherVenues?.length) return [];
+  const current = live.find((market) => market.id === stored.liveMarketId);
+  const primaryPrice = current?.marketProbability ?? stored.venuePrice;
+  if (primaryPrice === null || primaryPrice === undefined || !Number.isFinite(primaryPrice)) return [];
+  return [
+    { source: stored.source, price: primaryPrice },
+    ...stored.otherVenues.map((venue) => ({
+      source: venue.source,
+      price: current?.otherVenues?.find((v) => v.liveMarketId === venue.liveMarketId)?.price ?? venue.price,
+    })),
+  ];
 }

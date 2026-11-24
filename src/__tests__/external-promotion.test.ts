@@ -88,3 +88,26 @@ describe('followSideOf: the side the follow pool / FOLLOW trade backs', () => {
     expect(followSideOf(undefined)).toBeUndefined();
   });
 });
+
+import { liveOddsVenues } from '@/lib/markets/promotion';
+
+describe('promotionAnalysis: confirmed cross-venue match (odds-gap badge)', () => {
+  const others = [{ source: 'polymarket' as const, price: 0.41, url: 'https://polymarket.com/event/x', liveMarketId: 'polymarket:1' }];
+
+  it('stores the other venues and the gap at publish only when the operator confirmed the match', () => {
+    const confirmed = promotionAnalysis(market({ marketProbability: 0.55 }), { confirmedVenues: others });
+    expect(confirmed.otherVenues).toEqual(others);
+    expect(confirmed.oddsGapAtPublish).toBe(14);
+    const unconfirmed = promotionAnalysis(market({ marketProbability: 0.55 }));
+    expect(unconfirmed).not.toHaveProperty('otherVenues');
+    expect(hasArcSignalForecast(confirmed)).toBe(false);
+  });
+
+  it('liveOddsVenues: today\'s prices from the live listing, falling back to the stored prices', () => {
+    const stored = { source: 'kalshi' as const, liveMarketId: 'kalshi:KX', venuePrice: 0.55, otherVenues: others };
+    expect(liveOddsVenues(stored, [])).toEqual([{ source: 'kalshi', price: 0.55 }, { source: 'polymarket', price: 0.41 }]);
+    const liveNow = [market({ id: 'kalshi:KX', source: 'kalshi', marketProbability: 0.6, otherVenues: [{ ...others[0], price: 0.38 }] })];
+    expect(liveOddsVenues(stored, liveNow)).toEqual([{ source: 'kalshi', price: 0.6 }, { source: 'polymarket', price: 0.38 }]);
+    expect(liveOddsVenues({ ...stored, otherVenues: [] }, liveNow)).toEqual([]);
+  });
+});
