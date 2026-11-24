@@ -57,7 +57,7 @@ Write down the printed oracle address and the **new policy version** (expected: 
 
 `RESOLVER_PRIVATE_KEY` must still hold the factory's market-creator and resolution-operator roles, because the market job and maintain-v2 use it.
 
-The `V2 settlement` GitHub workflow (`.github/workflows/settle-v2.yml`) runs every 5 minutes and needs the existing `CRON_SECRET` repository secret.
+The `V2 settlement` GitHub workflow (`.github/workflows/settle-v2.yml`) runs every 5 minutes and needs the `CRON_SIGNING_SECRET` repository secret (it calls the signing route settle-v2; the secret must be set and differ from `CRON_SECRET`).
 
 ## 3. Verify before switching on
 
