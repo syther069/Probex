@@ -1,0 +1,10 @@
+{
+  "recordedAt": 1795540559,
+  "note": "latestRoundData() read from Arc mainnet (rpc.mainnet.arc.io) on 2026-11-24; 8 decimals",
+  "feeds": {
+    "BTC": { "address": "0xa109B535C70C8Be9995be64Bb6751AcDB27e03De", "description": "BTC / USD", "answer": "5981186000000", "updatedAt": 1795540470 },
+    "ETH": { "address": "0x50FCDD99D6762D1C170DC6A9111db944AEE6D364", "description": "ETH / USD", "answer": "167709804935", "updatedAt": 1795540247 },
+    "SOL": { "address": "0x2d04D354f5fDaE3De723df475745B0a9B4edf90C", "description": "SOL / USD", "answer": "6934859549", "updatedAt": 1795540122 },
+    "XRP": { "address": "0xFFb04Fba8384e0a53Ee9975F9164905030F5ea29", "description": "XRP / USD", "answer": "91472785", "updatedAt": 1795540111 }
+  }
+}

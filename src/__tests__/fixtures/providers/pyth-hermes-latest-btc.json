@@ -1,0 +1,12 @@
+{
+  "note": "Shape of Hermes GET /v2/updates/price/latest?ids[]=<id>&parsed=true (docs.pyth.network); values constructed, not recorded: Hermes needs an API key since 2026-08-26",
+  "binary": { "encoding": "hex", "data": [] },
+  "parsed": [
+    {
+      "id": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
+      "price": { "price": "5981500000000", "conf": "2100000000", "expo": -8, "publish_time": 1795540560 },
+      "ema_price": { "price": "5979000000000", "conf": "2300000000", "expo": -8, "publish_time": 1795540560 },
+      "metadata": { "slot": 1, "proof_available_time": 1795540561, "prev_publish_time": 1795540559 }
+    }
+  ]
+}

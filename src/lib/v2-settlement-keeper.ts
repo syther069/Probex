@@ -7,6 +7,7 @@
  */
 import { decideCryptoResolution, type CryptoOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
 import { ORACLE_NO_PRICE, ORACLE_YES_PRICE } from '@/lib/settlement-oracle-abi';
+import { crossCheckOutcome, type CrossCheckObservation } from '@/lib/price-cross-check';
 
 export type ProposalDecision =
   | { action: 'propose'; questionResult: 'YES' | 'NO'; price: bigint; reason: string }
@@ -17,7 +18,16 @@ export function toOraclePrice(questionResult: 'YES' | 'NO'): bigint {
   return questionResult === 'YES' ? ORACLE_YES_PRICE : ORACLE_NO_PRICE;
 }
 
-export function decideCryptoProposal(spec: CryptoOracleSpec, observation: CryptoPriceObservation | null, now: number): ProposalDecision {
+/**
+ * `crossCheck.required` (ENABLE_PRICE_CROSS_CHECK): propose only when a second source (Pyth, else Chainlink on Arc)
+ * gives the same answer within 1%. Otherwise the market goes to manual review with the reason.
+ */
+export function decideCryptoProposal(
+  spec: CryptoOracleSpec,
+  observation: CryptoPriceObservation | null,
+  now: number,
+  crossCheck: { required: boolean; secondary: CrossCheckObservation | null } = { required: false, secondary: null },
+): ProposalDecision {
   if (!observation) {
     return now < spec.resolutionTimestamp
       ? { action: 'wait', reason: 'market has not closed yet' }
@@ -25,6 +35,12 @@ export function decideCryptoProposal(spec: CryptoOracleSpec, observation: Crypto
   }
   const decision = decideCryptoResolution(spec, observation, now);
   if (decision.action === 'resolve') {
+    if (crossCheck.required) {
+      const check = crossCheckOutcome(spec, observation, crossCheck.secondary);
+      if (!check.agree) return { action: 'manual-review', reason: check.reason };
+      if (check.questionResult !== decision.questionResult) return { action: 'manual-review', reason: 'cross-check result differs' };
+      return { action: 'propose', questionResult: decision.questionResult, price: toOraclePrice(decision.questionResult), reason: `${decision.reason}; ${check.reason}` };
+    }
     return { action: 'propose', questionResult: decision.questionResult, price: toOraclePrice(decision.questionResult), reason: decision.reason };
   }
   return decision;

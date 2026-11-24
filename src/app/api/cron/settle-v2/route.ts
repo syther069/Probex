@@ -9,7 +9,11 @@ import { fetchFixtureById } from '@/lib/apifootball';
 import { parseCryptoOracleSpec, parseFootballOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
 import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI } from '@/lib/settlement-oracle-abi';
 import { acceptObservation, decideCryptoProposal, decideFootballProposal, needsObservation, type ProposalDecision } from '@/lib/v2-settlement-keeper';
-import { getCloseObservation, getV2SettlementMarkets, recordSettlementAttempt, storeCloseObservation, type V2SettlementMarket } from '@/lib/v2-settlement-store';
+import {
+  getCloseObservation, getCrossCheck, getV2SettlementMarkets, recordSettlementAttempt, storeCloseObservation, storeCrossCheck,
+  type V2SettlementMarket,
+} from '@/lib/v2-settlement-store';
+import { fetchPythAtClose, readChainlinkOnArc, type CrossCheckObservation } from '@/lib/price-cross-check';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -37,6 +41,29 @@ async function observeAtClose(symbol: string, closeTime: number, maxDelay: numbe
   return null;
 }
 
+/** ENABLE_PRICE_CROSS_CHECK: propose a crypto result only when a second source agrees (rebuild plan Phase 4). */
+const crossCheckEnabled = () => process.env.ENABLE_PRICE_CROSS_CHECK === 'true';
+
+type ArcReader = Parameters<typeof readChainlinkOnArc>[2];
+
+/**
+ * Second price at close: Pyth's latest price (polled until published inside the window) when PYTH_API_KEY is set,
+ * otherwise one read of the Chainlink feed on Arc mainnet. Null when neither has the symbol.
+ */
+async function observeSecondary(symbol: string, closeTime: number, maxDelay: number, deadline: number, readContract: ArcReader): Promise<CrossCheckObservation | null> {
+  if (process.env.PYTH_API_KEY?.trim()) {
+    while (Date.now() < deadline && Date.now() / 1000 - closeTime <= maxDelay) {
+      if (Date.now() / 1000 >= closeTime) {
+        const observation = await fetchPythAtClose(symbol, closeTime, maxDelay).catch(() => null);
+        if (observation) return observation;
+      }
+      await sleep(POLL_MS);
+    }
+    return null;
+  }
+  return readChainlinkOnArc(symbol, arcChain.id, readContract, Math.floor(Date.now() / 1000)).catch(() => null);
+}
+
 async function decide(market: V2SettlementMarket, now: number): Promise<{ decision: ProposalDecision; observation: CryptoPriceObservation | null }> {
   if (market.category === 'FOOTBALL') {
     const spec = parseFootballOracleSpec(market.analysisJson, market.closeTime);
@@ -44,7 +71,10 @@ async function decide(market: V2SettlementMarket, now: number): Promise<{ decisi
   }
   const spec = parseCryptoOracleSpec(market.analysisJson, market.closeTime);
   const observation = await getCloseObservation(market.marketId);
-  return { decision: decideCryptoProposal(spec, observation, now), observation };
+  // A missing table (migration 013 not applied) reads as "no second source": manual review, never a proposal.
+  const required = crossCheckEnabled();
+  const secondary = required ? await getCrossCheck(market.marketId).catch(() => null) : null;
+  return { decision: decideCryptoProposal(spec, observation, now, { required, secondary }), observation };
 }
 
 /**
@@ -81,9 +111,15 @@ async function run(request: Request) {
       let spec;
       try { spec = parseCryptoOracleSpec(market.analysisJson, market.closeTime); } catch { continue; }
       if (!needsObservation(market.closeTime, now, OBSERVE_AHEAD_SECONDS, spec.maxObservationDelaySeconds)) continue;
-      if (await getCloseObservation(market.marketId)) continue;
-      const observation = await observeAtClose(spec.symbol, market.closeTime, spec.maxObservationDelaySeconds, deadline);
-      if (observation && await storeCloseObservation(market.marketId, market.closeTime, observation)) observed.push(market.marketId);
+      if (!(await getCloseObservation(market.marketId))) {
+        const observation = await observeAtClose(spec.symbol, market.closeTime, spec.maxObservationDelaySeconds, deadline);
+        if (observation && await storeCloseObservation(market.marketId, market.closeTime, observation)) observed.push(market.marketId);
+      }
+      if (crossCheckEnabled() && !(await getCrossCheck(market.marketId).catch(() => null))) {
+        const secondary = await observeSecondary(spec.symbol, market.closeTime, spec.maxObservationDelaySeconds, deadline,
+          publicClient.readContract as unknown as ArcReader);
+        if (secondary) await storeCrossCheck(market.marketId, market.closeTime, secondary).catch(() => false);
+      }
     }
 
     // 2. Propose for requested markets.

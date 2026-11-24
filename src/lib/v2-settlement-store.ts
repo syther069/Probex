@@ -1,5 +1,6 @@
 import { getSql } from '@/lib/db';
 import type { CryptoPriceObservation } from '@/lib/oracle-policy';
+import type { CrossCheckObservation } from '@/lib/price-cross-check';
 
 export type V2SettlementMarket = {
   marketId: string;
@@ -50,4 +51,20 @@ export async function recordSettlementAttempt(input: {
     values (${input.marketId}, ${`V2_${input.status}`}, ${input.txHash ?? null}, ${input.status === 'FAILED' ? input.reason.slice(0, 500) : null},
       ${input.observation?.provider ?? null}, ${input.observation ? String(input.observation.price) : null},
       ${input.observation ? new Date(input.observation.observedAt * 1000).toISOString() : null}, ${input.reason.slice(0, 500)}, ${input.questionResult ?? null})`;
+}
+
+/** Second price source at close (Pyth preferred, else Chainlink on Arc). Needs migration 013. */
+export async function getCrossCheck(marketId: string): Promise<CrossCheckObservation | null> {
+  const [r] = await getSql()`select provider, symbol, price, observed_at from close_cross_checks
+    where market_id = ${marketId} order by (provider = 'pyth') desc limit 1`;
+  return r ? { provider: r.provider as CrossCheckObservation['provider'], symbol: String(r.symbol), price: Number(r.price), observedAt: Number(r.observed_at) } : null;
+}
+
+/** First valid row per provider wins; later attempts never overwrite it. */
+export async function storeCrossCheck(marketId: string, closeTime: number, o: CrossCheckObservation): Promise<boolean> {
+  const rows = await getSql()`
+    insert into close_cross_checks (market_id, provider, symbol, price, observed_at, close_time)
+    values (${marketId}, ${o.provider}, ${o.symbol.toUpperCase()}, ${o.price}, ${o.observedAt}, ${closeTime})
+    on conflict (market_id, provider) do nothing returning market_id`;
+  return rows.length > 0;
 }
