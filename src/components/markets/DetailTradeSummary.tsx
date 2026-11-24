@@ -103,7 +103,9 @@ export function PayoutCards({ model }: { model: DetailPriceModel }) {
   const card = (token: Token, color: string) => (
     <div className="p-3 rounded-xl bg-[#252229] border border-[#403947]">
       <span className="text-[11px] text-[#B0ABB5] uppercase tracking-wider block mb-1 font-sans">If {token} wins</span>
-      <span className={`text-lg font-bold ${color} tabular-nums tracking-tight`}>{model.payouts[token] ?? empty}</span>
+      {model.payouts[token]
+        ? <span className={`text-lg font-bold ${color} tabular-nums tracking-tight`}>{model.payouts[token]}</span>
+        : <span className="block text-xs text-[#B0ABB5]">{empty}</span>}
       <span className="block text-[10px] text-[#B0ABB5]/70 mt-0.5">{model.payoutNote}</span>
     </div>
   );
