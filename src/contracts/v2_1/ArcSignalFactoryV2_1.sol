@@ -255,10 +255,14 @@ contract ArcSignalFactoryV2_1 is AccessControlDefaultAdminRules, ReentrancyGuard
 
         bytes32 salt = keccak256(abi.encode(block.chainid, params.marketId));
         ArcSignalMarketV2_1 market = ArcSignalMarketV2_1(
-            marketDeployer.deploy(params, address(collateral), policy.adapter, policy.identifier, feeVersion, salt)
+            marketDeployer.deploy(
+                params, address(collateral), policy.adapter, policy.identifier, feeVersion, protocolFeeBps,
+                address(feeController), salt
+            )
         );
         PredictionMarketAMMV2_1 amm = PredictionMarketAMMV2_1(
-            ammDeployer.deploy(address(market), address(feeController), protocolFeeBps, lpFeeBps)
+            // V2.1: the protocol fee is taken in USDC by the market on mint; the AMM keeps the LP fee only.
+            ammDeployer.deploy(address(market), address(feeController), 0, lpFeeBps)
         );
         market.setAmm(address(amm));
 

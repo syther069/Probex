@@ -179,9 +179,9 @@ contract ArcSignalV2_1Test is Test {
         assertEq(market.noToken().balanceOf(alice) - noBefore, quoted);
         vm.stopPrank();
 
-        assertGt(amm.protocolFeesYes(), 0);
-        amm.collectProtocolFees();
-        assertGt(fees.accruedFees(address(market.yesToken())), 0);
+        // V2.1: no protocol fee in outcome tokens; it was taken in USDC on mint.
+        assertEq(amm.protocolFeesYes(), 0);
+        assertEq(fees.accruedFees(address(usdc)), market.protocolFeeFor(100e6));
 
         vm.startPrank(alice);
         market.redeemPairs(20e6, alice);
@@ -205,7 +205,7 @@ contract ArcSignalV2_1Test is Test {
 
         vm.prank(alice);
         market.redeemPairs(30e6, alice);
-        assertEq(usdc.balanceOf(alice), 1_000e6);
+        assertEq(usdc.balanceOf(alice), 1_000e6 - market.protocolFeeFor(30e6), "only the V2.1 mint fee is kept");
     }
 
     function testOptimisticProposalDisputeSettlementAndWinnerRedemption() public {
@@ -228,7 +228,7 @@ contract ArcSignalV2_1Test is Test {
         assertEq(uint256(market.outcome()), uint256(BinaryOutcome.YES));
         vm.prank(alice);
         market.redeemWinning(50e6, alice);
-        assertEq(usdc.balanceOf(alice), 1_000e6);
+        assertEq(usdc.balanceOf(alice), 1_000e6 - market.protocolFeeFor(50e6));
     }
 
     function testVoidTimeoutAndEqualValueRedemption() public {
@@ -243,7 +243,7 @@ contract ArcSignalV2_1Test is Test {
         assertEq(uint256(market.marketState()), uint256(MarketState.VOIDED));
         vm.prank(alice);
         market.redeemVoided(40e6, 40e6, alice);
-        assertEq(usdc.balanceOf(alice), 1_000e6);
+        assertEq(usdc.balanceOf(alice), 1_000e6 - market.protocolFeeFor(40e6));
     }
 
     function testUndeterminedOraclePriceVoidsMarket() public {

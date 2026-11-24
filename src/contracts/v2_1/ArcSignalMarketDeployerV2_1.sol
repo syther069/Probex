@@ -28,11 +28,15 @@ contract ArcSignalMarketDeployerV2_1 is Ownable {
         address oracleAdapter,
         bytes32 oracleIdentifier,
         uint32 feeVersion,
+        uint16 protocolFeeBps,
+        address feeController,
         bytes32 salt
     ) external returns (address) {
         if (msg.sender != factory) revert Unauthorized();
         return address(
-            new ArcSignalMarketV2_1{salt: salt}(params, collateral, oracleAdapter, oracleIdentifier, feeVersion, factory)
+            new ArcSignalMarketV2_1{salt: salt}(
+                params, collateral, oracleAdapter, oracleIdentifier, feeVersion, protocolFeeBps, feeController, factory
+            )
         );
     }
 }

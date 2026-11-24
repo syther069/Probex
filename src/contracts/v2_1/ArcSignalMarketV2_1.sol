@@ -10,6 +10,7 @@ import {OutcomeTokenV2_1} from "./OutcomeTokenV2_1.sol";
 import {IArcSignalOracleAdapterV2_1} from "./interfaces/IArcSignalOracleAdapterV2_1.sol";
 import {IExposureControllerV2_1} from "./interfaces/IExposureControllerV2_1.sol";
 import {IOracleConsumerV2_1} from "./interfaces/IOracleConsumerV2_1.sol";
+import {IProtocolFeeControllerV2_1} from "./interfaces/IProtocolFeeControllerV2_1.sol";
 
 contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     using SafeERC20 for IERC20;
@@ -22,6 +23,7 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     uint256 public constant MAX_ANCILLARY_DATA_BYTES = 4_096;
     /// @dev V2.1: voidAfter leaves the arbiter this long after the dispute window (no free void by a late dispute).
     uint64 public constant ARBITRATION_WINDOW = 48 hours;
+    uint256 public constant BPS = 10_000;
 
     bytes32 public immutable marketId;
     uint16 public immutable metadataSchemaVersion;
@@ -30,6 +32,9 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     uint32 public immutable oraclePolicyId;
     uint32 public immutable oraclePolicyVersion;
     uint32 public immutable feeVersion;
+    /// @dev V2.1: the protocol fee is paid in USDC on mint (N pairs cost N + fee), not in outcome tokens on swaps.
+    uint16 public immutable protocolFeeBps;
+    IProtocolFeeControllerV2_1 public immutable feeController;
     uint64 public immutable closeTime;
     uint64 public immutable liveness;
     uint64 public immutable voidAfter;
@@ -118,12 +123,15 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
         address oracleAdapter_,
         bytes32 oracleIdentifier_,
         uint32 feeVersion_,
+        uint16 protocolFeeBps_,
+        address feeController_,
         address factory_
     ) {
         if (
             params.marketId == bytes32(0) || params.metadataSchemaVersion == 0 || params.categoryId == 0
                 || params.categoryVersion == 0 || params.oraclePolicyId == 0 || params.oraclePolicyVersion == 0
                 || collateral_ == address(0) || oracleAdapter_ == address(0) || factory_ == address(0)
+                || feeController_ == address(0) || protocolFeeBps_ >= BPS
                 || params.closeTime <= block.timestamp + params.tradingCutoff
                 || params.voidAfter < params.closeTime + params.liveness + ARBITRATION_WINDOW
                 || params.termsHash == bytes32(0) || params.resolutionSourceHash == bytes32(0)
@@ -140,6 +148,8 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
         oraclePolicyId = params.oraclePolicyId;
         oraclePolicyVersion = params.oraclePolicyVersion;
         feeVersion = feeVersion_;
+        protocolFeeBps = protocolFeeBps_;
+        feeController = IProtocolFeeControllerV2_1(feeController_);
         closeTime = params.closeTime;
         liveness = params.liveness;
         voidAfter = params.voidAfter;
@@ -228,13 +238,20 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
         return _marketState;
     }
 
-    function mintPositions(uint256 amount, address recipient) external nonReentrant {
-        _mintPositions(msg.sender, recipient, amount);
+    /// @notice USDC protocol fee charged on top of minting `amount` pairs.
+    function protocolFeeFor(uint256 amount) public view returns (uint256) {
+        return amount * protocolFeeBps / BPS;
     }
 
+    /// @notice Mints `amount` YES + `amount` NO to `recipient`. The payer sends `amount + protocolFeeFor(amount)` USDC.
+    function mintPositions(uint256 amount, address recipient) external nonReentrant {
+        _mintPositions(msg.sender, recipient, amount, true);
+    }
+
+    /// @dev The AMM's seeding mint (factory liquidity) carries no protocol fee.
     function mintPositionsFor(address payer, address recipient, uint256 amount) external nonReentrant {
         if (msg.sender != amm) revert Unauthorized();
-        _mintPositions(payer, recipient, amount);
+        _mintPositions(payer, recipient, amount, false);
     }
 
     function redeemPairs(uint256 amount, address recipient) external nonReentrant {
@@ -341,13 +358,18 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
         emit VoidRedemption(marketId, msg.sender, yesAmount, noAmount, payout);
     }
 
-    function _mintPositions(address payer, address recipient, uint256 amount) private {
+    function _mintPositions(address payer, address recipient, uint256 amount, bool chargeFee) private {
         if (amount == 0 || payer == address(0) || recipient == address(0)) revert InvalidAmount();
         if (marketState() != MarketState.OPEN) revert InvalidState();
         if (block.timestamp + tradingCutoff >= closeTime) revert TradingClosed();
         if (exposurePaused()) revert ExposurePaused();
         IExposureControllerV2_1(factory).increaseExposure(address(this), amount);
-        collateral.safeTransferFrom(payer, address(this), amount);
+        uint256 fee = chargeFee ? protocolFeeFor(amount) : 0;
+        collateral.safeTransferFrom(payer, address(this), amount + fee);
+        if (fee > 0) {
+            collateral.forceApprove(address(feeController), fee);
+            feeController.depositFee(address(collateral), fee);
+        }
         collateralLiability += amount;
         yesToken.mint(recipient, amount);
         noToken.mint(recipient, amount);

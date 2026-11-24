@@ -253,5 +253,31 @@ contract HardeningV2_1Test is SettlementFixtureV2_1 {
         assertEq(uint256(factory.oraclePolicyRegistry().defaultAdminDelay()), 2 days);
         assertEq(uint256(factory.feeController().defaultAdminDelay()), 2 days);
     }
+
+    // ---- 6. Protocol fee in USDC, on mint ------------------------------------------------------------
+
+    function testProtocolFeeIsTakenInUsdcOnMintNotInOutcomeTokens() public {
+        ArcSignalMarketV2_1 market = _create("fee");
+        PredictionMarketAMMV2_1 amm = PredictionMarketAMMV2_1(market.amm());
+        address feeController = address(factory.feeController());
+        assertEq(IERC20(address(usdc)).balanceOf(feeController), 0, "seeding liquidity pays no protocol fee");
+        assertEq(amm.protocolFeeBps(), 0, "swaps carry the LP fee only");
+
+        uint256 fee = market.protocolFeeFor(100e6);
+        assertEq(fee, 100e6 * 50 / 10_000);
+        uint256 before = usdc.balanceOf(alice);
+        vm.startPrank(alice);
+        usdc.approve(address(market), type(uint256).max);
+        market.mintPositions(100e6, alice);
+        IERC20(address(market.noToken())).approve(address(amm), type(uint256).max);
+        amm.swapExactNoForYes(10e6, 0, alice);
+        vm.stopPrank();
+
+        assertEq(before - usdc.balanceOf(alice), 100e6 + fee, "N pairs cost N plus the fee");
+        assertEq(IERC20(address(market.yesToken())).balanceOf(alice) >= 100e6, true);
+        assertEq(usdc.balanceOf(feeController), fee, "fee lands in the fee controller as USDC");
+        assertEq(amm.protocolFeesYes() + amm.protocolFeesNo(), 0, "no fee in YES/NO tokens");
+        assertEq(market.collateralLiability(), 100e6 + 100e6, "liability counts pairs only (seed + mint)");
+    }
 }
 
