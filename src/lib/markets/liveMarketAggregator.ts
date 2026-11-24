@@ -341,6 +341,51 @@ function dedupeMarkets(markets: ArcSignalLiveMarket[]) {
 }
 
 /**
+ * One market fetched by id from its venue (promote-live-markets re-checks each approved candidate this way, so a
+ * market that merely dropped out of the 90-market list is not mistaken for delisted). Null when the venue no longer
+ * lists it as open: closed, resolved, settled or unparsable.
+ */
+export function normalizeVenueMarket(
+  source: LiveMarketSource,
+  payload: Record<string, unknown>,
+  event?: KalshiEventContext,
+): ArcSignalLiveMarket | null {
+  if (source === 'kalshi') {
+    const raw = (payload.market && typeof payload.market === 'object' ? payload.market : payload) as KalshiMarket;
+    const status = asString(raw.status)?.toLowerCase();
+    if (status && status !== 'active' && status !== 'open') return null;
+    return normalizeKalshiMarket(raw, event ?? {});
+  }
+  if (source === 'polymarket') {
+    if (payload.closed === true || payload.active === false) return null;
+    return normalizePolymarketMarket(payload);
+  }
+  if (source === 'manifold') {
+    if (payload.isResolved === true) return null;
+    if (typeof payload.closeTime === 'number' && payload.closeTime <= Date.now()) return null;
+    return normalizeManifoldMarket(payload);
+  }
+  return null;
+}
+
+/** Fetches one market by venue id. Throws when the venue cannot be reached (the caller then leaves it approved). */
+export async function fetchVenueMarket(source: LiveMarketSource, externalMarketId: string): Promise<ArcSignalLiveMarket | null> {
+  const id = encodeURIComponent(externalMarketId);
+  if (source === 'kalshi') {
+    const { market } = await fetchJson<{ market?: KalshiMarket }>(`${KALSHI_PRIMARY_HOST}/trade-api/v2/markets/${id}`, 0);
+    if (!market) return null;
+    const eventTicker = asString(market.event_ticker);
+    const event = eventTicker
+      ? (await fetchJson<{ event?: KalshiEventContext }>(`${KALSHI_PRIMARY_HOST}/trade-api/v2/events/${encodeURIComponent(eventTicker)}`, 0)).event
+      : undefined;
+    return normalizeVenueMarket('kalshi', { market }, event);
+  }
+  if (source === 'polymarket') return normalizeVenueMarket('polymarket', await fetchJson<Record<string, unknown>>(`https://gamma-api.polymarket.com/markets/${id}`, 0));
+  if (source === 'manifold') return normalizeVenueMarket('manifold', await fetchJson<Record<string, unknown>>(`https://api.manifold.markets/v0/market/${id}`, 0));
+  return null;
+}
+
+/**
  * Picks `total` markets so every venue keeps a share: venues report activity in different units (Kalshi counts
  * contracts, Polymarket dollars), so one ranking would hide Kalshi entirely. Each venue gets an equal quota of its
  * most active markets, unused slots go to the most active leftovers, and the list interleaves venues by rank.

@@ -2,7 +2,7 @@ import { OddsGapBadge, venueLabel } from '@/components/markets/OddsGapBadge';
 import type { PromotionCandidate } from '@/lib/markets/promotion-queue';
 
 const STATUS_STYLE: Record<PromotionCandidate['status'], string> = {
-  queued: 'text-[#f2c66d]', approved: 'text-[#4fdbc8]', rejected: 'text-[#b0abb5]', published: 'text-[#ddb7ff]',
+  queued: 'text-[#f2c66d]', approved: 'text-[#4fdbc8]', publishing: 'text-[#4fdbc8]', rejected: 'text-[#b0abb5]', published: 'text-[#ddb7ff]',
   failed: 'text-[#ffb4ab]', expired: 'text-[#b0abb5]',
 };
 const LEVEL_STYLE = { pass: 'text-[#4fdbc8]', warn: 'text-[#f2c66d]', fail: 'text-[#ffb4ab]' } as const;

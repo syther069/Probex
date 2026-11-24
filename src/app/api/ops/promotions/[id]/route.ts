@@ -13,7 +13,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const denied = authorizeOpsRequest(request);
   if (denied) return denied;
   const { id } = await params;
-  const body = await request.json().catch(() => ({})) as { decision?: string; confirmMatch?: unknown };
+  const body = await request.json().catch(() => ({})) as { decision?: string; confirmMatch?: unknown; seenUpdatedAt?: unknown };
   if (body.decision === 'retry') {
     const changed = await retryFailed(id).catch(() => false);
     if (!changed) return NextResponse.json({ error: 'Candidate not found or not failed' }, { status: 409 });
@@ -22,9 +22,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (body.decision !== 'approved' && body.decision !== 'rejected') {
     return NextResponse.json({ error: 'decision must be "approved", "rejected" or "retry"' }, { status: 400 });
   }
-  const changed = await decideCandidate(id, body.decision, { confirmMatch: body.confirmMatch === true }).catch(() => false);
+  const changed = await decideCandidate(id, body.decision, {
+    confirmMatch: body.confirmMatch === true,
+    // Pins the approval to the version the operator saw (prices, other venues, quality); a refreshed row is a 409.
+    seenUpdatedAt: typeof body.seenUpdatedAt === 'string' && !Number.isNaN(Date.parse(body.seenUpdatedAt)) ? body.seenUpdatedAt : null,
+  }).catch(() => false);
   if (!changed) {
-    return NextResponse.json({ error: 'Candidate not found, already decided, blocked by a quality check, or closing within 24 hours' }, { status: 409 });
+    return NextResponse.json({ error: 'Candidate not found, already decided, changed since you loaded it, blocked by a quality check, or closing within 24 hours' }, { status: 409 });
   }
   return NextResponse.json({ id, status: body.decision });
 }

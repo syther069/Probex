@@ -10,7 +10,7 @@ import { promotionCloseTime, promotionQuality, type QualityReport } from './prom
  * candidates; the operator approves or rejects each in /ops/promotions; promote-live-markets publishes approved rows
  * only. Every transition is a guarded update, so a decision can't be applied twice.
  */
-export type CandidateStatus = 'queued' | 'approved' | 'rejected' | 'published' | 'failed' | 'expired';
+export type CandidateStatus = 'queued' | 'approved' | 'publishing' | 'rejected' | 'published' | 'failed' | 'expired';
 export type OtherVenue = NonNullable<ArcSignalLiveMarket['otherVenues']>[number];
 
 export type PromotionCandidate = {
@@ -35,6 +35,8 @@ export type PromotionCandidate = {
   publishedMarketId: string | null;
   lastError: string | null;
   createdAt: string | null;
+  /** The row version the operator saw; approval can be pinned to it. */
+  updatedAt: string | null;
 };
 
 export function queueLimit(): number {
@@ -66,6 +68,7 @@ export function candidateFromMarket(market: ArcSignalLiveMarket, now = Date.now(
     publishedMarketId: null,
     lastError: null,
     createdAt: null,
+    updatedAt: null,
   };
 }
 
@@ -138,6 +141,7 @@ export function toCandidate(r: Record<string, unknown>): PromotionCandidate {
     publishedMarketId: r.published_market_id ? String(r.published_market_id) : null,
     lastError: r.last_error ? String(r.last_error) : null,
     createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at),
   };
 }
 
@@ -158,7 +162,11 @@ export async function getCandidate(id: string): Promise<PromotionCandidate | nul
  * Approve or reject one waiting candidate. Approval also requires an unblocked quality report and a close time more
  * than 24h away; `confirmMatch` records that the operator checked the other venues ask the same question.
  */
-export async function decideCandidate(id: string, decision: 'approved' | 'rejected', opts: { confirmMatch?: boolean } = {}): Promise<boolean> {
+export async function decideCandidate(
+  id: string,
+  decision: 'approved' | 'rejected',
+  opts: { confirmMatch?: boolean; seenUpdatedAt?: string | null } = {},
+): Promise<boolean> {
   const sql = getSql();
   const rows = decision === 'approved'
     ? await sql`update promotion_candidates set status = 'approved', decided_at = now(), updated_at = now(),
@@ -166,6 +174,7 @@ export async function decideCandidate(id: string, decision: 'approved' | 'reject
         where id = ${id} and chain_id = ${arcChain.id} and status = 'queued'
           and coalesce((quality->>'blocked')::boolean, true) = false
           and close_time > now() + interval '24 hours'
+          and (${opts.seenUpdatedAt ?? null}::timestamptz is null or updated_at = ${opts.seenUpdatedAt ?? null}::timestamptz)
         returning id`
     : await sql`update promotion_candidates set status = 'rejected', decided_at = now(), updated_at = now()
         where id = ${id} and chain_id = ${arcChain.id} and status = 'queued' returning id`;
@@ -178,11 +187,22 @@ export async function retryFailed(id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/**
+ * Housekeeping, run with every queue refresh: expire rows within 24h of close; send approvals older than 6h back to
+ * review (they can no longer be published); release rows stuck in `publishing` for 15 minutes (a crashed run) so the
+ * next run can retry them. The factory's marketById check makes a retry safe if the market was in fact created.
+ */
 export async function expireStale(): Promise<number> {
-  const rows = await getSql()`update promotion_candidates set status = 'expired', updated_at = now(),
+  const sql = getSql();
+  const rows = await sql`update promotion_candidates set status = 'expired', updated_at = now(),
       last_error = 'Closes within 24 hours'
     where chain_id = ${arcChain.id} and status in ('queued', 'approved') and close_time <= now() + interval '24 hours'
     returning id`;
+  await sql`update promotion_candidates set status = 'queued', decided_at = null, updated_at = now(),
+      last_error = 'Approval older than 6 hours; review again'
+    where chain_id = ${arcChain.id} and status = 'approved' and decided_at <= now() - interval '6 hours'`;
+  await sql`update promotion_candidates set status = 'approved', updated_at = now()
+    where chain_id = ${arcChain.id} and status = 'publishing' and updated_at < now() - interval '15 minutes'`;
   return rows.length;
 }
 
@@ -194,31 +214,53 @@ export async function approvedToPublish(limit = 3): Promise<PromotionCandidate[]
   return rows.map(toCandidate);
 }
 
+/**
+ * Claims one approved candidate for this run (approved → publishing). Only one run can win; the loser gets null and
+ * must not touch the market. Approvals older than 6h are not claimed.
+ */
+export async function claimForPublish(id: string): Promise<PromotionCandidate | null> {
+  const rows = await getSql()`update promotion_candidates set status = 'publishing', updated_at = now()
+    where id = ${id} and chain_id = ${arcChain.id} and status = 'approved' and decided_at > now() - interval '6 hours'
+    returning *`;
+  return rows[0] ? toCandidate(rows[0]) : null;
+}
+
 export async function markPublished(id: string, marketId: string) {
   await getSql()`update promotion_candidates set status = 'published', published_market_id = ${marketId}, last_error = null,
-    updated_at = now() where id = ${id}`;
+    updated_at = now() where id = ${id} and chain_id = ${arcChain.id} and status in ('approved', 'publishing')`;
 }
 
 export async function markFailed(id: string, error: string) {
   await getSql()`update promotion_candidates set status = 'failed', last_error = ${error.slice(0, 300)}, updated_at = now()
-    where id = ${id}`;
+    where id = ${id} and chain_id = ${arcChain.id} and status in ('approved', 'publishing')`;
 }
 
 export type PublicationPlan = {
   ready: { candidate: PromotionCandidate; market: ArcSignalLiveMarket; closeTimeSec: number }[];
   failed: { candidate: PromotionCandidate; reason: string }[];
+  /** The venue could not be reached this run: leave the candidate for the next run. */
+  skipped: { candidate: PromotionCandidate; reason: string }[];
 };
 
 /**
  * Right before publishing, each approved candidate is checked again against the venue's current listing: still
  * listed, quality still unblocked, and the exact close time taken from the venue (never a fallback).
  */
-export function planPublication(candidates: PromotionCandidate[], live: ArcSignalLiveMarket[], now = Date.now()): PublicationPlan {
+export function planPublication(
+  candidates: PromotionCandidate[],
+  live: ArcSignalLiveMarket[],
+  now = Date.now(),
+  unavailable: Set<string> = new Set(),
+): PublicationPlan {
   const byId = new Map(live.map((market) => [market.id, market]));
-  const plan: PublicationPlan = { ready: [], failed: [] };
+  const plan: PublicationPlan = { ready: [], failed: [], skipped: [] };
   for (const candidate of candidates) {
-    if (candidate.status !== 'approved') {
+    if (candidate.status !== 'approved' && candidate.status !== 'publishing') {
       plan.failed.push({ candidate, reason: `Not approved (status ${candidate.status})` });
+      continue;
+    }
+    if (unavailable.has(candidate.liveMarketId)) {
+      plan.skipped.push({ candidate, reason: 'Venue unreachable; will retry' });
       continue;
     }
     const market = byId.get(candidate.liveMarketId);
@@ -236,4 +278,10 @@ export function planPublication(candidates: PromotionCandidate[], live: ArcSigna
     plan.ready.push({ candidate, market, closeTimeSec: Math.floor(close / 1000) });
   }
   return plan;
+}
+
+/** Gives a claimed candidate back (publishing → approved) when its venue could not be reached this run. */
+export async function releaseClaim(id: string) {
+  await getSql()`update promotion_candidates set status = 'approved', updated_at = now()
+    where id = ${id} and chain_id = ${arcChain.id} and status = 'publishing'`;
 }

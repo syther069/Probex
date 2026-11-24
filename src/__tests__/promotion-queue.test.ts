@@ -122,3 +122,62 @@ describe('planPublication: re-check approved candidates against the venue right 
     expect(plan.failed[0].reason).toMatch(/not approved/i);
   });
 });
+
+import { claimForPublish, markFailed, markPublished } from '@/lib/markets/promotion-queue';
+
+describe('final-review fixes: one publisher per candidate, guarded outcomes, no stuck approvals', () => {
+  it('claimForPublish atomically moves a fresh approval to publishing and returns it (null when another run took it)', async () => {
+    nextRows = [{ id: 'x', live_market_id: 'kalshi:KX-1', source: 'kalshi', category: 'politics', question: 'Q', source_url: 'https://kalshi.com/markets/kx', status: 'publishing' }];
+    expect((await claimForPublish('x'))?.status).toBe('publishing');
+    expect(calls[0].text).toMatch(/set status = 'publishing'/);
+    expect(calls[0].text).toMatch(/status = 'approved'/);
+    expect(calls[0].text).toMatch(/decided_at > now\(\) - interval '6 hours'/);
+    expect(calls[0].values).toContain(arcChain.id);
+    nextRows = [];
+    expect(await claimForPublish('x')).toBeNull();
+  });
+
+  it('markFailed / markPublished only change a row this run is publishing, on the active chain', async () => {
+    await markFailed('x', 'boom');
+    await markPublished('x', '0xabc');
+    for (const call of calls) {
+      expect(call.text).toMatch(/status in \('approved', 'publishing'\)/);
+      expect(call.values).toContain(arcChain.id);
+    }
+  });
+
+  it('expireStale also re-queues approvals older than 6 hours and releases publishing rows stuck for 15 minutes', async () => {
+    await expireStale();
+    const text = calls.map((c) => c.text).join(' | ');
+    expect(text).toMatch(/set status = 'queued', decided_at = null/);
+    expect(text).toMatch(/decided_at <= now\(\) - interval '6 hours'/);
+    expect(text).toMatch(/status = 'publishing' and updated_at < now\(\) - interval '15 minutes'/);
+  });
+
+  it('approval can be pinned to the version the operator saw', async () => {
+    nextRows = [{ id: 'x' }];
+    await decideCandidate('x', 'approved', { confirmMatch: true, seenUpdatedAt: '2026-11-24T12:00:00.000Z' });
+    expect(calls[0].text).toMatch(/updated_at = /);
+    expect(calls[0].values).toContain('2026-11-24T12:00:00.000Z');
+  });
+});
+
+import { markExternalSettlementFailure } from '@/lib/markets/externalSettlement';
+
+describe('settlement row: a failure never overwrites a promoted market', () => {
+  it('only sets FAILED over a SELECTED or FAILED row', async () => {
+    nextRows = []; // the guard blocked the update: nothing returned, nothing overwritten
+    expect(await markExternalSettlementFailure(market(), `0x${'a'.repeat(64)}`, 'reverted')).toBeNull();
+    expect(calls[0].text).toMatch(/where external_market_settlements.status in \('SELECTED', 'FAILED'\)/);
+  });
+});
+
+describe('planPublication: a venue that could not be reached does not fail the candidate', () => {
+  it('skips (keeps) candidates whose venue fetch failed', () => {
+    const c = { ...candidateFromMarket(market(), NOW), status: 'publishing' as const };
+    const plan = planPublication([c], [], NOW, new Set([c.liveMarketId]));
+    expect(plan.failed).toEqual([]);
+    expect(plan.ready).toEqual([]);
+    expect(plan.skipped.map((s) => s.candidate.id)).toEqual([c.id]);
+  });
+});

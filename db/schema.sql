@@ -130,7 +130,7 @@ create table if not exists promotion_candidates (
   other_venues jsonb not null default '[]'::jsonb,
   odds_gap_points numeric,
   match_confirmed boolean not null default false,
-  status text not null default 'queued' check (status in ('queued', 'approved', 'rejected', 'published', 'failed', 'expired')),
+  status text not null default 'queued' check (status in ('queued', 'approved', 'publishing', 'rejected', 'published', 'failed', 'expired')),
   decided_at timestamptz,
   published_market_id text,
   last_error text,

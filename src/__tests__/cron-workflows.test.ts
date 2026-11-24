@@ -63,6 +63,14 @@ describe('operations.yml (jobs that can sign transactions)', () => {
     expect(doc.jobs.cron.strategy.matrix.include.map((i: { endpoint: string }) => i.endpoint).sort()).toEqual(SIGNING);
   });
 
+  it('never retries promote-live-markets (a retry after a timeout overlaps a run that is still creating markets) and waits past its 60s limit', () => {
+    const promote = doc.jobs.cron.strategy.matrix.include.find((i: { endpoint: string }) => i.endpoint === 'promote-live-markets');
+    expect(promote.retry).toBe(0);
+    expect(promote['max-time']).toBeGreaterThan(60);
+    expect(text).toContain('--retry ${{ matrix.retry }}');
+    expect(text).toContain('--max-time ${{ matrix.max-time }}');
+  });
+
   it('uses only CRON_SIGNING_SECRET', () => {
     expect(text).toContain('secrets.CRON_SIGNING_SECRET');
     expect(text).not.toMatch(/secrets\.CRON_SECRET\b/);

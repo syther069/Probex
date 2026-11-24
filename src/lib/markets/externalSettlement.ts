@@ -304,9 +304,11 @@ export async function markExternalSettlementFailure(liveMarket: ArcSignalLiveMar
       ${liveMarket.marketProbability}, ${liveMarket.signalEdge ?? null}, ${arcMarketId}, 'FAILED', ${message}, now()
     ) on conflict (chain_id, live_market_id) do update set
       status = 'FAILED', error_message = excluded.error_message, updated_at = now()
+    -- Never overwrite a market that is on Arc (PROMOTED and later): a failed or racing run must not stop it settling.
+    where external_market_settlements.status in ('SELECTED', 'FAILED')
     returning *
   `;
-  return mapRow(rows[0] as SettlementRow);
+  return rows[0] ? mapRow(rows[0] as SettlementRow) : null;
 }
 
 export async function listPromotedExternalSettlements(limit = 60) {

@@ -23,9 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { endpoint: maintain-v2 }          # ENABLE_V2_MAINTENANCE
-          - { endpoint: promote-live-markets } # ENABLE_LIVE_MARKET_PROMOTION
-          - { endpoint: anchor-signals }       # ENABLE_SIGNAL_ANCHORING
+          - { endpoint: maintain-v2, retry: 2, max-time: 55 }          # ENABLE_V2_MAINTENANCE
+          # No retry: a retry after a timeout would overlap a run that is still creating markets (it spends USDC).
+          - { endpoint: promote-live-markets, retry: 0, max-time: 75 } # ENABLE_LIVE_MARKET_PROMOTION
+          - { endpoint: anchor-signals, retry: 2, max-time: 55 }       # ENABLE_SIGNAL_ANCHORING
     steps:
       - name: POST /api/cron/${{ matrix.endpoint }}
         env:
@@ -33,5 +34,5 @@ jobs:
           URL: https://arc-signal.xyz/api/cron/${{ matrix.endpoint }}
         run: |
           test -n "$CRON_SIGNING_SECRET"
-          curl --silent --show-error --fail-with-body --retry 2 --retry-all-errors --connect-timeout 10 --max-time 55 \
+          curl --silent --show-error --fail-with-body --retry ${{ matrix.retry }} --connect-timeout 10 --max-time ${{ matrix.max-time }} \
             --request POST --header "Authorization: Bearer $CRON_SIGNING_SECRET" "$URL"

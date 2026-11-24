@@ -42,7 +42,7 @@ export default function PromotionReview() {
 
   const decide = (c: PromotionCandidate, decision: 'approved' | 'rejected' | 'retry') => act(async () => {
     await call(`/api/ops/promotions/${encodeURIComponent(c.id)}`, {
-      method: 'POST', body: JSON.stringify({ decision, confirmMatch: confirmed[c.id] === true }),
+      method: 'POST', body: JSON.stringify({ decision, confirmMatch: confirmed[c.id] === true, seenUpdatedAt: c.updatedAt }),
     });
     return decision === 'rejected' ? 'Rejected.' : 'Approved. The next promotion job re-checks the venue and creates the market on Arc.';
   });

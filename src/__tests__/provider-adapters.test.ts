@@ -113,3 +113,31 @@ describe('pickAcrossVenues: every working venue keeps a share of the list', () =
     expect(pickAcrossVenues(poly, 90)).toHaveLength(90);
   });
 });
+
+import { normalizeVenueMarket } from '@/lib/markets/liveMarketAggregator';
+import kalshiSettledOne from './fixtures/providers/kalshi-market-settled.json';
+import polymarketClosedOne from './fixtures/providers/polymarket-market-closed.json';
+import manifoldResolvedOne from './fixtures/providers/manifold-market-resolved.json';
+
+describe('normalizeVenueMarket: one market fetched by id right before publishing', () => {
+  const events = (kalshiEvents as { events: (Record<string, unknown> & { markets: Record<string, unknown>[] })[] }).events;
+  const natoEvent = events[0];
+
+  it('Kalshi: an open market with its event normalizes; a finalized one is not publishable (null)', () => {
+    const open = normalizeVenueMarket('kalshi', { market: natoEvent.markets[1] }, natoEvent as never);
+    expect(open?.id).toBe('kalshi:KXNEXTNATOSECGEN-99-KKAL');
+    expect(normalizeVenueMarket('kalshi', kalshiSettledOne, { category: 'Elections' })).toBeNull();
+  });
+
+  it('Polymarket: open normalizes, closed is null', () => {
+    const open = (polymarketMarkets as Record<string, unknown>[]).find((m) => normalizePolymarketMarket(m) !== null)!;
+    expect(normalizeVenueMarket('polymarket', open)).not.toBeNull();
+    expect(normalizeVenueMarket('polymarket', polymarketClosedOne)).toBeNull();
+  });
+
+  it('Manifold: open normalizes, resolved is null', () => {
+    const open = (manifoldSearch as Record<string, unknown>[]).find((m) => normalizeManifoldMarket(m) !== null)!;
+    expect(normalizeVenueMarket('manifold', open)).not.toBeNull();
+    expect(normalizeVenueMarket('manifold', manifoldResolvedOne)).toBeNull();
+  });
+});
