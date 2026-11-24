@@ -9,7 +9,7 @@ import { validMarketId } from '@/lib/v2-api';
 import { getV2Market, v2Availability } from '@/lib/v2-repository';
 import { toSerializableV2Markets } from '@/lib/v2-market-adapter';
 import { getLiveMarketIntelligence } from '@/lib/markets/liveMarketAggregator';
-import { liveOddsVenues } from '@/lib/markets/promotion';
+import { liveOddsVenues, withTimeout } from '@/lib/markets/promotion';
 import type { ArcSignalLiveMarket, LiveMarketSource } from '@/lib/markets/liveMarketTypes';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +56,8 @@ export default async function MarketDetailPage({
   const oddsVenues = analysis?.otherVenues?.length && analysis.source && liveMarketId
     ? liveOddsVenues(
       { source: analysis.source, liveMarketId, venuePrice: analysis.venuePrice, otherVenues: analysis.otherVenues },
-      (await getLiveMarketIntelligence().catch(() => null))?.markets ?? [],
+      // At most 1.5s; otherwise the badge uses the prices stored at publish.
+      (await withTimeout(getLiveMarketIntelligence().then((r) => r.markets), 1_500, [])),
     )
     : [];
 

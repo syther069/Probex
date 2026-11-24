@@ -8,6 +8,9 @@ const STATUS_STYLE: Record<PromotionCandidate['status'], string> = {
 const LEVEL_STYLE = { pass: 'text-[#4fdbc8]', warn: 'text-[#f2c66d]', fail: 'text-[#ffb4ab]' } as const;
 const LEVEL_MARK = { pass: 'OK', warn: 'Check', fail: 'Blocks' } as const;
 
+/** Venue-provided URLs are linked only over https. */
+const safeHref = (url: string) => { try { return new URL(url).protocol === 'https:' ? url : undefined; } catch { return undefined; } };
+
 /** One promotion candidate for operator review. Presentational; PromotionReview wires the calls. */
 export function PromotionCard(props: {
   candidate: PromotionCandidate;
@@ -27,11 +30,21 @@ export function PromotionCard(props: {
       </div>
       <p className="mt-1 text-xs text-[#b0abb5]">
         {venueLabel(c.source)} · {c.category} · YES price {c.venuePrice === null ? 'unknown' : `${Math.round(c.venuePrice * 100)}%`}
-        {' '}· <a href={c.sourceUrl} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">{c.sourceUrl}</a>
+        {' '}· {safeHref(c.sourceUrl)
+          ? <a href={safeHref(c.sourceUrl)} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">{c.sourceUrl}</a>
+          : <span>{c.sourceUrl}</span>}
       </p>
       {venues.length > 1 ? (
         <div className="mt-2 space-y-1">
           <OddsGapBadge venues={venues} possibleMatch={!c.matchConfirmed} />
+          <ul className="space-y-0.5 text-xs text-[#b0abb5]">
+            {c.otherVenues.map((v) => (
+              <li key={v.liveMarketId}>
+                {venueLabel(v.source)} {Math.round(v.price * 100)}%: {v.question ?? 'question not recorded'}{' '}
+                {safeHref(v.url) ? <a href={safeHref(v.url)} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">{v.url}</a> : null}
+              </li>
+            ))}
+          </ul>
           {waiting ? (
             <label className="flex items-center gap-2 text-xs text-[#b0abb5]">
               <input type="checkbox" checked={props.confirmMatch} onChange={(e) => props.onConfirmMatch(e.target.checked)} />

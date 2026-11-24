@@ -12,7 +12,9 @@ const STOPWORDS = new Set([
   'are', 'does', 'do', 'who', 'what', 'which', 'this', 'that', 'it', 'its', 'as', 'than', 'with', 'from', 'into',
 ]);
 
-export const MATCH_THRESHOLD = 0.6;
+export const MATCH_THRESHOLD = 0.67;
+/** Words that flip a question's meaning: both questions must use the same ones. */
+const NEGATIONS = new Set(['not', 'no', 'never', 'fail', 'fails', 'lose', 'loses', 'without']);
 const MAX_CLOSE_GAP_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Lowercase tokens with filler words dropped and numbers written one way ("$100k", "$100,000" → "100000"). */
@@ -41,6 +43,9 @@ export function questionSimilarity(a: string | string[], b: string | string[]): 
   const na = ta.filter(isNumber).sort().join(',');
   const nb = tb.filter(isNumber).sort().join(',');
   if (na !== nb) return 0;
+  const negA = ta.filter((token) => NEGATIONS.has(token)).sort().join(',');
+  const negB = tb.filter((token) => NEGATIONS.has(token)).sort().join(',');
+  if (negA !== negB) return 0;
   const sa = new Set(ta);
   const sb = new Set(tb);
   let shared = 0;
@@ -49,7 +54,7 @@ export function questionSimilarity(a: string | string[], b: string | string[]): 
   return union === 0 ? 0 : shared / union;
 }
 
-export type VenueMember = { liveMarketId: string; source: LiveMarketSource; price: number; url: string };
+export type VenueMember = { liveMarketId: string; source: LiveMarketSource; price: number; url: string; question?: string };
 export type VenueGroup = { id: string; members: VenueMember[]; gapPoints: number };
 
 function closeDatesCompatible(a?: string, b?: string) {
@@ -79,6 +84,8 @@ export function matchAcrossVenues(markets: ArcSignalLiveMarket[]): VenueGroup[] 
     }
   }
   pairs.sort((x, y) => y.score - x.score);
+  const scoreOf = new Map(pairs.map(({ i, j, score }) => [`${i}:${j}`, score]));
+  const matches = (i: number, j: number) => (scoreOf.get(i < j ? `${i}:${j}` : `${j}:${i}`) ?? 0) >= MATCH_THRESHOLD;
 
   const groupOf = new Map<number, number[]>();
   for (const { i, j } of pairs) {
@@ -87,6 +94,8 @@ export function matchAcrossVenues(markets: ArcSignalLiveMarket[]): VenueGroup[] 
     if (gi === gj) continue;
     const sources = new Set(gi.map((k) => markets[k].source));
     if (gj.some((k) => sources.has(markets[k].source))) continue;
+    // Not transitive: every member of the merged group must match every other member directly.
+    if (!gi.every((a) => gj.every((b) => matches(a, b)))) continue;
     const merged = [...gi, ...gj];
     for (const k of merged) groupOf.set(k, merged);
   }
@@ -101,6 +110,7 @@ export function matchAcrossVenues(markets: ArcSignalLiveMarket[]): VenueGroup[] 
       source: markets[k].source,
       price: markets[k].marketProbability,
       url: markets[k].sourceUrl,
+      question: markets[k].question,
     })).sort((x, y) => x.liveMarketId.localeCompare(y.liveMarketId));
     const prices = list.map((member) => member.price);
     groups.push({
@@ -137,7 +147,7 @@ export function attachVenueGroups(markets: ArcSignalLiveMarket[], groups: VenueG
       oddsGapPoints: group.gapPoints,
       otherVenues: group.members
         .filter((member) => member.liveMarketId !== market.id)
-        .map((member) => ({ source: member.source, price: member.price, url: member.url, liveMarketId: member.liveMarketId })),
+        .map((member) => ({ source: member.source, price: member.price, url: member.url, liveMarketId: member.liveMarketId, question: member.question })),
     };
   });
 }

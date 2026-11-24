@@ -56,4 +56,9 @@ describe('promotionQuality', () => {
   it('a market already mirrored on Arc fails', () => {
     expect(level({ arcSettlement: { marketId: '0xabc', status: 'PROMOTED' } }, 'not-mirrored')).toBe('fail');
   });
+
+  it('warns (does not block) when the venue can close the market early', () => {
+    expect(level({ canCloseEarly: true }, 'early-close')).toBe('warn');
+    expect(level({}, 'early-close')).toBe('pass');
+  });
 });

@@ -86,3 +86,11 @@ export function liveOddsVenues(
     })),
   ];
 }
+
+/** Resolves to `fallback` if `work` takes longer than `ms` or fails (the market page must not wait on the venues). */
+export function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    work.then((value) => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(fallback); });
+  });
+}

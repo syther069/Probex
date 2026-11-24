@@ -41,7 +41,9 @@ export type ArcSignalLiveMarket = {
    * confirms the match), and the gap between the highest and lowest YES price, in percentage points.
    */
   venueGroupId?: string;
-  otherVenues?: { source: LiveMarketSource; price: number; url: string; liveMarketId: string }[];
+  otherVenues?: { source: LiveMarketSource; price: number; url: string; liveMarketId: string; question?: string }[];
+  /** Kalshi `can_close_early`: the venue may settle before the close time (the Arc market would stay open). */
+  canCloseEarly?: boolean;
   oddsGapPoints?: number;
   arcSettlement?: {
     marketId: string;

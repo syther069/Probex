@@ -69,3 +69,28 @@ describe('PromotionCard (ops review)', () => {
     expect(out).toContain('Retry');
   });
 });
+
+describe('final review I4: the operator sees what they confirm', () => {
+  const NOW = Date.parse('2026-11-24T12:00:00Z');
+  const card = (c: ReturnType<typeof candidateFromMarket>) =>
+    html(createElement(PromotionCard, { candidate: c, busy: false, confirmMatch: false, onConfirmMatch: () => {}, onDecide: () => {} }));
+
+  it('shows each other venue question and link next to the confirmation', () => {
+    const out = card(candidateFromMarket({
+      id: 'kalshi:KX-1', source: 'kalshi', category: 'politics', title: 'Q', question: 'Will Kaja Kallas be the next NATO SG?', outcomes: ['YES', 'NO'],
+      marketProbability: 0.155, volume: 5000, liquidity: 2000, endDate: new Date(NOW + 30 * 86_400_000).toISOString(),
+      resolutionSource: 'NATO https://www.nato.int/', sourceUrl: 'https://kalshi.com/markets/kx', externalMarketId: 'KX-1', oddsGapPoints: 25.5,
+      otherVenues: [{ source: 'polymarket', price: 0.41, url: 'https://polymarket.com/event/kallas', liveMarketId: 'polymarket:1', question: 'Kaja Kallas next NATO Secretary General?' }],
+    }, NOW));
+    expect(out).toContain('Kaja Kallas next NATO Secretary General?');
+    expect(out).toContain('https://polymarket.com/event/kallas');
+  });
+
+  it('never renders a non-https link', () => {
+    const out = card(candidateFromMarket({
+      id: 'manifold:1', source: 'manifold', category: 'politics', title: 'Q', question: 'Q?', outcomes: ['YES', 'NO'], marketProbability: 0.4,
+      endDate: new Date(NOW + 30 * 86_400_000).toISOString(), resolutionSource: 'x', sourceUrl: 'javascript:alert(1)',
+    }, NOW));
+    expect(out).not.toContain('href="javascript:');
+  });
+});

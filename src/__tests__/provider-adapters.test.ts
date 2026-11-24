@@ -141,3 +141,24 @@ describe('normalizeVenueMarket: one market fetched by id right before publishing
     expect(normalizeVenueMarket('manifold', manifoldResolvedOne)).toBeNull();
   });
 });
+
+describe('final review I5/I7: Kalshi empty books and early close', () => {
+  const ev = { category: 'Politics' };
+  const base = { ticker: 'KX-E', title: 'Will X happen?', market_type: 'binary', close_time: '2027-01-01T00:00:00Z' };
+
+  it('an empty book (bid 0 / ask 1) uses the last trade, never a fake 50%', () => {
+    expect(normalizeKalshiMarket({ ...base, yes_bid_dollars: '0.0000', yes_ask_dollars: '1.0000', last_price_dollars: '0.1300' }, ev)!.marketProbability).toBeCloseTo(0.13, 3);
+  });
+
+  it('an empty book with no trade is dropped', () => {
+    expect(normalizeKalshiMarket({ ...base, yes_bid_dollars: '0.0000', yes_ask_dollars: '1.0000', last_price_dollars: '0.0000' }, ev)).toBeNull();
+  });
+
+  it('a wide spread (over 20 points) uses the last trade', () => {
+    expect(normalizeKalshiMarket({ ...base, yes_bid_dollars: '0.1000', yes_ask_dollars: '0.6000', last_price_dollars: '0.2000' }, ev)!.marketProbability).toBeCloseTo(0.2, 3);
+  });
+
+  it('carries can_close_early', () => {
+    expect(normalizeKalshiMarket({ ...base, yes_bid_dollars: '0.40', yes_ask_dollars: '0.44', can_close_early: true }, ev)!.canCloseEarly).toBe(true);
+  });
+});

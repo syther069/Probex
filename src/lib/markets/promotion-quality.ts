@@ -73,6 +73,8 @@ export function promotionQuality(market: ArcSignalLiveMarket, now = Date.now()):
     check('source-url', urlOk, urlOk ? 'Links to the venue over https' : 'Source URL is not https on the venue domain'),
     check('category', PROMOTION_CATEGORIES.includes(market.category) && market.outcomes.length === 2,
       `Category ${market.category}${market.outcomes.length === 2 ? '' : ', not binary'}`),
+    check('early-close', market.canCloseEarly !== true,
+      market.canCloseEarly ? 'The venue can settle early; the Arc market stays open until its close time' : 'Closes at the stated time', 'warn'),
     check('not-mirrored', !market.arcSettlement?.marketId, market.arcSettlement?.marketId ? 'Already mirrored on Arc' : 'Not yet on Arc'),
   ];
   return { checks, blocked: checks.some((c) => c.level === 'fail') };

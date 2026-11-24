@@ -111,3 +111,14 @@ describe('promotionAnalysis: confirmed cross-venue match (odds-gap badge)', () =
     expect(liveOddsVenues({ ...stored, otherVenues: [] }, liveNow)).toEqual([]);
   });
 });
+
+import { withTimeout } from '@/lib/markets/promotion';
+
+describe('final review I6: the market page never waits long on the venues', () => {
+  it('resolves to the fallback when the work is slow or fails, and to the value when it is fast', async () => {
+    const slow = new Promise<string>((resolve) => setTimeout(() => resolve('late'), 200));
+    expect(await withTimeout(slow, 20, 'fallback')).toBe('fallback');
+    expect(await withTimeout(Promise.resolve('fast'), 20, 'fallback')).toBe('fast');
+    expect(await withTimeout(Promise.reject(new Error('x')), 20, 'fallback')).toBe('fallback');
+  });
+});

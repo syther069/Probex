@@ -70,12 +70,40 @@ describe('oddsGap and attachVenueGroups', () => {
   it('attaches the group id and the other venues (not itself) to each market', () => {
     const out = attachVenueGroups([a, b], matchAcrossVenues([a, b]));
     expect(out[0].venueGroupId).toBe(out[1].venueGroupId);
-    expect(out[0].otherVenues).toEqual([{ source: 'kalshi', price: 0.55, url: b.sourceUrl, liveMarketId: 'kalshi:X' }]);
+    expect(out[0].otherVenues).toEqual([{ source: 'kalshi', price: 0.55, url: b.sourceUrl, liveMarketId: 'kalshi:X', question: b.question }]);
     expect(out[0].oddsGapPoints).toBe(14);
   });
 
   it('leaves unmatched markets unchanged', () => {
     const lone = m({ id: 'manifold:z', source: 'manifold', question: 'Something else entirely?', marketProbability: 0.5 });
     expect(attachVenueGroups([lone], [])[0].venueGroupId).toBeUndefined();
+  });
+});
+
+describe('final review I4: no false matches', () => {
+  it('different candidates in the same race do not match', () => {
+    expect(questionSimilarity('Will Vance win the 2028 election?', 'Will Newsom win the 2028 election?')).toBeLessThan(0.67);
+    const a = m({ id: 'polymarket:v', source: 'polymarket', question: 'Will Vance win the 2028 election?', marketProbability: 0.3 });
+    const b = m({ id: 'kalshi:n', source: 'kalshi', question: 'Will Newsom win the 2028 election?', marketProbability: 0.2 });
+    expect(matchAcrossVenues([a, b])).toHaveLength(0);
+  });
+
+  it('a negated question never matches the plain one', () => {
+    expect(questionSimilarity('Will the Fed cut rates in December?', 'Will the Fed not cut rates in December?')).toBe(0);
+  });
+
+  it('grouping is not transitive: every member must match every other', () => {
+    const list = [
+      m({ id: 'polymarket:a', source: 'polymarket', question: 'Will the Senate pass the AI safety bill this year?', marketProbability: 0.3 }),
+      m({ id: 'kalshi:b', source: 'kalshi', question: 'Will the Senate pass the AI safety bill?', marketProbability: 0.4 }),
+      m({ id: 'manifold:c', source: 'manifold', question: 'Will the Senate pass the AI bill?', marketProbability: 0.5 }),
+    ];
+    const q = (id: string) => list.find((x) => x.id === id)!.question;
+    for (const g of matchAcrossVenues(list)) {
+      for (const x of g.members) for (const y of g.members) {
+        if (x !== y) expect(questionSimilarity(q(x.liveMarketId), q(y.liveMarketId))).toBeGreaterThanOrEqual(0.67);
+      }
+    }
+    expect(matchAcrossVenues(list).flatMap((g) => g.members)).toHaveLength(2);
   });
 });

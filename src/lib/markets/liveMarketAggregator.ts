@@ -18,6 +18,7 @@ const KALSHI_FALLBACK_HOST = 'https://external-api.kalshi.com';
 const KALSHI_EVENTS_URL = `${KALSHI_PRIMARY_HOST}/trade-api/v2/events?status=open&with_nested_markets=true&limit=200`;
 const KALSHI_MAX_PAGES = 3;
 const KALSHI_PAGE_BUDGET_MS = 4_000;
+const KALSHI_MAX_SPREAD = 0.2;
 const MANIFOLD_MARKETS_URL = 'https://api.manifold.markets/v0/search-markets?sort=most-popular&filter=open&contractType=BINARY&limit=100';
 const DEFAULT_DEMO_BALANCE = 100;
 const CACHE_MS = 120_000;
@@ -206,7 +207,10 @@ export function normalizeKalshiMarket(raw: KalshiMarket, event: KalshiEventConte
   const bid = kalshiPrice(raw, 'yes_bid');
   const ask = kalshiPrice(raw, 'yes_ask');
   const last = kalshiPrice(raw, 'last_price');
-  const probability = bid !== undefined && ask !== undefined && (bid > 0 || ask > 0) ? (bid + ask) / 2 : last;
+  // Mid of a real two-sided book only. An empty book (bid 0 / ask 1) or a spread over 20 points says nothing about the
+  // price, so use the last trade; with no trade either, drop the market rather than invent 50%.
+  const book = bid !== undefined && ask !== undefined && bid > 0 && ask < 1 && ask - bid <= KALSHI_MAX_SPREAD;
+  const probability = book ? (bid! + ask!) / 2 : last !== undefined && last > 0 && last < 1 ? last : undefined;
   if (probability === undefined) return null;
   const settlement = (event.settlement_sources ?? []).find((source) => source?.name || source?.url);
   const resolutionSource = settlement
@@ -231,6 +235,7 @@ export function normalizeKalshiMarket(raw: KalshiMarket, event: KalshiEventConte
     resolutionSource,
     sourceUrl: sourceUrl('kalshi', undefined, (series ?? ticker).toLowerCase()),
     externalMarketId: ticker,
+    canCloseEarly: raw.can_close_early === true,
   });
 }
 
