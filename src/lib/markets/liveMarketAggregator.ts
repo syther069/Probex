@@ -1,4 +1,5 @@
 import { getExternalSettlementsByLiveIds, type ExternalSettlementRecord } from './externalSettlement';
+import { externalMarketScore } from '@/lib/market-sort';
 import type {
   ArcSignalLiveMarket,
   LiveMarketAggregatorResult,
@@ -282,9 +283,8 @@ function dedupeMarkets(markets: ArcSignalLiveMarket[]) {
 
 function sortMarkets(markets: ArcSignalLiveMarket[]) {
   return [...markets].sort((a, b) => {
-    const scoreA = (a.volume ?? 0) * 1.5 + (a.liquidity ?? 0) + (a.signalEdge ?? 0) * 1_000;
-    const scoreB = (b.volume ?? 0) * 1.5 + (b.liquidity ?? 0) + (b.signalEdge ?? 0) * 1_000;
-    return scoreB - scoreA;
+    // Activity only; the keyword-heuristic signalEdge does not order markets.
+    return externalMarketScore(b) - externalMarketScore(a);
   });
 }
 

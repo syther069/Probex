@@ -6,6 +6,8 @@ import Sidebar from '@/components/layout/Sidebar';
 import { ExternalLiveMarketCard } from '@/components/markets/ExternalLiveMarketCard';
 import { MarketRow } from '@/components/markets/MarketRow';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
+import { compareMarkets, confidenceScore, externalMarketScore, marketYesShare } from '@/lib/market-sort';
+import { aiSummary } from '@/lib/market-display';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import type { ArcSignalLiveMarket, LiveMarketSourceStatus } from '@/lib/markets/liveMarketTypes';
@@ -69,7 +71,8 @@ const CATEGORY_LABEL_TO_LIVE: Record<string, ArcSignalLiveMarket['category'] | '
 
 interface EnrichedMarket extends SerializableMarket {
   totalLiquidityNum: number;
-  followShareNum: number;
+  /** V1 YES-side pool share (0–1); null for V2 or empty pools. */
+  yesShare: number | null;
   searchString: string;
 }
 
@@ -174,12 +177,11 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
         fade = 0;
       }
       const total = follow + fade;
-      const followShareNum = total > 0 ? (follow * 100) / total : 50;
 
       return {
         ...m,
         totalLiquidityNum: total,
-        followShareNum,
+        yesShare: marketYesShare({ ...m, totalLiquidityNum: total }),
         searchString: `${m.question || ''} ${m.marketId} ${m.category}`.toLowerCase(),
       };
     });
@@ -242,42 +244,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
   // Fast O(1) float sorting
   const sortedMarkets = useMemo(() => {
-    return [...filteredMarkets].sort((a, b) => {
-      if (sortBy === 'liquidity') {
-        return b.totalLiquidityNum - a.totalLiquidityNum;
-      }
-
-      if (sortBy === 'active') {
-        const diff = b.totalLiquidityNum - a.totalLiquidityNum;
-        if (diff !== 0) return diff;
-        return (b.analysis?.confidence ?? 0) - (a.analysis?.confidence ?? 0);
-      }
-
-      if (sortBy === 'newest') {
-        return (b.openedAt || b.resolutionTime) - (a.openedAt || a.resolutionTime);
-      }
-
-      if (sortBy === 'confidence') {
-        return (b.analysis?.confidence ?? 0) - (a.analysis?.confidence ?? 0);
-      }
-
-      if (sortBy === 'disagreement') {
-        const aiConfA = a.analysis?.confidence ?? 50;
-        const aiConfB = b.analysis?.confidence ?? 50;
-        const disA = Math.abs(aiConfA - a.followShareNum);
-        const disB = Math.abs(aiConfB - b.followShareNum);
-        return disB - disA;
-      }
-
-      if (sortBy === 'imbalance') {
-        const imbA = Math.abs(a.followShareNum - (100 - a.followShareNum));
-        const imbB = Math.abs(b.followShareNum - (100 - b.followShareNum));
-        return imbB - imbA;
-      }
-
-      // Default: 'closingSoon'
-      return a.resolutionTime - b.resolutionTime;
-    });
+    return [...filteredMarkets].sort(compareMarkets(sortBy));
   }, [filteredMarkets, sortBy]);
 
   const selectedLiveCategory = CATEGORY_LABEL_TO_LIVE[selectedCategory] ?? null;
@@ -295,9 +262,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
       return `${market.question} ${market.title} ${market.category} ${market.source}`.toLowerCase().includes(q);
     }).sort((a, b) => {
       if (Boolean(a.arcSettlement) !== Boolean(b.arcSettlement)) return a.arcSettlement ? -1 : 1;
-      const scoreA = (a.volume ?? 0) * 1.5 + (a.liquidity ?? 0) + (a.signalEdge ?? 0) * 1_000;
-      const scoreB = (b.volume ?? 0) * 1.5 + (b.liquidity ?? 0) + (b.signalEdge ?? 0) * 1_000;
-      return scoreB - scoreA;
+      return externalMarketScore(b) - externalMarketScore(a);
     });
   }, [debouncedSearchQuery, liveMarkets, selectedLiveCategory, selectedView]);
 
@@ -309,7 +274,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
       const liquidityDiff = left.totalLiquidityNum - right.totalLiquidityNum;
       return liquidityDiff !== 0
         ? liquidityDiff > 0
-        : (left.analysis?.confidence ?? 0) > (right.analysis?.confidence ?? 0);
+        : (confidenceScore(left) ?? -1) > (confidenceScore(right) ?? -1);
     };
 
     for (const market of enrichedMarkets) {
@@ -411,7 +376,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {trendingMarkets.map((m) => {
-                  const follow = m.followShareNum;
+                  const ai = aiSummary(toUiMarket(m));
                   const totalFormatted = m.totalLiquidityNum.toFixed(2);
                   return (
                     <Link
@@ -436,10 +401,10 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="text-right font-mono">
                           <div className="text-[12px] font-bold text-[#ddb7ff] tabular-nums tracking-tight">
-                            {follow.toFixed(0)}% Follow
+                            {m.yesShare !== null ? `Pool YES side ${Math.round(m.yesShare * 100)}%` : m.protocolVersion === 2 ? 'YES/NO shares' : 'No stakes yet'}
                           </div>
                           <div className="text-[10px] text-[#94a3b8] tracking-tight">
-                            AI {m.analysis?.prediction || 'YES'} · <span className="tabular-nums">{m.analysis?.confidence ?? 0}%</span>
+                            {ai.pick ? <>AI: {ai.pick}{ai.forecast && <span className="tabular-nums"> · {ai.forecast}</span>}</> : 'No ArcSignal forecast'}
                           </div>
                         </div>
                         <ArrowRight size={14} className="text-[#94a3b8] group-hover:text-[#ddb7ff] group-hover:translate-x-0.5 transition-all" />
@@ -525,7 +490,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                     <option value="newest">Sort: Newest</option>
                     <option value="confidence">Sort: Highest AI confidence</option>
                     <option value="disagreement">Sort: Largest AI disagreement</option>
-                    <option value="imbalance">Sort: Largest Follow/Fade imbalance</option>
+                    <option value="imbalance">Sort: Largest pool imbalance</option>
                   </select>
                 </div>
 

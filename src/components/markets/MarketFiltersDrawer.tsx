@@ -41,9 +41,9 @@ const SORT_OPTIONS: { value: MarketSort; label: string; desc: string }[] = [
   { value: 'liquidity', label: 'Most liquidity', desc: 'Highest pool volume (USDC)' },
   { value: 'active', label: 'Most active', desc: 'Markets with dynamic pool shifts' },
   { value: 'newest', label: 'Newest', desc: 'Recently deployed prediction markets' },
-  { value: 'confidence', label: 'Highest AI confidence', desc: 'Strongest predictive signal' },
-  { value: 'disagreement', label: 'Largest AI disagreement', desc: 'High difference between AI & crowd odds' },
-  { value: 'imbalance', label: 'Largest Follow/Fade imbalance', desc: 'Most skewed betting pools' },
+  { value: 'confidence', label: 'Highest AI confidence', desc: 'Model self-rating; markets without an ArcSignal forecast last' },
+  { value: 'disagreement', label: 'Largest AI disagreement', desc: 'Biggest gap between the AI forecast and the pool share' },
+  { value: 'imbalance', label: 'Largest pool imbalance', desc: 'Most skewed YES/NO pools (pool markets only)' },
 ];
 
 export function MarketFiltersDrawer({

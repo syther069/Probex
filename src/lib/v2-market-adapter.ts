@@ -79,8 +79,10 @@ export async function toSerializableV2Markets(records: V2MarketRecord[]): Promis
       category,
       question: display?.question ?? `ArcSignal V2 market ${record.marketId.slice(0, 10)}...`,
       resolutionTime: record.closeTime,
+      // V2 has no follow/fade pools. followPool carries the collateral locked in the market (its total liquidity) and
+      // fadePool is 0, so a total reads correctly. Never read these as a split: the price comes from the AMM reserves.
       followPool: record.collateralLiability,
-      fadePool: record.collateralLiability,
+      fadePool: '0',
       resolved: record.marketState === 'RESOLVED' || record.marketState === 'VOIDED',
       outcome: outcomeFromV2(record.outcome, display?.analysis?.prediction),
       status: statusFromV2(record.marketState),
