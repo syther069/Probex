@@ -1,0 +1,44 @@
+import type { Address } from 'viem';
+
+/**
+ * Which maintenance call each V2 / V2.1 market needs (maintain-v2). Pure, so it is tested without a chain.
+ * Rebuild plan Phase 4 adds: close a V2.1 mirrored market early once its venue has settled, and request the result
+ * of an early-closed market before its scheduled close.
+ */
+export type MaintenanceRow = {
+  marketId: string;
+  marketAddress: Address;
+  marketState: 'OPEN' | 'CLOSED' | 'RESOLVED' | 'VOIDED';
+  oracleState: 'NONE' | 'REQUESTED' | 'PROPOSED' | 'DISPUTED' | 'SETTLED';
+  closeTime: bigint;
+  liveness: bigint;
+  voidAfter: bigint;
+  resolutionRequestedAt: bigint | null;
+  isV2_1: boolean;
+  closedEarlyAt: bigint | null;
+};
+
+export type MaintenancePlan = { close: Address[]; closeEarly: Address[]; request: Address[]; settle: Address[]; void: Address[] };
+
+/** `venueSettled`: market ids (lowercase) whose external venue recorded a final or ambiguous result. */
+export function planMaintenance(rows: MaintenanceRow[], now: bigint, venueSettled: Set<string>): MaintenancePlan {
+  const plan: MaintenancePlan = { close: [], closeEarly: [], request: [], settle: [], void: [] };
+  for (const row of rows) {
+    const closed = row.closeTime <= now || row.closedEarlyAt !== null;
+    if (row.marketState === 'OPEN' && row.closeTime <= now) plan.close.push(row.marketAddress);
+    if (row.isV2_1 && row.marketState === 'OPEN' && row.closeTime > now && venueSettled.has(row.marketId.toLowerCase())) {
+      plan.closeEarly.push(row.marketAddress);
+    }
+    if (row.voidAfter <= now) {
+      plan.void.push(row.marketAddress);
+    } else if (row.oracleState === 'NONE' && closed && now + row.liveness <= row.voidAfter) {
+      plan.request.push(row.marketAddress);
+    } else if (
+      // Only proposed results can settle (disputes wait for the arbiter); a too-early call no-ops in the batch.
+      row.oracleState === 'PROPOSED' && row.resolutionRequestedAt !== null && now >= row.resolutionRequestedAt + row.liveness
+    ) {
+      plan.settle.push(row.marketAddress);
+    }
+  }
+  return plan;
+}

@@ -10,6 +10,8 @@ import {
   ARCSIGNAL_V2_FACTORY_ADDRESS,
 } from '@/lib/contracts-v2';
 import { getSql } from '@/lib/db';
+import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_V2_1_ENABLED, ARCSIGNAL_V2_1_FACTORY_ADDRESS } from '@/lib/contracts-v2_1';
+import { planMaintenance, type MaintenanceRow } from '@/lib/v2-maintenance-plan';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -18,6 +20,7 @@ export const maxDuration = 60;
 const RPC_URL = resolveArcRpcUrl();
 
 type MaintenanceMarket = {
+  market_id: string;
   market_address: string;
   market_state: 'OPEN' | 'CLOSED' | 'RESOLVED' | 'VOIDED';
   oracle_state: 'NONE' | 'REQUESTED' | 'PROPOSED' | 'DISPUTED' | 'SETTLED';
@@ -25,7 +28,11 @@ type MaintenanceMarket = {
   liveness: string;
   void_after: string;
   resolution_requested_at: string | null;
+  trading_cutoff: string | null;
+  closed_early_at: string | null;
 };
+
+type FactoryFunction = 'batchSyncState' | 'batchCloseEarly' | 'batchRequestResolution' | 'batchSettleResolution' | 'batchVoidExpired';
 
 function batches<T>(values: T[], size = 40) {
   const result: T[][] = [];
@@ -33,10 +40,23 @@ function batches<T>(values: T[], size = 40) {
   return result;
 }
 
+/** V2 markets are maintained through the V2 factory, V2.1 markets (trading cutoff set) through the V2.1 factory. */
+function factories() {
+  const list: { generation: 'v2' | 'v2.1'; address: Address; abi: typeof ARCSIGNAL_FACTORY_V2_ABI }[] = [];
+  if (ARCSIGNAL_V2_ENABLED && ARCSIGNAL_V2_FACTORY_ADDRESS) {
+    list.push({ generation: 'v2', address: ARCSIGNAL_V2_FACTORY_ADDRESS, abi: ARCSIGNAL_FACTORY_V2_ABI });
+  }
+  if (ARCSIGNAL_V2_1_ENABLED && ARCSIGNAL_V2_1_FACTORY_ADDRESS) {
+    list.push({ generation: 'v2.1', address: ARCSIGNAL_V2_1_FACTORY_ADDRESS, abi: ARCSIGNAL_FACTORY_V2_1_ABI as unknown as typeof ARCSIGNAL_FACTORY_V2_ABI });
+  }
+  return list;
+}
+
 async function maintainV2(request: Request) {
   const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
-  if (!ARCSIGNAL_V2_ENABLED || !ARCSIGNAL_V2_FACTORY_ADDRESS) {
+  const targets = factories();
+  if (targets.length === 0) {
     return NextResponse.json({ maintained: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' });
   }
   if (process.env.ENABLE_V2_MAINTENANCE !== 'true') {
@@ -52,82 +72,78 @@ async function maintainV2(request: Request) {
     const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
     const publicClient = createPublicClient({ chain: arcChain, transport });
     const walletClient = createWalletClient({ chain: arcChain, transport, account });
-    const role = await publicClient.readContract({
-      address: ARCSIGNAL_V2_FACTORY_ADDRESS,
-      abi: ARCSIGNAL_FACTORY_V2_ABI,
-      functionName: 'RESOLUTION_OPERATOR_ROLE',
-    });
-    const authorized = await publicClient.readContract({
-      address: ARCSIGNAL_V2_FACTORY_ADDRESS,
-      abi: ARCSIGNAL_FACTORY_V2_ABI,
-      functionName: 'hasRole',
-      args: [role, account.address],
-    });
-    if (!authorized) return NextResponse.json({ error: 'Configured wallet lacks V2 resolution operator role' }, { status: 503 });
+    for (const factory of targets) {
+      const role = await publicClient.readContract({ address: factory.address, abi: factory.abi, functionName: 'RESOLUTION_OPERATOR_ROLE' });
+      const authorized = await publicClient.readContract({
+        address: factory.address, abi: factory.abi, functionName: 'hasRole', args: [role, account.address],
+      });
+      if (!authorized) {
+        return NextResponse.json({ error: `Configured wallet lacks the ${factory.generation} resolution operator role` }, { status: 503 });
+      }
+    }
 
-    const rows = await getSql()`
-      select market_address, market_state, oracle_state, close_time, liveness, void_after, resolution_requested_at
+    const sql = getSql();
+    const rows = await sql`
+      select market_id, market_address, market_state, oracle_state, close_time, liveness, void_after, resolution_requested_at,
+        (to_jsonb(markets_v2.*) ->> 'trading_cutoff') as trading_cutoff,
+        (to_jsonb(markets_v2.*) ->> 'closed_early_at') as closed_early_at
       from markets_v2
       where chain_id = ${BigInt(arcChain.id)} and market_state in ('OPEN', 'CLOSED')
       order by close_time asc limit 240
     ` as MaintenanceMarket[];
+    // Mirrored markets whose venue has a final or ambiguous result can close early (V2.1 only).
+    const venueSettled = new Set<string>((await sql`
+      select lower(arc_market_id) as id from external_market_settlements
+      where chain_id = ${BigInt(arcChain.id)} and status in ('SOURCE_RESOLVED', 'SOURCE_AMBIGUOUS')
+    `.catch(() => [])).map((r) => String(r.id)));
     const now = BigInt(Math.floor(Date.now() / 1000));
-    const closeCandidates: Address[] = [];
-    const requestCandidates: Address[] = [];
-    const settleCandidates: Address[] = [];
-    const voidCandidates: Address[] = [];
-    for (const row of rows) {
-      const address = row.market_address as Address;
-      const closeTime = BigInt(row.close_time);
-      const liveness = BigInt(row.liveness);
-      const voidAfter = BigInt(row.void_after);
-      if (row.market_state === 'OPEN' && closeTime <= now) closeCandidates.push(address);
-      if (voidAfter <= now) {
-        voidCandidates.push(address);
-      } else if (row.oracle_state === 'NONE' && closeTime <= now && now + liveness <= voidAfter) {
-        requestCandidates.push(address);
-      } else if (
-        // Only proposed results can settle (disputes wait for the arbiter). The oracle counts the
-        // dispute window from the proposal, so a too-early call simply no-ops in the batch.
-        row.oracle_state === 'PROPOSED'
-          && row.resolution_requested_at !== null
-          && now >= BigInt(row.resolution_requested_at) + liveness
-      ) {
-        settleCandidates.push(address);
-      }
-    }
-
-    const receipts: Array<{ action: string; hash: Hash; status: string }> = [];
-    async function execute(functionName: 'batchSyncState' | 'batchRequestResolution' | 'batchSettleResolution' | 'batchVoidExpired', markets: Address[]) {
-      for (const marketBatch of batches(markets)) {
-        const { request: simulated } = await publicClient.simulateContract({
-          account,
-          address: ARCSIGNAL_V2_FACTORY_ADDRESS as Address,
-          abi: ARCSIGNAL_FACTORY_V2_ABI,
-          functionName,
-          args: [marketBatch],
-        });
-        const hash = await walletClient.writeContract(simulated);
-        const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 30_000 });
-        receipts.push({ action: functionName, hash, status: receipt.status });
-        if (receipt.status !== 'success') throw new Error(`${functionName} transaction reverted: ${hash}`);
-      }
-    }
-
-    await execute('batchSyncState', closeCandidates);
-    await execute('batchRequestResolution', requestCandidates);
-    await execute('batchSettleResolution', settleCandidates);
-    await execute('batchVoidExpired', voidCandidates);
-    return NextResponse.json({
-      maintained: receipts.length > 0,
-      candidates: {
-        close: closeCandidates.length,
-        request: requestCandidates.length,
-        settle: settleCandidates.length,
-        void: voidCandidates.length,
-      },
-      receipts,
+    const toRow = (row: MaintenanceMarket): MaintenanceRow => ({
+      marketId: row.market_id,
+      marketAddress: row.market_address as Address,
+      marketState: row.market_state,
+      oracleState: row.oracle_state,
+      closeTime: BigInt(row.close_time),
+      liveness: BigInt(row.liveness),
+      voidAfter: BigInt(row.void_after),
+      resolutionRequestedAt: row.resolution_requested_at === null ? null : BigInt(row.resolution_requested_at),
+      isV2_1: row.trading_cutoff !== null,
+      closedEarlyAt: row.closed_early_at === null ? null : BigInt(row.closed_early_at),
     });
+
+    const receipts: Array<{ factory: string; action: string; hash: Hash; status: string }> = [];
+    const candidates: Record<string, Record<string, number>> = {};
+    for (const factory of targets) {
+      const plan = planMaintenance(
+        rows.map(toRow).filter((row) => row.isV2_1 === (factory.generation === 'v2.1')),
+        now,
+        venueSettled,
+      );
+      candidates[factory.generation] = {
+        close: plan.close.length, closeEarly: plan.closeEarly.length, request: plan.request.length,
+        settle: plan.settle.length, void: plan.void.length,
+      };
+      const execute = async (functionName: FactoryFunction, markets: Address[]) => {
+        for (const marketBatch of batches(markets)) {
+          const { request: simulated } = await publicClient.simulateContract({
+            account,
+            address: factory.address,
+            abi: factory.abi,
+            functionName: functionName as 'batchSyncState',
+            args: [marketBatch],
+          });
+          const hash = await walletClient.writeContract(simulated);
+          const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 30_000 });
+          receipts.push({ factory: factory.generation, action: functionName, hash, status: receipt.status });
+          if (receipt.status !== 'success') throw new Error(`${functionName} transaction reverted: ${hash}`);
+        }
+      };
+      await execute('batchSyncState', plan.close);
+      if (factory.generation === 'v2.1') await execute('batchCloseEarly', plan.closeEarly);
+      await execute('batchRequestResolution', plan.request);
+      await execute('batchSettleResolution', plan.settle);
+      await execute('batchVoidExpired', plan.void);
+    }
+    return NextResponse.json({ maintained: receipts.length > 0, candidates, receipts });
   } catch (error) {
     console.error('V2 maintenance failed:', error);
     return NextResponse.json({ error: 'V2 maintenance failed', message: error instanceof Error ? error.message : String(error) }, { status: 500 });

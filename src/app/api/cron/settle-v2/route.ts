@@ -8,9 +8,12 @@ import { fetchFreshCryptoPrices } from '@/lib/coingecko';
 import { fetchFixtureById } from '@/lib/apifootball';
 import { parseCryptoOracleSpec, parseFootballOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
 import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI } from '@/lib/settlement-oracle-abi';
-import { acceptObservation, decideCryptoProposal, decideFootballProposal, needsObservation, type ProposalDecision } from '@/lib/v2-settlement-keeper';
 import {
-  getCloseObservation, getCrossCheck, getV2SettlementMarkets, recordSettlementAttempt, storeCloseObservation, storeCrossCheck,
+  acceptObservation, decideCryptoProposal, decideExternalProposal, decideFootballProposal, isMirroredAnalysis, needsObservation,
+  type ProposalDecision,
+} from '@/lib/v2-settlement-keeper';
+import {
+  getCloseObservation, getCrossCheck, getExternalSettlementState, getV2SettlementMarkets, recordSettlementAttempt, storeCloseObservation, storeCrossCheck,
   type V2SettlementMarket,
 } from '@/lib/v2-settlement-store';
 import { fetchPythAtClose, readChainlinkOnArc, type CrossCheckObservation } from '@/lib/price-cross-check';
@@ -65,6 +68,10 @@ async function observeSecondary(symbol: string, closeTime: number, maxDelay: num
 }
 
 async function decide(market: V2SettlementMarket, now: number): Promise<{ decision: ProposalDecision; observation: CryptoPriceObservation | null }> {
+  // Mirrored venue markets: propose the result the venue recorded (rebuild plan Phase 4).
+  if (isMirroredAnalysis(market.analysisJson)) {
+    return { decision: decideExternalProposal(await getExternalSettlementState(arcChain.id, market.marketId)), observation: null };
+  }
   if (market.category === 'FOOTBALL') {
     const spec = parseFootballOracleSpec(market.analysisJson, market.closeTime);
     return { decision: decideFootballProposal(spec.fixtureId, await fetchFixtureById(spec.fixtureId)), observation: null };
@@ -106,7 +113,7 @@ async function run(request: Request) {
     const results: { marketId: string; status: string; reason: string; txHash?: Hash }[] = [];
 
     // 1. Observe at close (crypto only), soonest close first.
-    for (const market of markets.filter((m) => m.category !== 'FOOTBALL')) {
+    for (const market of markets.filter((m) => m.category !== 'FOOTBALL' && !isMirroredAnalysis(m.analysisJson))) {
       const now = Math.floor(Date.now() / 1000);
       let spec;
       try { spec = parseCryptoOracleSpec(market.analysisJson, market.closeTime); } catch { continue; }
@@ -150,7 +157,7 @@ async function run(request: Request) {
         const txHash = await walletClient.writeContract(simulated);
         const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, confirmations: 1, timeout: 30_000 });
         if (receipt.status !== 'success') throw new Error(`proposeOutcome reverted: ${txHash}`);
-        await recordSettlementAttempt({ marketId: market.marketId, status: 'PROPOSED', reason: decision.reason, txHash, questionResult: decision.questionResult, observation });
+        await recordSettlementAttempt({ marketId: market.marketId, status: 'PROPOSED', reason: decision.reason, txHash, questionResult: decision.questionResult === 'UNDETERMINED' ? null : decision.questionResult, observation });
         results.push({ marketId: market.marketId, status: 'proposed', reason: `${decision.questionResult}: ${decision.reason}`, txHash });
       } catch (error) {
         const reason = error instanceof Error ? error.message.slice(0, 300) : String(error);

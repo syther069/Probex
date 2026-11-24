@@ -18,8 +18,12 @@ export async function getV2SettlementMarkets(chainId: number): Promise<V2Settlem
     from markets_v2 v join markets_index m on m.market_id = v.market_id
     where v.chain_id = ${chainId} and v.market_state in ('OPEN', 'CLOSED')
       and v.oracle_state in ('NONE', 'REQUESTED')
-      and v.close_time > extract(epoch from now()) - 6 * 3600
-      and v.close_time < extract(epoch from now()) + 600
+      and (
+        (v.close_time > extract(epoch from now()) - 6 * 3600 and v.close_time < extract(epoch from now()) + 600)
+        -- Mirrored venue markets wait for the venue, which can settle days after close (or close early).
+        or (v.oracle_state = 'REQUESTED' and ((m.analysis_json ->> 'source') is not null
+          or (m.analysis_json -> 'oracle' ->> 'provider') in ('polymarket', 'kalshi', 'manifold')))
+      )
     order by v.close_time asc limit 60
   `;
   return rows.map((r) => ({
@@ -67,4 +71,11 @@ export async function storeCrossCheck(marketId: string, closeTime: number, o: Cr
     values (${marketId}, ${o.provider}, ${o.symbol.toUpperCase()}, ${o.price}, ${o.observedAt}, ${closeTime})
     on conflict (market_id, provider) do nothing returning market_id`;
   return rows.length > 0;
+}
+
+/** The venue result recorded by settle-external-markets for a mirrored Arc market, or null. */
+export async function getExternalSettlementState(chainId: number, marketId: string) {
+  const [r] = await getSql()`select status, source_outcome from external_market_settlements
+    where chain_id = ${chainId} and lower(arc_market_id) = lower(${marketId}) limit 1`;
+  return r ? { status: String(r.status), sourceOutcome: (r.source_outcome ?? null) as 'YES' | 'NO' | 'UNDETERMINED' | null } : null;
 }
