@@ -90,3 +90,35 @@ describe('queue writes and transitions (guarded SQL)', () => {
     expect(calls[0].text).toMatch(/status = 'failed'/);
   });
 });
+
+import { planPublication } from '@/lib/markets/promotion-queue';
+
+describe('planPublication: re-check approved candidates against the venue right before publishing', () => {
+  const approved = (over: Record<string, unknown> = {}) => ({ ...candidateFromMarket(market(), NOW), status: 'approved' as const, ...over });
+
+  it('publishes with the venue exact close time (seconds), never a fallback', () => {
+    const plan = planPublication([approved()], [market()], NOW);
+    expect(plan.failed).toEqual([]);
+    expect(plan.ready).toHaveLength(1);
+    expect(plan.ready[0].closeTimeSec).toBe(Math.floor((NOW + 30 * DAY) / 1000));
+    expect(plan.ready[0].market.id).toBe('kalshi:KX-1');
+  });
+
+  it('fails a candidate the venue no longer lists', () => {
+    const plan = planPublication([approved()], [], NOW);
+    expect(plan.ready).toEqual([]);
+    expect(plan.failed[0].reason).toMatch(/no longer listed/i);
+  });
+
+  it('fails a candidate whose quality is now blocked, naming the failing checks', () => {
+    const plan = planPublication([approved()], [market({ endDate: new Date(NOW + 3_600_000).toISOString() })], NOW);
+    expect(plan.ready).toEqual([]);
+    expect(plan.failed[0].reason).toMatch(/close-time/);
+  });
+
+  it('never plans a candidate that is not approved', () => {
+    const plan = planPublication([{ ...approved(), status: 'queued' as const }], [market()], NOW);
+    expect(plan.ready).toEqual([]);
+    expect(plan.failed[0].reason).toMatch(/not approved/i);
+  });
+});

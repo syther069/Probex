@@ -203,3 +203,37 @@ export async function markFailed(id: string, error: string) {
   await getSql()`update promotion_candidates set status = 'failed', last_error = ${error.slice(0, 300)}, updated_at = now()
     where id = ${id}`;
 }
+
+export type PublicationPlan = {
+  ready: { candidate: PromotionCandidate; market: ArcSignalLiveMarket; closeTimeSec: number }[];
+  failed: { candidate: PromotionCandidate; reason: string }[];
+};
+
+/**
+ * Right before publishing, each approved candidate is checked again against the venue's current listing: still
+ * listed, quality still unblocked, and the exact close time taken from the venue (never a fallback).
+ */
+export function planPublication(candidates: PromotionCandidate[], live: ArcSignalLiveMarket[], now = Date.now()): PublicationPlan {
+  const byId = new Map(live.map((market) => [market.id, market]));
+  const plan: PublicationPlan = { ready: [], failed: [] };
+  for (const candidate of candidates) {
+    if (candidate.status !== 'approved') {
+      plan.failed.push({ candidate, reason: `Not approved (status ${candidate.status})` });
+      continue;
+    }
+    const market = byId.get(candidate.liveMarketId);
+    if (!market) {
+      plan.failed.push({ candidate, reason: 'No longer listed by the venue' });
+      continue;
+    }
+    const quality = promotionQuality(market, now);
+    if (quality.blocked) {
+      const failing = quality.checks.filter((c) => c.level === 'fail').map((c) => `${c.id}: ${c.reason}`).join('; ');
+      plan.failed.push({ candidate, reason: `Quality check failed before publishing (${failing})` });
+      continue;
+    }
+    const close = promotionCloseTime(market)!;
+    plan.ready.push({ candidate, market, closeTimeSec: Math.floor(close / 1000) });
+  }
+  return plan;
+}

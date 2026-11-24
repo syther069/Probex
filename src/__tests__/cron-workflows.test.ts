@@ -20,7 +20,8 @@ const endpoints = (wf: { text: string; doc: { jobs?: Record<string, Job> } | nul
 };
 
 // settle-external-markets is read-only (no signer; ENABLE_EXTERNAL_SETTLEMENT_SYNC), so it stays on CRON_SECRET.
-const READ_ONLY = ['evidence-packs', 'index', 'index-v2', 'price-moves', 'settle-external-markets', 'signals', 'trend-drafts', 'x-pulse'];
+// promotion-queue only writes candidates to the database (ENABLE_PROMOTION_QUEUE); publishing stays on the signing route.
+const READ_ONLY = ['evidence-packs', 'index', 'index-v2', 'price-moves', 'promotion-queue', 'settle-external-markets', 'signals', 'trend-drafts', 'x-pulse'];
 const SIGNING = ['anchor-signals', 'maintain-v2', 'promote-live-markets'];
 
 describe('indexer.yml (read-only jobs)', () => {

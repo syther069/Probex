@@ -11,14 +11,16 @@ import {
 } from '@/lib/contracts-v2';
 import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
 import { getLiveMarketIntelligence } from '@/lib/markets/liveMarketAggregator';
-import type { ArcSignalLiveMarket, LiveMarketCategory } from '@/lib/markets/liveMarketTypes';
 import {
   buildExternalMarketCommitment,
   getExternalSettlementsByLiveIds,
   markExternalSettlementFailure,
   upsertExternalSettlementPromotion,
 } from '@/lib/markets/externalSettlement';
-import { PROMOTION_CATEGORIES, promotionAnalysis, selectPromotionCandidates, venueThesisYes } from '@/lib/markets/promotion';
+import { promotionAnalysis, venueThesisYes } from '@/lib/markets/promotion';
+import {
+  approvedToPublish, getCandidate, markFailed, markPublished, planPublication, type PromotionCandidate,
+} from '@/lib/markets/promotion-queue';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -42,27 +44,12 @@ function parseLimit(value: string | null) {
   return parsed;
 }
 
-function parseCategory(value: string | null): LiveMarketCategory | 'all' {
-  if (!value || value === 'all') return 'all';
-  const normalized = value.toLowerCase() as LiveMarketCategory;
-  return PROMOTION_CATEGORIES.includes(normalized) ? normalized : 'all';
-}
-
 function parseInitialLiquidity() {
   const raw = process.env.ARCSIGNAL_V2_EXTERNAL_INITIAL_LIQUIDITY_USDC;
   if (!raw) return 25_000_000n;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed < 0) throw new Error('Invalid ARCSIGNAL_V2_EXTERNAL_INITIAL_LIQUIDITY_USDC');
   return BigInt(Math.round(parsed * 1_000_000));
-}
-
-function closeTimeForMarket(market: ArcSignalLiveMarket) {
-  const fallback = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
-  const candidate = market.endDate ?? market.resolutionDate;
-  if (!candidate) return BigInt(fallback);
-  const parsed = Math.floor(Date.parse(candidate) / 1000);
-  if (!Number.isSafeInteger(parsed) || parsed <= Math.floor(Date.now() / 1000) + 900) return BigInt(fallback);
-  return BigInt(parsed);
 }
 
 async function promoteLiveMarkets(request: Request) {
@@ -81,21 +68,48 @@ async function promoteLiveMarkets(request: Request) {
 
   const url = new URL(request.url);
   const limit = parseLimit(url.searchParams.get('limit'));
-  const category = parseCategory(url.searchParams.get('category'));
   const dryRun = url.searchParams.get('dryRun') === 'true';
   const requestedId = url.searchParams.get('id')?.trim();
 
+  // Only operator-approved candidates are published (rebuild plan Phase 3). `?id=` publishes one approved candidate
+  // now (by candidate id or live market id); anything not approved is refused.
+  let approved: PromotionCandidate[];
+  try {
+    if (requestedId) {
+      const candidate = await getCandidate(requestedId) ?? await getCandidate(`${arcChain.id}:${requestedId}`);
+      if (!candidate || candidate.status !== 'approved') {
+        return NextResponse.json({ error: 'Only an approved promotion candidate can be published', requestedId }, { status: 409 });
+      }
+      approved = [candidate];
+    } else {
+      approved = await approvedToPublish(limit);
+    }
+  } catch {
+    return NextResponse.json({ error: 'Promotion queue unavailable. Has migration 012 been applied?' }, { status: 503 });
+  }
+  if (approved.length === 0) return NextResponse.json({ promoted: false, attempted: 0, reason: 'No approved candidates' });
+
   const live = await getLiveMarketIntelligence();
-  const candidates = requestedId
-    ? live.markets.filter((market) => market.id === requestedId || market.externalMarketId === requestedId)
-    : selectPromotionCandidates(live.markets, category, limit);
+  const plan = planPublication(approved, live.markets);
 
   if (dryRun) {
-    return NextResponse.json({ promoted: false, dryRun: true, requestedId: requestedId ?? null, candidates: candidates.map((market) => ({ id: market.id, question: market.question, category: market.category, source: market.source })) });
+    return NextResponse.json({
+      promoted: false, dryRun: true, requestedId: requestedId ?? null,
+      ready: plan.ready.map(({ candidate, closeTimeSec }) => ({ id: candidate.id, question: candidate.question, closeTime: closeTimeSec })),
+      failed: plan.failed.map(({ candidate, reason }) => ({ id: candidate.id, reason })),
+    });
   }
 
-  const existing = await getExternalSettlementsByLiveIds(candidates.map((market) => market.id));
-  const pending = candidates.filter((market) => !existing.has(market.id));
+  for (const { candidate, reason } of plan.failed) await markFailed(candidate.id, reason);
+
+  // A live settlement row (not FAILED) means the market is already on Arc: record it, don't create it again.
+  const existing = await getExternalSettlementsByLiveIds(plan.ready.map(({ market }) => market.id));
+  const pending = [];
+  for (const entry of plan.ready) {
+    const row = existing.get(entry.market.id);
+    if (row && row.status !== 'FAILED') await markPublished(entry.candidate.id, row.arcMarketId);
+    else pending.push(entry);
+  }
 
   const account = privateKeyToAccount(privateKey as Hash);
   const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
@@ -116,9 +130,9 @@ async function promoteLiveMarkets(request: Request) {
 
   const initialLiquidity = parseInitialLiquidity();
   const results: Array<Record<string, unknown>> = [];
-  for (const market of pending) {
+  for (const { candidate, market, closeTimeSec } of pending) {
     const commitment = buildExternalMarketCommitment(market);
-    const closeTime = closeTimeForMarket(market);
+    const closeTime = BigInt(closeTimeSec);
     const voidAfter = closeTime + V2_LIVENESS_SECONDS + V2_VOID_GRACE_SECONDS;
     try {
       const existingAddress = await publicClient.readContract({
@@ -134,6 +148,7 @@ async function promoteLiveMarkets(request: Request) {
           arcMarketAddress: existingAddress,
           status: 'PROMOTED',
         });
+        await markPublished(candidate.id, record.arcMarketId);
         results.push({ id: market.id, status: 'already-promoted', arcMarketId: record.arcMarketId, marketAddress: existingAddress });
         continue;
       }
@@ -210,20 +225,21 @@ async function promoteLiveMarkets(request: Request) {
         createTxHash: hash,
         status: 'PROMOTED',
       });
+      await markPublished(candidate.id, record.arcMarketId);
       results.push({ id: market.id, status: 'promoted', arcMarketId: record.arcMarketId, marketAddress, ammAddress, transactionHash: hash });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await markExternalSettlementFailure(market, commitment.marketId, message);
+      await markFailed(candidate.id, message);
       results.push({ id: market.id, status: 'failed', error: message });
     }
   }
 
   return NextResponse.json({
     promoted: results.some((result) => result.status === 'promoted' || result.status === 'already-promoted'),
-    category,
     requestedId: requestedId ?? null,
-    selected: candidates.length,
-    skippedExisting: existing.size,
+    approved: approved.length,
+    failedChecks: plan.failed.length,
     attempted: pending.length,
     results,
   });
