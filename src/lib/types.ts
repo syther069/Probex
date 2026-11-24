@@ -11,6 +11,10 @@ export interface AIAnalysis {
   probability: number;
   confidence: number;
   prediction: 'YES' | 'NO';
+  /** Mirrored venue markets only: the venue, its YES price (0–1) and the on-chain thesis side. Not AI output. */
+  source?: string;
+  venuePrice?: number | null;
+  thesisSide?: 'YES' | 'NO';
   summary: string;
   bullCase: string;
   bearCase: string;

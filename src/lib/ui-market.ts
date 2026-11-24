@@ -1,6 +1,6 @@
 import { trendInfo } from '@/lib/trend-drafts-shared';
 import { formatUnits } from 'viem';
-import { hasArcSignalForecast, type AnalysisLike } from '@/lib/market-display';
+import { followSideOf, hasArcSignalForecast, type AnalysisLike } from '@/lib/market-display';
 import type { SerializableMarket } from './types';
 import type { Market as UiMarket } from '@/types';
 
@@ -49,7 +49,8 @@ export function toUiMarket(market: SerializableMarket): UiMarket {
     trend: trendInfo(market.analysis),
     title,
     description: market.analysis?.summary ?? title,
-    agentPick: market.analysis?.prediction ?? 'YES',
+    // The V1/V2 follow side: the AI pick, or for a mirrored market the stored thesis side (not an AI pick).
+    agentPick: followSideOf(market.analysis) ?? 'YES',
     agentId: 'arcsignal-agent',
     confidence: market.analysis?.confidence ?? 50,
     probability: market.analysis?.probability ?? 50,

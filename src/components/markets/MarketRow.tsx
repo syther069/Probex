@@ -9,7 +9,7 @@ import { ArrowUpRight, Check, Clock3, HelpCircle, Sparkles, X } from 'lucide-rea
 import type { SerializableMarket } from '@/lib/markets';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { CountdownTimer } from './CountdownTimer';
-import { aiForecastYes, aiPickLabel, hasArcSignalForecast, priceDisplay, tradeButton } from '@/lib/market-display';
+import { aiForecastYes, aiPickLabel, followSideOf, hasArcSignalForecast, priceDisplay, tradeButton } from '@/lib/market-display';
 import { aiPicksYes } from '@/lib/market-insight';
 import { modalSideForToken } from '@/lib/markets/external-snapshot';
 
@@ -44,7 +44,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const totalPool = followPool + fadePool;
 
   // V1 parimutuel: the follow pool backs the AI's side, so which pool backs YES depends on the AI's pick.
-  const followBacksYes = aiPicksYes(market.analysis?.prediction);
+  const followBacksYes = aiPicksYes(followSideOf(market.analysis));
   const yesPool = followBacksYes ? followPool : fadePool;
   const v1YesShare = totalPool > 0n ? Number((yesPool * 1000n) / totalPool) / 1000 : null;
   const poolDisplay = !isV2 && v1YesShare !== null ? priceDisplay({ kind: 'v1-pool', yesShare: v1YesShare }) : null;
@@ -64,7 +64,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const buyYes = tradeButton({ token: 'YES', aiPick });
   const buyNo = tradeButton({ token: 'NO', aiPick });
   // V1 trades on chain as Follow/Fade; route each button to the side that buys that token.
-  const onBuy = (token: 'YES' | 'NO') => (modalSideForToken(token, market.analysis?.prediction) === 'FOLLOW' ? onFollow : onFade);
+  const onBuy = (token: 'YES' | 'NO') => (modalSideForToken(token, followSideOf(market.analysis)) === 'FOLLOW' ? onFollow : onFade);
   // Winning token for a settled market: FOLLOW won means the AI's side won.
   const winningToken = market.outcome === 'FOLLOW' ? (followBacksYes ? 'YES' : 'NO') : (followBacksYes ? 'NO' : 'YES');
 

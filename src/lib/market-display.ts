@@ -131,3 +131,11 @@ export function stakeToken(side: 0 | 1 | number, agentPick: string | null | unde
   const followYes = aiPicksYes(agentPick);
   return (side === 0) === followYes ? 'YES' : 'NO';
 }
+
+/**
+ * The side the V1 follow pool / V2 FOLLOW trade backs: the AI's pick, or for a mirrored venue market the thesis side
+ * stored at promotion (not an AI pick). Undefined when neither is stored; aiPicksYes then defaults to YES.
+ */
+export function followSideOf(analysis: (AnalysisLike & { thesisSide?: string | null }) | null | undefined): string | undefined {
+  return analysis?.prediction ?? analysis?.thesisSide ?? undefined;
+}

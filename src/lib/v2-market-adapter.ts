@@ -2,6 +2,7 @@ import type { Market, MarketCategory, MarketOutcome, MarketStatus, SerializableM
 import type { V2MarketRecord } from './v2-repository';
 import { getSql } from './db';
 import { aiPicksYes } from './market-insight';
+import { followSideOf } from './market-display';
 import { getExternalSettlementsByArcMarketIds } from './markets/externalSettlement';
 import { arcChain } from '@/lib/contracts';
 
@@ -84,7 +85,7 @@ export async function toSerializableV2Markets(records: V2MarketRecord[]): Promis
       followPool: record.collateralLiability,
       fadePool: '0',
       resolved: record.marketState === 'RESOLVED' || record.marketState === 'VOIDED',
-      outcome: outcomeFromV2(record.outcome, display?.analysis?.prediction),
+      outcome: outcomeFromV2(record.outcome, followSideOf(display?.analysis)),
       status: statusFromV2(record.marketState),
       resolvedAt: record.marketState === 'RESOLVED' || record.marketState === 'VOIDED'
         ? record.resolutionRequestedAt ?? undefined

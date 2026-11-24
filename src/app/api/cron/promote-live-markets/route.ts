@@ -18,6 +18,7 @@ import {
   markExternalSettlementFailure,
   upsertExternalSettlementPromotion,
 } from '@/lib/markets/externalSettlement';
+import { PROMOTION_CATEGORIES, promotionAnalysis, selectPromotionCandidates, venueThesisYes } from '@/lib/markets/promotion';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,7 +34,6 @@ const V2_LIVENESS_SECONDS = 3_600n;
 const V2_VOID_GRACE_SECONDS = 7_200n;
 const V2_PROPOSER_BOND = 1_000_000n;
 const V2_ORACLE_REWARD = 0n;
-const ALLOWED_CATEGORIES: LiveMarketCategory[] = ['politics', 'technology', 'economics'];
 
 function parseLimit(value: string | null) {
   if (!value) return 6;
@@ -45,7 +45,7 @@ function parseLimit(value: string | null) {
 function parseCategory(value: string | null): LiveMarketCategory | 'all' {
   if (!value || value === 'all') return 'all';
   const normalized = value.toLowerCase() as LiveMarketCategory;
-  return ALLOWED_CATEGORIES.includes(normalized) ? normalized : 'all';
+  return PROMOTION_CATEGORIES.includes(normalized) ? normalized : 'all';
 }
 
 function parseInitialLiquidity() {
@@ -63,48 +63,6 @@ function closeTimeForMarket(market: ArcSignalLiveMarket) {
   const parsed = Math.floor(Date.parse(candidate) / 1000);
   if (!Number.isSafeInteger(parsed) || parsed <= Math.floor(Date.now() / 1000) + 900) return BigInt(fallback);
   return BigInt(parsed);
-}
-
-function analysisForMarket(market: ArcSignalLiveMarket) {
-  return {
-    provenance: {
-      provider: 'ArcSignal external intelligence',
-      model: 'deterministic-live-market-signal',
-      version: 'external-settlement-v1',
-      raw: market.source,
-      generatedAt: new Date().toISOString(),
-      versionSource: 'demo-metadata',
-    },
-    probability: Math.round(market.marketProbability * 100),
-    confidence: market.aiConfidence ?? 50,
-    prediction: market.aiSuggestedSide === 'NO' ? 'NO' : 'YES',
-    summary: `ArcSignal mirrored this ${market.source} market into V2 with an on-chain source commitment.`,
-    bullCase: market.aiSuggestedSide === 'YES' ? market.aiReason ?? 'External market intelligence favors YES.' : 'YES exposure follows the committed source outcome.',
-    bearCase: market.aiSuggestedSide === 'NO' ? market.aiReason ?? 'External market intelligence favors NO.' : 'NO exposure follows the committed source outcome.',
-    keyFactors: [
-      `${market.source} probability ${Math.round(market.marketProbability * 100)}%`,
-      `Signal edge ${market.signalEdge ?? 0} pts`,
-      `Resolution source: ${market.resolutionSource ?? 'not reported by source API'}`,
-    ],
-    sources: [market.sourceUrl, ...(market.contextSources ?? []).map((source) => source.url)],
-    generatedAt: new Date().toISOString(),
-    oracle: {
-      version: 2,
-      settlementModel: 'ArcSignal V2 external-source commitment plus optimistic oracle settlement',
-      provider: market.source,
-      sourceUrl: market.sourceUrl,
-      resolutionSource: market.resolutionSource ?? null,
-    },
-  };
-}
-
-function selectMarkets(markets: ArcSignalLiveMarket[], category: LiveMarketCategory | 'all', limit: number) {
-  return markets
-    .filter((market) => ALLOWED_CATEGORIES.includes(market.category))
-    .filter((market) => category === 'all' || market.category === category)
-    .filter((market) => market.source !== 'internal' && market.sourceUrl && market.sourceUrl !== '#')
-    .filter((market) => (market.signalEdge ?? 0) >= Number(process.env.ARCSIGNAL_V2_EXTERNAL_MIN_SIGNAL_EDGE ?? 0))
-    .slice(0, limit);
 }
 
 async function promoteLiveMarkets(request: Request) {
@@ -130,7 +88,7 @@ async function promoteLiveMarkets(request: Request) {
   const live = await getLiveMarketIntelligence();
   const candidates = requestedId
     ? live.markets.filter((market) => market.id === requestedId || market.externalMarketId === requestedId)
-    : selectMarkets(live.markets, category, limit);
+    : selectPromotionCandidates(live.markets, category, limit);
 
   if (dryRun) {
     return NextResponse.json({ promoted: false, dryRun: true, requestedId: requestedId ?? null, candidates: candidates.map((market) => ({ id: market.id, question: market.question, category: market.category, source: market.source })) });
@@ -201,7 +159,8 @@ async function promoteLiveMarkets(request: Request) {
           resolutionSourceHash: commitment.resolutionSourceHash,
           ancillaryData: commitment.ancillaryData,
           metadataURI: commitment.metadataURI,
-          thesisPredictsYes: market.aiSuggestedSide !== 'NO',
+          // Stored only by the contract; the venue's leading side, not an AI call (see venueThesisYes).
+          thesisPredictsYes: venueThesisYes(market),
           initialLiquidity,
         }],
       });
@@ -225,7 +184,7 @@ async function promoteLiveMarkets(request: Request) {
       }
       if (!marketAddress) throw new Error(`MarketCreatedV2 event missing for ${market.id}`);
 
-      const analysis = analysisForMarket(market);
+      const analysis = promotionAnalysis(market);
       await upsertGeneratedMarketIndex({
         marketId: commitment.marketId,
         category: market.category.toUpperCase(),

@@ -1,5 +1,5 @@
 import type { SerializableMarket } from './types';
-import { aiForecastYes, hasArcSignalForecast, type AnalysisLike } from './market-display';
+import { aiForecastYes, followSideOf, hasArcSignalForecast, type AnalysisLike } from './market-display';
 import { aiPicksYes } from './market-insight';
 
 /**
@@ -32,7 +32,7 @@ export function marketYesShare(m: SortableMarket): number | null {
   const fade = big(m.fadePool);
   const total = follow + fade;
   if (total <= 0n) return null;
-  const yesPool = aiPicksYes(m.analysis?.prediction) ? follow : fade;
+  const yesPool = aiPicksYes(followSideOf(m.analysis)) ? follow : fade;
   return Number((yesPool * 10_000n) / total) / 10_000;
 }
 
