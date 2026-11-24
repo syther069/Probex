@@ -344,6 +344,9 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
         emit WinningsRedeemed(marketId, msg.sender, outcome, amount);
     }
 
+    /// @notice After a void, each YES and each NO token is worth half a USDC unit: the payout is
+    /// (yesAmount + noAmount) / 2. With an odd total, the last half unit (1e-6 USDC) rounds down and stays in the
+    /// market (known issue, documented for the audit).
     function redeemVoided(uint256 yesAmount, uint256 noAmount, address recipient) external nonReentrant {
         if (_marketState != MarketState.VOIDED || recipient == address(0) || yesAmount + noAmount == 0) {
             revert InvalidState();
