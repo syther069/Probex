@@ -36,6 +36,13 @@ export type ArcSignalLiveMarket = {
   aiRiskLevel?: LiveMarketRisk;
   aiReason?: string;
   contextSources?: LiveMarketContextSource[];
+  /**
+   * Venues-disagree detector: the same question on other venues (auto-matched; shown publicly only after an operator
+   * confirms the match), and the gap between the highest and lowest YES price, in percentage points.
+   */
+  venueGroupId?: string;
+  otherVenues?: { source: LiveMarketSource; price: number; url: string; liveMarketId: string }[];
+  oddsGapPoints?: number;
   arcSettlement?: {
     marketId: string;
     marketAddress?: string;

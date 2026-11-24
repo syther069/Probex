@@ -1,5 +1,6 @@
 import { getExternalSettlementsByLiveIds, type ExternalSettlementRecord } from './externalSettlement';
 import { externalMarketScore } from '@/lib/market-sort';
+import { attachVenueGroups, matchAcrossVenues } from './venue-match';
 import type {
   ArcSignalLiveMarket,
   LiveMarketAggregatorResult,
@@ -455,11 +456,11 @@ export async function getLiveMarketIntelligence(): Promise<LiveMarketAggregatorR
     readSource('manifold', fetchManifold),
   ]);
 
-  const combined = sortMarkets(dedupeMarkets([
-    ...polymarket.markets,
-    ...kalshi.markets,
-    ...manifold.markets,
-  ])).slice(0, 90);
+  // Match the same question across venues before the dedupe below drops the duplicates, so the market that stays
+  // keeps the other venues' prices (venues-disagree detector).
+  const all = [...polymarket.markets, ...kalshi.markets, ...manifold.markets];
+  const grouped = attachVenueGroups(all, matchAcrossVenues(all));
+  const combined = sortMarkets(dedupeMarkets(grouped)).slice(0, 90);
 
   const contextTargets = combined.slice(0, 12);
   const contexts = await Promise.all(contextTargets.map((market) => getLiveMarketContext(market).catch(() => [])));
