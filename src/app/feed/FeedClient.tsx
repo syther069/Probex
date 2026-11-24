@@ -5,8 +5,9 @@ import Link from 'next/link';
 import Sidebar from '@/components/layout/Sidebar';
 import { Stake, Market } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
+import { aiSummary, stakeToken } from '@/lib/market-display';
 
-type FeedFilter = 'ALL' | 'FOOTBALL' | 'CRYPTO' | 'FOLLOW' | 'FADE';
+type FeedFilter = 'ALL' | 'FOOTBALL' | 'CRYPTO' | 'YES' | 'NO';
 
 interface FeedClientProps {
   initialStakes: Stake[];
@@ -32,8 +33,8 @@ export default function FeedClient({
       if (filter === 'ALL') return true;
       if (filter === 'FOOTBALL') return market?.category === 'football';
       if (filter === 'CRYPTO') return market?.category === 'crypto';
-      if (filter === 'FOLLOW') return stake.side === 0;
-      if (filter === 'FADE') return stake.side === 1;
+      // V1 stakes are Follow (0) / Fade (1) on chain; filter by the token the stake backs.
+      if (filter === 'YES' || filter === 'NO') return stakeToken(stake.side, market?.agentPick) === filter;
       
       return true;
     });
@@ -88,7 +89,7 @@ export default function FeedClient({
         {/* Filter Bar */}
         <div className="mb-6 flex overflow-x-auto custom-scrollbar pb-2">
           <div className="flex bg-[#0f1f38] p-1 rounded-md border border-white/10">
-            {(['ALL', 'FOOTBALL', 'CRYPTO', 'FOLLOW', 'FADE'] as const).map(tab => (
+            {(['ALL', 'FOOTBALL', 'CRYPTO', 'YES', 'NO'] as const).map(tab => (
               <button
                 key={tab}
                 onClick={() => handleFilterChange(tab)}
@@ -113,7 +114,7 @@ export default function FeedClient({
                   <th className="p-4 font-mono text-[10px] text-slate-400 uppercase tracking-widest whitespace-nowrap">Time</th>
                   <th className="p-4 font-mono text-[10px] text-slate-400 uppercase tracking-widest whitespace-nowrap">Event Type</th>
                   <th className="p-4 font-mono text-[10px] text-slate-400 uppercase tracking-widest">Description</th>
-                  <th className="p-4 font-mono text-[10px] text-slate-400 uppercase tracking-widest whitespace-nowrap">AI Pick & Conf</th>
+                  <th className="p-4 font-mono text-[10px] text-slate-400 uppercase tracking-widest whitespace-nowrap">AI pick</th>
                   <th className="p-4 font-mono text-[10px] text-slate-400 uppercase tracking-widest whitespace-nowrap text-right">Volume (USDC)</th>
                 </tr>
               </thead>
@@ -122,7 +123,9 @@ export default function FeedClient({
                   currentStakes.map((stake) => {
                     const market = (stake as Stake & { market?: Market }).market;
                     const timeString = new Date(stake.createdAt).toLocaleTimeString([], { hour12: false });
-                    const isFollow = stake.side === 0;
+                    const token = stakeToken(stake.side, market?.agentPick);
+                    const isYes = token === 'YES';
+                    const ai = market ? aiSummary(market) : null;
                     
                     return (
                       <tr 
@@ -134,11 +137,11 @@ export default function FeedClient({
                         </td>
                         <td className="p-4 whitespace-nowrap">
                           <span className={`px-2 py-0.5 text-[10px] font-bold tracking-widest border rounded ${
-                            isFollow 
+                            isYes 
                               ? 'bg-[#34d399]/10 text-[#34d399] border-[#34d399]/20' 
                               : 'bg-[#f87171]/10 text-[#f87171] border-[#f87171]/20'
                           }`}>
-                            {isFollow ? 'FOLLOW' : 'FADE'}
+                            {token}
                           </span>
                         </td>
                         <td className="p-4 text-slate-300 min-w-[250px]">
@@ -154,8 +157,8 @@ export default function FeedClient({
                         <td className="p-4 whitespace-nowrap">
                            {market ? (
                              <div className="flex flex-col gap-1">
-                               <span className="text-white">{market.agentPick}</span>
-                               <span className="text-[#34d399] text-[10px]">{market.confidence}% CONF</span>
+                               <span className="text-white">{ai?.pick ? `AI: ${ai.pick}` : 'No ArcSignal forecast'}</span>
+                               {ai?.forecast && <span className="text-[#34d399] text-[10px]">{ai.forecast}</span>}
                              </div>
                            ) : (
                              <span className="text-slate-500">—</span>

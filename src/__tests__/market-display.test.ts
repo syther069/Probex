@@ -110,3 +110,28 @@ describe('aiForecastYes: the stored 0-100 AI probability as a 0-1 YES forecast',
     expect(aiForecastYes(undefined)).toBeNull();
   });
 });
+
+import { aiSummary, stakeToken } from '@/lib/market-display';
+
+describe('aiSummary: a UI market\'s AI fields, labeled, with no bare %', () => {
+  it('pick, forecast as YES probability, and self-rated confidence for a real forecast', () => {
+    expect(aiSummary({ hasForecast: true, agentPick: 'NO', probability: 30, confidence: 72 })).toEqual({
+      pick: 'NO', forecast: 'AI forecast 30% YES', confidence: 'Self-rated confidence 72%',
+    });
+  });
+  it('nothing when the market has no real forecast (mirrored or heuristic)', () => {
+    expect(aiSummary({ hasForecast: false, agentPick: 'YES', probability: 50, confidence: 72 })).toEqual({
+      pick: null, forecast: null, confidence: null,
+    });
+    expect(aiSummary({ agentPick: 'YES', probability: 50, confidence: 50 }).pick).toBeNull();
+  });
+});
+
+describe('stakeToken: the token a V1 stake backs', () => {
+  it('follow (0) backs the AI pick, fade (1) the other token', () => {
+    expect(stakeToken(0, 'NO')).toBe('NO');
+    expect(stakeToken(1, 'NO')).toBe('YES');
+    expect(stakeToken(0, 'YES')).toBe('YES');
+    expect(stakeToken(1, 'FADE')).toBe('YES');
+  });
+});

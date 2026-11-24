@@ -102,3 +102,32 @@ export function aiForecastYes(analysis: AnalysisLike): number | null {
   const p = Number(analysis?.probability);
   return Number.isFinite(p) && p >= 0 && p <= 100 ? p / 100 : null;
 }
+
+/**
+ * A UI market's AI fields as labeled text (dashboard, feed). `hasForecast` comes from toUiMarket; without it the market
+ * has no real ArcSignal forecast, so nothing is shown as AI output.
+ */
+export function aiSummary(m: {
+  hasForecast?: boolean;
+  agentPick?: string | null;
+  probability?: number | null;
+  confidence?: number | null;
+}): { pick: Token | null; forecast: string | null; confidence: string | null } {
+  if (!m.hasForecast) return { pick: null, forecast: null, confidence: null };
+  const pick = aiPickLabel(m.agentPick);
+  if (!pick) return { pick: null, forecast: null, confidence: null };
+  const p = Number(m.probability);
+  const forecast = Number.isFinite(p) && p >= 0 && p <= 100 ? priceDisplay({ kind: 'ai-forecast', yesProbability: p / 100 }) : null;
+  const conf = m.confidence === null || m.confidence === undefined ? null : priceDisplay({ kind: 'confidence', percent: Number(m.confidence) });
+  return {
+    pick,
+    forecast: forecast ? `${forecast.label} ${forecast.text}` : null,
+    confidence: conf ? `${conf.label} ${conf.text}` : null,
+  };
+}
+
+/** The token a V1 stake backs: follow (0) backs the AI's pick, fade (1) the other token. */
+export function stakeToken(side: 0 | 1 | number, agentPick: string | null | undefined): Token {
+  const followYes = aiPicksYes(agentPick);
+  return (side === 0) === followYes ? 'YES' : 'NO';
+}

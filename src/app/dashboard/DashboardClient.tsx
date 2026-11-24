@@ -9,6 +9,7 @@ import { StakeModal } from '@/components/markets/StakeModal';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import { toUiMarket } from '@/lib/ui-market';
+import { aiSummary } from '@/lib/market-display';
 import { Bitcoin, Cpu, BarChart3, Shield } from 'lucide-react';
 
 interface DashboardClientProps {
@@ -67,6 +68,7 @@ export default function DashboardClient({ markets, aiAccuracy }: DashboardClient
                 const Icon = icons[index] ?? Bitcoin;
                 const isPendingResolution = !market.resolved && market.resolutionTime <= Math.floor(Date.now() / 1000);
                 const isActive = !market.resolved && !isPendingResolution;
+                const ai = aiSummary(market);
                 return (
                   <div key={market.marketId} className="bg-surface-container rounded-xl border border-white/5 p-6 top-lit-border shadow-lg">
                     <div className="flex justify-between items-start mb-4">
@@ -89,19 +91,21 @@ export default function DashboardClient({ markets, aiAccuracy }: DashboardClient
                     </div>
 
                     <div className="flex items-baseline gap-3 mb-6">
-                      <span className="text-4xl font-bold text-on-surface">{market.agentPick}</span>
-                      <span className="text-sm font-mono text-tertiary">{market.probability ?? market.confidence}%</span>
+                      <span className="text-4xl font-bold text-on-surface">{ai.pick ? `AI: ${ai.pick}` : 'No ArcSignal forecast'}</span>
+                      {ai.forecast && <span className="text-sm font-mono text-tertiary">{ai.forecast}</span>}
                     </div>
 
-                    <div className="mb-6">
-                      <div className="flex justify-between text-xs text-on-surface-variant mb-2">
-                        <span>AI Confidence</span>
-                        <span className="font-mono">{market.confidence}%</span>
+                    {ai.confidence && (
+                      <div className="mb-6">
+                        <div className="flex justify-between text-xs text-on-surface-variant mb-2">
+                          <span>Self-rated confidence</span>
+                          <span className="font-mono">{market.confidence}%</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+                          <div className="h-full bg-primary" style={{ width: `${market.confidence}%` }}></div>
+                        </div>
                       </div>
-                      <div className="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
-                        <div className="h-full bg-primary" style={{ width: `${market.confidence}%` }}></div>
-                      </div>
-                    </div>
+                    )}
 
                     <div className="flex gap-3">
                       <button
