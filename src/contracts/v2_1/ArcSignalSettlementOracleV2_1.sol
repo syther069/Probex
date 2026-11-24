@@ -9,6 +9,11 @@ import {IOracleConsumerV2_1} from "./interfaces/IOracleConsumerV2_1.sol";
 
 interface IMarketStateViewV2_1 {
     function marketState() external view returns (uint8);
+    function voidAfter() external view returns (uint64);
+}
+
+interface IMarketRegistryV2_1 {
+    function isRegisteredMarket(address market) external view returns (bool);
 }
 
 /// @notice ArcSignal V2 settlement oracle. Acts as its own adapter (oracle() == address(this)).
@@ -51,6 +56,16 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
     address public proposer;
     address public arbiter;
     address public treasury;
+    /// @dev V2.1: ownership moves in two steps (transferOwnership, then acceptOwnership by the new owner).
+    address public pendingOwner;
+    /// @dev V2.1: only markets this factory registered can request resolution. Set once by the owner.
+    address public factory;
+    /// @dev V2.1: a treasury change waits TREASURY_CHANGE_DELAY and is accepted by the new treasury.
+    address public pendingTreasury;
+    uint64 public pendingTreasuryExecutableAt;
+    uint64 public constant TREASURY_CHANGE_DELAY = 2 days;
+    /// @dev V2.1: on a void, an unarbitrated dispute bond is held for the arbiter instead of refunded.
+    mapping(bytes32 requestKey => uint256 amount) public heldBond;
 
     uint256 public requestNonce;
     mapping(bytes32 requestKey => Request) private _requests;
@@ -65,6 +80,8 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
     error LivenessNotExpired();
     error LivenessExpired();
     error InvalidLiveness();
+    error TooLateToPropose();
+    error UnregisteredMarket();
 
     event OwnerUpdated(address indexed previousOwner, address indexed newOwner);
     event ProposerUpdated(address indexed previousProposer, address indexed newProposer);
@@ -80,6 +97,11 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
     event DisputeBondForfeited(bytes32 indexed requestKey, address indexed treasury, uint128 amount);
     event RequestSettled(bytes32 indexed requestKey, address indexed market, int256 price);
     event VoidedRequestClosed(bytes32 indexed requestKey, address indexed market);
+    event OwnershipTransferStarted(address indexed owner, address indexed pendingOwner);
+    event FactorySet(address indexed factory);
+    event TreasuryChangeProposed(address indexed pendingTreasury, uint64 executableAt);
+    event DisputeBondHeld(bytes32 indexed requestKey, address indexed disputer, uint128 amount);
+    event HeldBondReleased(bytes32 indexed requestKey, address indexed to, uint256 amount, bool toDisputer);
 
     /// @dev MarketState.VOIDED in ArcSignalTypes (OPEN, CLOSED, RESOLVED, VOIDED).
     uint8 private constant MARKET_STATE_VOIDED = 3;
@@ -112,10 +134,26 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
 
     // ---------------------------------------------------------------- admin
 
-    function setOwner(address newOwner) external onlyOwner {
-        if (newOwner == address(0)) revert ZeroAddress();
-        emit OwnerUpdated(owner, newOwner);
-        owner = newOwner;
+    /// @notice Step 1 of an ownership change. address(0) cancels a pending transfer.
+    function transferOwnership(address newOwner) external onlyOwner {
+        pendingOwner = newOwner;
+        emit OwnershipTransferStarted(owner, newOwner);
+    }
+
+    /// @notice Step 2: only the pending owner can accept, so a typo cannot lose the contract.
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner || msg.sender == address(0)) revert Unauthorized();
+        emit OwnerUpdated(owner, msg.sender);
+        owner = msg.sender;
+        pendingOwner = address(0);
+    }
+
+    /// @notice Binds the factory whose registered markets may request resolution. Once only.
+    function setFactory(address factory_) external onlyOwner {
+        if (factory != address(0)) revert InvalidState();
+        if (factory_ == address(0)) revert ZeroAddress();
+        factory = factory_;
+        emit FactorySet(factory_);
     }
 
     function setProposer(address newProposer) external onlyOwner {
@@ -130,10 +168,27 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
         arbiter = newArbiter;
     }
 
-    function setTreasury(address newTreasury) external onlyOwner {
+    /// @notice Treasury change, step 1 (owner). The new treasury accepts after TREASURY_CHANGE_DELAY.
+    function proposeTreasury(address newTreasury) external onlyOwner {
         if (newTreasury == address(0)) revert ZeroAddress();
-        emit TreasuryUpdated(treasury, newTreasury);
-        treasury = newTreasury;
+        pendingTreasury = newTreasury;
+        pendingTreasuryExecutableAt = uint64(block.timestamp) + TREASURY_CHANGE_DELAY;
+        emit TreasuryChangeProposed(newTreasury, pendingTreasuryExecutableAt);
+    }
+
+    function cancelTreasuryChange() external onlyOwner {
+        pendingTreasury = address(0);
+        pendingTreasuryExecutableAt = 0;
+        emit TreasuryChangeProposed(address(0), 0);
+    }
+
+    function acceptTreasury() external {
+        if (msg.sender != pendingTreasury || msg.sender == address(0)) revert Unauthorized();
+        if (block.timestamp < pendingTreasuryExecutableAt) revert InvalidState();
+        emit TreasuryUpdated(treasury, msg.sender);
+        treasury = msg.sender;
+        pendingTreasury = address(0);
+        pendingTreasuryExecutableAt = 0;
     }
 
     // ---------------------------------------------------------------- adapter
@@ -149,6 +204,10 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
         bytes calldata ancillaryData
     ) external nonReentrant returns (bytes32 requestKey) {
         if (liveness == 0) revert InvalidLiveness();
+        // V2.1: junk requests from arbitrary contracts are refused.
+        if (factory == address(0) || !IMarketRegistryV2_1(factory).isRegisteredMarket(msg.sender)) {
+            revert UnregisteredMarket();
+        }
         if (marketRequest[msg.sender] != bytes32(0)) revert AlreadyRequested();
 
         requestKey = keccak256(abi.encode(block.chainid, address(this), msg.sender, marketId, ++requestNonce, ancillaryData));
@@ -179,6 +238,8 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
         Request storage r = _requests[requestKey];
         if (r.state == RequestState.NONE) revert InvalidRequest();
         if (r.state != RequestState.REQUESTED) revert InvalidState();
+        // V2.1: a proposal must leave its full dispute window before the market can be voided.
+        if (block.timestamp + r.liveness > IMarketStateViewV2_1(r.market).voidAfter()) revert TooLateToPropose();
 
         r.state = RequestState.PROPOSED;
         r.proposedPrice = price;
@@ -234,23 +295,35 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
     }
 
     /// @notice Recovery when the market voided (passed voidAfter) before this request settled, for
-    /// example a dispute that was not arbitrated in time. Refunds a posted dispute bond to the disputer
-    /// and sends any reward to the treasury, so no funds are stuck. Callable by anyone.
+    /// example a dispute that was not arbitrated in time. V2.1: a posted dispute bond is held for the
+    /// arbiter to rule on (releaseHeldBond) instead of being refunded, so a late dispute is not a free
+    /// void. Any reward goes to the treasury. Callable by anyone.
     function closeVoided(bytes32 requestKey) external nonReentrant {
         Request storage r = _requests[requestKey];
         if (r.state == RequestState.NONE) revert InvalidRequest();
         if (r.state == RequestState.SETTLED) revert InvalidState();
         if (IMarketStateViewV2_1(r.market).marketState() != MARKET_STATE_VOIDED) revert InvalidState();
 
-        bool refundBond = r.state == RequestState.DISPUTED && r.bond > 0;
+        bool holdBond = r.state == RequestState.DISPUTED && r.bond > 0;
         r.state = RequestState.SETTLED;
         r.settledPrice = UNDETERMINED_PRICE;
-        if (refundBond) {
-            bondToken.safeTransfer(r.disputer, r.bond);
-            emit DisputeBondRefunded(requestKey, r.disputer, r.bond);
+        if (holdBond) {
+            heldBond[requestKey] = r.bond;
+            emit DisputeBondHeld(requestKey, r.disputer, r.bond);
         }
         if (r.reward > 0) IERC20(r.rewardCurrency).safeTransfer(treasury, r.reward);
         emit VoidedRequestClosed(requestKey, r.market);
+    }
+
+    /// @notice The arbiter rules on a bond held by closeVoided: back to the disputer, or to the treasury.
+    function releaseHeldBond(bytes32 requestKey, bool toDisputer) external nonReentrant {
+        if (msg.sender != arbiter) revert Unauthorized();
+        uint256 amount = heldBond[requestKey];
+        if (amount == 0) revert InvalidState();
+        heldBond[requestKey] = 0;
+        address to = toDisputer ? _requests[requestKey].disputer : treasury;
+        bondToken.safeTransfer(to, amount);
+        emit HeldBondReleased(requestKey, to, amount, toDisputer);
     }
 
     // ---------------------------------------------------------------- views

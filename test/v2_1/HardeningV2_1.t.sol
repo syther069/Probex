@@ -6,6 +6,7 @@ import {MarketCreationParams, MarketState, BinaryOutcome} from "../../src/contra
 import {ArcSignalFactoryV2_1} from "../../src/contracts/v2_1/ArcSignalFactoryV2_1.sol";
 import {ArcSignalMarketV2_1} from "../../src/contracts/v2_1/ArcSignalMarketV2_1.sol";
 import {PredictionMarketAMMV2_1} from "../../src/contracts/v2_1/PredictionMarketAMMV2_1.sol";
+import {ArcSignalSettlementOracleV2_1} from "../../src/contracts/v2_1/ArcSignalSettlementOracleV2_1.sol";
 import {SettlementFixtureV2_1} from "./ArcSignalSettlementOracleV2_1.t.sol";
 
 /// V2.1 hardening (rebuild plan Phase 4): trading cutoff, early close, arbitration window before void.
@@ -122,4 +123,109 @@ contract HardeningV2_1Test is SettlementFixtureV2_1 {
         factory.batchCloseEarly(_one(address(market)));
         assertEq(market.closedEarlyAt(), 0, "an already-closed market is not closed early");
     }
+
+    // ---- 3b. Dispute bond held on void; no late proposals ------------------------------------------
+
+    function _disputedThenVoided(string memory name) private returns (ArcSignalMarketV2_1 market, bytes32 key) {
+        (market, key) = _closedAndRequested(name);
+        vm.prank(proposer);
+        oracle.proposeOutcome(key, YES);
+        vm.prank(disputer);
+        oracle.disputeOutcome(key);
+        vm.warp(market.voidAfter());
+        market.voidExpiredMarket();
+    }
+
+    function testVoidHoldsTheDisputeBondForTheArbiter() public {
+        uint256 before = usdc.balanceOf(disputer);
+        (, bytes32 key) = _disputedThenVoided("held");
+        oracle.closeVoided(key);
+        assertEq(usdc.balanceOf(disputer), before - BOND, "no automatic refund on void");
+        assertEq(oracle.heldBond(key), BOND);
+
+        vm.prank(alice);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.Unauthorized.selector);
+        oracle.releaseHeldBond(key, true);
+
+        vm.prank(arbiter);
+        oracle.releaseHeldBond(key, true);
+        assertEq(usdc.balanceOf(disputer), before, "arbiter refunded the disputer");
+        assertEq(oracle.heldBond(key), 0);
+        vm.prank(arbiter);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.InvalidState.selector);
+        oracle.releaseHeldBond(key, true);
+    }
+
+    function testArbiterCanForfeitAHeldBondToTreasury() public {
+        (, bytes32 key) = _disputedThenVoided("forfeit");
+        oracle.closeVoided(key);
+        uint256 before = usdc.balanceOf(treasury);
+        vm.prank(arbiter);
+        oracle.releaseHeldBond(key, false);
+        assertEq(usdc.balanceOf(treasury) - before, BOND);
+    }
+
+    function testProposalMustLeaveTheDisputeWindowBeforeVoid() public {
+        (ArcSignalMarketV2_1 market, bytes32 key) = _closedAndRequested("late-propose");
+        vm.warp(market.voidAfter() - market.liveness() + 1);
+        vm.prank(proposer);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.TooLateToPropose.selector);
+        oracle.proposeOutcome(key, YES);
+    }
+
+    // ---- 4. Two-step ownership, delayed treasury ----------------------------------------------------
+
+    function testOwnershipTransferNeedsAcceptance() public {
+        vm.prank(owner);
+        oracle.transferOwnership(alice);
+        assertEq(oracle.owner(), owner, "nothing changes until accepted");
+        assertEq(oracle.pendingOwner(), alice);
+
+        vm.prank(disputer);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.Unauthorized.selector);
+        oracle.acceptOwnership();
+
+        vm.prank(alice);
+        oracle.acceptOwnership();
+        assertEq(oracle.owner(), alice);
+        assertEq(oracle.pendingOwner(), address(0));
+    }
+
+    function testOwnerCanCancelAPendingTransfer() public {
+        vm.startPrank(owner);
+        oracle.transferOwnership(alice);
+        oracle.transferOwnership(address(0));
+        vm.stopPrank();
+        vm.prank(alice);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.Unauthorized.selector);
+        oracle.acceptOwnership();
+    }
+
+    function testTreasuryChangeWaitsTwoDays() public {
+        address newTreasury = makeAddr("newTreasury");
+        vm.prank(owner);
+        oracle.proposeTreasury(newTreasury);
+        vm.prank(newTreasury);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.InvalidState.selector);
+        oracle.acceptTreasury();
+        vm.warp(block.timestamp + 2 days);
+        vm.prank(newTreasury);
+        oracle.acceptTreasury();
+        assertEq(oracle.treasury(), newTreasury);
+    }
+
+    // ---- 5. Only registered markets can request resolution -----------------------------------------
+
+    function testUnregisteredCallerCannotRequestResolution() public {
+        vm.prank(alice);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.UnregisteredMarket.selector);
+        oracle.requestResolution(bytes32("fake"), bytes32("id"), address(usdc), 0, BOND, 2 hours, "x");
+    }
+
+    function testFactoryCanOnlyBeSetOnce() public {
+        vm.prank(owner);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.InvalidState.selector);
+        oracle.setFactory(alice);
+    }
 }
+

@@ -92,6 +92,8 @@ abstract contract SettlementFixtureV2_1 is Test {
         );
         marketDeployer.bindFactory(address(factory));
         ammDeployer.bindFactory(address(factory));
+        vm.prank(owner);
+        oracle.setFactory(address(factory));
         usdc.mint(address(this), 10_000e6);
         usdc.approve(address(factory), type(uint256).max);
         usdc.mint(alice, 1_000e6);
@@ -307,7 +309,11 @@ contract ArcSignalSettlementOracleV2_1Test is SettlementFixtureV2_1 {
         vm.warp(market.voidAfter());
         market.voidExpiredMarket();
         oracle.closeVoided(key);
-        assertEq(usdc.balanceOf(disputer), before, "bond returned");
+        // V2.1: the bond is held for the arbiter (a late dispute is not a free void), then released.
+        assertEq(usdc.balanceOf(disputer), before - BOND, "bond held, not auto-refunded");
+        vm.prank(arbiter);
+        oracle.releaseHeldBond(key, true);
+        assertEq(usdc.balanceOf(disputer), before, "bond returned by the arbiter");
         assertEq(usdc.balanceOf(address(oracle)), 0, "nothing left stuck");
         vm.expectRevert(ArcSignalSettlementOracleV2_1.InvalidState.selector);
         oracle.closeVoided(key);
@@ -431,6 +437,7 @@ contract ArcSignalSettlementOracleV2_1InvariantTest is SettlementFixtureV2_1 {
     function invariant_noFundsStuck() public view {
         uint256 held = usdc.balanceOf(address(oracle));
         assertLe(held, REWARD + BOND);
-        if (oracle.getRequest(key).state == ArcSignalSettlementOracleV2_1.RequestState.SETTLED) assertEq(held, 0);
+        // V2.1: a settled request may still hold a dispute bond awaiting the arbiter (heldBond), nothing else.
+        if (oracle.getRequest(key).state == ArcSignalSettlementOracleV2_1.RequestState.SETTLED) assertEq(held, oracle.heldBond(key));
     }
 }
