@@ -1,0 +1,71 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { OddsGapBadge, venueLabel } from '@/components/markets/OddsGapBadge';
+import { PromotionCard } from '@/app/ops/promotions/PromotionCard';
+import { candidateFromMarket } from '@/lib/markets/promotion-queue';
+import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
+
+const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el).replace(/<!-- -->/g, '');
+
+describe('OddsGapBadge', () => {
+  const venues = [{ source: 'polymarket' as const, price: 0.41 }, { source: 'kalshi' as const, price: 0.55 }];
+
+  it('shows the gap in points and each venue YES price, labeled', () => {
+    const out = html(createElement(OddsGapBadge, { venues }));
+    expect(out).toContain('Odds gap 14 pts');
+    expect(out).toContain('Polymarket 41%');
+    expect(out).toContain('Kalshi 55%');
+    expect(out).toContain('YES price');
+  });
+
+  it('marks an unconfirmed auto-match as a possible match', () => {
+    expect(html(createElement(OddsGapBadge, { venues, possibleMatch: true }))).toContain('possible match');
+  });
+
+  it('renders nothing with fewer than two venues', () => {
+    expect(html(createElement(OddsGapBadge, { venues: venues.slice(0, 1) }))).toBe('');
+  });
+
+  it('names venues', () => {
+    expect(venueLabel('manifold')).toBe('Manifold');
+  });
+});
+
+describe('PromotionCard (ops review)', () => {
+  const NOW = Date.parse('2026-11-24T12:00:00Z');
+  const base: ArcSignalLiveMarket = {
+    id: 'kalshi:KX-1', source: 'kalshi', category: 'politics', title: 'Q', question: 'Will Kaja Kallas be the next NATO SG?', outcomes: ['YES', 'NO'],
+    marketProbability: 0.155, volume: 5000, liquidity: 2000, endDate: new Date(NOW + 30 * 86_400_000).toISOString(),
+    resolutionSource: 'North Atlantic Treaty Organization https://www.nato.int/', sourceUrl: 'https://kalshi.com/markets/kx', externalMarketId: 'KX-1',
+    oddsGapPoints: 25.5, otherVenues: [{ source: 'polymarket', price: 0.41, url: 'https://polymarket.com/event/x', liveMarketId: 'polymarket:1' }],
+  };
+  const props = (over: Partial<ArcSignalLiveMarket> = {}) => ({
+    candidate: candidateFromMarket({ ...base, ...over }, NOW), busy: false, confirmMatch: false,
+    onConfirmMatch: () => {}, onDecide: () => {},
+  });
+
+  it('shows the question, venue link, odds gap (possible match until confirmed), checks, close time and resolution source', () => {
+    const out = html(createElement(PromotionCard, props()));
+    expect(out).toContain('Will Kaja Kallas be the next NATO SG?');
+    expect(out).toContain('https://kalshi.com/markets/kx');
+    expect(out).toContain('Odds gap 25.5 pts');
+    expect(out).toContain('possible match');
+    expect(out).toContain('Same question on the other venues?');
+    expect(out).toContain('North Atlantic Treaty Organization');
+    expect(out).toMatch(/Approve/);
+  });
+
+  it('disables Approve for a blocked candidate and shows why', () => {
+    const out = html(createElement(PromotionCard, props({ resolutionSource: undefined })));
+    expect(out).toContain('The venue reports no resolution source');
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Approve/);
+  });
+
+  it('offers Retry for a failed candidate', () => {
+    const p = props();
+    const out = html(createElement(PromotionCard, { ...p, candidate: { ...p.candidate, status: 'failed', lastError: 'createMarket reverted' } }));
+    expect(out).toContain('createMarket reverted');
+    expect(out).toContain('Retry');
+  });
+});
