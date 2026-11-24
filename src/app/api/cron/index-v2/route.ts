@@ -32,6 +32,7 @@ import {
   v2MarketStateLabel,
   v2OracleStateLabel,
   v2OutcomeLabel,
+  v2IndexSyncIds,
 } from '@/lib/v2-indexer-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -241,7 +242,7 @@ async function syncV2(request: Request) {
 
   const sql = getSql();
   const leaseToken = randomUUID();
-  const syncId = chainId === 5042002n ? 'arc-v2' : `arc-v2:${chainId}`;
+  const { v2: syncId, v2_1: otherSyncId } = v2IndexSyncIds(chainId);
   const confirmations = BigInt(readCount(process.env.V2_INDEX_CONFIRMATIONS, 1));
   const startBlock = ARCSIGNAL_V2_DEPLOYMENT_BLOCK;
   let leaseAcquired = false;
@@ -274,6 +275,8 @@ async function syncV2(request: Request) {
             sql`delete from v2_index_checkpoints where chain_id = ${chainId}`,
             sql`update sync_state set last_block = ${startBlock - 1n}, updated_at = now()
                 where id = ${syncId} and lease_token = ${leaseToken}`,
+            // The tables are shared with index-v2_1: rewind its cursor too so it replays its markets.
+            sql`update sync_state set last_block = 0, updated_at = now() where id = ${otherSyncId}`,
           ], { isolationLevel: 'Serializable' });
           return NextResponse.json({
             indexed: false,
@@ -293,6 +296,8 @@ async function syncV2(request: Request) {
       select market_id, market_address, amm_address, yes_token_address, no_token_address,
         oracle_adapter_address, created_block, market_state
       from markets_v2 where chain_id = ${chainId}
+        -- V2.1 markets (with a trading cutoff) belong to index-v2_1; works before migration 013 adds the column.
+        and (to_jsonb(markets_v2.*) ->> 'trading_cutoff') is null
     ` as StoredAddress[];
     const knownCreatedBlocks = new Map(knownRows.map((row) => [row.market_address.toLowerCase(), BigInt(row.created_block)]));
     const marketAddresses = new Set<Address>(knownRows.map((row) => row.market_address as Address));

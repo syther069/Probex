@@ -26,6 +26,7 @@ jobs:
         include:
           - { endpoint: index, max-time: 55, retry: 2, retry-all-errors: true, timeout: 4, data: '' }
           - { endpoint: index-v2, max-time: 55, retry: 2, retry-all-errors: true, timeout: 4, data: '' }
+          - { endpoint: index-v2_1, max-time: 55, retry: 2, retry-all-errors: true, timeout: 4, data: '' } # NEXT_PUBLIC_ENABLE_V2_1
           - { endpoint: price-moves, max-time: 115, retry: 1, retry-all-errors: false, timeout: 5, data: '' }
           - { endpoint: evidence-packs, max-time: 115, retry: 1, retry-all-errors: false, timeout: 5, data: '' }
           - { endpoint: trend-drafts, max-time: 85, retry: 1, retry-all-errors: false, timeout: 4, data: '' }

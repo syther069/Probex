@@ -1,0 +1,29 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { v2IndexSyncIds } from '@/lib/v2-indexer-helpers';
+
+const route = (name: string) => readFileSync(join(process.cwd(), 'src', 'app', 'api', 'cron', name, 'route.ts'), 'utf8');
+
+describe('V2 and V2.1 indexers share the tables, with one cursor each', () => {
+  it('keeps the existing V2 cursor ids and adds arc-v2.1:<chain>', () => {
+    expect(v2IndexSyncIds(5042002n)).toEqual({ v2: 'arc-v2', v2_1: 'arc-v2.1:5042002' });
+    expect(v2IndexSyncIds(5042n)).toEqual({ v2: 'arc-v2:5042', v2_1: 'arc-v2.1:5042' });
+  });
+
+  it('index-v2 skips V2.1 markets (works before migration 013 adds the column) and rewinds the V2.1 cursor on a reset', () => {
+    const v2 = route('index-v2');
+    expect(v2).toContain("(to_jsonb(markets_v2.*) ->> 'trading_cutoff') is null");
+    expect(v2).toContain('where id = ${otherSyncId}');
+    expect(v2).toContain("'MarketCreatedV2'");
+  });
+
+  it('index-v2_1 indexes only V2.1 markets from the V2.1 factory, stores cutoff and early close, and rewinds the V2 cursor', () => {
+    const v21 = route('index-v2_1');
+    expect(v21).toContain("(to_jsonb(markets_v2.*) ->> 'trading_cutoff') is not null");
+    expect(v21).toContain("'MarketCreatedV2_1'");
+    expect(v21).toContain('trading_cutoff, closed_early_at');
+    expect(v21).toContain("from '@/lib/contracts-v2_1'");
+    expect(v21).toContain('where id = ${otherSyncId}');
+  });
+});
