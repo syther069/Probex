@@ -21,7 +21,9 @@ const SellPositionModal = dynamic(
 
 type PositionSide = 'FOLLOW' | 'FADE';
 
-function toLiveMarketFromV2(m: Market): ArcSignalLiveMarket {
+// marketProbability is the market's YES price (0–1). Before the reserves load it is NaN, which every reader treats as
+// "no price"; it is never the AI probability (0–100), which is a different kind of number.
+function toLiveMarketFromV2(m: Market, yesPrice: number | null): ArcSignalLiveMarket {
   const isYes = aiPicksYes(m.agentPick);
   return {
     id: m.marketId,
@@ -31,7 +33,7 @@ function toLiveMarketFromV2(m: Market): ArcSignalLiveMarket {
     question: m.title,
     description: m.description || m.summary,
     outcomes: ['YES', 'NO'],
-    marketProbability: m.probability ?? 50,
+    marketProbability: yesPrice ?? Number.NaN,
     sourceUrl: `/market/${m.marketId}`,
     aiSuggestedSide: isYes ? 'YES' : 'NO',
     arcSettlement: {
@@ -58,7 +60,9 @@ import { decodeEventLog } from 'viem';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
-import { aiPicksYes, payoutMultiple, questionOutcome, v2YesProbability } from '@/lib/market-insight';
+import { aiPicksYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
+import { aiPickLabel, priceDisplay, tradeButton, type Token } from '@/lib/market-display';
+import { detailPriceModel, PayoutCards, PriceBar } from '@/components/markets/DetailTradeSummary';
 import { ResolutionCard } from '@/components/markets/ResolutionCard';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
 import type { ResolutionEvidence } from '@/lib/oracle-evidence';
@@ -66,8 +70,6 @@ import { tradingDesign } from '@/components/layout/TradingDesign';
 import {
   formatMarketDetailUSDC,
   toHumanUsdcNumber,
-  formatMultiplier,
-  formatPercentage,
 } from './marketDetailFormatters';
 import toast from 'react-hot-toast';
 import {
@@ -237,25 +239,31 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     : toHumanUsdcNumber(market.fadePool);
 
   const totalPool = followPool + fadePool;
-  const aiPickUpper = (market.agentPick || 'YES').toUpperCase();
   const isFollowAi = aiPicksYes(market.agentPick);
+  // Only a real ArcSignal forecast is shown as AI output. agentPick still names the V1 follow side either way.
+  const aiPick = market.hasForecast ? aiPickLabel(market.agentPick) : null;
+  const forecastYes = aiPick && Number.isFinite(market.probability) && market.probability! >= 0 && market.probability! <= 100
+    ? market.probability! / 100 : null;
+  const forecastDisplay = forecastYes !== null ? priceDisplay({ kind: 'ai-forecast', yesProbability: forecastYes }) : null;
 
-  // V2 AMM: the scarcer token is the pricier one, so P(YES) = noReserve / total.
-  // (Reserve share alone points the wrong way.) V1 pari-mutuel keeps pool share.
-  // Only from live reserves: the indexed fallback has equal pools, which would show a fake 50%.
+  // V2 AMM: the scarcer token is the pricier one, so P(YES) = noReserve / total. Only from live reserves: the indexed
+  // fallback holds liabilities, not prices, so before the reserves load the page shows a loading state.
   const v2YesProb = isV2 && v2Reserves ? v2YesProbability(v2Reserves[0], v2Reserves[1]) : null;
-  // V2: FOLLOW backs the AI's pick, so its price is P(AI side), not always P(YES).
-  const v2FollowProb = v2YesProb === null ? null : (isFollowAi ? v2YesProb : 1 - v2YesProb);
-  const followPercent = isV2 && v2FollowProb !== null
-    ? v2FollowProb * 100
-    : totalPool > 0 ? (followPool / totalPool) * 100 : 50;
-  const fadePercent = 100 - followPercent;
-  const followMultiplier = isV2 && v2FollowProb !== null
-    ? payoutMultiple(v2FollowProb) ?? 2.0
-    : totalPool > 0 && followPool > 0 ? totalPool / followPool : 2.0;
-  const fadeMultiplier = isV2 && v2FollowProb !== null
-    ? payoutMultiple(1 - v2FollowProb) ?? 2.0
-    : totalPool > 0 && fadePool > 0 ? totalPool / fadePool : 2.0;
+  const priceModel = detailPriceModel({
+    isV2,
+    prediction: market.agentPick,
+    followPoolRaw,
+    fadePoolRaw,
+    v2YesProbability: v2YesProb,
+  });
+  const { followToken } = priceModel;
+  const buyYes = tradeButton({ token: 'YES', aiPick });
+  const buyNo = tradeButton({ token: 'NO', aiPick });
+  const yesPoolHuman = followToken === 'YES' ? followPool : fadePool;
+  const noPoolHuman = followToken === 'YES' ? fadePool : followPool;
+  // V1 trades on chain as Follow (0) / Fade (1); V2 as FOLLOW / FADE. Map each token to the side that buys it.
+  const v1SideFor = (token: Token): StakeSide => (token === followToken ? 0 : 1) as StakeSide;
+  const v2SideFor = (token: Token): PositionSide => (token === followToken ? 'FOLLOW' : 'FADE');
 
   const categoryLabels: string[] =
     market.category === 'football'
@@ -275,7 +283,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const productOutcome = market.outcome === 'FOLLOW' ? 1 : market.outcome === 'FADE' ? 2 : 0;
   const v2QuestionOutcome = questionOutcome(productOutcome, isFollowAi);
   const outcome = liveMarket?.outcome ?? (isV2 ? v2QuestionOutcome : productOutcome);
-  const followWon = isV2 ? (outcome === 1) === isFollowAi : outcome === 1;
+  // V2 outcome is the question result (1 = YES). V1 outcome 1 means the follow side (the AI's pick) won.
+  const yesWon = isV2 ? outcome === 1 : (outcome === 1) === isFollowAi;
+  const winningLabel = `${yesWon ? 'YES' : 'NO'} WON`;
 
   const now = useGlobalTime();
   const isPending = !resolved && (market.status === 'PENDING_RESOLUTION' || market.resolutionTime <= now);
@@ -403,7 +413,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     } else {
       statusLabel = 'RESOLVED';
       statusBadgeClass = 'border-[#DDB7FF]/40 bg-[#DDB7FF]/10 text-[#DDB7FF]';
-      statusAlertMessage = `Market settlement verified on-chain. Outcome: ${followWon ? 'FOLLOW WON' : 'FADE WON'}.`;
+      statusAlertMessage = `Market settlement verified on-chain. Outcome: ${winningLabel}.`;
     }
   } else if (isPending) {
     statusLabel = 'PENDING RESOLUTION';
@@ -516,36 +526,34 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
             {/* Key Metrics Strip */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-[#403947]/70 font-mono">
-              {/* AI Prediction */}
+              {/* AI pick */}
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#B0ABB5] font-sans block">
-                  AI Prediction
+                  AI pick
                 </span>
                 <p className="text-xl sm:text-2xl font-bold text-[#DDB7FF] flex items-center gap-1.5 tracking-tight">
                   <Sparkles size={18} className="shrink-0" />
-                  <span>{isFollowAi ? 'FOLLOW AI' : 'FADE AI'}</span>
+                  <span>{aiPick ?? 'No forecast'}</span>
                 </p>
               </div>
 
-              {/* AI Confidence */}
+              {/* AI forecast (the model's YES probability) */}
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#B0ABB5] font-sans block">
-                  AI Confidence
+                  AI forecast
                 </span>
                 <p className="text-xl sm:text-2xl font-bold text-[#F1EEF4] tabular-nums tracking-tight">
-                  {market.confidence}%
+                  {forecastDisplay ? forecastDisplay.text : '—'}
                 </p>
               </div>
 
-              {/* Follow / Fade Market Split */}
+              {/* Market price (V2) or pool share (V1) */}
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#B0ABB5] font-sans block">
-                  Market Split
+                  {isV2 ? 'Market price' : 'Pool share'}
                 </span>
-                <p className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight">
-                  <span className="text-[#4FDBC8]">{formatPercentage(followPercent)}</span>
-                  <span className="text-[#B0ABB5] mx-1">/</span>
-                  <span className="text-[#F3A6C8]">{formatPercentage(fadePercent)}</span>
+                <p className="text-base sm:text-lg font-bold text-[#F1EEF4] tabular-nums tracking-tight">
+                  {priceModel.display ? priceModel.display.text : priceModel.status === 'loading' ? 'Loading…' : 'No stakes yet'}
                 </p>
               </div>
 
@@ -572,15 +580,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
               {/* Pool Snapshot & Probability Visualizer */}
               <MarketProbabilityChart
-                followPercent={followPercent}
-                fadePercent={fadePercent}
-                aiConfidence={market.confidence}
-                aiPrediction={aiPickUpper}
+                model={priceModel}
+                aiPick={aiPick}
+                forecastYes={forecastYes}
+                confidence={aiPick ? market.confidence : null}
                 openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
                 resolutionTime={market.resolutionTime}
                 marketId={market.marketId}
-                followAmount={followPool}
-                fadeAmount={fadePool}
                 totalLiquidity={totalPool}
               />
 
@@ -597,8 +603,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 <ShareOnX
                   marketId={market.marketId}
                   question={market.title}
-                  aiPick={aiPickUpper === 'YES' || aiPickUpper === 'NO' ? aiPickUpper : null}
-                  aiConfidence={typeof market.confidence === 'number' ? market.confidence : null}
+                  aiPick={aiPick}
+                  aiConfidence={aiPick && typeof market.confidence === 'number' ? market.confidence : null}
                   marketYes={v2YesProb}
                 />
               </div>
@@ -679,7 +685,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         {market.bull_case && (
                           <div className="p-4 rounded-xl border border-[#4FDBC8]/30 bg-[#4FDBC8]/5 space-y-2">
                             <h4 className="font-mono text-xs font-bold text-[#4FDBC8] uppercase tracking-wider flex items-center gap-1.5">
-                              <TrendingUp size={15} /> Bull Case (Follow)
+                              <TrendingUp size={15} /> Bull Case
                             </h4>
                             <p className="text-xs sm:text-[13px] text-[#F1EEF4]/90 leading-[1.6]">
                               {market.bull_case}
@@ -689,7 +695,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         {market.bear_case && (
                           <div className="p-4 rounded-xl border border-[#F3A6C8]/30 bg-[#F3A6C8]/5 space-y-2">
                             <h4 className="font-mono text-xs font-bold text-[#F3A6C8] uppercase tracking-wider flex items-center gap-1.5">
-                              <TrendingDown size={15} /> Bear Case (Fade)
+                              <TrendingDown size={15} /> Bear Case
                             </h4>
                             <p className="text-xs sm:text-[13px] text-[#F1EEF4]/90 leading-[1.6]">
                               {market.bear_case}
@@ -765,8 +771,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                               ? `This V2 market mirrors ${market.proof.externalSettlement.source} market ${market.proof.externalSettlement.externalMarketId}. The source URL and resolution-source commitment are recorded for proof-first review; YES/NO payouts still follow the final V2 oracle result.`
                               : `This V2 market is governed by category policy ${market.proof?.categoryId}.${market.proof?.categoryVersion}, oracle policy ${market.proof?.oraclePolicyId}.${market.proof?.oraclePolicyVersion}, and the resolution-source commitment stored on-chain. YES/NO token settlement follows the final oracle result.`
                             : market.category === 'crypto'
-                            ? `The owner resolver verifies the configured market-data observation after the cutoff time. The question result is YES when the stated threshold condition is met and NO otherwise. FOLLOW wins only when that result matches the AI prediction (${aiPickUpper}); FADE wins when it differs.`
-                            : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. FOLLOW wins only when that result matches the AI prediction (${aiPickUpper}); FADE wins when it differs.`}
+                            ? `The owner resolver verifies the configured market-data observation after the cutoff time. The question result is YES when the stated threshold condition is met and NO otherwise. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`
+                            : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
                         </p>
                         <p className="text-xs text-[#B0ABB5] border-t border-[#403947]/60 pt-2 font-mono">
                           Expected Oracle Source: <strong className="text-[#F1EEF4] font-sans">{market.resolution_source || (market.category === 'football' ? 'API-Football' : 'CoinGecko / Binance')}</strong>
@@ -919,139 +925,88 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   <span className="font-bold text-[#4FDBC8]">{isV2 ? `${v2ProtocolFeeBps + v2LpFeeBps} bps` : '0% (No Fee)'}</span>
                 </div>
 
-                {/* Current Pool Split Visualizer */}
-                <div className="space-y-2 font-mono">
-                  <div className="flex items-center justify-between text-xs font-semibold">
-                    <span className="text-[#4FDBC8] tracking-tight">
-                      FOLLOW {formatPercentage(followPercent)}
-                    </span>
-                    <span className="text-[#F3A6C8] tracking-tight">
-                      FADE {formatPercentage(fadePercent)}
-                    </span>
+                {/* Market price (V2) or pool share (V1), labeled by kind */}
+                <PriceBar model={priceModel} />
+                {!isV2 && totalPool > 0 && (
+                  <div className="flex items-center justify-between font-mono text-xs text-[#B0ABB5] tabular-nums">
+                    <span>YES side {formatMarketDetailUSDC(yesPoolHuman)}</span>
+                    <span>NO side {formatMarketDetailUSDC(noPoolHuman)}</span>
                   </div>
+                )}
 
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#131313] flex border border-[#403947]/60">
-                    <div
-                      className="bg-[#4FDBC8] transition-all duration-250 rounded-l-full"
-                      style={{ width: `${followPercent}%` }}
-                    />
-                    <div
-                      className="bg-[#F3A6C8] transition-all duration-250 rounded-r-full"
-                      style={{ width: `${fadePercent}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs text-[#B0ABB5] tabular-nums">
-                    <span>{formatMarketDetailUSDC(followPool)}</span>
-                    <span>{formatMarketDetailUSDC(fadePool)}</span>
-                  </div>
-                </div>
-
-                {/* Current Pool Payout Estimate Cards */}
-                <div className="grid grid-cols-2 gap-3 text-center font-mono">
-                  <div className="p-3 rounded-xl bg-[#252229] border border-[#403947]">
-                    <span className="text-[11px] text-[#B0ABB5] uppercase tracking-wider block mb-1 font-sans">
-                      Follow Payout
-                    </span>
-                    <span className="text-lg font-bold text-[#4FDBC8] tabular-nums tracking-tight">
-                      {formatMultiplier(followMultiplier)}
-                    </span>
-                    <span className="block text-[10px] text-[#B0ABB5]/70 mt-0.5">Current pool estimate</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#252229] border border-[#403947]">
-                    <span className="text-[11px] text-[#B0ABB5] uppercase tracking-wider block mb-1 font-sans">
-                      Fade Payout
-                    </span>
-                    <span className="text-lg font-bold text-[#F3A6C8] tabular-nums tracking-tight">
-                      {formatMultiplier(fadeMultiplier)}
-                    </span>
-                    <span className="block text-[10px] text-[#B0ABB5]/70 mt-0.5">Current pool estimate</span>
-                  </div>
-                </div>
+                {/* Payout per winning token: V1 pool estimate, V2 1 USDC per share */}
+                <PayoutCards model={priceModel} />
 
                 {/* Active Trading Controls or Claim Section */}
                 {isOpen && !isV2 ? (
                   <div className="space-y-4 pt-1">
                     <div className="space-y-2.5">
-                      {/* Follow Button */}
                       <button
                         type="button"
-                        onClick={() => setStakeModalSide(0)}
+                        onClick={() => setStakeModalSide(v1SideFor('YES'))}
                         className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-[#4FDBC8]/40 bg-[#4FDBC8]/10 hover:bg-[#4FDBC8] text-[#4FDBC8] hover:text-[#131313] font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] shadow-md group"
                       >
                         <div className="flex items-center gap-2">
                           <CheckCircle2 size={18} />
-                          <span>Follow AI Prediction</span>
+                          <span>{buyYes.label}</span>
+                          {buyYes.hint && <span className="font-normal opacity-80">({buyYes.hint.toLowerCase()})</span>}
                         </div>
-                        <span className="font-mono text-xs tabular-nums font-bold">
-                          {formatPercentage(followPercent)}
-                        </span>
+                        
                       </button>
-
-                      {/* Fade Button */}
                       <button
                         type="button"
-                        onClick={() => setStakeModalSide(1)}
+                        onClick={() => setStakeModalSide(v1SideFor('NO'))}
                         className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-[#F3A6C8]/40 bg-[#F3A6C8]/10 hover:bg-[#F3A6C8] text-[#F3A6C8] hover:text-[#240B35] font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] shadow-md group"
                       >
                         <div className="flex items-center gap-2">
                           <XCircle size={18} />
-                          <span>Fade AI Prediction</span>
+                          <span>{buyNo.label}</span>
+                          {buyNo.hint && <span className="font-normal opacity-80">({buyNo.hint.toLowerCase()})</span>}
                         </div>
-                        <span className="font-mono text-xs tabular-nums font-bold">
-                          {formatPercentage(fadePercent)}
-                        </span>
+                        
                       </button>
                     </div>
 
-                    {/* Concise Mechanics Explanatory Text */}
                     <div className="p-3.5 rounded-xl bg-[#252229] border border-[#403947] text-xs text-[#B0ABB5] leading-relaxed space-y-1">
-                      <p>
-                        <strong className="text-[#F1EEF4]">Follow</strong> supports the AI prediction ({aiPickUpper}).
-                      </p>
-                      <p>
-                        <strong className="text-[#F1EEF4]">Fade</strong> opposes the AI prediction.
-                      </p>
+                      <p>Buy YES if you think the answer is yes, Buy NO if not.{aiPick ? ` The AI picked ${aiPick}.` : ''}</p>
+                      <p>Winners split the pool, so the payout is an estimate until the market closes.</p>
                     </div>
                   </div>
                 ) : isOpen && isV2 ? (
                   <div className="space-y-4 pt-1">
-                    <QuickFollowAi
-                      aiSideLabel={isFollowAi ? 'YES' : 'NO'}
-                      onQuickBet={(limit) => {
-                        setQuickBetLimit(limit);
-                        setV2TradeSide('FOLLOW');
-                      }}
-                    />
+                    {aiPick && (
+                      <QuickFollowAi
+                        aiSideLabel={aiPick}
+                        onQuickBet={(limit) => {
+                          setQuickBetLimit(limit);
+                          setV2TradeSide(v2SideFor(aiPick));
+                        }}
+                      />
+                    )}
                     <div className="space-y-2.5">
-                      {/* V2 Follow Button */}
                       <button
                         type="button"
-                        onClick={() => { setQuickBetLimit(null); setV2TradeSide('FOLLOW'); }}
+                        onClick={() => { setQuickBetLimit(null); setV2TradeSide(v2SideFor('YES')); }}
                         className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-[#4FDBC8]/40 bg-[#4FDBC8]/10 hover:bg-[#4FDBC8] text-[#4FDBC8] hover:text-[#131313] font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] shadow-md group"
                       >
                         <div className="flex items-center gap-2">
                           <CheckCircle2 size={18} />
-                          <span>Follow AI (buy {isFollowAi ? 'YES' : 'NO'})</span>
+                          <span>{buyYes.label}</span>
+                          {buyYes.hint && <span className="font-normal opacity-80">({buyYes.hint.toLowerCase()})</span>}
                         </div>
-                        <span className="font-mono text-xs tabular-nums font-bold">
-                          {formatPercentage(followPercent)}
-                        </span>
+                        <span className="font-mono text-xs tabular-nums font-bold">{priceModel.tokenPrice('YES') ?? '…'}</span>
                       </button>
-
-                      {/* V2 Fade Button */}
                       <button
                         type="button"
-                        onClick={() => { setQuickBetLimit(null); setV2TradeSide('FADE'); }}
+                        onClick={() => { setQuickBetLimit(null); setV2TradeSide(v2SideFor('NO')); }}
                         className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-[#F3A6C8]/40 bg-[#F3A6C8]/10 hover:bg-[#F3A6C8] text-[#F3A6C8] hover:text-[#240B35] font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] shadow-md group"
                       >
                         <div className="flex items-center gap-2">
                           <XCircle size={18} />
-                          <span>Fade AI (buy {isFollowAi ? 'NO' : 'YES'})</span>
+                          <span>{buyNo.label}</span>
+                          {buyNo.hint && <span className="font-normal opacity-80">({buyNo.hint.toLowerCase()})</span>}
                         </div>
-                        <span className="font-mono text-xs tabular-nums font-bold">
-                          {formatPercentage(fadePercent)}
-                        </span>
+                        <span className="font-mono text-xs tabular-nums font-bold">{priceModel.tokenPrice('NO') ?? '…'}</span>
                       </button>
                       {address && v2YesBalance + v2NoBalance > 0n && v2MarketAddress && v2AmmAddress ? (
                         <button
@@ -1108,9 +1063,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         Official Outcome Recorded
                       </h4>
                       <p className={`font-mono text-lg font-bold tracking-tight ${
-                        outcome === 0 ? 'text-[#F1EEF4]' : followWon ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'
+                        outcome === 0 ? 'text-[#F1EEF4]' : yesWon ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'
                       }`}>
-                        {outcome === 0 ? 'CANCELLED / REFUND' : followWon ? 'FOLLOW WON' : 'FADE WON'}
+                        {outcome === 0 ? 'CANCELLED / REFUND' : winningLabel}
                       </p>
                     </div>
 
@@ -1176,7 +1131,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         <div className="flex justify-between text-xs">
                           <span className="text-[#B0ABB5]">Staked Side:</span>
                           <strong className={`font-mono font-bold ${followStakeRaw > 0n ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'}`}>
-                            {followStakeRaw > 0n ? 'FOLLOW' : 'FADE'}
+                            {followStakeRaw > 0n ? followToken : followToken === 'YES' ? 'NO' : 'YES'} side
                           </strong>
                         </div>
                         <div className="flex justify-between text-xs">
@@ -1212,7 +1167,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
       {/* V2 AMM Position Modal */}
       {isV2 && v2TradeSide !== null && (
         <ExternalV2PositionModal
-          market={toLiveMarketFromV2(market)}
+          market={toLiveMarketFromV2(market, priceModel.kind === 'v2-price' ? priceModel.yesShare : null)}
           initialSide={v2TradeSide}
           quickBetLimit={quickBetLimit ?? undefined}
           onClose={() => {

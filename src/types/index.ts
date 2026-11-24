@@ -51,6 +51,11 @@ export interface Market {
   agentId: string;
   confidence: number;
   probability?: number;
+  /**
+   * True only when the analysis is a real ArcSignal forecast. Mirrored venue markets and the old keyword heuristic
+   * carry a pick/confidence that is not AI output; agentPick then only names the V1 follow side.
+   */
+  hasForecast?: boolean;
   summary?: string;
   bull_case?: string;
   bear_case?: string;

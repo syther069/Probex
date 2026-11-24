@@ -1,5 +1,6 @@
 import { trendInfo } from '@/lib/trend-drafts-shared';
 import { formatUnits } from 'viem';
+import { hasArcSignalForecast, type AnalysisLike } from '@/lib/market-display';
 import type { SerializableMarket } from './types';
 import type { Market as UiMarket } from '@/types';
 
@@ -52,6 +53,7 @@ export function toUiMarket(market: SerializableMarket): UiMarket {
     agentId: 'arcsignal-agent',
     confidence: market.analysis?.confidence ?? 50,
     probability: market.analysis?.probability ?? 50,
+    hasForecast: hasArcSignalForecast(market.analysis as AnalysisLike),
     summary: market.analysis?.summary,
     bull_case: market.analysis?.bullCase,
     bear_case: market.analysis?.bearCase,
