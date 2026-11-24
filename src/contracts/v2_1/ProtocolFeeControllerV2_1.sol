@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.35;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from
+    "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-contract ProtocolFeeControllerV2_1 is AccessControl, ReentrancyGuard {
+contract ProtocolFeeControllerV2_1 is AccessControlDefaultAdminRules, ReentrancyGuard {
+    /// @dev V2.1: the admin role moves in two steps (begin, then accept) after this delay.
+    uint48 public constant ADMIN_TRANSFER_DELAY = 2 days;
     using SafeERC20 for IERC20;
 
     bytes32 public constant FEE_ADMIN_ROLE = keccak256("FEE_ADMIN_ROLE");
@@ -54,10 +57,9 @@ contract ProtocolFeeControllerV2_1 is AccessControl, ReentrancyGuard {
     event FeesAccrued(address indexed token, uint256 amount, uint256 totalAccrued);
     event FeesWithdrawn(address indexed token, address indexed treasury, uint256 amount);
 
-    constructor(address admin, address initialTreasury) {
+    constructor(address admin, address initialTreasury) AccessControlDefaultAdminRules(ADMIN_TRANSFER_DELAY, admin) {
         if (admin == address(0) || initialTreasury == address(0)) revert InvalidTreasury();
         treasury = initialTreasury;
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(FEE_ADMIN_ROLE, admin);
     }
 

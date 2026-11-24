@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.35;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from
+    "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
@@ -19,7 +20,9 @@ interface IOracleAdapterIdentityV2_1 {
     function oracle() external view returns (address);
 }
 
-contract ArcSignalFactoryV2_1 is AccessControl, ReentrancyGuard, IExposureControllerV2_1 {
+contract ArcSignalFactoryV2_1 is AccessControlDefaultAdminRules, ReentrancyGuard, IExposureControllerV2_1 {
+    /// @dev V2.1: the admin role moves in two steps (begin, then accept) after this delay.
+    uint48 public constant ADMIN_TRANSFER_DELAY = 2 days;
     using SafeERC20 for IERC20;
 
     bytes32 public constant MARKET_CREATOR_ROLE = keccak256("MARKET_CREATOR_ROLE");
@@ -96,7 +99,7 @@ contract ArcSignalFactoryV2_1 is AccessControl, ReentrancyGuard, IExposureContro
         uint256 maxMarketCollateral_,
         uint256 maxProtocolCollateral_,
         uint256 maxInitialLiquidity_
-    ) {
+    ) AccessControlDefaultAdminRules(ADMIN_TRANSFER_DELAY, admin) {
         if (
             admin == address(0) || collateral_ == address(0) || categoryRegistry_ == address(0)
                 || oraclePolicyRegistry_ == address(0) || feeController_ == address(0) || marketDeployer_ == address(0)
@@ -119,7 +122,6 @@ contract ArcSignalFactoryV2_1 is AccessControl, ReentrancyGuard, IExposureContro
         maxMarketCollateral = maxMarketCollateral_;
         maxProtocolCollateral = maxProtocolCollateral_;
         maxInitialLiquidity = maxInitialLiquidity_;
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(MARKET_CREATOR_ROLE, admin);
         _grantRole(RESOLUTION_OPERATOR_ROLE, admin);
         _grantRole(PAUSER_ROLE, admin);

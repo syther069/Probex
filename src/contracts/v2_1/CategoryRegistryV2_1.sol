@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.35;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from
+    "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {CategoryVersionData} from "./ArcSignalTypesV2_1.sol";
 
-contract CategoryRegistryV2_1 is AccessControl {
+contract CategoryRegistryV2_1 is AccessControlDefaultAdminRules {
+    /// @dev V2.1: the admin role moves in two steps (begin, then accept) after this delay.
+    uint48 public constant ADMIN_TRANSFER_DELAY = 2 days;
     bytes32 public constant CATEGORY_ADMIN_ROLE = keccak256("CATEGORY_ADMIN_ROLE");
     uint256 public constant MAX_URI_BYTES = 512;
 
@@ -21,9 +24,8 @@ contract CategoryRegistryV2_1 is AccessControl {
     );
     event CategoryVersionStatusChanged(uint32 indexed categoryId, uint32 indexed version, bool activeForNewMarkets);
 
-    constructor(address admin) {
+    constructor(address admin) AccessControlDefaultAdminRules(ADMIN_TRANSFER_DELAY, admin) {
         if (admin == address(0)) revert InvalidCategory();
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(CATEGORY_ADMIN_ROLE, admin);
     }
 

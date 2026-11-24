@@ -227,5 +227,31 @@ contract HardeningV2_1Test is SettlementFixtureV2_1 {
         vm.expectRevert(ArcSignalSettlementOracleV2_1.InvalidState.selector);
         oracle.setFactory(alice);
     }
+
+    // ---- 4b. Two-step admin with a delay on the factory, registries and fee controller ---------------
+
+    function testAdminRoleMovesOnlyInTwoStepsAfterTwoDays() public {
+        bytes32 adminRole = factory.DEFAULT_ADMIN_ROLE();
+        vm.expectRevert();
+        factory.grantRole(adminRole, alice);
+
+        factory.beginDefaultAdminTransfer(alice);
+        vm.prank(alice);
+        vm.expectRevert();
+        factory.acceptDefaultAdminTransfer();
+
+        vm.warp(block.timestamp + 2 days + 1);
+        vm.prank(alice);
+        factory.acceptDefaultAdminTransfer();
+        assertTrue(factory.hasRole(adminRole, alice));
+        assertFalse(factory.hasRole(adminRole, address(this)));
+    }
+
+    function testEveryAdminContractUsesTheTwoDayDelay() public view {
+        assertEq(uint256(factory.defaultAdminDelay()), 2 days);
+        assertEq(uint256(factory.categoryRegistry().defaultAdminDelay()), 2 days);
+        assertEq(uint256(factory.oraclePolicyRegistry().defaultAdminDelay()), 2 days);
+        assertEq(uint256(factory.feeController().defaultAdminDelay()), 2 days);
+    }
 }
 

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.35;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlDefaultAdminRules} from
+    "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {OraclePolicyVersionData} from "./ArcSignalTypesV2_1.sol";
 
-contract OraclePolicyRegistryV2_1 is AccessControl {
+contract OraclePolicyRegistryV2_1 is AccessControlDefaultAdminRules {
+    /// @dev V2.1: the admin role moves in two steps (begin, then accept) after this delay.
+    uint48 public constant ADMIN_TRANSFER_DELAY = 2 days;
     bytes32 public constant ORACLE_POLICY_ADMIN_ROLE = keccak256("ORACLE_POLICY_ADMIN_ROLE");
     uint256 public constant MAX_URI_BYTES = 512;
 
@@ -30,9 +33,8 @@ contract OraclePolicyRegistryV2_1 is AccessControl {
     );
     event OraclePolicyVersionStatusChanged(uint32 indexed policyId, uint32 indexed version, bool activeForNewMarkets);
 
-    constructor(address admin) {
+    constructor(address admin) AccessControlDefaultAdminRules(ADMIN_TRANSFER_DELAY, admin) {
         if (admin == address(0)) revert InvalidPolicy();
-        _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(ORACLE_POLICY_ADMIN_ROLE, admin);
     }
 
