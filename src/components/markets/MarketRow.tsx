@@ -9,9 +9,8 @@ import { ArrowUpRight, Check, Clock3, HelpCircle, Sparkles, X } from 'lucide-rea
 import type { SerializableMarket } from '@/lib/markets';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { CountdownTimer } from './CountdownTimer';
-import { aiForecastYes, aiPickLabel, followSideOf, hasArcSignalForecast, priceDisplay, tradeButton } from '@/lib/market-display';
+import { aiForecastYes, aiPickLabel, followSideOf, hasArcSignalForecast, priceDisplay, sideForToken, tradeButton, winningToken } from '@/lib/market-display';
 import { aiPicksYes } from '@/lib/market-insight';
-import { modalSideForToken } from '@/lib/markets/external-snapshot';
 
 export interface MarketRowProps {
   market: SerializableMarket;
@@ -27,8 +26,14 @@ function formatUsdc(value: bigint) {
   });
 }
 
+// SerializableMarket pools are raw 6-decimal USDC strings (serializeMarket uses bigint.toString()).
 function asRawUsdc(value: string | number) {
-  return BigInt(Math.max(0, Math.round(Number(value) * 1_000_000)));
+  try {
+    const raw = BigInt(typeof value === 'number' ? Math.round(value) : String(value || '0'));
+    return raw > 0n ? raw : 0n;
+  } catch {
+    return 0n;
+  }
 }
 
 function getTimeframe(marketId: string) {
@@ -64,9 +69,9 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const buyYes = tradeButton({ token: 'YES', aiPick });
   const buyNo = tradeButton({ token: 'NO', aiPick });
   // V1 trades on chain as Follow/Fade; route each button to the side that buys that token.
-  const onBuy = (token: 'YES' | 'NO') => (modalSideForToken(token, followSideOf(market.analysis)) === 'FOLLOW' ? onFollow : onFade);
+  const onBuy = (token: 'YES' | 'NO') => (sideForToken(token, followSideOf(market.analysis)) === 0 ? onFollow : onFade);
   // Winning token for a settled market: FOLLOW won means the AI's side won.
-  const winningToken = market.outcome === 'FOLLOW' ? (followBacksYes ? 'YES' : 'NO') : (followBacksYes ? 'NO' : 'YES');
+  const winner = winningToken(market.outcome, followSideOf(market.analysis));
 
   // Status mapping per specification
   let statusLabel = 'OPEN';
@@ -81,7 +86,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
     } else {
       statusLabel = 'RESOLVED';
       statusColorClass = 'border-[#ddb7ff]/30 bg-[#ddb7ff]/10 text-[#ddb7ff]';
-      statusExplanation = `Settlement recorded (${winningToken} won). Winnings claimable.`;
+      statusExplanation = winner ? `Settlement recorded (${winner} won). Winnings claimable.` : 'Settlement recorded.';
     }
   } else if (isPending) {
     statusLabel = 'PENDING RESOLUTION';

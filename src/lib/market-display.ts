@@ -150,3 +150,16 @@ export function sideTokens(analysis: (AnalysisLike & { thesisSide?: string | nul
     aiPick: hasArcSignalForecast(analysis) ? aiPickLabel(analysis?.prediction) : null,
   };
 }
+
+/** The on-chain V1 side (0 = follow, 1 = fade) that buys `token`, given the follow side (AI pick or thesis side). */
+export function sideForToken(token: Token, followSide: string | null | undefined): 0 | 1 {
+  const followToken: Token = aiPicksYes(followSide) ? 'YES' : 'NO';
+  return token === followToken ? 0 : 1;
+}
+
+/** The token that won, from the product outcome label (FOLLOW = the follow side won). Null without a recorded result. */
+export function winningToken(outcome: string | null | undefined, followSide: string | null | undefined): Token | null {
+  if (outcome !== 'FOLLOW' && outcome !== 'FADE') return null;
+  const followToken: Token = aiPicksYes(followSide) ? 'YES' : 'NO';
+  return outcome === 'FOLLOW' ? followToken : followToken === 'YES' ? 'NO' : 'YES';
+}

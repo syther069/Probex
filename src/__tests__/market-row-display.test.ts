@@ -16,8 +16,8 @@ const html = (m: SerializableMarket) => renderToStaticMarkup(createElement(Marke
   .replace(/<!-- -->/g, '');
 
 describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
-  // AI picks NO; 30 USDC follow (backs NO), 70 USDC fade (backs YES).
-  const v1AiNo = market({ protocolVersion: 1, followPool: '30', fadePool: '70', analysis: { prediction: 'NO', probability: 30, confidence: 70 } });
+  // AI picks NO; 30 USDC follow (backs NO), 70 USDC fade (backs YES). Pools are raw 6-decimal strings, as serializeMarket emits.
+  const v1AiNo = market({ protocolVersion: 1, followPool: '30000000', fadePool: '70000000', analysis: { prediction: 'NO', probability: 30, confidence: 70 } });
 
   it('shows the AI pick as YES/NO, never "AI FOLLOW" / "AI FADE"', () => {
     const out = html(v1AiNo);
@@ -44,9 +44,25 @@ describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
   });
 
   it('never shows a V2 market as 50/50 from equal liability pools', () => {
-    const out = html(market({ protocolVersion: 2, followPool: '25', fadePool: '25', analysis: { prediction: 'YES', probability: 60, confidence: 60 } }));
+    const out = html(market({ protocolVersion: 2, followPool: '25000000', fadePool: '0', analysis: { prediction: 'YES', probability: 60, confidence: 60 } }));
     expect(out).not.toMatch(/50%/);
     expect(out).toContain('Price on the market page');
+  });
+
+  it('shows the pool total in USDC from raw 6-decimal pools, not 1,000,000x', () => {
+    const out = html(v1AiNo);
+    expect(out).toMatch(/100\.00/);
+    expect(out).not.toContain('100,000,000');
+  });
+
+  it('names the winning token for a settled market, mapped through the AI pick', () => {
+    const out = html(market({ protocolVersion: 1, followPool: '30000000', fadePool: '70000000', resolved: true, status: 'RESOLVED', outcome: 'FOLLOW', analysis: { prediction: 'NO', probability: 30, confidence: 70 } }));
+    expect(out).toContain('NO won');
+  });
+
+  it('names no winner for a resolved market without a recorded result', () => {
+    const out = html(market({ protocolVersion: 2, followPool: '25000000', fadePool: '0', resolved: true, status: 'RESOLVED', outcome: 'PENDING', analysis: { prediction: 'NO', probability: 30, confidence: 70 } }));
+    expect(out).not.toMatch(/(YES|NO) won/);
   });
 
   it('labels an empty V1 row as pool share, not market price', () => {
@@ -58,7 +74,7 @@ describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
 
   it('shows "No ArcSignal forecast" for a mirrored market carrying the old keyword heuristic', () => {
     const out = html(market({
-      protocolVersion: 2, followPool: '25', fadePool: '25',
+      protocolVersion: 2, followPool: '25000000', fadePool: '0',
       analysis: { prediction: 'YES', probability: 0, confidence: 72, provenance: { model: 'deterministic-live-market-signal' } },
     }));
     expect(out).toContain('No ArcSignal forecast');

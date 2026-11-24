@@ -9,7 +9,7 @@ import { StakeModal } from '@/components/markets/StakeModal';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import { toUiMarket } from '@/lib/ui-market';
-import { aiSummary, stakeToken } from '@/lib/market-display';
+import { aiSummary, sideForToken } from '@/lib/market-display';
 import { Bitcoin, Cpu, BarChart3, Shield } from 'lucide-react';
 
 interface DashboardClientProps {
@@ -110,14 +110,14 @@ export default function DashboardClient({ markets, aiAccuracy }: DashboardClient
                     <div className="flex gap-3">
                       {/* V1 stakes Follow (0) / Fade (1) on chain; each button buys one token. */}
                       <button
-                        onClick={() => setStakeModal({ market, side: (stakeToken(0, market.agentPick) === 'YES' ? 0 : 1) as StakeSide })}
+                        onClick={() => setStakeModal({ market, side: sideForToken('YES', market.agentPick) as StakeSide })}
                         disabled={!isActive}
                         className="flex-1 bg-primary/10 hover:bg-primary/20 text-primary font-bold text-sm py-2.5 rounded transition-colors disabled:opacity-50"
                       >
                         Buy YES
                       </button>
                       <button
-                        onClick={() => setStakeModal({ market, side: (stakeToken(0, market.agentPick) === 'NO' ? 0 : 1) as StakeSide })}
+                        onClick={() => setStakeModal({ market, side: sideForToken('NO', market.agentPick) as StakeSide })}
                         disabled={!isActive}
                         className="flex-1 bg-surface-container-highest hover:bg-surface-bright text-on-surface font-bold text-sm py-2.5 rounded transition-colors border border-white/5 disabled:opacity-50"
                       >

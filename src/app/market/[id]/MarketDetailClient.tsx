@@ -61,7 +61,7 @@ import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChai
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
 import { aiPicksYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
-import { aiPickLabel, priceDisplay, tradeButton, type Token } from '@/lib/market-display';
+import { aiPickLabel, priceDisplay, sideForToken, tradeButton, type Token } from '@/lib/market-display';
 import { detailPriceModel, PayoutCards, PriceBar } from '@/components/markets/DetailTradeSummary';
 import { ResolutionCard } from '@/components/markets/ResolutionCard';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
@@ -262,8 +262,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const yesPoolHuman = followToken === 'YES' ? followPool : fadePool;
   const noPoolHuman = followToken === 'YES' ? fadePool : followPool;
   // V1 trades on chain as Follow (0) / Fade (1); V2 as FOLLOW / FADE. Map each token to the side that buys it.
-  const v1SideFor = (token: Token): StakeSide => (token === followToken ? 0 : 1) as StakeSide;
-  const v2SideFor = (token: Token): PositionSide => (token === followToken ? 'FOLLOW' : 'FADE');
+  const v1SideFor = (token: Token): StakeSide => sideForToken(token, market.agentPick) as StakeSide;
+  const v2SideFor = (token: Token): PositionSide => (sideForToken(token, market.agentPick) === 0 ? 'FOLLOW' : 'FADE');
 
   const categoryLabels: string[] =
     market.category === 'football'
