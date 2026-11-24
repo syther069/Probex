@@ -344,7 +344,7 @@ contract ArcSignalV2_1Test is Test {
             oraclePolicyVersion: 1,
             closeTime: close,
             liveness: 2 hours,
-            voidAfter: close + 4 hours,
+            voidAfter: close + 4 hours + 48 hours,
             proposerBond: 10e6,
             oracleReward: 1e6,
             termsHash: keccak256(abi.encode(name, "terms")),
@@ -352,7 +352,8 @@ contract ArcSignalV2_1Test is Test {
             ancillaryData: abi.encode("Will the documented condition be true?", name),
             metadataURI: string.concat("ipfs://market/", name),
             thesisPredictsYes: true,
-            initialLiquidity: initialLiquidity
+            initialLiquidity: initialLiquidity,
+                tradingCutoff: 15 minutes
         });
     }
 }

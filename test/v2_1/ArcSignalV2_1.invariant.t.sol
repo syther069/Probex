@@ -129,7 +129,7 @@ contract ArcSignalV2_1InvariantTest is StdInvariant, Test {
                 oraclePolicyVersion: 1,
                 closeTime: close,
                 liveness: 2 hours,
-                voidAfter: close + 4 hours,
+                voidAfter: close + 4 hours + 48 hours,
                 proposerBond: 1e6,
                 oracleReward: 1e6,
                 termsHash: keccak256("terms"),
@@ -137,7 +137,8 @@ contract ArcSignalV2_1InvariantTest is StdInvariant, Test {
                 ancillaryData: abi.encode("invariant"),
                 metadataURI: "ipfs://market",
                 thesisPredictsYes: true,
-                initialLiquidity: 0
+                initialLiquidity: 0,
+                tradingCutoff: 15 minutes
             })
         );
         market = ArcSignalMarketV2_1(marketAddress);

@@ -29,6 +29,10 @@ contract ArcSignalFactoryV2_1 is AccessControl, ReentrancyGuard, IExposureContro
     uint256 public constant MAX_CREATE_BATCH = 12;
     uint256 public constant MAX_MAINTENANCE_BATCH = 48;
     uint256 public constant MIN_INITIAL_LIQUIDITY = 1_000;
+    /// @dev V2.1 trading cutoff bounds and the arbitration window kept before voidAfter.
+    uint64 public constant MIN_TRADING_CUTOFF = 5 minutes;
+    uint64 public constant MAX_TRADING_CUTOFF = 24 hours;
+    uint64 public constant ARBITRATION_WINDOW = 48 hours;
 
     // All values use Arc USDC's 6 decimal places.
     uint256 public immutable maxMarketCollateral;
@@ -196,6 +200,11 @@ contract ArcSignalFactoryV2_1 is AccessControl, ReentrancyGuard, IExposureContro
         _runBatch(markets, ArcSignalMarketV2_1.syncState.selector);
     }
 
+    /// @notice V2.1: close markets before their scheduled close (their venue settled early). Operator only.
+    function batchCloseEarly(address[] calldata markets) external onlyRole(RESOLUTION_OPERATOR_ROLE) {
+        _runBatch(markets, ArcSignalMarketV2_1.closeEarly.selector);
+    }
+
     function batchVoidExpired(address[] calldata markets) external onlyRole(RESOLUTION_OPERATOR_ROLE) {
         _runBatch(markets, ArcSignalMarketV2_1.voidExpiredMarket.selector);
     }
@@ -221,6 +230,11 @@ contract ArcSignalFactoryV2_1 is AccessControl, ReentrancyGuard, IExposureContro
             revert InvalidConfiguration();
         }
         if (params.initialLiquidity > maxInitialLiquidity) revert ExposureLimitExceeded();
+        if (
+            params.tradingCutoff < MIN_TRADING_CUTOFF || params.tradingCutoff > MAX_TRADING_CUTOFF
+                || params.closeTime <= block.timestamp + params.tradingCutoff
+                || params.voidAfter < params.closeTime + params.liveness + ARBITRATION_WINDOW
+        ) revert InvalidConfiguration();
         if (!categoryRegistry.isActive(params.categoryId, params.categoryVersion)) revert InvalidConfiguration();
         if (!oraclePolicyRegistry.isActive(params.oraclePolicyId, params.oraclePolicyVersion)) {
             revert InvalidConfiguration();

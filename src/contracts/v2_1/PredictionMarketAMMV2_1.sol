@@ -183,6 +183,7 @@ contract PredictionMarketAMMV2_1 is ERC20, ReentrancyGuard {
     }
 
     function _requireOpen() private view {
-        if (!market.marketStateIsOpen() || market.exposurePaused()) revert MarketUnavailable();
+        // V2.1: closed from the trading cutoff on (also covers paused and early-closed markets).
+        if (!market.tradingOpen()) revert MarketUnavailable();
     }
 }

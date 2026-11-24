@@ -64,4 +64,6 @@ struct MarketCreationParams {
     string metadataURI;
     bool thesisPredictsYes;
     uint128 initialLiquidity;
+    /// @dev V2.1: trading (mint, swap, add liquidity) stops this many seconds before closeTime.
+    uint64 tradingCutoff;
 }

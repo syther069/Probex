@@ -100,10 +100,9 @@ abstract contract SettlementFixtureV2_1 is Test {
         usdc.approve(address(oracle), type(uint256).max);
     }
 
-    function _create(string memory name) internal returns (ArcSignalMarketV2_1 market) {
+    function _params(string memory name) internal view returns (MarketCreationParams memory) {
         uint64 close = uint64(block.timestamp + 1 days);
-        (address m,) = factory.createMarket(
-            MarketCreationParams({
+        return MarketCreationParams({
                 marketId: keccak256(bytes(name)),
                 metadataSchemaVersion: 1,
                 categoryId: 1,
@@ -112,7 +111,7 @@ abstract contract SettlementFixtureV2_1 is Test {
                 oraclePolicyVersion: 1,
                 closeTime: close,
                 liveness: LIVENESS,
-                voidAfter: close + 4 hours,
+                voidAfter: close + 4 hours + 48 hours,
                 proposerBond: BOND,
                 oracleReward: uint128(REWARD),
                 termsHash: keccak256(abi.encode(name, "terms")),
@@ -120,9 +119,13 @@ abstract contract SettlementFixtureV2_1 is Test {
                 ancillaryData: abi.encode("Will BTC be at or above $60,000?", name),
                 metadataURI: string.concat("ipfs://market/", name),
                 thesisPredictsYes: true,
-                initialLiquidity: 100e6
-            })
-        );
+                initialLiquidity: 100e6,
+                tradingCutoff: 15 minutes
+            });
+    }
+
+    function _create(string memory name) internal returns (ArcSignalMarketV2_1 market) {
+        (address m,) = factory.createMarket(_params(name));
         market = ArcSignalMarketV2_1(m);
     }
 

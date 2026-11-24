@@ -20,6 +20,8 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     int256 public constant UNDETERMINED_PRICE = 5e17;
     uint256 public constant MAX_METADATA_URI_BYTES = 768;
     uint256 public constant MAX_ANCILLARY_DATA_BYTES = 4_096;
+    /// @dev V2.1: voidAfter leaves the arbiter this long after the dispute window (no free void by a late dispute).
+    uint64 public constant ARBITRATION_WINDOW = 48 hours;
 
     bytes32 public immutable marketId;
     uint16 public immutable metadataSchemaVersion;
@@ -31,6 +33,8 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     uint64 public immutable closeTime;
     uint64 public immutable liveness;
     uint64 public immutable voidAfter;
+    /// @dev V2.1: seconds before closeTime when trading stops (the answer is close to known near close).
+    uint64 public immutable tradingCutoff;
     uint128 public immutable proposerBond;
     uint128 public immutable oracleReward;
     bytes32 public immutable termsHash;
@@ -54,6 +58,8 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     uint64 public resolutionRequestedAt;
     uint256 public collateralLiability;
     uint64 public resolvedAt;
+    /// @dev V2.1: set when the operator closes the market early (its venue settled before closeTime).
+    uint64 public closedEarlyAt;
 
     error InvalidConfiguration();
     error InvalidState();
@@ -62,6 +68,7 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     error ExposurePaused();
     error ResolutionNotReady();
     error Insolvent();
+    error TradingClosed();
 
     event MarketInitialized(
         bytes32 indexed marketId,
@@ -92,6 +99,7 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     event PositionsMinted(bytes32 indexed marketId, address indexed payer, address indexed recipient, uint256 amount);
     event PairsRedeemed(bytes32 indexed marketId, address indexed account, uint256 amount);
     event MarketClosed(bytes32 indexed marketId, uint64 closedAt);
+    event MarketClosedEarly(bytes32 indexed marketId, uint64 closedAt, uint64 scheduledCloseTime);
     event ResolutionRequested(bytes32 indexed marketId, bytes32 indexed requestKey, uint64 requestedAt);
     event ResolutionProposed(bytes32 indexed marketId, bytes32 indexed requestKey);
     event ResolutionDisputed(bytes32 indexed marketId, bytes32 indexed requestKey);
@@ -116,7 +124,8 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
             params.marketId == bytes32(0) || params.metadataSchemaVersion == 0 || params.categoryId == 0
                 || params.categoryVersion == 0 || params.oraclePolicyId == 0 || params.oraclePolicyVersion == 0
                 || collateral_ == address(0) || oracleAdapter_ == address(0) || factory_ == address(0)
-                || params.closeTime <= block.timestamp || params.voidAfter <= params.closeTime + params.liveness
+                || params.closeTime <= block.timestamp + params.tradingCutoff
+                || params.voidAfter < params.closeTime + params.liveness + ARBITRATION_WINDOW
                 || params.termsHash == bytes32(0) || params.resolutionSourceHash == bytes32(0)
                 || bytes(params.metadataURI).length == 0 || bytes(params.metadataURI).length > MAX_METADATA_URI_BYTES
                 || params.ancillaryData.length == 0 || params.ancillaryData.length > MAX_ANCILLARY_DATA_BYTES
@@ -134,6 +143,7 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
         closeTime = params.closeTime;
         liveness = params.liveness;
         voidAfter = params.voidAfter;
+        tradingCutoff = params.tradingCutoff;
         proposerBond = params.proposerBond;
         oracleReward = params.oracleReward;
         termsHash = params.termsHash;
@@ -190,6 +200,23 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
 
     function marketStateIsOpen() external view returns (bool) {
         return marketState() == MarketState.OPEN;
+    }
+
+    /// @notice True while new exposure can be taken: the market is open, not paused, and before the trading cutoff.
+    function tradingOpen() public view returns (bool) {
+        return marketState() == MarketState.OPEN && block.timestamp + tradingCutoff < closeTime && !exposurePaused();
+    }
+
+    /// @notice V2.1: the factory (resolution operator) closes the market before closeTime, for example when the venue a
+    /// mirrored market follows has already settled. Resolution can then be requested at once; voidAfter is unchanged.
+    function closeEarly() external {
+        if (msg.sender != factory) revert Unauthorized();
+        _syncClosed();
+        if (_marketState != MarketState.OPEN) revert InvalidState();
+        _marketState = MarketState.CLOSED;
+        closedEarlyAt = uint64(block.timestamp);
+        emit MarketClosedEarly(marketId, closedEarlyAt, closeTime);
+        emit MarketClosed(marketId, closedEarlyAt);
     }
 
     function exposurePaused() public view returns (bool) {
@@ -317,6 +344,7 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     function _mintPositions(address payer, address recipient, uint256 amount) private {
         if (amount == 0 || payer == address(0) || recipient == address(0)) revert InvalidAmount();
         if (marketState() != MarketState.OPEN) revert InvalidState();
+        if (block.timestamp + tradingCutoff >= closeTime) revert TradingClosed();
         if (exposurePaused()) revert ExposurePaused();
         IExposureControllerV2_1(factory).increaseExposure(address(this), amount);
         collateral.safeTransferFrom(payer, address(this), amount);
