@@ -16,9 +16,13 @@ export interface PlatformStats {
 
 export async function loadPlatformStats(): Promise<PlatformStats> {
   const snapshot = await getMarketSnapshot(160, 0);
-  // When the index is the source, use one chain-wide SQL aggregate instead of summing the latest 160 rows.
-  if (snapshot.source === 'neon') {
-    const t = await getIndexedTotals(arcChain.id);
+  // When the snapshot comes from a fresh, verified index, use one chain-wide SQL aggregate instead of summing the
+  // latest 160 rows. A merged or stale snapshot holds chain-corrected values the DB rows may not have, so sum it.
+  const t = snapshot.indexFresh ? await getIndexedTotals(arcChain.id).catch((error) => {
+    console.warn('Indexed totals unavailable; summing the snapshot:', error);
+    return null;
+  }) : null;
+  if (t) {
     return {
       totalVolume: t.poolValueUsdc,
       activeMarkets: t.openMarkets,

@@ -17,11 +17,14 @@ export async function generateScheduledSignals(options: { maxMarkets?: number; d
     update signal_generation_jobs j set status = 'running', attempt_count = attempt_count + 1,
       last_attempt_at = now(), lease_token = ${leaseToken}, lease_expires_at = now() + interval '4 minutes', updated_at = now()
     where market_id in (
-      select market_id from signal_generation_jobs
-      where next_attempt_at <= now()
-        and (status in ('scheduled', 'retrying') or (status = 'running' and lease_expires_at < now()))
-      order by next_attempt_at, created_at
-      for update skip locked limit ${maxMarkets}
+      -- Only jobs whose market is on the active chain. A job for another chain's market can never succeed here,
+      -- and unscoped it would be re-claimed first forever (maxMarkets is 1), starving every other job.
+      select sj.market_id from signal_generation_jobs sj
+      join markets_index m on m.market_id = sj.market_id and m.chain_id = ${arcChain.id}
+      where sj.next_attempt_at <= now()
+        and (sj.status in ('scheduled', 'retrying') or (sj.status = 'running' and sj.lease_expires_at < now()))
+      order by sj.next_attempt_at, sj.created_at
+      for update of sj skip locked limit ${maxMarkets}
     )
     returning market_id, attempt_count
   `;
@@ -47,6 +50,14 @@ export async function generateScheduledSignals(options: { maxMarkets?: number; d
         lease_token = null, lease_expires_at = null, updated_at = now()
         from markets_index m where j.market_id = ${marketId} and j.lease_token = ${leaseToken} and m.market_id = j.market_id and m.chain_id = ${arcChain.id}
         returning j.status`;
+      if (rows.length === 0) {
+        // The market is not on the active chain (or not indexed): retrying can never help, so release and skip it.
+        await getSql()`update signal_generation_jobs set status = 'skipped', last_error = ${message},
+          lease_token = null, lease_expires_at = null, updated_at = now()
+          where market_id = ${marketId} and lease_token = ${leaseToken}`;
+        skipped.push(marketId);
+        continue;
+      }
       if (rows[0]?.status === 'skipped') skipped.push(marketId);
       else retrying.push({ marketId, error: message });
     }

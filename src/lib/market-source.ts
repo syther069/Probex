@@ -11,6 +11,9 @@ export interface MarketSnapshot {
   complete: boolean;
   fetchedAt: string;
   stale?: boolean;
+  /** True only when the markets come straight from an index verified fresh against the chain head. Chain-wide
+   *  SQL totals (getIndexedTotals) may be used only then; merged or stale snapshots must not use DB totals. */
+  indexFresh?: boolean;
 }
 
 const CHAIN_SNAPSHOT_LIMIT = 160;
@@ -107,6 +110,7 @@ export async function getMarketSnapshot(
       source: 'neon',
       complete: indexedMarkets.length < requestedCount,
       fetchedAt: new Date(indexHealth.updatedAtMs).toISOString(),
+      indexFresh: true,
     };
   }
 

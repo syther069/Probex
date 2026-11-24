@@ -19,7 +19,8 @@ const endpoints = (wf: { text: string; doc: { jobs?: Record<string, Job> } | nul
   return [...new Set([...fromMatrix, ...literal])].sort();
 };
 
-const READ_ONLY = ['evidence-packs', 'index', 'index-v2', 'price-moves', 'signals', 'trend-drafts', 'x-pulse'];
+// settle-external-markets is read-only (no signer; ENABLE_EXTERNAL_SETTLEMENT_SYNC), so it stays on CRON_SECRET.
+const READ_ONLY = ['evidence-packs', 'index', 'index-v2', 'price-moves', 'settle-external-markets', 'signals', 'trend-drafts', 'x-pulse'];
 const SIGNING = ['anchor-signals', 'maintain-v2', 'promote-live-markets'];
 
 describe('indexer.yml (read-only jobs)', () => {

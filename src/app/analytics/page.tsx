@@ -16,7 +16,7 @@ export default async function AnalyticsPage() {
     .then(async (snapshot) => buildMarketAnalytics(
       snapshot,
       // Chain-wide totals when the index is the source; the snapshot itself is capped.
-      snapshot.source === 'neon' ? await getIndexedTotals(arcChain.id).catch(() => null) : null,
+      snapshot.indexFresh ? await getIndexedTotals(arcChain.id).catch(() => null) : null,
     ))
     .catch((error) => {
       console.error('Analytics data unavailable:', error);

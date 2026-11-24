@@ -5,6 +5,7 @@ import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { getSql } from '@/lib/db';
+import { chainMismatch } from '@/lib/v2-settlement-readiness';
 import { isV1IndexingAllowed, v1SyncId } from '@/lib/indexed-markets';
 import {
   chunkEnd,
@@ -151,6 +152,10 @@ async function sync(req: Request) {
   const syncId = v1SyncId(arcChain.id);
   const chainId = arcChain.id;
   const contractAddress = ARCSIGNAL_ADDRESS.toLowerCase();
+  // Refuse an RPC on a different network than configured, before any lease or write (same guard as index-v2):
+  // otherwise the mainnet cursor could jump to testnet heights and rows could be stamped with the wrong chain.
+  const mismatch = chainMismatch(await publicClient.getChainId().catch(() => null), chainId);
+  if (mismatch) return NextResponse.json({ indexed: false, error: mismatch }, { status: 503 });
 
   const token = randomUUID();
   let sql: ReturnType<typeof getSql> | undefined;
