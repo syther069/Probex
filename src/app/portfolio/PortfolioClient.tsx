@@ -8,6 +8,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, arcChain } from '@/lib/contracts';
 import type { Market } from '@/lib/types';
+import { positionLabel } from '@/lib/market-display';
 import { decodeEventLog, formatUnits } from 'viem';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
@@ -15,7 +16,8 @@ import { TrendingUp, TrendingDown, Clock, Trophy, Coins, BarChart3, AlertCircle,
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Position {
-  market: Market;
+  /** followToken / aiPick come from the portfolio API (sideTokens) for YES/NO position labels. */
+  market: Market & { followToken?: 'YES' | 'NO'; aiPick?: 'YES' | 'NO' | null };
   side: 0 | 1;           // 0 = FOLLOW, 1 = FADE
   stakeRaw: bigint;       // raw USDC units (6 decimals)
   stakeUsdc: number;      // human-readable
@@ -146,6 +148,8 @@ export default function PortfolioClient() {
               resolved: boolean;
               outcome: number;
               status?: string;
+              followToken?: 'YES' | 'NO';
+              aiPick?: 'YES' | 'NO' | null;
             };
           }>;
         };
@@ -546,6 +550,10 @@ const StatCardCustom = React.memo(function StatCardCustom({
 
 const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, claimTxHash }: { pos: Position; onClaim: (id: string) => void; claiming: boolean; claimTxHash?: string }) {
   const isFollow = pos.side === 0;
+  // The token this stake backs: follow (0) buys the follow token. Older API responses without it fall back to YES.
+  const followToken = pos.market.followToken ?? 'YES';
+  const positionToken = isFollow ? followToken : followToken === 'YES' ? 'NO' : 'YES';
+  const positionText = positionLabel({ token: positionToken, aiPick: pos.market.aiPick ?? null });
   const marketTitle = pos.market.question || pos.market.marketId;
 
   const followPoolUsdc = Number(formatUnits(pos.market.followPool as bigint, 6));
@@ -620,7 +628,7 @@ const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, 
 
         {/* Stats grid */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          <MiniStat label="Position" value={isFollow ? 'FOLLOW AI' : 'FADE AI'} color={isFollow ? '#4fdbc8' : '#f3a6c8'} />
+          <MiniStat label="Position" value={positionText} color={positionToken === 'YES' ? '#4fdbc8' : '#f3a6c8'} />
           <MiniStat label="Staked" value={`${pos.stakeUsdc.toFixed(2)} USDC`} />
           <MiniStat label="Pool Odds" value={`${odds}×`} />
           {pos.isCancelled ? (

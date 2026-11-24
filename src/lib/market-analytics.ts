@@ -85,8 +85,9 @@ export function buildMarketAnalytics(snapshot: MarketSnapshot, totals?: IndexedT
     ],
     volumeData: [],
     ratioData: [
-      { name: 'Follow AI', value: totalFollow, color: '#34d399' },
-      { name: 'Fade AI', value: totalFade, color: '#f87171' },
+      // V1 follow pools back the AI's pick; fade pools go against it.
+      { name: 'Backing the AI pick', value: totalFollow, color: '#34d399' },
+      { name: 'Against the AI pick', value: totalFade, color: '#f87171' },
     ],
     topMarketsData: [...markets]
       .sort((a, b) => b.followPool + b.fadePool - a.followPool - a.fadePool)

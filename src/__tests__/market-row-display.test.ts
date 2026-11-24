@@ -49,6 +49,13 @@ describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
     expect(out).toContain('Price on the market page');
   });
 
+  it('labels an empty V1 row as pool share, not market price', () => {
+    const out = html(market({ protocolVersion: 1, followPool: '0', fadePool: '0', analysis: { prediction: 'NO', probability: 30, confidence: 70 } }));
+    expect(out).toContain('Pool share');
+    expect(out).toContain('No stakes yet');
+    expect(out).not.toContain('Market price');
+  });
+
   it('shows "No ArcSignal forecast" for a mirrored market carrying the old keyword heuristic', () => {
     const out = html(market({
       protocolVersion: 2, followPool: '25', fadePool: '25',

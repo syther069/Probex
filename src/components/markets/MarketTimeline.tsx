@@ -60,7 +60,7 @@ export function MarketTimeline({
     },
     {
       title: '2. Trading Active',
-      desc: 'Participants stake Follow or Fade into non-custodial liquidity',
+      desc: 'Participants buy YES or NO with USDC in the Arc contract',
       time: isCancelled
         ? 'Halted'
         : isResolved || isPending

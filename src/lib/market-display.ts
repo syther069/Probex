@@ -139,3 +139,14 @@ export function stakeToken(side: 0 | 1 | number, agentPick: string | null | unde
 export function followSideOf(analysis: (AnalysisLike & { thesisSide?: string | null }) | null | undefined): string | undefined {
   return analysis?.prediction ?? analysis?.thesisSide ?? undefined;
 }
+
+/** The token the follow side buys and the real AI pick (null without an ArcSignal forecast), from a stored analysis. */
+export function sideTokens(analysis: (AnalysisLike & { thesisSide?: string | null }) | null | undefined): {
+  followToken: Token;
+  aiPick: Token | null;
+} {
+  return {
+    followToken: aiPicksYes(followSideOf(analysis)) ? 'YES' : 'NO',
+    aiPick: hasArcSignalForecast(analysis) ? aiPickLabel(analysis?.prediction) : null,
+  };
+}

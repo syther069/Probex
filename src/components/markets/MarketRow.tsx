@@ -161,7 +161,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
             </>
           ) : (
             <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-[#b0abb5] font-semibold tracking-tight">Market price</span>
+              <span className="text-[#b0abb5] font-semibold tracking-tight">{isV2 ? 'Market price' : 'Pool share'}</span>
               <span className="text-[#b0abb5]">{isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
             </div>
           )}

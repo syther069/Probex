@@ -193,7 +193,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
 
   // V1 trades on chain as Follow/Fade. Show them as YES/NO: the follow side backs the AI's pick (aiPicksYes is the one
   // definition; 'FADE' counts as a NO pick). The AI probability is shown only as "AI forecast", never as a pool split.
-  const aiPick = aiPickLabel(market.agentPick);
+  const aiPick = market.hasForecast ? aiPickLabel(market.agentPick) : null;
   const followToken: 'YES' | 'NO' = aiPicksYes(market.agentPick) ? 'YES' : 'NO';
   const fadeToken: 'YES' | 'NO' = followToken === 'YES' ? 'NO' : 'YES';
   const selectedToken = isFollow ? followToken : fadeToken;
@@ -499,7 +499,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
       router.refresh();
       setTxHash(stakeHash);
       setEstimatedGas(null);
-      toast.success(`Successfully placed ${selectedSide === 0 ? 'FOLLOW' : 'FADE'} position for ${amountStr} USDC!`);
+      toast.success(`${selectedPosition} placed for ${amountStr} USDC.`);
       setStep('success');
     } catch (err: any) {
       console.error('[StakeModal] Stake error:', err);
@@ -696,6 +696,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                 </h3>
                 <StakeSummary
                   prediction={market.agentPick}
+                  aiPick={aiPick}
                   forecastYesPercent={forecastYesPercent}
                   followPoolRaw={currentFollowPoolRaw}
                   fadePoolRaw={currentFadePoolRaw}

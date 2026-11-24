@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { sideTokens, type AnalysisLike } from '@/lib/market-display';
 import { getSql } from '@/lib/db';
 import { publicClient, ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
 import { decodeEventLog, formatUnits, type Address } from 'viem';
@@ -21,6 +22,9 @@ type ChainMarket = {
   fadePool: bigint;
   resolved: boolean;
   outcome: number;
+  /** The token the follow side buys and the real AI pick, for YES/NO position labels. */
+  followToken: 'YES' | 'NO';
+  aiPick: 'YES' | 'NO' | null;
 };
 
 function positionFromChain(
@@ -75,6 +79,8 @@ function positionFromChain(
       resolved: market.resolved,
       outcome,
       status,
+      followToken: market.followToken,
+      aiPick: market.aiPick,
     },
   };
 }
@@ -101,12 +107,19 @@ async function readPositionFromTransaction(txHash: string, address: string) {
 
   const decoded = decodeEventLog({ abi: ARCSIGNAL_ABI, data: stakedLog.data, topics: stakedLog.topics });
   const args = decoded.args as { marketId: string; user: Address; side: number; amount: bigint };
-  const market = await publicClient.readContract({
+  const rawMarket = await publicClient.readContract({
     address: ARCSIGNAL_ADDRESS,
     abi: ARCSIGNAL_ABI,
     functionName: 'getMarket',
     args: [args.marketId],
-  }) as ChainMarket;
+  }) as Omit<ChainMarket, 'followToken' | 'aiPick'> & { analysisJson?: string };
+  let storedAnalysis: AnalysisLike = null;
+  try {
+    storedAnalysis = rawMarket.analysisJson ? JSON.parse(rawMarket.analysisJson) as AnalysisLike : null;
+  } catch {
+    storedAnalysis = null;
+  }
+  const market: ChainMarket = { ...rawMarket, ...sideTokens(storedAnalysis) };
   const side = Number(args.side) as 0 | 1;
   const claimed = market.resolved
     ? await publicClient.readContract({
@@ -175,6 +188,7 @@ async function readPositionsFromChainSnapshot(address: string) {
       fadePool: market.fadePool,
       resolved: market.resolved,
       outcome: market.outcome === 'FOLLOW' ? 1 : market.outcome === 'FADE' ? 2 : 0,
+      ...sideTokens(market.analysis as AnalysisLike),
     };
 
     const refundStake = followStake + fadeStake;
@@ -241,6 +255,7 @@ export async function GET(req: Request) {
         m.resolved,
         m.outcome,
         m.status,
+        m.analysis_json,
         sum(p.amount) over (
           partition by p.market_id, lower(p.wallet_address)
         ) as market_user_stake,
@@ -320,6 +335,7 @@ export async function GET(req: Request) {
             resolved,
             outcome,
             status,
+            ...sideTokens(row.analysis_json as AnalysisLike),
           },
         };
       }),

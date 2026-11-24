@@ -135,3 +135,20 @@ describe('stakeToken: the token a V1 stake backs', () => {
     expect(stakeToken(1, 'FADE')).toBe('YES');
   });
 });
+
+import { sideTokens } from '@/lib/market-display';
+
+describe('sideTokens: what the follow side buys, and the real AI pick, from a stored analysis', () => {
+  it('real forecast: follow token is the pick, aiPick is the pick', () => {
+    expect(sideTokens({ prediction: 'NO', probability: 30, confidence: 70 })).toEqual({ followToken: 'NO', aiPick: 'NO' });
+  });
+  it('mirrored market: follow token is the thesis side, no AI pick', () => {
+    expect(sideTokens({ source: 'polymarket', thesisSide: 'NO' } as never)).toEqual({ followToken: 'NO', aiPick: null });
+  });
+  it('old heuristic row: follow token from its stored prediction, no AI pick', () => {
+    expect(sideTokens({ prediction: 'NO', provenance: { model: 'deterministic-live-market-signal' } })).toEqual({ followToken: 'NO', aiPick: null });
+  });
+  it('no analysis: follow defaults to YES (the V1 contract default), no AI pick', () => {
+    expect(sideTokens(null)).toEqual({ followToken: 'YES', aiPick: null });
+  });
+});

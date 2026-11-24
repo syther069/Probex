@@ -1,4 +1,4 @@
-import { aiPickLabel, priceDisplay } from '@/lib/market-display';
+import { aiPickLabel, priceDisplay, type Token } from '@/lib/market-display';
 import { aiPicksYes } from '@/lib/market-insight';
 
 /**
@@ -8,6 +8,8 @@ import { aiPicksYes } from '@/lib/market-insight';
  */
 export function StakeSummary(props: {
   prediction: string | null | undefined;
+  /** The AI pick to show. Pass null when the market has no real ArcSignal forecast; omitted, it is read from prediction. */
+  aiPick?: Token | null;
   /** The stored AI probability, 0–100 scale, or null when there is no forecast. */
   forecastYesPercent: number | null;
   followPoolRaw: bigint;
@@ -17,7 +19,7 @@ export function StakeSummary(props: {
   const total = props.followPoolRaw + props.fadePoolRaw;
   const yesPool = followBacksYes ? props.followPoolRaw : props.fadePoolRaw;
   const pool = total > 0n ? priceDisplay({ kind: 'v1-pool', yesShare: Number((yesPool * 1000n) / total) / 1000 }) : null;
-  const aiPick = aiPickLabel(props.prediction);
+  const aiPick = props.aiPick !== undefined ? props.aiPick : aiPickLabel(props.prediction);
   const forecast = props.forecastYesPercent === null ? null
     : priceDisplay({ kind: 'ai-forecast', yesProbability: props.forecastYesPercent / 100 });
 

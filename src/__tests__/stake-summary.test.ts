@@ -33,4 +33,11 @@ describe('StakeSummary (V1 stake modal): real pool split and AI forecast, labele
     expect(out).not.toContain('AI forecast');
     expect(out).toContain('YES side 70%');
   });
+
+  it('hides the AI line when the caller says there is no real forecast (aiPick null), keeping the pool split', () => {
+    const out = render({ ...aiNo, aiPick: null });
+    expect(out).not.toContain('AI:');
+    expect(out).not.toContain('AI forecast');
+    expect(out).toContain('YES side 70%');
+  });
 });

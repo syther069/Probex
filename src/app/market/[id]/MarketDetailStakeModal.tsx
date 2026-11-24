@@ -21,6 +21,9 @@ import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { useTradingDialog } from '@/components/layout/TradingDesign';
+import { StakeSummary } from '@/components/markets/StakeSummary';
+import { aiPickLabel, positionLabel, tradeButton, type Token } from '@/lib/market-display';
+import { aiPicksYes } from '@/lib/market-insight';
 import {
   formatMarketDetailUSDC,
   toHumanUsdcNumber,
@@ -174,7 +177,6 @@ export function MarketDetailStakeModal({
   // Visual accent styles based on palette
   const accent = isFollow
     ? {
-        label: 'Follow AI',
         dot: 'bg-[#4FDBC8]',
         text: 'text-[#4FDBC8]',
         badgeBg: 'bg-[#4FDBC8]/10',
@@ -186,7 +188,6 @@ export function MarketDetailStakeModal({
         btnActive: 'bg-[#4FDBC8] text-[#131313]',
       }
     : {
-        label: 'Fade AI',
         dot: 'bg-[#F3A6C8]',
         text: 'text-[#F3A6C8]',
         badgeBg: 'bg-[#F3A6C8]/10',
@@ -202,9 +203,19 @@ export function MarketDetailStakeModal({
   const currentFollowPoolRaw = BigInt(market.followPoolRaw ?? parseUnits(String(market.followPool || 0), 6));
   const currentFadePoolRaw = BigInt(market.fadePoolRaw ?? parseUnits(String(market.fadePool || 0), 6));
   const totalPoolRaw = currentFollowPoolRaw + currentFadePoolRaw;
-  const currentFollowShare = totalPoolRaw > 0n ? Number((currentFollowPoolRaw * 10000n) / totalPoolRaw) / 100 : 50;
-  const currentFadeShare = 100 - currentFollowShare;
-  const currentPoolSplit = isFollow ? currentFollowShare : currentFadeShare;
+  const currentFollowShare = totalPoolRaw > 0n ? Number((currentFollowPoolRaw * 10000n) / totalPoolRaw) / 100 : null;
+  // The selected side's share of the stakes; null before anyone has staked (never a fake 50%).
+  const currentPoolSplit = currentFollowShare === null ? null : isFollow ? currentFollowShare : 100 - currentFollowShare;
+  const poolSplitText = currentPoolSplit === null ? 'No stakes yet' : formatPercentage(currentPoolSplit);
+
+  // V1 trades on chain as Follow/Fade; the user sees YES/NO. The follow side backs agentPick (the AI pick).
+  const aiPick = market.hasForecast ? aiPickLabel(market.agentPick) : null;
+  const followToken: Token = aiPicksYes(market.agentPick) ? 'YES' : 'NO';
+  const fadeToken: Token = followToken === 'YES' ? 'NO' : 'YES';
+  const followButton = tradeButton({ token: followToken, aiPick });
+  const fadeButton = tradeButton({ token: fadeToken, aiPick });
+  const selectedPosition = positionLabel({ token: isFollow ? followToken : fadeToken, aiPick });
+  const forecastYesPercent = aiPick && Number.isFinite(market.probability) ? Number(market.probability) : null;
 
   const newFollowPoolRaw = isFollow ? currentFollowPoolRaw + amountBigInt : currentFollowPoolRaw;
   const newFadePoolRaw = !isFollow ? currentFadePoolRaw + amountBigInt : currentFadePoolRaw;
@@ -503,7 +514,7 @@ export function MarketDetailStakeModal({
       router.refresh();
       setTxHash(stakeHash);
       setEstimatedGas(null);
-      toast.success(`Successfully placed ${selectedSide === 0 ? 'FOLLOW' : 'FADE'} position for ${amountStr} USDC!`);
+      toast.success(`${selectedPosition} placed for ${amountStr} USDC.`);
       setStep('success');
     } catch (err: unknown) {
       console.error('[MarketDetailStakeModal] Stake error:', err);
@@ -622,7 +633,7 @@ export function MarketDetailStakeModal({
                 <p className="font-sans text-sm text-[#B0ABB5] max-w-sm leading-relaxed">
                   Your{' '}
                   <strong className={isFollow ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'}>
-                    {isFollow ? 'FOLLOW AI' : 'FADE AI'}
+                    {selectedPosition}
                   </strong>{' '}
                   position of{' '}
                   <strong className="font-mono text-[#F1EEF4]">{formatMarketDetailUSDC(parsedAmount)}</strong> has been executed and confirmed on the Arc network.
@@ -671,12 +682,12 @@ export function MarketDetailStakeModal({
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Direction</span>
-                    <span className={`${accent.text} font-bold`}>{accent.label}</span>
+                    <span className="text-[#B0ABB5] font-sans">Position</span>
+                    <span className={`${accent.text} font-bold`}>{selectedPosition}</span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Current Pool Split</span>
-                    <span className="text-[#F1EEF4] tabular-nums">{formatPercentage(currentPoolSplit)}</span>
+                    <span className="text-[#B0ABB5] font-sans">Pool share (your side)</span>
+                    <span className="text-[#F1EEF4] tabular-nums">{poolSplitText}</span>
                   </div>
                   <div className="flex justify-between gap-4">
                     <span className="text-[#B0ABB5] font-sans">Current Pool Payout Estimate</span>
@@ -753,13 +764,14 @@ export function MarketDetailStakeModal({
                   <h3 className="font-display text-[16px] leading-[22px] font-bold text-[#F1EEF4] mb-1.5 leading-snug">
                     {market.title}
                   </h3>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-[#B0ABB5]">
-                    <span className="text-[#4FDBC8] font-semibold">Follow {formatPercentage(currentFollowShare)}</span>
-                    <span>·</span>
-                    <span className="text-[#F3A6C8] font-semibold">Fade {formatPercentage(currentFadeShare)}</span>
-                    <span>·</span>
-                    <span className="tabular-nums">Closes {closesLabel}</span>
-                  </div>
+                  <StakeSummary
+                    prediction={market.agentPick}
+                    aiPick={aiPick}
+                    forecastYesPercent={forecastYesPercent}
+                    followPoolRaw={currentFollowPoolRaw}
+                    fadePoolRaw={currentFadePoolRaw}
+                  />
+                  <div className="font-mono text-xs text-[#B0ABB5] tabular-nums">Closes {closesLabel}</div>
                 </div>
 
                 {/* Follow / Fade Direction Dual Selector */}
@@ -775,8 +787,8 @@ export function MarketDetailStakeModal({
                     }`}
                   >
                     <CheckCircle2 size={16} className={isFollow ? 'text-[#131313]' : 'text-[#4FDBC8]'} />
-                    <span>Follow AI</span>
-                    <span className="font-mono text-[11px] opacity-80 tabular-nums">({formatPercentage(currentFollowShare)})</span>
+                    <span>{followButton.label}</span>
+                    {followButton.hint && <span className="text-[11px] font-normal opacity-80">({followButton.hint.toLowerCase()})</span>}
                   </button>
 
                   {/* Fade AI */}
@@ -790,8 +802,8 @@ export function MarketDetailStakeModal({
                     }`}
                   >
                     <X size={16} className={!isFollow ? 'text-[#240B35]' : 'text-[#F3A6C8]'} />
-                    <span>Fade AI</span>
-                    <span className="font-mono text-[11px] opacity-80 tabular-nums">({formatPercentage(currentFadeShare)})</span>
+                    <span>{fadeButton.label}</span>
+                    {fadeButton.hint && <span className="text-[11px] font-normal opacity-80">({fadeButton.hint.toLowerCase()})</span>}
                   </button>
                 </div>
 
@@ -799,11 +811,13 @@ export function MarketDetailStakeModal({
                 <div className="flex items-center justify-between text-xs font-sans px-0.5">
                   <span className="inline-flex items-center gap-2 text-[#F1EEF4] font-medium">
                     <span className={`h-2 w-2 rounded-full ${accent.dot} animate-pulse`} />
-                    Selected: <strong className={accent.text}>{accent.label}</strong>
+                    Selected: <strong className={accent.text}>{selectedPosition}</strong>
                   </span>
-                  <span className="font-mono text-xs text-[#B0ABB5]">
-                    AI Confidence: <strong className="text-[#F1EEF4]">{confidenceValue}%</strong>
-                  </span>
+                  {aiPick && (
+                    <span className="font-mono text-xs text-[#B0ABB5]">
+                      Self-rated confidence: <strong className="text-[#F1EEF4]">{confidenceValue}%</strong>
+                    </span>
+                  )}
                 </div>
 
                 {/* Pool & Payout Specifications Box */}
@@ -813,7 +827,7 @@ export function MarketDetailStakeModal({
                       Current Pool Payout Estimate
                     </span>
                     <span className={`text-xs font-bold ${accent.text} tabular-nums`}>
-                      {accent.label} · {formatPercentage(currentPoolSplit)}
+                      {selectedPosition}
                     </span>
                   </div>
 
@@ -826,7 +840,7 @@ export function MarketDetailStakeModal({
                     </div>
 
                     <div className="text-right text-xs font-mono text-[#B0ABB5] space-y-0.5">
-                      <div>Current pool split: <strong className="text-[#F1EEF4]">{formatPercentage(currentPoolSplit)}</strong></div>
+                      <div>Pool share (your side): <strong className="text-[#F1EEF4]">{poolSplitText}</strong></div>
                       <div className="text-[11px] opacity-75 font-sans">Payout = stake share × total pool</div>
                     </div>
                   </div>
