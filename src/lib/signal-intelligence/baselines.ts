@@ -61,7 +61,7 @@ export async function freezeBaselines(market: Market, marketPYes: number | null,
   if (marketPYes !== null && !have.has(AGENTS.marketPrice.id)) {
     const now = new Date().toISOString();
     const { agent, signal } = buildBaselineSignal('marketPrice', market, marketPYes, {
-      snapshotAt: now, summary: `AMM price implied ${Math.round(marketPYes * 100)}% YES shortly before close.`,
+      snapshotAt: now, summary: `Time-weighted AMM price ${Math.round(marketPYes * 100)}% YES over the 30 minutes before trading stopped.`,
       sources: [{ name: 'ArcSignal AMM reserves on Arc', url: null, accessedAt: now }], snapshot: { pYes: marketPYes },
     });
     await storeSignal(agent, signal);

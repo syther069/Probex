@@ -9,6 +9,7 @@ import { xaiConfigured } from '@/lib/xai';
 import { detectMove } from '@/lib/price-moves-shared';
 import { explainMove, getOpenV2Markets, getRecentPoints, hasRecentNote, prunePricePoints, recordPricePoint, storeMoveNote } from '@/lib/price-moves';
 import { freezeBaselines } from '@/lib/signal-intelligence/baselines';
+import { baselineFreezeAt, marketBaseline } from '@/lib/baseline-twap';
 import { getLatestPulse } from '@/lib/x-pulse';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,6 @@ export const runtime = 'nodejs';
 export const maxDuration = 120;
 
 const MAX_NOTES_PER_RUN = 3;
-const BASELINE_WINDOW_SECONDS = 20 * 60;
 
 /**
  * Every run: record each open V2 market's price, explain big moves with Grok, and freeze the
@@ -49,9 +49,13 @@ async function run(request: Request) {
             row.note = note.note;
           }
         }
-        if (market.closesAt - now / 1000 <= BASELINE_WINDOW_SECONDS) {
+        // Freeze at the V2.1 trading cutoff (or 20 min before close for V2): the market baseline is the
+        // time-weighted price over the 30 minutes before, and none at all when the pool is thin.
+        const freezeAt = baselineFreezeAt(market.closesAt, market.tradingCutoff);
+        if (now / 1000 >= freezeAt) {
           const pulse = await getLatestPulse(market.marketId).catch(() => null);
-          row.baselines = await freezeBaselines(market, pYes, pulse);
+          const baseline = marketBaseline({ points: await getRecentPoints(market.marketId), freezeAt, reserves: [yes, no] });
+          row.baselines = await freezeBaselines(market, baseline, pulse);
         }
         results.push(row);
       } catch (error) {

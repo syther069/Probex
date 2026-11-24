@@ -44,7 +44,20 @@ describe('price-moves cron', () => {
     m.freezeBaselines.mockResolvedValue(['baseline-market-price']);
     const body = await run();
     expect(m.explainMove).not.toHaveBeenCalled();
-    expect(m.freezeBaselines).toHaveBeenCalledWith(expect.objectContaining({ marketId: 'b' }), 0.8, null);
+    // Phase 4: the reserves here are thin (2 + 8 USDC) and only one point falls in the window, so there is no
+    // market baseline (null) rather than one spot read; the X-crowd baseline would still be frozen.
+    expect(m.freezeBaselines).toHaveBeenCalledWith(expect.objectContaining({ marketId: 'b' }), null, null);
     expect(body.results[0].baselines).toEqual(['baseline-market-price']);
+  });
+
+  it('freezes the time-weighted price when the pool is deep enough and the window has enough points', async () => {
+    const now = Date.now();
+    m.readContract.mockResolvedValue([200_000_000n, 800_000_000n]);
+    m.getOpenV2Markets.mockResolvedValue([{ marketId: 'c', ammAddress: AMM, question: 'C?', category: 'CRYPTO', closesAt: now / 1000 + 300, tradingCutoff: 900 }]);
+    m.getRecentPoints.mockResolvedValue([20, 15, 10, 5].map((minutes) => ({ pYes: 0.6, observedAt: new Date(now - (600 + minutes * 60) * 1000).toISOString() })));
+    m.getLatestPulse.mockResolvedValue(null);
+    m.freezeBaselines.mockResolvedValue(['baseline-market-price']);
+    await run();
+    expect(m.freezeBaselines).toHaveBeenCalledWith(expect.objectContaining({ marketId: 'c' }), expect.closeTo(0.6, 6), null);
   });
 });

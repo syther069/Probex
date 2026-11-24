@@ -8,13 +8,15 @@ export type { PriceMoveNote } from '@/lib/price-moves-shared';
 
 export async function getOpenV2Markets(chainId: number, limit = 60) {
   const rows = await getSql()`
-    select v.market_id, v.amm_address, v.close_time, m.question, m.category
+    select v.market_id, v.amm_address, v.close_time, m.question, m.category,
+      (to_jsonb(v.*) ->> 'trading_cutoff') as trading_cutoff
     from markets_v2 v join markets_index m on m.market_id = v.market_id
     where v.chain_id = ${chainId} and v.market_state = 'OPEN' and v.close_time > extract(epoch from now())
     order by v.close_time asc limit ${limit}
   `;
   return rows.map((r) => ({ marketId: String(r.market_id), ammAddress: String(r.amm_address), question: String(r.question),
-    category: String(r.category), closesAt: Number(r.close_time) }));
+    category: String(r.category), closesAt: Number(r.close_time),
+    tradingCutoff: r.trading_cutoff === null || r.trading_cutoff === undefined ? null : Number(r.trading_cutoff) }));
 }
 
 export async function recordPricePoint(marketId: string, pYes: number) {
