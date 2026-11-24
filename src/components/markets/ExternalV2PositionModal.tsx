@@ -16,6 +16,8 @@ import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { useTradingDialog } from '@/components/layout/TradingDesign';
+import { positionCopy, PositionPreview } from './PositionPreview';
+import type { Token } from '@/lib/market-display';
 
 type PositionSide = 'FOLLOW' | 'FADE';
 type Step = 'idle' | 'approving-usdc' | 'minting' | 'approving-outcome' | 'swapping' | 'success';
@@ -32,9 +34,12 @@ export function ExternalV2PositionModal({
   market,
   initialSide,
   quickBetLimit,
+  aiPick = null,
   onClose,
 }: {
   market: ArcSignalLiveMarket;
+  /** A real ArcSignal AI pick, for the "follows the AI" hint. Not market.aiSuggestedSide (the on-chain thesis side). */
+  aiPick?: Token | null;
   initialSide: PositionSide;
   /** Quick-bet limit in USDC: pre-fills the amount and is also a hard ceiling. */
   quickBetLimit?: number;
@@ -70,7 +75,8 @@ export function ExternalV2PositionModal({
   const balance = erc20Raw ?? 0n;
   // FOLLOW always backs the AI's pick; the token it buys depends on that pick.
   const buysYes = sideBuysYes(side, market.aiSuggestedSide);
-  const tokenLabel = buysYes ? 'YES' : 'NO';
+  const tokenLabel: Token = buysYes ? 'YES' : 'NO';
+  const copy = positionCopy({ token: tokenLabel, aiPick });
 
   useEffect(() => {
     if (!publicClient) return;
@@ -250,7 +256,7 @@ export function ExternalV2PositionModal({
 
       setStep('success');
       await refetchWalletUsdc();
-      toast.success(`${side} position placed on Arc Mainnet.`);
+      toast.success(copy.toast);
     } catch (err) {
       const message = friendlyError(err);
       setError(message);
@@ -333,17 +339,12 @@ export function ExternalV2PositionModal({
             </div>
 
             {preview && (
-              <div className="grid grid-cols-2 gap-2 font-sans text-sm" aria-live="polite">
-                <div className="rounded-xl border border-[#4FDBC8]/30 bg-[#4FDBC8]/10 p-3">
-                  <span className="block text-xs text-[#B0ABB5]">If {side} is right</span>
-                  <strong className="text-[#4FDBC8]">You get ≈ {formatUsdc(preview.ifRight)}</strong>
-                  <span className="block text-xs text-[#B0ABB5]">profit ≈ {formatUsdc(preview.profitIfRight)}</span>
-                </div>
-                <div className="rounded-xl border border-[#FFB4AB]/30 bg-[#FFB4AB]/10 p-3">
-                  <span className="block text-xs text-[#B0ABB5]">If {side} is wrong</span>
-                  <strong className="text-[#FFB4AB]">You lose {formatUsdc(preview.ifWrong)}</strong>
-                </div>
-              </div>
+              <PositionPreview
+                token={tokenLabel}
+                ifRight={formatUsdc(preview.ifRight)}
+                profitIfRight={formatUsdc(preview.profitIfRight)}
+                ifWrong={formatUsdc(preview.ifWrong)}
+              />
             )}
 
             {(validation || error) && (
@@ -369,7 +370,7 @@ export function ExternalV2PositionModal({
           <div className="border-t border-[#403947]/70 bg-[#1C1B1B] p-5">
             <button type="button" onClick={() => void placePosition()} disabled={!canSubmit} className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 font-mono text-xs font-bold uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-45 ${accent.bg} text-[#131313]`}>
               {step !== 'idle' && step !== 'success' ? <Loader2 size={16} className="animate-spin" /> : null}
-              {step === 'approving-usdc' ? 'Approving USDC...' : step === 'minting' ? 'Minting outcome tokens...' : step === 'approving-outcome' ? 'Approving swap...' : step === 'swapping' ? 'Swapping into position...' : step === 'success' ? 'Position placed' : isWrongNetwork ? `Switch to ${arcChain.name} (${arcChain.id})` : `Place ${side} position`}
+              {step === 'approving-usdc' ? 'Approving USDC...' : step === 'minting' ? 'Minting outcome tokens...' : step === 'approving-outcome' ? 'Approving swap...' : step === 'swapping' ? 'Swapping into position...' : step === 'success' ? 'Position placed' : isWrongNetwork ? `Switch to ${arcChain.name} (${arcChain.id})` : copy.submit}
             </button>
           </div>
         </div>

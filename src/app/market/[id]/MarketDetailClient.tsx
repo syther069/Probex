@@ -1169,6 +1169,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
         <ExternalV2PositionModal
           market={toLiveMarketFromV2(market, priceModel.kind === 'v2-price' ? priceModel.yesShare : null)}
           initialSide={v2TradeSide}
+          aiPick={aiPick}
           quickBetLimit={quickBetLimit ?? undefined}
           onClose={() => {
             setV2TradeSide(null);
