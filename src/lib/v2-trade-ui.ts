@@ -26,6 +26,8 @@ export function friendlyError(error: unknown): string {
   if (lower.includes('insufficient') || lower.includes('exceeds the balance')) return 'Insufficient balance for this transaction.';
   if (lower.includes('allowance')) return 'Allowance is too low. Please approve again.';
   if (lower.includes('exposurepaused')) return 'Trading on this market is paused right now.';
+  if (lower.includes('expired')) return 'The trade expired before it was confirmed. Please try again.';
+  if (lower.includes('tradingclosed')) return 'Trading on this market has closed (it stops shortly before the market closes).';
   if (lower.includes('marketunavailable') || lower.includes('invalidstate')) return 'This Arc V2 market is not open for trading.';
   if (lower.includes('failed to fetch') || lower.includes('network')) return 'Network error — please check your connection and try again.';
   const first = raw.split(/(?:Details:|Docs:|Contract Call:|Version:)/i)[0].trim();

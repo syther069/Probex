@@ -8,6 +8,8 @@ import toast from 'react-hot-toast';
 import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { planSell } from '@/lib/v2-market-math';
+import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
+import { routerSellArgs } from '@/lib/v2_1-trade';
 import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { useWallet } from '@/hooks/useWallet';
 import { useTradingDialog } from '@/components/layout/TradingDesign';
@@ -132,6 +134,38 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
         });
         if (!fresh) throw new Error('This amount is too small to sell.');
         const heldToken = sellYes ? live.yesToken : live.noToken;
+        // V2.1 market (only V2.1 has tradingCutoff): one router call with a deadline instead of swap + merge.
+        const isV2_1 = ARCSIGNAL_V2_1_ROUTER_ADDRESS !== null && await publicClient
+          .readContract({ address: marketAddress, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'tradingCutoff' })
+          .then(() => true, () => false);
+        if (isV2_1 && ARCSIGNAL_V2_1_ROUTER_ADDRESS) {
+          const router = ARCSIGNAL_V2_1_ROUTER_ADDRESS;
+          const routerAllowance = await publicClient.readContract({ address: heldToken, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [address, router] });
+          if (routerAllowance < amountRaw) {
+            setStep('approving');
+            await send(() => walletClient.writeContract({
+              account: address, chain: arcChain, address: heldToken, abi: OUTCOME_TOKEN_V2_ABI,
+              functionName: 'approve', args: [router, amountRaw],
+            }), 'Approval failed on-chain.');
+          }
+          const quotedSwapOut = await publicClient.readContract({
+            address: ammAddress, abi: PREDICTION_MARKET_AMM_V2_ABI, functionName: 'quoteExactInput', args: [sellYes, fresh.swapIn],
+          });
+          setStep('swapping');
+          lastHash = await send(() => walletClient.writeContract({
+            account: address, chain: arcChain, address: router, abi: ARCSIGNAL_ROUTER_V2_1_ABI, functionName: 'sell',
+            args: routerSellArgs({
+              market: marketAddress, isYes: sellYes, tokensIn: amountRaw, swapIn: fresh.swapIn, quotedSwapOut,
+              recipient: address, nowSec: Math.floor(Date.now() / 1000),
+            }),
+          }), 'Router sell failed on-chain.');
+          toast.success(`Sold for about ${formatUsdc(fresh.pairs)}.`);
+          setTxHash(lastHash);
+          setStep('success');
+          setAmount('');
+          await load();
+          return;
+        }
         const allowance = await publicClient.readContract({ address: heldToken, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [address, ammAddress] });
         if (allowance < fresh.swapIn) {
           setStep('approving');

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
-import { formatUnits, parseUnits, type Address, type Hash } from 'viem';
+import { formatUnits, parseSignature, parseUnits, type Address, type Hash } from 'viem';
 import { AlertCircle, ArrowRight, CheckCircle2, DollarSign, Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
@@ -16,11 +16,13 @@ import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { useTradingDialog } from '@/components/layout/TradingDesign';
+import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
+import { nowSeconds, randomNonce, receiveAuthorizationTypedData, routerBuyArgs } from '@/lib/v2_1-trade';
 import { positionCopy, PositionPreview } from './PositionPreview';
 import type { Token } from '@/lib/market-display';
 
 type PositionSide = 'FOLLOW' | 'FADE';
-type Step = 'idle' | 'approving-usdc' | 'minting' | 'approving-outcome' | 'swapping' | 'success';
+type Step = 'idle' | 'approving-usdc' | 'minting' | 'approving-outcome' | 'signing' | 'swapping' | 'success';
 
 const BPS = 10_000n;
 const MIN_POSITION = parseUnits('1', 6);
@@ -59,6 +61,8 @@ export function ExternalV2PositionModal({
   // Approving a small budget once (5x this trade) lets repeat trades skip two of the four
   // wallet confirmations. Never unlimited; users can opt into exact-amount approvals.
   const [exactApproval, setExactApproval] = useState(false);
+  // V2.1 market (detected on chain): trade through the router with one USDC signature and a deadline.
+  const [v21, setV21] = useState<{ protocolFeeBps: bigint; tradingOpen: boolean } | null>(null);
   const { address } = useAccount();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: arcChain.id });
@@ -98,6 +102,18 @@ export function ExternalV2PositionModal({
         setReserves({ yes: reserveValues[0], no: reserveValues[1] });
         setFees({ protocol: BigInt(protocolFeeBps), lp: BigInt(lpFeeBps) });
         if (Number(state) !== 0) setError('This Arc V2 market is not open for new positions.');
+        try {
+          // Only V2.1 markets have tradingOpen/protocolFeeBps; on a V2 market these calls revert.
+          const [open, feeBps] = await Promise.all([
+            publicClient.readContract({ address: mAddr, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'tradingOpen' }),
+            publicClient.readContract({ address: mAddr, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'protocolFeeBps' }),
+          ]);
+          if (cancelled) return;
+          setV21({ protocolFeeBps: BigInt(feeBps), tradingOpen: Boolean(open) });
+          if (!open) setError('Trading on this market has closed (it stops shortly before the market closes).');
+        } catch {
+          // A V2 market: keep the existing flow.
+        }
       } catch {
         // No made-up prices or token addresses: without live data the trade stays disabled.
         if (!cancelled) setError('Could not read live market data from Arc. Please try again in a moment.');
@@ -109,11 +125,13 @@ export function ExternalV2PositionModal({
   }, [ammAddress, marketAddress, publicClient, readyAddresses, market]);
 
   let quote = 0n;
+  // V2.1 charges the protocol fee in USDC on mint, so the pairs minted are a little less than the USDC paid.
+  const mintPairs = v21 ? amountRaw * BPS / (BPS + v21.protocolFeeBps) : amountRaw;
   if (reserves && fees && amountRaw > 0n) {
     const inputTokenReserve = buysYes ? reserves.no : reserves.yes;
     const outputTokenReserve = buysYes ? reserves.yes : reserves.no;
     quote = quoteV2ExactInput({
-      amountIn: amountRaw,
+      amountIn: mintPairs,
       reserveIn: inputTokenReserve,
       reserveOut: outputTokenReserve,
       protocolFeeBps: fees.protocol,
@@ -121,7 +139,7 @@ export function ExternalV2PositionModal({
     });
   }
 
-  const finalExposure = amountRaw + quote;
+  const finalExposure = mintPairs + quote;
   const preview = amountRaw > 0n && quote > 0n
     ? positionPreview(Number(formatUnits(amountRaw, 6)), Number(formatUnits(finalExposure, 6)))
     : null;
@@ -140,7 +158,8 @@ export function ExternalV2PositionModal({
         : !hasLiquidity
           ? 'Calculating live market pricing...'
           : null;
-  const canSubmit = Boolean(walletClient && address && publicClient && tokenAddresses && amountRaw >= MIN_POSITION && !validation && !isWrongNetwork && step === 'idle');
+  const v21Blocked = v21 !== null && (!v21.tradingOpen || !ARCSIGNAL_V2_1_ROUTER_ADDRESS);
+  const canSubmit = Boolean(walletClient && address && publicClient && tokenAddresses && amountRaw >= MIN_POSITION && !validation && !isWrongNetwork && step === 'idle' && !v21Blocked);
 
   const accent = side === 'FOLLOW'
     ? { text: 'text-[#4FDBC8]', bg: 'bg-[#4FDBC8]', soft: 'bg-[#4FDBC8]/10', border: 'border-[#4FDBC8]/35' }
@@ -172,7 +191,36 @@ export function ExternalV2PositionModal({
       const mAddr = readyAddresses ? (marketAddress as Address) : undefined;
       const aAddr = readyAddresses ? (ammAddress as Address) : undefined;
       const bytecode = mAddr ? await publicClient.getBytecode({ address: mAddr }).catch(() => null) : null;
-      if (bytecode && bytecode !== '0x' && mAddr && aAddr) {
+      if (bytecode && bytecode !== '0x' && mAddr && v21 && ARCSIGNAL_V2_1_ROUTER_ADDRESS) {
+        // V2.1: one EIP-3009 signature (no approval transaction) and one router call with a deadline.
+        const router = ARCSIGNAL_V2_1_ROUTER_ADDRESS;
+        const [, quotedOut] = await publicClient.readContract({
+          address: router, abi: ARCSIGNAL_ROUTER_V2_1_ABI, functionName: 'quoteBuy', args: [mAddr, buysYes, amountRaw],
+        });
+        if (quotedOut <= 0n) throw new Error('AMM liquidity is too thin for this position.');
+        const nowSec = nowSeconds();
+        const nonce = randomNonce();
+        const typed = receiveAuthorizationTypedData({ from: address, router, value: amountRaw, chainId: arcChain.id, nowSec, nonce });
+        setStep('signing');
+        const signature = await walletClient.signTypedData({ account: address, ...typed });
+        const { r, s: sigS, v, yParity } = parseSignature(signature);
+        const args = routerBuyArgs({ market: mAddr, buyYes: buysYes, usdcIn: amountRaw, quotedOut, recipient: address, nowSec });
+        setStep('swapping');
+        const buyHash = await walletClient.writeContract({
+          account: address,
+          chain: arcChain,
+          address: router,
+          abi: ARCSIGNAL_ROUTER_V2_1_ABI,
+          functionName: 'buyWithAuthorization',
+          args: [...args, {
+            validAfter: typed.message.validAfter, validBefore: typed.message.validBefore, nonce,
+            v: Number(v ?? 27n + BigInt(yParity ?? 0)), r, s: sigS,
+          }],
+        });
+        const buyReceipt = await publicClient.waitForTransactionReceipt({ hash: buyHash });
+        if (buyReceipt.status !== 'success') throw new Error('Router buy failed on-chain.');
+        setTxHash(buyHash);
+      } else if (bytecode && bytecode !== '0x' && mAddr && aAddr) {
         const usdcAllowance = await publicClient.readContract({
           address: USDC_ADDRESS,
           abi: USDC_ABI,
@@ -370,7 +418,7 @@ export function ExternalV2PositionModal({
           <div className="border-t border-[#403947]/70 bg-[#1C1B1B] p-5">
             <button type="button" onClick={() => void placePosition()} disabled={!canSubmit} className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 font-mono text-xs font-bold uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-45 ${accent.bg} text-[#131313]`}>
               {step !== 'idle' && step !== 'success' ? <Loader2 size={16} className="animate-spin" /> : null}
-              {step === 'approving-usdc' ? 'Approving USDC...' : step === 'minting' ? 'Minting outcome tokens...' : step === 'approving-outcome' ? 'Approving swap...' : step === 'swapping' ? 'Swapping into position...' : step === 'success' ? 'Position placed' : isWrongNetwork ? `Switch to ${arcChain.name} (${arcChain.id})` : copy.submit}
+              {step === 'signing' ? 'Sign the USDC authorization...' : step === 'approving-usdc' ? 'Approving USDC...' : step === 'minting' ? 'Minting outcome tokens...' : step === 'approving-outcome' ? 'Approving swap...' : step === 'swapping' ? 'Swapping into position...' : step === 'success' ? 'Position placed' : isWrongNetwork ? `Switch to ${arcChain.name} (${arcChain.id})` : copy.submit}
             </button>
           </div>
         </div>

@@ -115,6 +115,8 @@ export async function toSerializableV2Markets(records: V2MarketRecord[]): Promis
         metadataURI: record.metadataURI,
         liveness: record.liveness,
         voidAfter: record.voidAfter,
+        tradingCutoff: record.tradingCutoff,
+        closedEarlyAt: record.closedEarlyAt,
         oracleState: record.oracleState,
         oracleRequestKey: record.oracleRequestKey,
         resolutionRequestedAt: record.resolutionRequestedAt,

@@ -21,6 +21,9 @@ export type V2MarketRecord = {
   closeTime: number;
   liveness: number;
   voidAfter: number;
+  /** V2.1 (migration 013); null for V2 markets or before the migration. */
+  tradingCutoff: number | null;
+  closedEarlyAt: number | null;
   termsHash: string;
   resolutionSourceHash: string;
   ancillaryDataHash: string;
@@ -64,6 +67,8 @@ function mapMarket(row: MarketRow): V2MarketRecord {
     closeTime: asSafeNumber(row.close_time, 'close time'),
     liveness: asSafeNumber(row.liveness, 'liveness'),
     voidAfter: asSafeNumber(row.void_after, 'void deadline'),
+    tradingCutoff: row.trading_cutoff === null || row.trading_cutoff === undefined ? null : asSafeNumber(row.trading_cutoff, 'trading cutoff'),
+    closedEarlyAt: row.closed_early_at === null || row.closed_early_at === undefined ? null : asSafeNumber(row.closed_early_at, 'closed early at'),
     termsHash: String(row.terms_hash),
     resolutionSourceHash: String(row.resolution_source_hash),
     ancillaryDataHash: String(row.ancillary_data_hash),

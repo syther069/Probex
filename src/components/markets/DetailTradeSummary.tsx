@@ -116,3 +116,13 @@ export function PayoutCards({ model }: { model: DetailPriceModel }) {
     </div>
   );
 }
+
+/** V2.1 markets only: when trading stops (the cutoff) or that it closed early. Nothing for V2 markets. */
+export function TradingWindowNote({ status }: { status: { open: boolean; text: string } | null }) {
+  if (!status) return null;
+  return (
+    <p className={`rounded-xl border px-3 py-2 font-mono text-xs ${status.open ? 'border-[#403947] text-[#B0ABB5]' : 'border-[#F2C66D]/40 bg-[#F2C66D]/10 text-[#F2C66D]'}`}>
+      {status.text}
+    </p>
+  );
+}

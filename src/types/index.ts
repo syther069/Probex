@@ -8,6 +8,9 @@ export interface Market {
   contractAddress?: string;
   proof?: {
     marketAddress?: string;
+    /** V2.1 only: seconds before close when trading stops, and when the market was closed early (rebuild Phase 4). */
+    tradingCutoff?: number | null;
+    closedEarlyAt?: number | null;
     ammAddress?: string;
     yesTokenAddress?: string;
     noTokenAddress?: string;

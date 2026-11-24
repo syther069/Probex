@@ -62,7 +62,8 @@ import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
 import { aiPicksYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
 import { aiPickLabel, priceDisplay, sideForToken, tradeButton, type Token } from '@/lib/market-display';
-import { detailPriceModel, PayoutCards, PriceBar } from '@/components/markets/DetailTradeSummary';
+import { detailPriceModel, PayoutCards, PriceBar, TradingWindowNote } from '@/components/markets/DetailTradeSummary';
+import { tradingStatus } from '@/lib/v2_1-trade';
 import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
 import { ResolutionCard } from '@/components/markets/ResolutionCard';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
@@ -295,6 +296,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const isClosed = !resolved && !isPending && market.status === 'CLOSED';
   const isOpen = !resolved && !isPending && !isClosed;
   const timeframe = getTimeframe(market.marketId);
+  // V2.1 markets stop trading at their cutoff (or when closed early); V2 markets have no cutoff.
+  const v21Status = market.proof?.tradingCutoff
+    ? tradingStatus({
+      closeTime: market.resolutionTime, tradingCutoff: market.proof.tradingCutoff,
+      closedEarlyAt: market.proof.closedEarlyAt ?? null, nowSec: now,
+    })
+    : null;
 
   let userWon = false;
   let payout = 0;
@@ -940,6 +948,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
                 {/* Payout per winning token: V1 pool estimate, V2 1 USDC per share */}
                 <PayoutCards model={priceModel} />
+                <TradingWindowNote status={v21Status} />
 
                 {/* Active Trading Controls or Claim Section */}
                 {isOpen && !isV2 ? (
@@ -976,7 +985,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <p>Winners split the pool, so the payout is an estimate until the market closes.</p>
                     </div>
                   </div>
-                ) : isOpen && isV2 ? (
+                ) : isOpen && isV2 && (!v21Status || v21Status.open) ? (
                   <div className="space-y-4 pt-1">
                     {aiPick && (
                       <QuickFollowAi
