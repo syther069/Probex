@@ -5,11 +5,9 @@ import { authorizeCronRequest } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import {
-  ARCSIGNAL_FACTORY_V2_ABI,
-  ARCSIGNAL_V2_ENABLED,
-  ARCSIGNAL_V2_FACTORY_ADDRESS,
 } from '@/lib/contracts-v2';
 import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
+import { creationTarget } from '@/lib/v2-creation-target';
 import { fetchVenueMarket } from '@/lib/markets/liveMarketAggregator';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 import {
@@ -33,8 +31,6 @@ const V2_METADATA_SCHEMA_VERSION = 1;
 const V2_CATEGORY_VERSION = 1;
 const V2_ORACLE_POLICY_ID = 1;
 const V2_ORACLE_POLICY_VERSION = 1;
-const V2_LIVENESS_SECONDS = 3_600n;
-const V2_VOID_GRACE_SECONDS = 7_200n;
 const V2_PROPOSER_BOND = 1_000_000n;
 const V2_ORACLE_REWARD = 0n;
 
@@ -76,7 +72,9 @@ async function fetchCandidates(candidates: PromotionCandidate[]) {
 async function promoteLiveMarkets(request: Request) {
   const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
-  if (!ARCSIGNAL_V2_ENABLED || !ARCSIGNAL_V2_FACTORY_ADDRESS) {
+  // V2 or V2.1 (NEXT_PUBLIC_ENABLE_V2_1): V2.1 mirrored markets stop trading 60 minutes before close.
+  const target = creationTarget();
+  if (!target) {
     return NextResponse.json({ promoted: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' }, { status: 503 });
   }
   if (process.env.ENABLE_LIVE_MARKET_PROMOTION !== 'true') {
@@ -126,13 +124,13 @@ async function promoteLiveMarkets(request: Request) {
   const publicClient = createPublicClient({ chain: arcChain, transport });
   const walletClient = createWalletClient({ chain: arcChain, transport, account });
   const creatorRole = await publicClient.readContract({
-    address: ARCSIGNAL_V2_FACTORY_ADDRESS,
-    abi: ARCSIGNAL_FACTORY_V2_ABI,
+    address: target.address,
+    abi: target.abi,
     functionName: 'MARKET_CREATOR_ROLE',
   });
   const canCreate = await publicClient.readContract({
-    address: ARCSIGNAL_V2_FACTORY_ADDRESS,
-    abi: ARCSIGNAL_FACTORY_V2_ABI,
+    address: target.address,
+    abi: target.abi,
     functionName: 'hasRole',
     args: [creatorRole, account.address],
   });
@@ -160,7 +158,8 @@ async function promoteLiveMarkets(request: Request) {
   for (const { candidate, market, closeTimeSec } of pending) {
     const commitment = buildExternalMarketCommitment(market);
     const closeTime = BigInt(closeTimeSec);
-    const voidAfter = closeTime + V2_LIVENESS_SECONDS + V2_VOID_GRACE_SECONDS;
+    const timing = target.timing(closeTime, 'mirrored');
+    const voidAfter = timing.voidAfter;
     // The odds-gap badge is public only for a match the operator confirmed.
     const confirmedVenues = candidate.matchConfirmed ? candidate.otherVenues : [];
     /** Index, settlement row and queue row for a market that exists on the factory (created now or earlier). */
@@ -196,8 +195,8 @@ async function promoteLiveMarkets(request: Request) {
     };
     try {
       const existingAddress = await publicClient.readContract({
-        address: ARCSIGNAL_V2_FACTORY_ADDRESS,
-        abi: ARCSIGNAL_FACTORY_V2_ABI,
+        address: target.address,
+        abi: target.abi,
         functionName: 'marketById',
         args: [commitment.marketId],
       }) as Address;
@@ -209,8 +208,8 @@ async function promoteLiveMarkets(request: Request) {
 
       const { request: simulated } = await publicClient.simulateContract({
         account,
-        address: ARCSIGNAL_V2_FACTORY_ADDRESS,
-        abi: ARCSIGNAL_FACTORY_V2_ABI,
+        address: target.address,
+        abi: target.abi,
         functionName: 'createMarket',
         args: [{
           marketId: commitment.marketId,
@@ -220,7 +219,7 @@ async function promoteLiveMarkets(request: Request) {
           oraclePolicyId: V2_ORACLE_POLICY_ID,
           oraclePolicyVersion: V2_ORACLE_POLICY_VERSION,
           closeTime,
-          liveness: V2_LIVENESS_SECONDS,
+          liveness: timing.liveness,
           voidAfter,
           proposerBond: V2_PROPOSER_BOND,
           oracleReward: V2_ORACLE_REWARD,
@@ -231,6 +230,7 @@ async function promoteLiveMarkets(request: Request) {
           // Stored only by the contract; the venue's leading side, not an AI call (see venueThesisYes).
           thesisPredictsYes: venueThesisYes(market),
           initialLiquidity,
+          ...timing.extraParams,
         }],
       });
       const hash = await walletClient.writeContract(simulated);
@@ -241,8 +241,8 @@ async function promoteLiveMarkets(request: Request) {
       let ammAddress: Address | undefined;
       for (const log of receipt.logs) {
         try {
-          const decoded = decodeEventLog({ abi: ARCSIGNAL_FACTORY_V2_ABI, data: log.data, topics: log.topics });
-          if (decoded.eventName !== 'MarketCreatedV2') continue;
+          const decoded = decodeEventLog({ abi: target.abi, data: log.data, topics: log.topics });
+          if ((decoded.eventName as string) !== target.createdEvent) continue;
           const args = decoded.args as { marketId?: Hash; market?: Address; amm?: Address };
           if (String(args.marketId).toLowerCase() !== commitment.marketId.toLowerCase()) continue;
           marketAddress = args.market;
@@ -260,7 +260,7 @@ async function promoteLiveMarkets(request: Request) {
       // The transaction may have mined even though a later step threw (receipt timeout, DB error): ask the factory
       // before recording a failure, so a market that is live on Arc is never marked FAILED.
       const onChain = await publicClient.readContract({
-        address: ARCSIGNAL_V2_FACTORY_ADDRESS, abi: ARCSIGNAL_FACTORY_V2_ABI, functionName: 'marketById', args: [commitment.marketId],
+        address: target.address, abi: target.abi, functionName: 'marketById', args: [commitment.marketId],
       }).catch(() => null) as Address | null;
       if (onChain && onChain !== ZERO_ADDRESS) {
         try {

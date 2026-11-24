@@ -4,9 +4,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { arcChain, publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import {
-  ARCSIGNAL_FACTORY_V2_ABI,
-  ARCSIGNAL_V2_ENABLED,
-  ARCSIGNAL_V2_FACTORY_ADDRESS,
 } from '@/lib/contracts-v2';
 import {
   fetchCryptoMarkets,
@@ -26,6 +23,7 @@ import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
 import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
 import { checkV2SettlementReady, v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
+import { creationTarget } from '@/lib/v2-creation-target';
 import { approvedDraftsToPublish, livePriceMap, markDraftFailed, markDraftPublished } from '@/lib/trend-drafts';
 import { draftCriteria, draftQuestion, validateDraftIdea } from '@/lib/trend-drafts-shared';
 import { generatePulse, storePulse } from '@/lib/x-pulse';
@@ -37,8 +35,6 @@ const V2_METADATA_SCHEMA_VERSION = 1;
 const V2_CATEGORY_VERSION = 1;
 const V2_ORACLE_POLICY_ID = 1;
 const V2_ORACLE_POLICY_VERSION = v2OraclePolicyVersion();
-const V2_LIVENESS_SECONDS = 3_600n;
-const V2_VOID_GRACE_SECONDS = 7_200n;
 // The bond a disputer must post to challenge a proposed result (USDC, 6 decimals). Must be >= the
 // oracle policy's minBond. Too low lets anyone freeze a market cheaply.
 const V2_PROPOSER_BOND = v2DisputeBond();
@@ -118,14 +114,13 @@ export async function POST(req: Request) {
 
   let createOnV2 = Boolean(
     MARKET_CREATION_VERSION !== '1'
-      && ARCSIGNAL_V2_ENABLED
-      && ARCSIGNAL_V2_FACTORY_ADDRESS,
+      && creationTarget() !== null,
   );
   // Never create a V2 market that cannot be settled. V1 is only a fallback where V1 writes are allowed.
   let v2Fallback: string | null = null;
   if (createOnV2) {
     const readiness = await checkV2SettlementReady({
-      client: publicClient, factory: ARCSIGNAL_V2_FACTORY_ADDRESS as Address,
+      client: publicClient, factory: creationTarget()!.address,
       policyId: V2_ORACLE_POLICY_ID, policyVersion: V2_ORACLE_POLICY_VERSION,
     });
     if (!readiness.ready) {
@@ -162,13 +157,13 @@ export async function POST(req: Request) {
   const account = privateKeyToAccount(privateKey as `0x${string}`);
   if (createOnV2) {
     const creatorRole = await publicClient.readContract({
-      address: ARCSIGNAL_V2_FACTORY_ADDRESS as Address,
-      abi: ARCSIGNAL_FACTORY_V2_ABI,
+      address: creationTarget()!.address,
+      abi: creationTarget()!.abi,
       functionName: 'MARKET_CREATOR_ROLE',
     });
     const canCreate = await publicClient.readContract({
-      address: ARCSIGNAL_V2_FACTORY_ADDRESS as Address,
-      abi: ARCSIGNAL_FACTORY_V2_ABI,
+      address: creationTarget()!.address,
+      abi: creationTarget()!.abi,
       functionName: 'hasRole',
       args: [creatorRole, account.address],
     });
@@ -239,7 +234,10 @@ export async function POST(req: Request) {
     const marketId = v2MarketId(input.legacyMarketId);
     const categoryId = V2_CATEGORY_IDS[input.category.toUpperCase()] ?? V2_CATEGORY_IDS.CRYPTO;
     const closeTime = input.resolutionTime;
-    const voidAfter = closeTime + V2_LIVENESS_SECONDS + V2_VOID_GRACE_SECONDS;
+    // V2 or V2.1 (NEXT_PUBLIC_ENABLE_V2_1): V2.1 adds the 15-minute trading cutoff and the 48 h arbitration window.
+    const target = creationTarget()!;
+    const timing = target.timing(closeTime, 'crypto');
+    const voidAfter = timing.voidAfter;
     const termsHash = commitmentHash({
       marketId,
       question: input.question,
@@ -267,8 +265,8 @@ export async function POST(req: Request) {
     const hash: Hash = await walletClient.writeContract({
       account,
       chain: arcChain,
-      address: ARCSIGNAL_V2_FACTORY_ADDRESS as Address,
-      abi: ARCSIGNAL_FACTORY_V2_ABI,
+      address: creationTarget()!.address,
+      abi: creationTarget()!.abi,
       functionName: 'createMarket',
       args: [{
         marketId,
@@ -278,7 +276,7 @@ export async function POST(req: Request) {
         oraclePolicyId: V2_ORACLE_POLICY_ID,
         oraclePolicyVersion: V2_ORACLE_POLICY_VERSION,
         closeTime,
-        liveness: V2_LIVENESS_SECONDS,
+        liveness: timing.liveness,
         voidAfter,
         proposerBond: V2_PROPOSER_BOND,
         oracleReward: V2_ORACLE_REWARD,
@@ -288,6 +286,7 @@ export async function POST(req: Request) {
         metadataURI: `arcsignal://v2/markets/${input.legacyMarketId}`,
         thesisPredictsYes: predictionIsYes(input.analysis),
         initialLiquidity: V2_INITIAL_LIQUIDITY,
+        ...timing.extraParams,
       }],
     });
     const receipt = await publicClient.waitForTransactionReceipt({ hash });
@@ -295,9 +294,9 @@ export async function POST(req: Request) {
     let marketAddress: Address | undefined;
     const createdEvent = receipt.logs.some((log) => {
       try {
-        const decoded = decodeEventLog({ abi: ARCSIGNAL_FACTORY_V2_ABI, data: log.data, topics: log.topics });
+        const decoded = decodeEventLog({ abi: target.abi, data: log.data, topics: log.topics });
         const args = decoded.args as { marketId?: Hash; market?: Address };
-        const matched = decoded.eventName === 'MarketCreatedV2'
+        const matched = (decoded.eventName as string) === target.createdEvent
           && String(args.marketId).toLowerCase() === marketId.toLowerCase();
         if (matched) marketAddress = args.market;
         return matched;
@@ -305,7 +304,7 @@ export async function POST(req: Request) {
         return false;
       }
     });
-    if (!createdEvent || !marketAddress) throw new Error(`MarketCreatedV2 event missing for ${input.legacyMarketId}`);
+    if (!createdEvent || !marketAddress) throw new Error(`${target.createdEvent} event missing for ${input.legacyMarketId}`);
     return {
       marketId,
       hash,
