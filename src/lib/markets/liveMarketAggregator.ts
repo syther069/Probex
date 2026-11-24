@@ -12,7 +12,11 @@ import type {
 } from './liveMarketTypes';
 
 const POLYMARKET_MARKETS_URL = 'https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=100&order=volumeNum&ascending=false';
-const KALSHI_MARKETS_URL = 'https://external-api.kalshi.com/trade-api/v2/markets?status=open&limit=100';
+const KALSHI_PRIMARY_HOST = 'https://api.elections.kalshi.com';
+const KALSHI_FALLBACK_HOST = 'https://external-api.kalshi.com';
+const KALSHI_EVENTS_URL = `${KALSHI_PRIMARY_HOST}/trade-api/v2/events?status=open&with_nested_markets=true&limit=200`;
+const KALSHI_MAX_PAGES = 3;
+const KALSHI_PAGE_BUDGET_MS = 4_000;
 const MANIFOLD_MARKETS_URL = 'https://api.manifold.markets/v0/search-markets?sort=most-popular&filter=open&contractType=BINARY&limit=100';
 const DEFAULT_DEMO_BALANCE = 100;
 const CACHE_MS = 120_000;
@@ -152,18 +156,62 @@ export function normalizePolymarketMarket(raw: PolymarketMarket): ArcSignalLiveM
   });
 }
 
-function normalizeKalshiMarket(raw: KalshiMarket): ArcSignalLiveMarket | null {
+/** Kalshi's own event category → ArcSignal category. Anything not listed is not promoted or shown. */
+const KALSHI_CATEGORY_MAP: Record<string, LiveMarketCategory> = {
+  Elections: 'politics',
+  Politics: 'politics',
+  Economics: 'economics',
+  Financials: 'economics',
+  'Science and Technology': 'technology',
+};
+
+export function kalshiCategory(category: string | undefined | null): LiveMarketCategory | null {
+  return category ? KALSHI_CATEGORY_MAP[category] ?? null : null;
+}
+
+/** The event fields a Kalshi market needs from its parent (category, settlement sources, series for the URL). */
+export type KalshiEventContext = {
+  category?: string;
+  series_ticker?: string;
+  event_ticker?: string;
+  settlement_sources?: { name?: string; url?: string }[];
+};
+
+/** Kalshi price: `*_dollars` decimal strings ("0.1300") today; older responses used cents (13). Returns 0–1. */
+function kalshiPrice(raw: KalshiMarket, field: 'yes_bid' | 'yes_ask' | 'last_price'): number | undefined {
+  const dollars = asNumber(raw[`${field}_dollars`]);
+  if (dollars !== undefined) return dollars;
+  const cents = asNumber(raw[field]);
+  return cents === undefined ? undefined : cents > 1 ? cents / 100 : cents;
+}
+
+function isKalshiParlay(raw: KalshiMarket) {
+  const ticker = asString(raw.ticker) ?? '';
+  return Boolean(raw.mve_collection_ticker || raw.mve_selected_legs || ticker.startsWith('KXMVE'));
+}
+
+export function normalizeKalshiMarket(raw: KalshiMarket, event: KalshiEventContext = {}): ArcSignalLiveMarket | null {
   const ticker = asString(raw.ticker);
   const question = asString(raw.title) ?? asString(raw.subtitle) ?? asString(raw.yes_sub_title);
   if (!ticker || !question) return null;
-  const category = assignLiveMarketCategory({ question, description: asString(raw.rules_primary) ?? asString(raw.settlement_timer_seconds) });
-  if (!category || (category !== 'economics' && category !== 'politics')) return null;
-  const yesBid = asNumber(raw.yes_bid);
-  const yesAsk = asNumber(raw.yes_ask);
-  const lastPrice = asNumber(raw.last_price);
-  const probabilityCents = yesBid !== undefined && yesAsk !== undefined ? (yesBid + yesAsk) / 2 : lastPrice;
-  if (probabilityCents === undefined) return null;
-  const probability = probabilityCents > 1 ? probabilityCents / 100 : probabilityCents;
+  if (isKalshiParlay(raw)) return null;
+  const marketType = asString(raw.market_type);
+  if (marketType && marketType !== 'binary') return null;
+  // Kalshi's own category first; the keyword match only when the event has none.
+  const category = event.category
+    ? kalshiCategory(event.category)
+    : assignLiveMarketCategory({ question, description: asString(raw.rules_primary) });
+  if (!category || category === 'crypto') return null;
+  const bid = kalshiPrice(raw, 'yes_bid');
+  const ask = kalshiPrice(raw, 'yes_ask');
+  const last = kalshiPrice(raw, 'last_price');
+  const probability = bid !== undefined && ask !== undefined && (bid > 0 || ask > 0) ? (bid + ask) / 2 : last;
+  if (probability === undefined) return null;
+  const settlement = (event.settlement_sources ?? []).find((source) => source?.name || source?.url);
+  const resolutionSource = settlement
+    ? [settlement.name, settlement.url].filter(Boolean).join(' ')
+    : asString(raw.settlement_source) ?? asString(raw.rules_primary);
+  const series = asString(event.series_ticker) ?? asString(event.event_ticker) ?? asString(raw.event_ticker);
   return attachLiveSignal({
     id: `kalshi:${ticker}`,
     source: 'kalshi',
@@ -175,17 +223,27 @@ function normalizeKalshiMarket(raw: KalshiMarket): ArcSignalLiveMarket | null {
     marketProbability: clamp01(probability),
     yesPrice: clamp01(probability),
     noPrice: clamp01(1 - probability),
-    volume: asNumber(raw.volume) ?? asNumber(raw.volume_24h),
-    liquidity: asNumber(raw.open_interest),
+    volume: asNumber(raw.volume_fp) ?? asNumber(raw.volume) ?? asNumber(raw.volume_24h_fp) ?? asNumber(raw.volume_24h),
+    liquidity: asNumber(raw.open_interest_fp) ?? asNumber(raw.open_interest),
     endDate: asString(raw.close_time),
     resolutionDate: asString(raw.expected_expiration_time) ?? asString(raw.expiration_time),
-    resolutionSource: asString(raw.settlement_source) ?? asString(raw.rules_primary),
-    sourceUrl: sourceUrl('kalshi', undefined, ticker),
+    resolutionSource,
+    sourceUrl: sourceUrl('kalshi', undefined, (series ?? ticker).toLowerCase()),
     externalMarketId: ticker,
   });
 }
 
-function normalizeManifoldMarket(raw: ManifoldMarket): ArcSignalLiveMarket | null {
+type KalshiEventsPage = { events?: (KalshiEventContext & { markets?: KalshiMarket[] })[]; cursor?: string };
+
+/** Kalshi `/events?with_nested_markets=true`: one ArcSignal market per child market, with the event's context. */
+export function normalizeKalshiEvents(payload: KalshiEventsPage): ArcSignalLiveMarket[] {
+  return (payload.events ?? []).flatMap((event) =>
+    (event.markets ?? [])
+      .map((market) => normalizeKalshiMarket(market, event))
+      .filter((market): market is ArcSignalLiveMarket => market !== null));
+}
+
+export function normalizeManifoldMarket(raw: ManifoldMarket): ArcSignalLiveMarket | null {
   const id = asString(raw.id);
   const question = asString(raw.question);
   if (!id || !question) return null;
@@ -318,9 +376,28 @@ async function fetchPolymarket() {
   return raw.map(normalizePolymarketMarket).filter((market): market is ArcSignalLiveMarket => market !== null);
 }
 
+// Kalshi market data is public: no key or account. The plain /markets list starts with multi-leg parlays, so read
+// events (which carry Kalshi's own category) with their markets nested, a few pages at most.
 async function fetchKalshi() {
-  const raw = await fetchJson<{ markets?: KalshiMarket[] }>(KALSHI_MARKETS_URL);
-  return (raw.markets ?? []).map(normalizeKalshiMarket).filter((market): market is ArcSignalLiveMarket => market !== null);
+  const markets: ArcSignalLiveMarket[] = [];
+  let cursor = '';
+  const startedAt = Date.now();
+  for (let page = 0; page < KALSHI_MAX_PAGES; page += 1) {
+    // Later pages only while the whole read stays inside the 8s budget the other venues get.
+    if (page > 0 && Date.now() - startedAt > KALSHI_PAGE_BUDGET_MS) break;
+    const url = `${KALSHI_EVENTS_URL}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    let raw: KalshiEventsPage;
+    try {
+      raw = await fetchJson<KalshiEventsPage>(url);
+    } catch (error) {
+      if (page > 0) break;
+      raw = await fetchJson<KalshiEventsPage>(url.replace(KALSHI_PRIMARY_HOST, KALSHI_FALLBACK_HOST)).catch(() => { throw error; });
+    }
+    markets.push(...normalizeKalshiEvents(raw));
+    cursor = raw.cursor ?? '';
+    if (!cursor) break;
+  }
+  return markets;
 }
 
 async function fetchManifold() {

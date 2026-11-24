@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import {
+  kalshiCategory,
+  normalizeKalshiEvents,
+  normalizeKalshiMarket,
+  normalizeManifoldMarket,
+  normalizePolymarketMarket,
+} from '@/lib/markets/liveMarketAggregator';
+import kalshiEvents from './fixtures/providers/kalshi-events.json';
+import kalshiParlay from './fixtures/providers/kalshi-markets-parlay.json';
+import polymarketMarkets from './fixtures/providers/polymarket-markets.json';
+import manifoldSearch from './fixtures/providers/manifold-search.json';
+
+// Recorded 2026-11-24 from the public, no-key endpoints (api.elections.kalshi.com, gamma-api.polymarket.com,
+// api.manifold.markets). Kalshi now sends prices as `*_dollars` decimal strings and sizes as `*_fp` strings.
+
+describe('Kalshi adapter (public API, no key)', () => {
+  const markets = normalizeKalshiEvents(kalshiEvents as never);
+
+  it('maps Kalshi categories: Elections/Politics → politics, Economics/Financials → economics, Science and Technology → technology', () => {
+    expect(kalshiCategory('Elections')).toBe('politics');
+    expect(kalshiCategory('Politics')).toBe('politics');
+    expect(kalshiCategory('Economics')).toBe('economics');
+    expect(kalshiCategory('Financials')).toBe('economics');
+    expect(kalshiCategory('Science and Technology')).toBe('technology');
+    expect(kalshiCategory('Sports')).toBeNull();
+    expect(kalshiCategory('Climate and Weather')).toBeNull();
+  });
+
+  it('turns each child of a multi-market event into its own market, and drops Sports', () => {
+    const ids = markets.map((m) => m.id);
+    expect(ids).toEqual(expect.arrayContaining([
+      'kalshi:KXNEXTNATOSECGEN-99-KIOH', 'kalshi:KXNEXTNATOSECGEN-99-KKAL', 'kalshi:KXNEXTNATOSECGEN-99-BWAL', 'kalshi:KXELONMARS-99',
+    ]));
+    expect(ids.some((id) => id.includes('KXWCCAREERGOALS'))).toBe(false);
+  });
+
+  it('parses dollar-string prices (bid/ask mid) and fp sizes', () => {
+    const kallas = markets.find((m) => m.id === 'kalshi:KXNEXTNATOSECGEN-99-KKAL')!;
+    expect(kallas.category).toBe('politics');
+    expect(kallas.question).toBe('Will Kaja Kallas be the next Secretary General of NATO?');
+    expect(kallas.marketProbability).toBeCloseTo(0.155, 3);
+    expect(kallas.volume).toBeCloseTo(1975.86, 2);
+    expect(kallas.liquidity).toBeCloseTo(1182.08, 2);
+    expect(kallas.endDate).toBe('2099-01-08T15:00:00Z');
+    expect(kallas.sourceUrl).toMatch(/^https:\/\/kalshi\.com\/markets\//);
+    expect(markets.find((m) => m.id === 'kalshi:KXELONMARS-99')!.category).toBe('technology');
+  });
+
+  it('drops multi-leg parlay markets', () => {
+    const parlay = (kalshiParlay as { markets: Record<string, unknown>[] }).markets[0];
+    expect(normalizeKalshiMarket(parlay, { category: 'Politics' })).toBeNull();
+  });
+
+  it('still reads the old cent fields', () => {
+    const old = normalizeKalshiMarket(
+      { ticker: 'KXFED-26DEC', title: 'Will the Fed cut rates in December?', yes_bid: 40, yes_ask: 44, volume: 5000, open_interest: 900, market_type: 'binary', close_time: '2026-12-10T19:00:00Z' },
+      { category: 'Economics' },
+    )!;
+    expect(old.marketProbability).toBeCloseTo(0.42, 3);
+    expect(old.category).toBe('economics');
+    expect(old.volume).toBe(5000);
+  });
+
+  it('drops a market with no bid, ask or last trade', () => {
+    expect(normalizeKalshiMarket({ ticker: 'X', title: 'Will X happen?', market_type: 'binary' }, { category: 'Politics' })).toBeNull();
+  });
+});
+
+describe('Polymarket and Manifold adapters on recorded responses', () => {
+  it('Polymarket: every recorded market normalizes with a 0–1 YES price and a venue URL, or is filtered by category', () => {
+    const out = (polymarketMarkets as Record<string, unknown>[]).map(normalizePolymarketMarket);
+    const kept = out.filter((m) => m !== null);
+    expect(kept.length).toBeGreaterThan(0);
+    for (const m of kept) {
+      expect(m!.marketProbability).toBeGreaterThanOrEqual(0);
+      expect(m!.marketProbability).toBeLessThanOrEqual(1);
+      expect(m!.sourceUrl).toMatch(/^https:\/\/polymarket\.com\//);
+    }
+  });
+
+  it('Manifold: binary markets normalize with the venue probability', () => {
+    const out = (manifoldSearch as Record<string, unknown>[]).map(normalizeManifoldMarket).filter((m) => m !== null);
+    expect(out.length).toBeGreaterThan(0);
+    const ai = out.find((m) => m!.question.startsWith('In early 2028, will an AI'));
+    expect(ai?.marketProbability).toBeCloseTo(0.47, 2);
+    expect(ai?.sourceUrl).toMatch(/^https:\/\/manifold\.markets\//);
+  });
+});

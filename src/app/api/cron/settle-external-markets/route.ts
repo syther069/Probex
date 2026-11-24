@@ -5,107 +5,11 @@ import {
   updateExternalSettlementOutcome,
 } from '@/lib/markets/externalSettlement';
 import type { LiveMarketSource } from '@/lib/markets/liveMarketTypes';
+import { inferKalshiOutcome, inferManifoldOutcome, inferPolymarketOutcome, type OutcomeState } from '@/lib/markets/source-outcome';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
-
-type OutcomeState =
-  | { status: 'pending'; evidence: unknown }
-  | { status: 'resolved'; outcome: 'YES' | 'NO' | 'UNDETERMINED'; evidence: unknown }
-  | { status: 'ambiguous'; evidence: unknown; message: string };
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-function asNumber(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-}
-
-function asBoolean(value: unknown): boolean | undefined {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'string') {
-    if (value.toLowerCase() === 'true') return true;
-    if (value.toLowerCase() === 'false') return false;
-  }
-  return undefined;
-}
-
-function parseJsonArray(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value;
-  if (typeof value !== 'string' || !value.trim()) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function terminalLabel(raw: unknown): 'YES' | 'NO' | 'UNDETERMINED' | null {
-  const value = asString(raw)?.trim().toUpperCase();
-  if (!value) return null;
-  if (['YES', 'TRUE', '1', 'Y'].includes(value)) return 'YES';
-  if (['NO', 'FALSE', '0', 'N'].includes(value)) return 'NO';
-  if (['CANCEL', 'CANCELLED', 'CANCELED', 'N/A', 'NA', 'MKT', 'VOID', 'UNDETERMINED'].includes(value)) return 'UNDETERMINED';
-  return null;
-}
-
-function inferGenericOutcome(payload: Record<string, unknown>) {
-  const directKeys = ['resolution', 'outcome', 'result', 'resolvedOutcome', 'winningOutcome', 'winner', 'answer', 'settlement_value'];
-  for (const key of directKeys) {
-    const label = terminalLabel(payload[key]);
-    if (label) return label;
-  }
-  const settlementValue = asNumber(payload.settlement_value ?? payload.settlementValue);
-  if (settlementValue !== undefined) {
-    if (settlementValue >= 99 || settlementValue === 1) return 'YES';
-    if (settlementValue <= 1 || settlementValue === 0) return 'NO';
-  }
-  return null;
-}
-
-function inferPolymarketOutcome(payload: Record<string, unknown>): OutcomeState {
-  const closed = asBoolean(payload.closed) ?? asBoolean(payload.resolved) ?? false;
-  const generic = inferGenericOutcome(payload);
-  if (generic) return { status: 'resolved', outcome: generic, evidence: payload };
-  const outcomes = parseJsonArray(payload.outcomes).map((outcome) => String(outcome).toUpperCase());
-  const prices = parseJsonArray(payload.outcomePrices).map(asNumber);
-  if (closed && outcomes.length >= 2 && prices.length >= 2) {
-    const max = Math.max(...prices.filter((price): price is number => price !== undefined));
-    const index = prices.findIndex((price) => price === max);
-    const label = terminalLabel(outcomes[index]);
-    if (label && max >= 0.99) return { status: 'resolved', outcome: label, evidence: payload };
-  }
-  return closed ? { status: 'ambiguous', evidence: payload, message: 'Polymarket market is closed but no binary final outcome was exposed by Gamma.' } : { status: 'pending', evidence: payload };
-}
-
-function inferKalshiOutcome(payload: Record<string, unknown>): OutcomeState {
-  const market = (payload.market && typeof payload.market === 'object' ? payload.market : payload) as Record<string, unknown>;
-  const status = asString(market.status)?.toLowerCase();
-  const generic = inferGenericOutcome(market);
-  if (generic && ['settled', 'resolved', 'finalized', 'closed'].includes(status ?? 'settled')) {
-    return { status: 'resolved', outcome: generic, evidence: payload };
-  }
-  if (status && ['settled', 'resolved', 'finalized'].includes(status)) {
-    return { status: 'ambiguous', evidence: payload, message: 'Kalshi market is terminal but no YES/NO settlement value was exposed.' };
-  }
-  return { status: 'pending', evidence: payload };
-}
-
-function inferManifoldOutcome(payload: Record<string, unknown>): OutcomeState {
-  const resolved = asBoolean(payload.isResolved) ?? asBoolean(payload.resolved) ?? false;
-  const generic = inferGenericOutcome(payload);
-  if (resolved && generic) return { status: 'resolved', outcome: generic, evidence: payload };
-  if (resolved) return { status: 'ambiguous', evidence: payload, message: 'Manifold market is resolved but no binary YES/NO result was exposed.' };
-  return { status: 'pending', evidence: payload };
-}
 
 function sourceUrls(source: LiveMarketSource, externalMarketId: string) {
   if (source === 'polymarket') {
@@ -115,7 +19,13 @@ function sourceUrls(source: LiveMarketSource, externalMarketId: string) {
       `https://gamma-api.polymarket.com/markets?condition_id=${encodeURIComponent(externalMarketId)}`,
     ];
   }
-  if (source === 'kalshi') return [`https://external-api.kalshi.com/trade-api/v2/markets/${encodeURIComponent(externalMarketId)}`];
+  if (source === 'kalshi') {
+    // Public market data, no key. Same two hosts as the aggregator.
+    return [
+      `https://api.elections.kalshi.com/trade-api/v2/markets/${encodeURIComponent(externalMarketId)}`,
+      `https://external-api.kalshi.com/trade-api/v2/markets/${encodeURIComponent(externalMarketId)}`,
+    ];
+  }
   if (source === 'manifold') return [`https://api.manifold.markets/v0/market/${encodeURIComponent(externalMarketId)}`];
   return [];
 }

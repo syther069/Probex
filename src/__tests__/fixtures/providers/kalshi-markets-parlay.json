@@ -1,0 +1,176 @@
+{
+  "markets": [
+    {
+      "can_close_early": true,
+      "close_time": "2026-11-27T02:00:00Z",
+      "created_time": "2026-11-24T10:29:30.618833Z",
+      "custom_strike": {
+        "Associated Events": "KXUCL1HTOTAL-26NOV24ARSBVB,KXUCL1HTOTAL-26NOV24BOGASK,KXUCL1HTOTAL-26NOV24COMAEK,KXUCL1HTOTAL-26NOV24GALAVL,KXUCL1HTOTAL-26NOV24MCINAP,KXUCL1HTOTAL-26NOV24SLORBB,KXUCLSPREAD-26NOV24ARSBVB,KXUCLSPREAD-26NOV24BOGASK,KXUCLSPREAD-26NOV24FEYFCP,KXUCLSPREAD-26NOV24GALAVL,KXUCLTEAMTOTAL-26NOV24COMAEK,KXUCLTEAMTOTAL-26NOV24FEYFCP,KXUCLTEAMTOTAL-26NOV24MCINAP,KXUCLTEAMTOTAL-26NOV24RBLRCL,KXUCLTEAMTOTAL-26NOV24SLORBB,KXUCLTOTAL-26NOV24ARSBVB,KXUCLTOTAL-26NOV24GALAVL,KXUCLTOTAL-26NOV24MCINAP,KXUCLTOTAL-26NOV24RBLRCL,KXUCLTOTAL-26NOV24RMAPSV,KXUCLTOTAL-26NOV24SLORBB",
+        "Associated Market Sides": "yes,yes,yes,yes,yes,no,no,no,no,no,yes,yes,yes,yes,yes,yes,yes,yes,yes,yes,yes",
+        "Associated Markets": "KXUCL1HTOTAL-26NOV24ARSBVB-1,KXUCL1HTOTAL-26NOV24BOGASK-1,KXUCL1HTOTAL-26NOV24COMAEK-1,KXUCL1HTOTAL-26NOV24GALAVL-1,KXUCL1HTOTAL-26NOV24MCINAP-1,KXUCL1HTOTAL-26NOV24SLORBB-3,KXUCLSPREAD-26NOV24ARSBVB-ARS3,KXUCLSPREAD-26NOV24BOGASK-BOG3,KXUCLSPREAD-26NOV24FEYFCP-FEY2,KXUCLSPREAD-26NOV24GALAVL-AVL3,KXUCLTEAMTOTAL-26NOV24COMAEK-COM2,KXUCLTEAMTOTAL-26NOV24FEYFCP-FCP1,KXUCLTEAMTOTAL-26NOV24MCINAP-MCI1,KXUCLTEAMTOTAL-26NOV24RBLRCL-RBL1,KXUCLTEAMTOTAL-26NOV24SLORBB-RBB1,KXUCLTOTAL-26NOV24ARSBVB-2,KXUCLTOTAL-26NOV24GALAVL-2,KXUCLTOTAL-26NOV24MCINAP-3,KXUCLTOTAL-26NOV24RBLRCL-2,KXUCLTOTAL-26NOV24RMAPSV-3,KXUCLTOTAL-26NOV24SLORBB-2",
+        "Multivariate Event Ticker": "KXMVECROSSCATEGORY-S2026PZOWGIPE6DRJIKOD"
+      },
+      "event_ticker": "KXMVECROSSCATEGORY-S2026PZOWGIPE6DRJIKOD",
+      "exchange_index": 1,
+      "expected_expiration_time": "2026-11-25T02:00:00Z",
+      "expiration_value": "",
+      "is_provisional": true,
+      "last_price_dollars": "0.0000",
+      "latest_expiration_time": "2026-11-27T02:00:00Z",
+      "market_type": "binary",
+      "mve_collection_ticker": "KXMVECROSSCATEGORY-R",
+      "mve_selected_legs": [
+        {
+          "event_ticker": "KXUCL1HTOTAL-26NOV24ARSBVB",
+          "market_ticker": "KXUCL1HTOTAL-26NOV24ARSBVB-1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCL1HTOTAL-26NOV24BOGASK",
+          "market_ticker": "KXUCL1HTOTAL-26NOV24BOGASK-1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCL1HTOTAL-26NOV24COMAEK",
+          "market_ticker": "KXUCL1HTOTAL-26NOV24COMAEK-1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCL1HTOTAL-26NOV24GALAVL",
+          "market_ticker": "KXUCL1HTOTAL-26NOV24GALAVL-1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCL1HTOTAL-26NOV24MCINAP",
+          "market_ticker": "KXUCL1HTOTAL-26NOV24MCINAP-1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCL1HTOTAL-26NOV24SLORBB",
+          "market_ticker": "KXUCL1HTOTAL-26NOV24SLORBB-3",
+          "side": "no"
+        },
+        {
+          "event_ticker": "KXUCLSPREAD-26NOV24ARSBVB",
+          "market_ticker": "KXUCLSPREAD-26NOV24ARSBVB-ARS3",
+          "side": "no"
+        },
+        {
+          "event_ticker": "KXUCLSPREAD-26NOV24BOGASK",
+          "market_ticker": "KXUCLSPREAD-26NOV24BOGASK-BOG3",
+          "side": "no"
+        },
+        {
+          "event_ticker": "KXUCLSPREAD-26NOV24FEYFCP",
+          "market_ticker": "KXUCLSPREAD-26NOV24FEYFCP-FEY2",
+          "side": "no"
+        },
+        {
+          "event_ticker": "KXUCLSPREAD-26NOV24GALAVL",
+          "market_ticker": "KXUCLSPREAD-26NOV24GALAVL-AVL3",
+          "side": "no"
+        },
+        {
+          "event_ticker": "KXUCLTEAMTOTAL-26NOV24COMAEK",
+          "market_ticker": "KXUCLTEAMTOTAL-26NOV24COMAEK-COM2",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTEAMTOTAL-26NOV24FEYFCP",
+          "market_ticker": "KXUCLTEAMTOTAL-26NOV24FEYFCP-FCP1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTEAMTOTAL-26NOV24MCINAP",
+          "market_ticker": "KXUCLTEAMTOTAL-26NOV24MCINAP-MCI1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTEAMTOTAL-26NOV24RBLRCL",
+          "market_ticker": "KXUCLTEAMTOTAL-26NOV24RBLRCL-RBL1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTEAMTOTAL-26NOV24SLORBB",
+          "market_ticker": "KXUCLTEAMTOTAL-26NOV24SLORBB-RBB1",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTOTAL-26NOV24ARSBVB",
+          "market_ticker": "KXUCLTOTAL-26NOV24ARSBVB-2",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTOTAL-26NOV24GALAVL",
+          "market_ticker": "KXUCLTOTAL-26NOV24GALAVL-2",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTOTAL-26NOV24MCINAP",
+          "market_ticker": "KXUCLTOTAL-26NOV24MCINAP-3",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTOTAL-26NOV24RBLRCL",
+          "market_ticker": "KXUCLTOTAL-26NOV24RBLRCL-2",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTOTAL-26NOV24RMAPSV",
+          "market_ticker": "KXUCLTOTAL-26NOV24RMAPSV-3",
+          "side": "yes"
+        },
+        {
+          "event_ticker": "KXUCLTOTAL-26NOV24SLORBB",
+          "market_ticker": "KXUCLTOTAL-26NOV24SLORBB-2",
+          "side": "yes"
+        }
+      ],
+      "no_ask_dollars": "1.0000",
+      "no_bid_dollars": "1.0000",
+      "no_sub_title": "yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,no Over 2.5 1H goals scored,no Arsenal wins by more than 2.5 goals,no Bodoe/Glimt wins by more than 2.5 goals,no Feyenoord wins by more than 1.5 goals,no Aston Villa wins by more than 2.5 goals,yes Como over 1.5 goals,yes Porto over 0.5 goals,yes Manchester City over 0.5 goals,yes Leipzig over 0.5 goals,yes Real Betis over 0.5 goals,yes Over 1.5 goals scored,yes Over 1.5 goals scored,yes Over 2.5 goals scored,yes Over 1.5 goals scored,yes Over 2.5 goals scored,yes Over 1.5 goals scored",
+      "notional_value_dollars": "1.0000",
+      "open_interest_fp": "0.00",
+      "open_time": "2026-11-24T10:29:30Z",
+      "previous_price_dollars": "0.0000",
+      "previous_yes_ask_dollars": "0.0000",
+      "previous_yes_bid_dollars": "0.0000",
+      "price_level_structure": "center_deci_edge_centi_cent",
+      "price_ranges": [
+        {
+          "end": "0.0100",
+          "start": "0.0000",
+          "step": "0.0001"
+        },
+        {
+          "end": "0.9900",
+          "start": "0.0100",
+          "step": "0.0010"
+        },
+        {
+          "end": "1.0000",
+          "start": "0.9900",
+          "step": "0.0001"
+        }
+      ],
+      "result": "",
+      "rules_primary": "",
+      "rules_secondary": "Kalshi is not affiliated, associated, authorized, endorsed by, or in any way officially connected with the Governing League. All trademarks, logos, and brand names are the property of their respective owners.",
+      "settlement_bounds_type": "default",
+      "settlement_timer_seconds": 5,
+      "status": "active",
+      "strike_type": "custom",
+      "ticker": "KXMVECROSSCATEGORY-S2026PZOWGIPE6DRJIKOD-BKI6ERTTZ",
+      "title": "yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,no Over 2.5 1H goals scored,no Arsenal wins by more than 2.5 goals,no Bodoe/Glimt wins by more than 2.5 goals,no Feyenoord wins by more than 1.5 goals,no Aston Villa wins by more than 2.5 goals,yes Como over 1.5 goals,yes Porto over 0.5 goals,yes Manchester City over 0.5 goals,yes Leipzig over 0.5 goals,yes Real Betis over 0.5 goals,yes Over 1.5 goals scored,yes Over 1.5 goals scored,yes Over 2.5 goals scored,yes Over 1.5 goals scored,yes Over 2.5 goals scored,yes Over 1.5 goals scored",
+      "updated_time": "2026-11-24T10:29:30.963004Z",
+      "volume_24h_fp": "0.00",
+      "volume_fp": "0.00",
+      "yes_ask_dollars": "0.0000",
+      "yes_ask_size_fp": "0.00",
+      "yes_bid_dollars": "0.0000",
+      "yes_bid_size_fp": "0.00",
+      "yes_sub_title": "yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,yes Over 0.5 1H goals scored,no Over 2.5 1H goals scored,no Arsenal wins by more than 2.5 goals,no Bodoe/Glimt wins by more than 2.5 goals,no Feyenoord wins by more than 1.5 goals,no Aston Villa wins by more than 2.5 goals,yes Como over 1.5 goals,yes Porto over 0.5 goals,yes Manchester City over 0.5 goals,yes Leipzig over 0.5 goals,yes Real Betis over 0.5 goals,yes Over 1.5 goals scored,yes Over 1.5 goals scored,yes Over 2.5 goals scored,yes Over 1.5 goals scored,yes Over 2.5 goals scored,yes Over 1.5 goals scored"
+    }
+  ],
+  "cursor": ""
+}
