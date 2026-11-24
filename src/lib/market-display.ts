@@ -71,3 +71,34 @@ export function priceDisplay(input: PriceInput): { label: string; text: string }
     }
   }
 }
+
+/** The subset of a market's analysis the display helpers read. */
+export type AnalysisLike = {
+  prediction?: string | null;
+  probability?: number | null;
+  confidence?: number | null;
+  provenance?: { model?: string | null } | null;
+  /** Set on markets mirrored from another venue: they carry the venue price, not an ArcSignal forecast. */
+  source?: string | null;
+} | null | undefined;
+
+/** Marker of the old keyword heuristic that promote-live-markets used to store as if it were AI output. */
+const HEURISTIC_MODEL = 'deterministic-live-market-signal';
+
+/**
+ * True only for a real ArcSignal forecast. Mirrored external markets (old rows carry the keyword-heuristic marker,
+ * new rows carry `source`) and analyses without a pick are not AI output and must show "No ArcSignal forecast".
+ */
+export function hasArcSignalForecast(analysis: AnalysisLike): boolean {
+  if (!analysis) return false;
+  if (analysis.source) return false;
+  if (analysis.provenance?.model === HEURISTIC_MODEL) return false;
+  return aiPickLabel(analysis.prediction) !== null;
+}
+
+/** The AI's YES probability as 0–1 (stored as 0–100), or null without a real forecast or for an invalid value. */
+export function aiForecastYes(analysis: AnalysisLike): number | null {
+  if (!hasArcSignalForecast(analysis)) return null;
+  const p = Number(analysis?.probability);
+  return Number.isFinite(p) && p >= 0 && p <= 100 ? p / 100 : null;
+}

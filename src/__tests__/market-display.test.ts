@@ -83,3 +83,30 @@ describe('priceDisplay: each kind of number has its own label and scale', () => 
     expect(priceDisplay(input as never)).toBeNull();
   });
 });
+
+import { aiForecastYes, hasArcSignalForecast } from '@/lib/market-display';
+
+describe('hasArcSignalForecast: only a real ArcSignal forecast counts as AI output', () => {
+  it('is true for a normal AI analysis with a pick', () => {
+    expect(hasArcSignalForecast({ prediction: 'NO', probability: 30, confidence: 70 })).toBe(true);
+  });
+  it.each([
+    ['no analysis', undefined],
+    ['no pick', { probability: 30, confidence: 70 }],
+    ['old promoted row (keyword heuristic)', { prediction: 'YES', probability: 0, confidence: 72, provenance: { model: 'deterministic-live-market-signal' } }],
+    ['new promoted row (venue price only)', { source: 'polymarket', venuePrice: 0.4 }],
+  ])('is false for %s', (_name, analysis) => {
+    expect(hasArcSignalForecast(analysis as never)).toBe(false);
+  });
+});
+
+describe('aiForecastYes: the stored 0-100 AI probability as a 0-1 YES forecast', () => {
+  it('converts a real forecast', () => {
+    expect(aiForecastYes({ prediction: 'NO', probability: 30, confidence: 70 })).toBe(0.3);
+  });
+  it('is null without a real forecast or for an invalid value', () => {
+    expect(aiForecastYes({ prediction: 'YES', probability: 0, confidence: 72, provenance: { model: 'deterministic-live-market-signal' } } as never)).toBeNull();
+    expect(aiForecastYes({ prediction: 'YES', probability: 140, confidence: 72 })).toBeNull();
+    expect(aiForecastYes(undefined)).toBeNull();
+  });
+});

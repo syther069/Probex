@@ -1,6 +1,9 @@
 'use client';
 
 import { tradingDesign, useTradingDialog } from '@/components/layout/TradingDesign';
+import { StakeSummary } from './StakeSummary';
+import { aiPickLabel, positionLabel, tradeButton } from '@/lib/market-display';
+import { aiPicksYes } from '@/lib/market-insight';
 
 import React, { useEffect, useState } from 'react';
 import { useAccount, useWalletClient, usePublicClient } from 'wagmi';
@@ -161,10 +164,9 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
 
   const isFollow = selectedSide === 0;
 
-  // Violet theme for Follow AI (ArcSignal Brand Color), Coral/Rose for Fade AI
+  // Violet theme for the follow side (ArcSignal brand color), coral/rose for the fade side
   const accent = isFollow
     ? {
-        label: 'Follow AI',
         dot: 'bg-[#ddb7ff]',
         text: 'text-[#ddb7ff]',
         badgeBg: 'bg-[#ddb7ff]/10',
@@ -177,7 +179,6 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
         pillActive: 'bg-[#ddb7ff] text-[#240b35]',
       }
     : {
-        label: 'Fade AI',
         dot: 'bg-[#f3a6c8]',
         text: 'text-[#f3a6c8]',
         badgeBg: 'bg-[#f3a6c8]/10',
@@ -190,12 +191,16 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
         pillActive: 'bg-[#f3a6c8] text-[#240b35]',
       };
 
-  const yesProbability = Math.min(Math.max(market.probability ?? 50, 1), 99);
-  const aiPredictsYes = (market.agentPick || 'YES').toUpperCase() !== 'NO';
-  const followProbability = aiPredictsYes ? yesProbability : 100 - yesProbability;
-  const fadeProbability = 100 - followProbability;
-  const impliedProbability = isFollow ? followProbability : fadeProbability;
-  const entryPriceCents = impliedProbability;
+  // V1 trades on chain as Follow/Fade. Show them as YES/NO: the follow side backs the AI's pick (aiPicksYes is the one
+  // definition; 'FADE' counts as a NO pick). The AI probability is shown only as "AI forecast", never as a pool split.
+  const aiPick = aiPickLabel(market.agentPick);
+  const followToken: 'YES' | 'NO' = aiPicksYes(market.agentPick) ? 'YES' : 'NO';
+  const fadeToken: 'YES' | 'NO' = followToken === 'YES' ? 'NO' : 'YES';
+  const selectedToken = isFollow ? followToken : fadeToken;
+  const followButton = tradeButton({ token: followToken, aiPick });
+  const fadeButton = tradeButton({ token: fadeToken, aiPick });
+  const selectedPosition = positionLabel({ token: selectedToken, aiPick });
+  const forecastYesPercent = aiPick && Number.isFinite(market.probability) ? Number(market.probability) : null;
   const currentFollowPoolRaw = BigInt(market.followPoolRaw ?? parseUnits(market.followPool.toFixed(6), 6));
   const currentFadePoolRaw = BigInt(market.fadePoolRaw ?? parseUnits(market.fadePool.toFixed(6), 6));
   const newFollowPoolRaw = isFollow ? currentFollowPoolRaw + amountBigInt : currentFollowPoolRaw;
@@ -564,7 +569,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
               </h3>
               
               <p className="font-sans text-xs text-[#f1eef4] max-w-xs leading-relaxed">
-                Your <strong className={isFollow ? 'text-[#ddb7ff]' : 'text-[#f3a6c8]'}>{isFollow ? 'FOLLOW AI' : 'FADE AI'}</strong> position of <strong className="font-mono text-[#f1eef4]">{amountStr} USDC</strong> has been executed on-chain.
+                Your <strong className={isFollow ? 'text-[#ddb7ff]' : 'text-[#f3a6c8]'}>{selectedPosition}</strong> of <strong className="font-mono text-[#f1eef4]">{amountStr} USDC</strong> has been executed on-chain.
               </p>
 
               <div className="bg-[#1c1b1b] w-full p-4 rounded-xl mt-2 border border-white/[0.08] flex flex-col gap-1.5 text-left font-mono">
@@ -611,12 +616,12 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                   </span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-[#b0abb5] font-sans">Direction</span>
-                  <span className={`${accent.text} font-bold`}>{accent.label}</span>
+                  <span className="text-[#b0abb5] font-sans">Position</span>
+                  <span className={`${accent.text} font-bold`}>{selectedPosition}</span>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <span className="text-[#b0abb5] font-sans">Pool split / Multiplier</span>
-                  <span className="text-[#f1eef4] tabular-nums">{entryPriceCents.toFixed(0)}% · {payoutMultiplier.toFixed(2)}x</span>
+                  <span className="text-[#b0abb5] font-sans">Est. payout (pool estimate)</span>
+                  <span className="text-[#f1eef4] tabular-nums">{payoutMultiplier.toFixed(2)}x</span>
                 </div>
                 <div className="flex justify-between gap-4">
                   <span className="text-[#b0abb5] font-sans">Your Stake</span>
@@ -689,13 +694,13 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                 <h3 className="font-display text-sm sm:text-[15px] font-bold text-[#f1eef4] mb-1.5 leading-snug">
                   {(market as any).question || (market as any).title || 'Prediction Market'}
                 </h3>
-                <div className="flex items-center gap-2 font-mono text-[13px] text-[#b0abb5]">
-                  <span className="text-[#ddb7ff] font-semibold">Follow {followProbability.toFixed(0)}%</span>
-                  <span>·</span>
-                  <span className="text-[#f3a6c8] font-semibold">Fade {fadeProbability.toFixed(0)}%</span>
-                  <span>·</span>
-                  <span className="tabular-nums">Closes {closesLabel}</span>
-                </div>
+                <StakeSummary
+                  prediction={market.agentPick}
+                  forecastYesPercent={forecastYesPercent}
+                  followPoolRaw={currentFollowPoolRaw}
+                  fadePoolRaw={currentFadePoolRaw}
+                />
+                <div className="font-mono text-[13px] text-[#b0abb5] tabular-nums">Closes {closesLabel}</div>
               </div>
 
               {/* Follow / Fade Direction Dual Selector Tabs */}
@@ -711,8 +716,8 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                   }`}
                 >
                   <Sparkles size={14} className={isFollow ? 'text-[#240b35]' : 'text-[#ddb7ff]'} />
-                  <span>Follow AI</span>
-                  <span className="opacity-80 tabular-nums">({followProbability.toFixed(0)}%)</span>
+                  <span>{followButton.label}</span>
+                  {followButton.hint && <span className="opacity-80 font-normal">({followButton.hint.toLowerCase()})</span>}
                 </button>
 
                 {/* Fade AI (Coral) */}
@@ -726,8 +731,8 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                   }`}
                 >
                   <X size={14} className={!isFollow ? 'text-[#240b35]' : 'text-[#f3a6c8]'} />
-                  <span>Fade AI</span>
-                  <span className="opacity-80 tabular-nums">({fadeProbability.toFixed(0)}%)</span>
+                  <span>{fadeButton.label}</span>
+                  {fadeButton.hint && <span className="opacity-80 font-normal">({fadeButton.hint.toLowerCase()})</span>}
                 </button>
               </div>
 
@@ -735,7 +740,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
               <div className="flex items-center justify-between text-xs font-sans px-1">
                 <span className="inline-flex items-center gap-2 text-[#f1eef4] font-medium">
                   <span className={`h-2 w-2 rounded-full ${accent.dot} animate-pulse`} />
-                  Selected Direction: <strong className={accent.text}>{accent.label}</strong>
+                  Selected: <strong className={accent.text}>{selectedPosition}</strong>
                 </span>
                 <span className="font-mono text-[13px] text-[#b0abb5] uppercase tracking-wider">
                   {market.category === 'football' ? `${market.homeTeam} vs ${market.awayTeam}` : market.subType || market.category}
@@ -749,7 +754,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                      Pool estimate
                   </span>
                   <span className={`text-xs font-bold ${accent.text} tabular-nums`}>
-                     {accent.label} signal · {entryPriceCents.toFixed(0)}%
+                     {selectedPosition}
                   </span>
                 </div>
 
@@ -762,7 +767,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                   </div>
                   
                   <div className="text-right text-xs font-mono text-[#b0abb5] space-y-0.5">
-                    <div>Current pool split: <strong className="text-[#f1eef4]">{impliedProbability.toFixed(0)}%</strong></div>
+                    <div>Pays from the pool, not a fixed price</div>
                     <div className="text-[13px] opacity-70">Payout: stake share × total pool</div>
                   </div>
                 </div>
