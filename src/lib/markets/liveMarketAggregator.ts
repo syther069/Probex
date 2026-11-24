@@ -340,6 +340,36 @@ function dedupeMarkets(markets: ArcSignalLiveMarket[]) {
   return result;
 }
 
+/**
+ * Picks `total` markets so every venue keeps a share: venues report activity in different units (Kalshi counts
+ * contracts, Polymarket dollars), so one ranking would hide Kalshi entirely. Each venue gets an equal quota of its
+ * most active markets, unused slots go to the most active leftovers, and the list interleaves venues by rank.
+ */
+export function pickAcrossVenues(markets: ArcSignalLiveMarket[], total: number): ArcSignalLiveMarket[] {
+  const byVenue = new Map<string, ArcSignalLiveMarket[]>();
+  for (const market of sortMarkets(markets)) {
+    const list = byVenue.get(market.source) ?? [];
+    list.push(market);
+    byVenue.set(market.source, list);
+  }
+  const venues = [...byVenue.values()];
+  if (venues.length === 0) return [];
+  const quota = Math.floor(total / venues.length);
+  const picked = venues.map((list) => list.slice(0, quota));
+  const leftovers = sortMarkets(venues.flatMap((list) => list.slice(quota)));
+  let room = total - picked.reduce((sum, list) => sum + list.length, 0);
+  for (const market of leftovers) {
+    if (room <= 0) break;
+    picked[venues.findIndex((list) => list[0]?.source === market.source)].push(market);
+    room -= 1;
+  }
+  const result: ArcSignalLiveMarket[] = [];
+  for (let rank = 0; result.length < total && picked.some((list) => list.length > rank); rank += 1) {
+    for (const list of picked) if (list[rank]) result.push(list[rank]);
+  }
+  return result.slice(0, total);
+}
+
 function sortMarkets(markets: ArcSignalLiveMarket[]) {
   return [...markets].sort((a, b) => {
     // Activity only; the keyword-heuristic signalEdge does not order markets.
@@ -460,7 +490,7 @@ export async function getLiveMarketIntelligence(): Promise<LiveMarketAggregatorR
   // keeps the other venues' prices (venues-disagree detector).
   const all = [...polymarket.markets, ...kalshi.markets, ...manifold.markets];
   const grouped = attachVenueGroups(all, matchAcrossVenues(all));
-  const combined = sortMarkets(dedupeMarkets(grouped)).slice(0, 90);
+  const combined = pickAcrossVenues(dedupeMarkets(grouped), 90);
 
   const contextTargets = combined.slice(0, 12);
   const contexts = await Promise.all(contextTargets.map((market) => getLiveMarketContext(market).catch(() => [])));

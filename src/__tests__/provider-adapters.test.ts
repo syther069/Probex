@@ -87,3 +87,29 @@ describe('Polymarket and Manifold adapters on recorded responses', () => {
     expect(ai?.sourceUrl).toMatch(/^https:\/\/manifold\.markets\//);
   });
 });
+
+import { pickAcrossVenues } from '@/lib/markets/liveMarketAggregator';
+import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
+
+describe('pickAcrossVenues: every working venue keeps a share of the list', () => {
+  const mk = (source: ArcSignalLiveMarket['source'], i: number, volume: number) => ({
+    id: `${source}:${i}`, source, category: 'politics', title: 'q', question: `q${source}${i}`, outcomes: ['YES', 'NO'],
+    marketProbability: 0.5, sourceUrl: 'https://x', volume,
+  }) as ArcSignalLiveMarket;
+
+  it('reserves slots per venue even when one venue has far larger volumes (Kalshi counts contracts, Polymarket dollars)', () => {
+    const poly = Array.from({ length: 100 }, (_, i) => mk('polymarket', i, 50_000_000 - i));
+    const kalshi = Array.from({ length: 100 }, (_, i) => mk('kalshi', i, 5_000 - i));
+    const manifold = Array.from({ length: 10 }, (_, i) => mk('manifold', i, 1_000 - i));
+    const out = pickAcrossVenues([...poly, ...kalshi, ...manifold], 90);
+    expect(out).toHaveLength(90);
+    expect(out.filter((m) => m.source === 'kalshi').length).toBeGreaterThanOrEqual(30);
+    expect(out.filter((m) => m.source === 'manifold')).toHaveLength(10);
+    expect(out.find((m) => m.source === 'kalshi')?.id).toBe('kalshi:0');
+  });
+
+  it('gives unused slots to the other venues', () => {
+    const poly = Array.from({ length: 100 }, (_, i) => mk('polymarket', i, 1000 - i));
+    expect(pickAcrossVenues(poly, 90)).toHaveLength(90);
+  });
+});
