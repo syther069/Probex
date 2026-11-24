@@ -1,0 +1,37 @@
+name: Production operations (signing)
+
+# Cron jobs that can sign transactions or move funds. They use CRON_SIGNING_SECRET, which the routes require to be
+# set and different from CRON_SECRET (src/lib/cron-auth.ts), so a leaked read-only secret cannot trigger them.
+# Every route also stays off until its own ENABLE_* flag is true. One job per endpoint (fail-fast off).
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cron:
+    name: ${{ matrix.endpoint }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    concurrency:
+      group: production-operations-${{ matrix.endpoint }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { endpoint: maintain-v2 }          # ENABLE_V2_MAINTENANCE
+          - { endpoint: promote-live-markets } # ENABLE_LIVE_MARKET_PROMOTION
+          - { endpoint: anchor-signals }       # ENABLE_SIGNAL_ANCHORING
+    steps:
+      - name: POST /api/cron/${{ matrix.endpoint }}
+        env:
+          CRON_SIGNING_SECRET: ${{ secrets.CRON_SIGNING_SECRET }}
+          URL: https://arc-signal.xyz/api/cron/${{ matrix.endpoint }}
+        run: |
+          test -n "$CRON_SIGNING_SECRET"
+          curl --silent --show-error --fail-with-body --retry 2 --retry-all-errors --connect-timeout 10 --max-time 55 \
+            --request POST --header "Authorization: Bearer $CRON_SIGNING_SECRET" "$URL"

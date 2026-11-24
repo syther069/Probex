@@ -1,5 +1,9 @@
-name: Production indexer
+name: Production indexer (read-only)
 
+# Read-only cron jobs: they index chain data, refresh research and score signals. None of them signs a transaction.
+# Jobs that can sign run in operations.yml with a separate secret (CRON_SIGNING_SECRET); settle-v2 has its own
+# workflow. Each endpoint is its own job (fail-fast off), so one failure or slow call never blocks the others.
+# Schema changes are NOT run from here: apply reviewed db/migrations files by hand (scripts/apply-migration.mjs).
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -8,210 +12,38 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: production-indexer
-  cancel-in-progress: false
-
 jobs:
-  index:
+  cron:
+    name: ${{ matrix.endpoint }}
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: ${{ matrix.timeout }}
+    concurrency:
+      group: production-indexer-${{ matrix.endpoint }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { endpoint: index, max-time: 55, retry: 2, retry-all-errors: true, timeout: 4, data: '' }
+          - { endpoint: index-v2, max-time: 55, retry: 2, retry-all-errors: true, timeout: 4, data: '' }
+          - { endpoint: price-moves, max-time: 115, retry: 1, retry-all-errors: false, timeout: 5, data: '' }
+          - { endpoint: evidence-packs, max-time: 115, retry: 1, retry-all-errors: false, timeout: 5, data: '' }
+          - { endpoint: trend-drafts, max-time: 85, retry: 1, retry-all-errors: false, timeout: 4, data: '' }
+          - { endpoint: x-pulse, max-time: 115, retry: 1, retry-all-errors: false, timeout: 5, data: '' }
+          - { endpoint: signals, max-time: 240, retry: 2, retry-all-errors: true, timeout: 14, data: '{"action":"generate-scheduled","maxMarkets":1}' }
     steps:
-      - name: Apply additive index schema
+      - name: POST /api/cron/${{ matrix.endpoint }}
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          MIGRATION_URL: https://arc-signal.xyz/api/cron/migrate-index
+          URL: https://arc-signal.xyz/api/cron/${{ matrix.endpoint }}
+          MAX_TIME: ${{ matrix.max-time }}
+          RETRY: ${{ matrix.retry }}
+          RETRY_ALL: ${{ matrix.retry-all-errors }}
+          DATA: ${{ matrix.data }}
         run: |
           test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 45 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$MIGRATION_URL"
-
-      - name: Advance finalized Arc index
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          INDEX_URL: https://arc-signal.xyz/api/cron/index
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 55 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$INDEX_URL"
-
-      - name: Advance finalized ArcSignal V2 index when configured
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          INDEX_V2_URL: https://arc-signal.xyz/api/cron/index-v2
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 55 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$INDEX_V2_URL"
-
-      - name: Resolve due markets
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          MAINTENANCE_URL: https://arc-signal.xyz/api/cron/maintain
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 55 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$MAINTENANCE_URL"
-
-      - name: Promote selected external intelligence into V2 when enabled
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          PROMOTE_LIVE_URL: https://arc-signal.xyz/api/cron/promote-live-markets
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 55 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$PROMOTE_LIVE_URL"
-
-      - name: Reconcile external settlement sources
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          SETTLE_EXTERNAL_URL: https://arc-signal.xyz/api/cron/settle-external-markets
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 55 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$SETTLE_EXTERNAL_URL"
-
-      - name: Maintain ArcSignal V2 lifecycle
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          MAINTAIN_V2_URL: https://arc-signal.xyz/api/cron/maintain-v2
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 55 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$MAINTAIN_V2_URL"
-      - name: Anchor AI signal hashes on Arc
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          ANCHOR_URL: https://arc-signal.xyz/api/cron/anchor-signals
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 55 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$ANCHOR_URL"
-      - name: Record prices, explain big moves, freeze crowd/price baselines
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          MOVES_URL: https://arc-signal.xyz/api/cron/price-moves
-        run: |
-          test -n "$CRON_SECRET"
-          curl             --silent             --show-error             --fail-with-body             --retry 1             --connect-timeout 10             --max-time 115             --request POST             --header "Authorization: Bearer $CRON_SECRET"             "$MOVES_URL"
-      - name: Gather Grok evidence packs for just-closed markets
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          EVIDENCE_URL: https://arc-signal.xyz/api/cron/evidence-packs
-        run: |
-          test -n "$CRON_SECRET"
-          curl             --silent             --show-error             --fail-with-body             --retry 1             --connect-timeout 10             --max-time 115             --request POST             --header "Authorization: Bearer $CRON_SECRET"             "$EVIDENCE_URL"
-      - name: Draft markets from X trends (at most every 6h, operator approves)
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          DRAFTS_URL: https://arc-signal.xyz/api/cron/trend-drafts
-        run: |
-          test -n "$CRON_SECRET"
-          curl             --silent             --show-error             --fail-with-body             --retry 1             --connect-timeout 10             --max-time 85             --request POST             --header "Authorization: Bearer $CRON_SECRET"             "$DRAFTS_URL"
-      - name: Refresh X Pulse (each market at most every 15 minutes)
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          PULSE_URL: https://arc-signal.xyz/api/cron/x-pulse
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 1 \
-            --connect-timeout 10 \
-            --max-time 115 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            "$PULSE_URL"
-      - name: Generate bounded Signal Intelligence coverage
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          SIGNAL_URL: https://arc-signal.xyz/api/cron/signals
-        run: |
-          test -n "$CRON_SECRET"
-          curl \
-            --silent \
-            --show-error \
-            --fail-with-body \
-            --retry 2 \
-            --retry-all-errors \
-            --connect-timeout 10 \
-            --max-time 240 \
-            --request POST \
-            --header "Authorization: Bearer $CRON_SECRET" \
-            --header "Content-Type: application/json" \
-            --data '{"action":"generate-scheduled","maxMarkets":1}' \
-            "$SIGNAL_URL"
+          args=(--silent --show-error --fail-with-body --retry "$RETRY" --connect-timeout 10 --max-time "$MAX_TIME"
+                --request POST --header "Authorization: Bearer $CRON_SECRET")
+          if [ "$RETRY_ALL" = "true" ]; then args+=(--retry-all-errors); fi
+          if [ -n "$DATA" ]; then args+=(--header "Content-Type: application/json" --data "$DATA"); fi
+          curl "${args[@]}" "$URL"
