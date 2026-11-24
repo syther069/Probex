@@ -9,6 +9,9 @@ import { ArrowUpRight, Check, Clock3, HelpCircle, Sparkles, X } from 'lucide-rea
 import type { SerializableMarket } from '@/lib/markets';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { CountdownTimer } from './CountdownTimer';
+import { aiForecastYes, aiPickLabel, hasArcSignalForecast, priceDisplay, tradeButton } from '@/lib/market-display';
+import { aiPicksYes } from '@/lib/market-insight';
+import { modalSideForToken } from '@/lib/markets/external-snapshot';
 
 export interface MarketRowProps {
   market: SerializableMarket;
@@ -40,8 +43,11 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const fadePool = asRawUsdc(market.fadePool);
   const totalPool = followPool + fadePool;
 
-  const followShare = totalPool > 0n ? Number((followPool * 1000n) / totalPool) / 10 : 50;
-  const fadeShare = totalPool > 0n ? Number((fadePool * 1000n) / totalPool) / 10 : 50;
+  // V1 parimutuel: the follow pool backs the AI's side, so which pool backs YES depends on the AI's pick.
+  const followBacksYes = aiPicksYes(market.analysis?.prediction);
+  const yesPool = followBacksYes ? followPool : fadePool;
+  const v1YesShare = totalPool > 0n ? Number((yesPool * 1000n) / totalPool) / 1000 : null;
+  const poolDisplay = !isV2 && v1YesShare !== null ? priceDisplay({ kind: 'v1-pool', yesShare: v1YesShare }) : null;
   const timeframe = getTimeframe(market.marketId);
 
   const now = Math.floor(Date.now() / 1000);
@@ -50,8 +56,17 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const isClosed = !isResolved && !isPending && market.status === 'CLOSED';
   const isOpen = !isResolved && !isPending && !isClosed;
 
-  const aiPrediction = market.analysis?.prediction?.toUpperCase() || 'YES';
-  const confidence = Math.round(market.analysis?.confidence ?? 0);
+  // Only a real ArcSignal forecast is shown as AI output; mirrored markets carry a venue price or the old heuristic.
+  const hasForecast = hasArcSignalForecast(market.analysis);
+  const aiPick = hasForecast ? aiPickLabel(market.analysis?.prediction) : null;
+  const forecast = aiForecastYes(market.analysis);
+  const forecastDisplay = forecast !== null ? priceDisplay({ kind: 'ai-forecast', yesProbability: forecast }) : null;
+  const buyYes = tradeButton({ token: 'YES', aiPick });
+  const buyNo = tradeButton({ token: 'NO', aiPick });
+  // V1 trades on chain as Follow/Fade; route each button to the side that buys that token.
+  const onBuy = (token: 'YES' | 'NO') => (modalSideForToken(token, market.analysis?.prediction) === 'FOLLOW' ? onFollow : onFade);
+  // Winning token for a settled market: FOLLOW won means the AI's side won.
+  const winningToken = market.outcome === 'FOLLOW' ? (followBacksYes ? 'YES' : 'NO') : (followBacksYes ? 'NO' : 'YES');
 
   // Status mapping per specification
   let statusLabel = 'OPEN';
@@ -66,7 +81,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
     } else {
       statusLabel = 'RESOLVED';
       statusColorClass = 'border-[#ddb7ff]/30 bg-[#ddb7ff]/10 text-[#ddb7ff]';
-      statusExplanation = `Settlement recorded (${market.outcome === 'FOLLOW' ? 'Follow won' : 'Fade won'}). Winnings claimable.`;
+      statusExplanation = `Settlement recorded (${winningToken} won). Winnings claimable.`;
     }
   } else if (isPending) {
     statusLabel = 'PENDING RESOLUTION';
@@ -77,8 +92,6 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
     statusColorClass = 'border-[#f2c66d]/30 bg-[#f2c66d]/10 text-[#f2c66d]';
     statusExplanation = 'Market closed for trading — awaiting oracle resolution.';
   }
-
-  const isFollowAi = aiPrediction === 'YES' || aiPrediction === 'FOLLOW';
 
   return (
     <article className={`${tradingDesign} group relative flex flex-col xl:flex-row xl:items-center justify-between gap-4 rounded-xl border border-white/[0.08] bg-[#1c1b1b] px-5 py-5 transition-all duration-[140ms] hover:border-[#ddb7ff]/35 hover:bg-[#252229] hover:shadow-[0_4px_20px_rgba(0,0,0,0.35)]`}>
@@ -133,32 +146,27 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
       {/* Center Column: Odds / Probability Split & Liquidity & AI Signal */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 xl:gap-6 shrink-0 xl:px-4 xl:border-x xl:border-white/[0.06]">
         
-        {/* Follow / Fade Implied Odds with Split Bar */}
+        {/* Numbers, labeled by kind: V1 pool share, or V2 market price (shown on the market page) */}
         <div className="flex flex-col gap-1.5 min-w-[200px] lg:min-w-[220px]">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-[#ddb7ff] flex items-center gap-1 font-semibold tracking-tight">
-              FOLLOW <span className="font-bold tabular-nums text-[13px]">{followShare.toFixed(0)}%</span>
-            </span>
-            <span className="text-[#f3a6c8] flex items-center gap-1 font-semibold tracking-tight">
-              FADE <span className="font-bold tabular-nums text-[13px]">{fadeShare.toFixed(0)}%</span>
-            </span>
-          </div>
+          {poolDisplay ? (
+            <>
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-[#b0abb5] font-semibold tracking-tight">{poolDisplay.label}</span>
+                <span className="text-[#f1eef4] font-bold tabular-nums text-[13px]">{poolDisplay.text}</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#403947] flex" title={`${poolDisplay.label}: ${poolDisplay.text}`}>
+                <div className="bg-[#4fdbc8] transition-all duration-[250ms] rounded-l-full" style={{ width: `${(v1YesShare ?? 0) * 100}%` }} />
+                <div className="bg-[#f3a6c8] transition-all duration-[250ms] rounded-r-full" style={{ width: `${(1 - (v1YesShare ?? 0)) * 100}%` }} />
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="text-[#b0abb5] font-semibold tracking-tight">Market price</span>
+              <span className="text-[#b0abb5]">{isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
+            </div>
+          )}
 
-          {/* Unified Dual Color Probability Bar */}
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#403947] flex">
-            <div
-              className="bg-[#ddb7ff] transition-all duration-[250ms] rounded-l-full"
-              style={{ width: `${followShare}%` }}
-              title={`Follow pool: ${followShare.toFixed(1)}%`}
-            />
-            <div
-              className="bg-[#f3a6c8] transition-all duration-[250ms] rounded-r-full"
-              style={{ width: `${fadeShare}%` }}
-              title={`Fade pool: ${fadeShare.toFixed(1)}%`}
-            />
-          </div>
-
-          {/* Context details: Liquidity + AI Signal */}
+          {/* Context details: pool size + AI pick */}
           <div className="flex items-center justify-between text-[13px]">
             <span className="font-mono tabular-nums text-[#f1eef4] font-medium">
               {formatUsdc(totalPool)} <span className="text-[#b0abb5] font-sans text-[13px] font-normal">USDC</span>
@@ -166,8 +174,14 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
 
             <span className="inline-flex items-center gap-1 text-[#ddb7ff] font-mono text-[13px]">
               <Sparkles size={11} className="text-[#ddb7ff]" />
-              <span className="font-bold text-[#f1eef4] uppercase tracking-tight">AI {isFollowAi ? 'FOLLOW' : 'FADE'}</span>
-              {confidence > 0 && <span className="text-[#b0abb5] tabular-nums">· {confidence}%</span>}
+              {aiPick ? (
+                <>
+                  <span className="font-bold text-[#f1eef4] uppercase tracking-tight">AI: {aiPick}</span>
+                  {forecastDisplay && <span className="text-[#b0abb5] tabular-nums">· {forecastDisplay.label} {forecastDisplay.text}</span>}
+                </>
+              ) : (
+                <span className="text-[#b0abb5]">No ArcSignal forecast</span>
+              )}
             </span>
           </div>
           <Link href={`/market/${market.marketId}#signal-intelligence-title`} className="mt-2 flex items-center gap-1.5 border-t border-white/[0.06] pt-2 text-[13px] text-[#ddb7ff] hover:underline">
@@ -183,34 +197,25 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
       <div className="flex flex-col gap-1.5 shrink-0 xl:min-w-[260px]">
         {isOpen && !isV2 ? (
           <div className="flex items-center gap-2">
-            {/* Follow Button (Teal) */}
+            {/* Buy YES / Buy NO; the hint says whether that follows or goes against the AI */}
             <button
               type="button"
-              onClick={onFollow}
-              className="flex-1 group/btn relative flex items-center justify-center gap-1.5 rounded-lg border border-[#ddb7ff]/40 bg-[#ddb7ff]/10 hover:bg-[#ddb7ff] text-[#ddb7ff] hover:text-[#240b35] font-sans font-semibold text-xs min-h-[44px] py-2.5 px-3 transition-all duration-[140ms] active:scale-[0.98] shadow-sm"
-              title="Support the AI prediction"
-              aria-label={`Follow AI prediction: ${market.question || market.marketId}`}
+              onClick={onBuy('YES')}
+              className="flex-1 group/btn relative flex flex-col items-center justify-center rounded-lg border border-[#4fdbc8]/40 bg-[#4fdbc8]/10 hover:bg-[#4fdbc8] text-[#4fdbc8] hover:text-[#240b35] font-sans font-semibold text-xs min-h-[44px] py-2 px-3 transition-all duration-[140ms] active:scale-[0.98] shadow-sm"
+              aria-label={`${buyYes.label}${buyYes.hint ? ` (${buyYes.hint.toLowerCase()})` : ''}: ${market.question || market.marketId}`}
             >
-              <Check size={13} className="stroke-[2.5]" />
-              <span>Follow</span>
-              <span className="font-mono font-bold text-[13px] tabular-nums opacity-90">
-                {followShare.toFixed(0)}%
-              </span>
+              <span className="inline-flex items-center gap-1.5"><Check size={13} className="stroke-[2.5]" />{buyYes.label}</span>
+              {buyYes.hint && <span className="text-[11px] font-normal opacity-80">{buyYes.hint}</span>}
             </button>
 
-            {/* Fade Button (Coral) */}
             <button
               type="button"
-              onClick={onFade}
-              className="flex-1 group/btn relative flex items-center justify-center gap-1.5 rounded-lg border border-[#f3a6c8]/40 bg-[#f3a6c8]/10 hover:bg-[#f3a6c8] text-[#f3a6c8] hover:text-[#240b35] font-sans font-semibold text-xs min-h-[44px] py-2.5 px-3 transition-all duration-[140ms] active:scale-[0.98] shadow-sm"
-              title="Oppose the AI prediction"
-              aria-label={`Fade AI prediction: ${market.question || market.marketId}`}
+              onClick={onBuy('NO')}
+              className="flex-1 group/btn relative flex flex-col items-center justify-center rounded-lg border border-[#f3a6c8]/40 bg-[#f3a6c8]/10 hover:bg-[#f3a6c8] text-[#f3a6c8] hover:text-[#240b35] font-sans font-semibold text-xs min-h-[44px] py-2 px-3 transition-all duration-[140ms] active:scale-[0.98] shadow-sm"
+              aria-label={`${buyNo.label}${buyNo.hint ? ` (${buyNo.hint.toLowerCase()})` : ''}: ${market.question || market.marketId}`}
             >
-              <X size={13} className="stroke-[2.5]" />
-              <span>Fade</span>
-              <span className="font-mono font-bold text-[13px] tabular-nums opacity-90">
-                {fadeShare.toFixed(0)}%
-              </span>
+              <span className="inline-flex items-center gap-1.5"><X size={13} className="stroke-[2.5]" />{buyNo.label}</span>
+              {buyNo.hint && <span className="text-[11px] font-normal opacity-80">{buyNo.hint}</span>}
             </button>
 
             {/* Clarification Tooltip Icon */}
@@ -230,11 +235,10 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
 
               {showTooltip && (
                 <div className="absolute right-0 bottom-full mb-2 w-64 p-2.5 rounded-lg bg-[#0e0e0e] border border-white/[0.12] shadow-2xl text-[13px] text-[#f1eef4] z-30 leading-relaxed pointer-events-none font-sans">
-                  <p className="font-semibold text-[#f1eef4] mb-1 font-display">Trading Mechanics:</p>
-                  <p className="mb-1"><strong className="text-[#ddb7ff]">Follow</strong> = support AI prediction ({aiPrediction})</p>
-                  <p className="mb-1"><strong className="text-[#f3a6c8]">Fade</strong> = oppose AI prediction</p>
+                  <p className="font-semibold text-[#f1eef4] mb-1 font-display">How this works</p>
+                  <p className="mb-1">Buy YES if you think the answer is yes, Buy NO if not.{aiPick ? ` The AI picked ${aiPick}.` : ''}</p>
                   <p className="text-[13px] text-[#b0abb5] border-t border-white/[0.06] pt-1 mt-1 font-mono">
-                    Percentages reflect current market pool split, not a guaranteed payout probability.
+                    Pool share is how stakes are split between the two sides. It is not a probability or a guaranteed payout.
                   </p>
                 </div>
               )}
@@ -273,8 +277,8 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
         {/* Micro-copy intent line for open markets */}
         {isOpen && (
           <div className="flex items-center justify-between font-mono text-[13px] tracking-wide text-[#b0abb5] px-0.5 uppercase">
-            <span>Follow: Support AI</span>
-            <span>Fade: Oppose AI</span>
+            <span>{aiPick ? `AI picked ${aiPick}` : 'No AI pick'}</span>
+            <span>{isV2 ? 'YES/NO shares' : 'Pool-based payout'}</span>
           </div>
         )}
       </div>
