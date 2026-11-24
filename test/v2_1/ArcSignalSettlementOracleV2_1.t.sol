@@ -29,6 +29,50 @@ contract SettleMockUSDCV2_1 is ERC20 {
     function mint(address account, uint256 amount) external {
         _mint(account, amount);
     }
+
+    // EIP-3009 receiveWithAuthorization, as Arc's USDC documents it (EIP-712 domain name "USDC", version "2").
+    bytes32 public constant RECEIVE_WITH_AUTHORIZATION_TYPEHASH = keccak256(
+        "ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)"
+    );
+    mapping(address authorizer => mapping(bytes32 nonce => bool used)) public authorizationState;
+
+    function DOMAIN_SEPARATOR() public view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("USDC"),
+                keccak256("2"),
+                block.chainid,
+                address(this)
+            )
+        );
+    }
+
+    function receiveWithAuthorization(
+        address from,
+        address to,
+        uint256 value,
+        uint256 validAfter,
+        uint256 validBefore,
+        bytes32 nonce,
+        uint8 v,
+        bytes32 r,
+        bytes32 s
+    ) external {
+        require(to == msg.sender, "caller must be the payee");
+        require(block.timestamp > validAfter && block.timestamp < validBefore, "authorization not valid now");
+        require(!authorizationState[from][nonce], "authorization used");
+        bytes32 digest = keccak256(
+            abi.encodePacked(
+                hex"1901",
+                DOMAIN_SEPARATOR(),
+                keccak256(abi.encode(RECEIVE_WITH_AUTHORIZATION_TYPEHASH, from, to, value, validAfter, validBefore, nonce))
+            )
+        );
+        require(ecrecover(digest, v, r, s) == from && from != address(0), "invalid signature");
+        authorizationState[from][nonce] = true;
+        _transfer(from, to, value);
+    }
 }
 
 /// Shared deployment: the real factory wired to ArcSignalSettlementOracleV2_1 as policy 1 v1.
