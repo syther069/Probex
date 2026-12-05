@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {MarketCreationParams, MarketState, OracleState, BinaryOutcome} from "./ArcSignalTypesV2_1.sol";
 import {OutcomeTokenV2_1} from "./OutcomeTokenV2_1.sol";
 import {IArcSignalOracleAdapterV2_1} from "./interfaces/IArcSignalOracleAdapterV2_1.sol";
@@ -240,7 +241,8 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
 
     /// @notice USDC protocol fee charged on top of minting `amount` pairs.
     function protocolFeeFor(uint256 amount) public view returns (uint256) {
-        return amount * protocolFeeBps / BPS;
+        // Review M4: round up, so splitting a mint into dust never avoids the fee.
+        return Math.mulDiv(amount, protocolFeeBps, BPS, Math.Rounding.Ceil);
     }
 
     /// @notice Mints `amount` YES + `amount` NO to `recipient`. The payer sends `amount + protocolFeeFor(amount)` USDC.

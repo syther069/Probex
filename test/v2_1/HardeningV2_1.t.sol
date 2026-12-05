@@ -305,5 +305,14 @@ contract HardeningV2_1Test is SettlementFixtureV2_1 {
         assertEq(amm.protocolFeesYes() + amm.protocolFeesNo(), 0, "no fee in YES/NO tokens");
         assertEq(market.collateralLiability(), 100e6 + 100e6, "liability counts pairs only (seed + mint)");
     }
-}
 
+    // Review M4: the fee rounds up, so splitting a mint into dust pays at least the same fee.
+    function testProtocolFeeRoundsUp() public {
+        ArcSignalMarketV2_1 market = _create("fee-ceil");
+        assertEq(market.protocolFeeFor(0), 0);
+        assertEq(market.protocolFeeFor(1), 1, "dust pays one unit");
+        assertEq(market.protocolFeeFor(199), 1);
+        assertEq(market.protocolFeeFor(201), 2);
+        assertEq(market.protocolFeeFor(200), 1, "exact multiples are unchanged");
+    }
+}

@@ -35,4 +35,10 @@ describe('V2 and V2.1 indexers share the tables, with one cursor each', () => {
       expect(src).toContain('select 1 / (select count(*)::int from advanced) as advanced');
     }
   });
+
+  it('settle-v2 counts only venue sources as mirrored markets (review M9)', () => {
+    const store = readFileSync(join(process.cwd(), 'src', 'lib', 'v2-settlement-store.ts'), 'utf8');
+    expect(store).not.toContain("(m.analysis_json ->> 'source') is not null");
+    expect(store).toContain("(m.analysis_json ->> 'source') in ('polymarket', 'kalshi', 'manifold')");
+  });
 });

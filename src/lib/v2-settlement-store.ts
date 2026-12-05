@@ -21,7 +21,8 @@ export async function getV2SettlementMarkets(chainId: number): Promise<V2Settlem
       and (
         (v.close_time > extract(epoch from now()) - 6 * 3600 and v.close_time < extract(epoch from now()) + 600)
         -- Mirrored venue markets wait for the venue, which can settle days after close (or close early).
-        or (v.oracle_state = 'REQUESTED' and ((m.analysis_json ->> 'source') is not null
+        -- Only venue sources count as mirrored (review M9): other rows may carry a 'source' too.
+        or (v.oracle_state = 'REQUESTED' and ((m.analysis_json ->> 'source') in ('polymarket', 'kalshi', 'manifold')
           or (m.analysis_json -> 'oracle' ->> 'provider') in ('polymarket', 'kalshi', 'manifold')))
       )
     order by v.close_time asc limit 60

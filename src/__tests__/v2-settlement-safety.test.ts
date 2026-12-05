@@ -8,12 +8,13 @@ const ADAPTER = '0xb0457fa7b49a462315d1efb4ac0669aa91531b43';
 const WALLET = '0x93c55fdc841835fb61b944c6970f334ad4a2a5d6';
 const ORACLE = '0x1111111111111111111111111111111111111111';
 
-function client(opts: { active?: boolean; oracle?: string; codeAt?: string[] }) {
+function client(opts: { active?: boolean; oracle?: string; codeAt?: string[]; oracleFactory?: string }) {
   return {
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
       if (functionName === 'oraclePolicyRegistry') return REGISTRY;
       if (functionName === 'isActive') return opts.active ?? true;
       if (functionName === 'getVersion') return { adapter: ADAPTER, oracle: opts.oracle ?? ORACLE };
+      if (functionName === 'factory') return opts.oracleFactory ?? FACTORY;
       throw new Error(`unexpected ${functionName}`);
     }),
     getCode: vi.fn(async ({ address }: { address: string }) => (opts.codeAt ?? []).includes(address) ? '0x6080' : undefined),
@@ -38,6 +39,13 @@ describe('V2 settlement readiness', () => {
   it('allows a real oracle contract on an active policy', async () => {
     expect(await checkV2SettlementReady({ client: client({ codeAt: [ADAPTER, ORACLE] }) as never, factory: FACTORY, policyId: 1, policyVersion: 2, env: on }))
       .toEqual({ ready: true, adapter: ADAPTER, oracle: ORACLE });
+  });
+  it('V2.1: blocks an oracle not bound to this factory (review M7)', async () => {
+    const base = { factory: FACTORY as `0x${string}`, policyId: 1, policyVersion: 1, env: on, requireOracleFactory: true };
+    expect(await checkV2SettlementReady({ ...base, client: client({ codeAt: [ADAPTER, ORACLE], oracleFactory: '0x0000000000000000000000000000000000000000' }) as never }))
+      .toMatchObject({ ready: false, reason: expect.stringContaining('factory') });
+    expect(await checkV2SettlementReady({ ...base, client: client({ codeAt: [ADAPTER, ORACLE], oracleFactory: FACTORY.toUpperCase().replace('0X', '0x') }) as never }))
+      .toMatchObject({ ready: true });
   });
   it('treats chain read errors as not ready', async () => {
     const c = { readContract: vi.fn().mockRejectedValue(new Error('rpc down')), getCode: vi.fn() };

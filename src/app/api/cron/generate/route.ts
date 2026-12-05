@@ -122,6 +122,7 @@ export async function POST(req: Request) {
     const readiness = await checkV2SettlementReady({
       client: publicClient, factory: creationTarget()!.address,
       policyId: V2_ORACLE_POLICY_ID, policyVersion: V2_ORACLE_POLICY_VERSION,
+      requireOracleFactory: creationTarget()!.generation === 'v2.1',
     });
     if (!readiness.ready) {
       createOnV2 = false;
