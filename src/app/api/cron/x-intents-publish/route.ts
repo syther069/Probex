@@ -1,0 +1,140 @@
+import { NextResponse } from 'next/server';
+import { createPublicClient, createWalletClient, decodeEventLog, http, type Address, type Hash } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { authorizeCronRequest } from '@/lib/cron-auth';
+import { arcChain } from '@/lib/contracts';
+import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
+import { ARCSIGNAL_FACTORY_V2_1_ABI, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
+import { creationTarget } from '@/lib/v2-creation-target';
+import { checkV2SettlementReady, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
+import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
+import { clearChainMarketSnapshotCache } from '@/lib/market-source';
+import { clearMarketCache } from '@/lib/markets';
+import { approvedIntentsToPublish, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
+import {
+  buildIntentMarket, creationParams, publishNetworkGuard, publishUnit, selectPublishUnits, X_INTENTS_PUBLISH_PAGE,
+  X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
+} from '@/lib/x-intents-publish';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+export const maxDuration = 60;
+
+/**
+ * X Intents publish (plan T7): approved intents become V2.1 markets on Arc testnet, up to 3 per run. A ladder is
+ * created in one createMarkets transaction, so all its steps go live together or none do. Order of checks: cron
+ * auth, ENABLE_X_INTENTS, the testnet-only network guard (mainnet refused in code, spec §9), V2.1 as the creation
+ * target, the creator role, then settlement readiness for the oracle policy each unit needs.
+ */
+async function run(request: Request) {
+  const authorization = authorizeCronRequest(request, { signing: true });
+  if (!authorization.ok) return authorization.response;
+  if (process.env.ENABLE_X_INTENTS !== 'true') {
+    return NextResponse.json({ skipped: true, reason: 'ENABLE_X_INTENTS is not true' });
+  }
+
+  const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
+  const publicClient = createPublicClient({ chain: arcChain, transport });
+  const rpcChainId = await publicClient.getChainId().catch(() => null);
+  const guard = publishNetworkGuard({
+    networkId: activeArcNetworkId, chainId: arcChain.id, rpcChainId, allowNetworks: process.env.X_INTENTS_ALLOW_PUBLISH_NETWORKS,
+  });
+  if (!guard.ok) return NextResponse.json({ skipped: true, reason: guard.reason });
+
+  const target = creationTarget();
+  if (target?.generation !== 'v2.1') {
+    return NextResponse.json({ skipped: true, reason: 'V2.1 is not the creation target (NEXT_PUBLIC_ENABLE_V2_1 and its addresses)' });
+  }
+
+  const privateKey = process.env.RESOLVER_PRIVATE_KEY;
+  if (!privateKey || !/^0x[a-fA-F0-9]{64}$/.test(privateKey)) {
+    return NextResponse.json({ error: 'Market creator key is not configured' }, { status: 503 });
+  }
+
+  try {
+    const account = privateKeyToAccount(privateKey as Hash);
+    const creatorRole = await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'MARKET_CREATOR_ROLE' });
+    const canCreate = await publicClient.readContract({
+      address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'hasRole', args: [creatorRole, account.address],
+    });
+    if (!canCreate) return NextResponse.json({ error: 'The creator wallet does not have the V2.1 market creator role' }, { status: 503 });
+    const walletClient = createWalletClient({ chain: arcChain, transport, account });
+
+    const rows = await approvedIntentsToPublish(arcChain.id, X_INTENTS_PUBLISH_PAGE);
+    const units = selectPublishUnits(rows, { perRun: X_INTENTS_PUBLISH_PER_RUN, pageFull: rows.length >= X_INTENTS_PUBLISH_PAGE });
+
+    // Readiness once per oracle policy: price intents use policy 1, event and word_watch policy 2 (spec §7).
+    const policies = {
+      crypto: { id: V2_1_ORACLE_POLICY.crypto.id, version: v2OraclePolicyVersion() },
+      event: { id: V2_1_ORACLE_POLICY.event.id, version: V2_1_ORACLE_POLICY.event.version },
+    } as const;
+    const readiness = new Map<'crypto' | 'event', Awaited<ReturnType<typeof checkV2SettlementReady>>>();
+    const ready = async (kind: 'crypto' | 'event') => {
+      if (!readiness.has(kind)) {
+        readiness.set(kind, await checkV2SettlementReady({
+          client: publicClient, factory: target.address, policyId: policies[kind].id, policyVersion: policies[kind].version,
+          requireOracleFactory: true,
+        }));
+      }
+      return readiness.get(kind)!;
+    };
+
+    const createMarkets = async (markets: IntentMarket[]): Promise<CreatedBatch> => {
+      const { request: simulated } = await publicClient.simulateContract({
+        account, address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'createMarkets', args: [markets.map(creationParams)],
+      });
+      const hash = await walletClient.writeContract(simulated);
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 30_000 });
+      if (receipt.status !== 'success') throw new Error(`createMarkets transaction reverted: ${hash}`);
+      const addresses = new Map<string, Address>();
+      for (const log of receipt.logs) {
+        try {
+          const decoded = decodeEventLog({ abi: ARCSIGNAL_FACTORY_V2_1_ABI, data: log.data, topics: log.topics });
+          if (decoded.eventName !== 'MarketCreatedV2_1') continue;
+          const args = decoded.args as { marketId: Hash; market: Address };
+          addresses.set(String(args.marketId).toLowerCase(), args.market);
+        } catch { /* not a factory event */ }
+      }
+      return { hash, blockNumber: receipt.blockNumber, addresses };
+    };
+
+    const now = new Date();
+    const results: (UnitResult | { status: 'skipped'; intentIds: string[]; reason: string })[] = [];
+    for (const unit of units) {
+      const kinds = new Set(unit.intents.map((i) => (i.kind === 'price' ? 'crypto' as const : 'event' as const)));
+      let notReady: string | null = null;
+      for (const kind of kinds) {
+        const r = await ready(kind);
+        if (!r.ready) { notReady = r.reason; break; }
+      }
+      // Not ready is not the intent's fault: it stays approved and is tried again next run.
+      if (notReady) { results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: notReady }); continue; }
+
+      results.push(await publishUnit(unit, {
+        build: (intent) => buildIntentMarket(intent, now, { target }),
+        createMarkets,
+        indexMarket: (market, created) => upsertGeneratedMarketIndex({
+          marketId: market.marketId, category: market.category, question: market.question, analysisJson: market.analysisJson,
+          resolutionTime: market.closeTime, createdBlock: created.blockNumber, protocolVersion: 2,
+          contractAddress: created.contractAddress, categoryId: market.categoryId, categoryVersion: market.categoryVersion,
+          oraclePolicyId: market.oraclePolicyId, oraclePolicyVersion: market.oraclePolicyVersion, termsHash: market.termsHash,
+          resolutionSourceHash: market.resolutionSourceHash,
+        }),
+        markPublished: (id, marketId) => markIntentPublished(arcChain.id, id, marketId),
+        markFailed: (id, error) => markIntentFailed(arcChain.id, id, error),
+      }));
+    }
+
+    if (results.some((r) => r.status === 'published')) {
+      clearMarketCache();
+      clearChainMarketSnapshotCache();
+    }
+    return NextResponse.json({ approved: rows.length, units: units.length, results });
+  } catch (error) {
+    console.error('X Intents publish failed:', error);
+    return NextResponse.json({ error: 'X Intents publish failed', message: error instanceof Error ? error.message.slice(0, 300) : String(error) }, { status: 500 });
+  }
+}
+
+export async function GET(request: Request) { return run(request); }
+export async function POST(request: Request) { return run(request); }

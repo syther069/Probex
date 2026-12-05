@@ -1,0 +1,257 @@
+import { describe, expect, it, vi } from 'vitest';
+import { hexToString } from 'viem';
+import type { XIntent } from '@/lib/x-intents-types';
+import {
+  buildIntentMarket, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, selectPublishUnits,
+  type IntentMarket, type PublishTarget,
+} from '@/lib/x-intents-publish';
+import { isMirroredAnalysis, isXIntentAnalysis, xIntentKind, decideXIntentProposal } from '@/lib/v2-settlement-keeper';
+import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
+
+const NOW = new Date('2026-12-05T12:00:00Z');
+const nowSec = Math.floor(NOW.getTime() / 1000);
+
+// Same formulas as creationTarget() on V2.1 (src/lib/contracts-v2_1.ts v2_1Timing).
+const target: PublishTarget = {
+  generation: 'v2.1',
+  timing: (closeTime, kind, options) => {
+    const liveness = options?.liveness ?? (kind === 'event' ? 86_400n : 7_200n);
+    const cutoff = kind === 'crypto' ? 900n : 3_600n;
+    const window = kind === 'event' ? 604_800n : kind === 'crypto' ? 21_600n : 1_209_600n;
+    return { liveness, voidAfter: closeTime + window + liveness + 172_800n + 7_200n, extraParams: { tradingCutoff: cutoff } };
+  },
+};
+
+function intent(over: Partial<XIntent> = {}): XIntent {
+  return {
+    id: '11111111-2222-3333-4444-555555555555', chainId: 5042002, status: 'approved', group: 'world', kind: 'event',
+    category: 'POLITICS', ladderId: null, ladderStep: null, topic: 'G20 communique',
+    question: 'Will the G20 leaders\' communique published by Dec 16, 2026 contain the word "ceasefire"?',
+    rule: 'YES if the official communique contains "ceasefire".', ifUnclear: 'NO', deadline: '2026-12-16', deadlineTime: null,
+    sourceName: 'G20 host site', sourceUrl: 'https://g20.org', symbol: null, threshold: null, watchWord: null, heat: 62,
+    heatFlags: [], peakHeat: 70, xLean: 0.4, approxPosts: 1200, venue: null, counterCase: 'Communiques avoid the word.',
+    citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }], model: 'grok-4.7',
+    createdAt: '2026-12-05T08:00:00Z', decidedAt: '2026-12-05T09:00:00Z', publishedMarketId: null, error: null,
+    ...over,
+  };
+}
+
+const price = (over: Partial<XIntent> = {}) => intent({
+  group: 'markets', kind: 'price', category: 'CRYPTO', question: 'Will BTC be at or above $50,000 at 00:00 UTC Dec 31, 2026?',
+  deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z', sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com',
+  symbol: 'BTC', threshold: 50_000, ...over,
+});
+
+const build = (i: XIntent, opts: { disputeBond?: bigint } = {}) => {
+  const r = buildIntentMarket(i, NOW, { target, disputeBond: opts.disputeBond ?? 25_000_000n, cryptoPolicyVersion: 1 });
+  if (!r.ok) throw new Error(r.error);
+  return r.market;
+};
+
+describe('intentCloseTime', () => {
+  it('price intents close at deadlineTime; event and word_watch at 23:59:59 UTC on the deadline', () => {
+    expect(intentCloseTime(price())).toBe(Date.parse('2026-12-31T00:00:00Z') / 1000);
+    expect(intentCloseTime(intent())).toBe(Date.parse('2026-12-16T23:59:59Z') / 1000);
+    expect(intentCloseTime(intent({ kind: 'word_watch', deadlineTime: '2026-12-10T10:00:00Z' }))).toBe(Date.parse('2026-12-16T23:59:59Z') / 1000);
+    expect(intentCloseTime(price({ deadlineTime: null }))).toBeNull();
+    expect(intentCloseTime(intent({ deadline: 'soon' }))).toBeNull();
+  });
+});
+
+describe('buildIntentMarket', () => {
+  it('event intents: policy 2, event timing (60 min cutoff, 24 h liveness, 7-day window), 50 USDC bond minimum', () => {
+    const m = build(intent());
+    const close = BigInt(Date.parse('2026-12-16T23:59:59Z') / 1000);
+    expect(m.closeTime).toBe(close);
+    expect(m.oraclePolicyId).toBe(2);
+    expect(m.oraclePolicyVersion).toBe(1);
+    expect(m.liveness).toBe(86_400n);
+    expect(m.tradingCutoff).toBe(3_600n);
+    expect(m.voidAfter).toBe(close + 604_800n + 86_400n + 172_800n + 7_200n);
+    expect(m.proposerBond).toBe(50_000_000n);
+    expect(build(intent(), { disputeBond: 80_000_000n }).proposerBond).toBe(80_000_000n);
+    expect(build(intent({ kind: 'word_watch', watchWord: 'ceasefire' })).oraclePolicyId).toBe(2);
+  });
+
+  it('price intents: policy 1, crypto timing, the configured dispute bond', () => {
+    const m = build(price());
+    expect(m.closeTime).toBe(BigInt(Date.parse('2026-12-31T00:00:00Z') / 1000));
+    expect(m.oraclePolicyId).toBe(1);
+    expect(m.liveness).toBe(7_200n);
+    expect(m.tradingCutoff).toBe(900n);
+    expect(m.proposerBond).toBe(25_000_000n);
+  });
+
+  it('maps categories to the registry ids', () => {
+    expect(INTENT_CATEGORY_IDS).toEqual({ CRYPTO: 1, SPORTS: 2, POLITICS: 3, TECHNOLOGY: 4, ECONOMICS: 5, CULTURE: 6 });
+    expect(build(intent({ category: 'POLITICS' })).categoryId).toBe(3);
+    expect(build(intent({ category: 'CULTURE' })).categoryId).toBe(6);
+    expect(build(price()).categoryId).toBe(1);
+  });
+
+  it('gives a deterministic, recognisable market id', () => {
+    const a = build(intent());
+    expect(a.legacyMarketId).toBe('XINTENT-11111111-2222-3333-4444-555555555555');
+    expect(a.marketId).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(build(intent()).marketId).toBe(a.marketId);
+    expect(build(intent({ id: 'other' })).marketId).not.toBe(a.marketId);
+    expect(a.metadataURI).toBe('arcsignal://v2/markets/XINTENT-11111111-2222-3333-4444-555555555555');
+  });
+
+  it('writes the analysis_json contract: an X Intent, never mirrored, the event kind goes to manual review', () => {
+    const m = build(intent({ ladderId: 'L1', ladderStep: 2, venue: { venue: 'kalshi', url: 'https://kalshi.com/x', title: 't', yesPrice: 0.3 } }));
+    expect(m.analysisJson).toBe(JSON.stringify(m.analysis));
+    expect(isXIntentAnalysis(m.analysisJson)).toBe(true);
+    expect(isMirroredAnalysis(m.analysisJson)).toBe(false);
+    expect(xIntentKind(m.analysisJson)).toBe('event');
+    expect(decideXIntentProposal(m.analysisJson)).toEqual({ action: 'manual-review', reason: 'X Intent event: the operator proposes from G20 host site' });
+    const a = JSON.parse(m.analysisJson);
+    expect(a.source).toBe('x-intent');
+    expect(a.oracle).toBeUndefined();
+    expect(a.xIntent).toEqual({
+      id: '11111111-2222-3333-4444-555555555555', kind: 'event', rule: 'YES if the official communique contains "ceasefire".',
+      ifUnclear: 'NO', sourceName: 'G20 host site', sourceUrl: 'https://g20.org', watchWord: null, xLean: 0.4,
+      counterCase: 'Communiques avoid the word.', venue: { venue: 'kalshi', url: 'https://kalshi.com/x', title: 't', yesPrice: 0.3 },
+      ladderId: 'L1', ladderStep: 2, heatAtPublish: 62, group: 'world',
+      citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
+    });
+  });
+
+  it('price intents carry the crypto oracle spec, which the settlement parser accepts', () => {
+    const m = build(price());
+    expect(xIntentKind(m.analysisJson)).toBe('price');
+    expect(decideXIntentProposal(m.analysisJson)).toBeNull();
+    const spec = parseCryptoOracleSpec(m.analysisJson, Number(m.closeTime));
+    expect(spec).toMatchObject({ provider: 'coingecko', symbol: 'BTC', targetPrice: 50_000, comparator: 'gte', resolutionTimestamp: Number(m.closeTime) });
+  });
+
+  it('commits the terms: termsHash and ancillary data change with the rule and carry the market id', () => {
+    const a = build(intent());
+    expect(build(intent({ rule: 'a different rule' })).termsHash).not.toBe(a.termsHash);
+    const ancillary = JSON.parse(hexToString(a.ancillaryData));
+    expect(ancillary.marketId).toBe(a.marketId);
+    expect(ancillary.question).toBe(intent().question);
+    expect(ancillary.resolutionCriteria).toContain('https://g20.org');
+    expect(ancillary.resolutionCriteria).toContain('If unclear: NO');
+  });
+
+  it('refuses (never throws) a close time less than 1 h plus the cutoff ahead', () => {
+    const soonEvent = intent({ deadline: '2026-12-05' }); // closes 23:59:59 today, ~12 h ahead: fine
+    expect(buildIntentMarket(soonEvent, NOW, { target }).ok).toBe(true);
+    const late = new Date(Date.parse('2026-12-05T23:00:00Z')); // 59m59s before close; needs 2 h (1 h + 60 min cutoff)
+    const r = buildIntentMarket(soonEvent, late, { target });
+    expect(r).toEqual({ ok: false, error: expect.stringContaining('closes too soon') });
+    const p = price({ deadlineTime: new Date((nowSec + 3_600 + 899) * 1000).toISOString() });
+    expect(buildIntentMarket(p, NOW, { target }).ok).toBe(false);
+    expect(buildIntentMarket(price({ deadlineTime: new Date((nowSec + 3_600 + 900) * 1000).toISOString() }), NOW, { target }).ok).toBe(true);
+  });
+
+  it('refuses without a V2.1 target, a price intent the oracle cannot settle, or a bad deadline', () => {
+    expect(buildIntentMarket(intent(), NOW, { target: null })).toEqual({ ok: false, error: expect.stringContaining('V2.1') });
+    expect(buildIntentMarket(intent(), NOW, { target: { ...target, generation: 'v2' } }).ok).toBe(false);
+    expect(buildIntentMarket(price({ symbol: 'NOTACOIN' }), NOW, { target }).ok).toBe(false);
+    expect(buildIntentMarket(price({ threshold: null }), NOW, { target }).ok).toBe(false);
+    expect(buildIntentMarket(price({ deadlineTime: null }), NOW, { target }).ok).toBe(false);
+    expect(buildIntentMarket(intent({ deadline: 'not a date' }), NOW, { target }).ok).toBe(false);
+  });
+});
+
+describe('publishNetworkGuard', () => {
+  const ok = { networkId: 'testnet' as const, chainId: 5042002, rpcChainId: 5042002, allowNetworks: undefined };
+  it('allows testnet by default', () => {
+    expect(publishNetworkGuard(ok)).toEqual({ ok: true });
+    expect(publishNetworkGuard({ ...ok, allowNetworks: 'testnet, mainnet' })).toEqual({ ok: true });
+  });
+
+  it('refuses mainnet even when the env allows it', () => {
+    expect(publishNetworkGuard({ networkId: 'mainnet', chainId: 5042, rpcChainId: 5042, allowNetworks: 'mainnet' }).ok).toBe(false);
+    expect(publishNetworkGuard({ networkId: 'mainnet', chainId: 5042, rpcChainId: 5042, allowNetworks: 'testnet,mainnet' }).ok).toBe(false);
+  });
+
+  it('refuses when testnet is not allowed, or the chain or RPC is not Arc testnet', () => {
+    expect(publishNetworkGuard({ ...ok, allowNetworks: 'mainnet' }).ok).toBe(false);
+    expect(publishNetworkGuard({ ...ok, allowNetworks: 'none' }).ok).toBe(false);
+    expect(publishNetworkGuard({ ...ok, chainId: 5042 }).ok).toBe(false);
+    expect(publishNetworkGuard({ ...ok, rpcChainId: 5042 }).ok).toBe(false);
+    expect(publishNetworkGuard({ ...ok, rpcChainId: null }).ok).toBe(false);
+  });
+});
+
+describe('selectPublishUnits', () => {
+  const single = (id: string) => intent({ id });
+  const step = (id: string, ladderId: string, ladderStep: number) => intent({ id, ladderId, ladderStep });
+
+  it('groups ladders as one unit in step order and caps the run at 3 intents', () => {
+    const units = selectPublishUnits([single('a'), step('l2', 'L', 2), step('l1', 'L', 1), single('b'), single('c')], { perRun: 3, pageFull: false });
+    expect(units.map((u) => u.intents.map((i) => i.id))).toEqual([['a'], ['l1', 'l2']]);
+  });
+
+  it('never splits a ladder: one that does not fit waits for the next run', () => {
+    const units = selectPublishUnits([single('a'), single('b'), step('l1', 'L', 1), step('l2', 'L', 2), single('c')], { perRun: 3, pageFull: false });
+    expect(units.map((u) => u.intents.map((i) => i.id))).toEqual([['a'], ['b']]);
+  });
+
+  it('drops a trailing ladder when the page was full (its other steps may be on the next page)', () => {
+    const units = selectPublishUnits([single('a'), step('l1', 'L', 1)], { perRun: 3, pageFull: true });
+    expect(units.map((u) => u.intents.map((i) => i.id))).toEqual([['a']]);
+  });
+});
+
+describe('publishUnit: ladders all or nothing', () => {
+  const ladder = [intent({ id: 's1', ladderId: 'L', ladderStep: 1 }), intent({ id: 's2', ladderId: 'L', ladderStep: 2 }), intent({ id: 's3', ladderId: 'L', ladderStep: 3 })];
+  const deps = () => ({
+    build: (i: XIntent) => buildIntentMarket(i, NOW, { target, disputeBond: 25_000_000n, cryptoPolicyVersion: 1 }),
+    createMarkets: vi.fn(async (markets: IntentMarket[]) => ({
+      hash: '0xabc' as const, blockNumber: 10n,
+      addresses: new Map(markets.map((m, n) => [m.marketId.toLowerCase(), `0x${String(n + 1).repeat(40)}` as `0x${string}`])),
+    })),
+    indexMarket: vi.fn<(market: IntentMarket) => Promise<void>>(async () => undefined),
+    markPublished: vi.fn<(id: string, marketId: string) => Promise<boolean>>(async () => true),
+    markFailed: vi.fn<(id: string, error: string) => Promise<boolean>>(async () => true),
+  });
+
+  it('creates every step in one batch and marks each published', async () => {
+    const d = deps();
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('published');
+    expect(d.createMarkets).toHaveBeenCalledTimes(1);
+    expect(d.createMarkets.mock.calls[0][0]).toHaveLength(3);
+    expect(d.indexMarket).toHaveBeenCalledTimes(3);
+    expect(d.markPublished.mock.calls.map((c) => c[0])).toEqual(['s1', 's2', 's3']);
+    expect(d.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('one step that cannot be built: nothing is created and every step is marked failed', async () => {
+    const d = deps();
+    const bad = [...ladder.slice(0, 2), intent({ id: 's3', ladderId: 'L', ladderStep: 3, deadline: 'bad' })];
+    const r = await publishUnit({ ladderId: 'L', intents: bad }, d);
+    expect(r.status).toBe('failed');
+    expect(d.createMarkets).not.toHaveBeenCalled();
+    expect(d.markFailed.mock.calls.map((c) => c[0])).toEqual(['s1', 's2', 's3']);
+    expect(String(d.markFailed.mock.calls[0][1])).toContain('ladder');
+    expect(d.markPublished).not.toHaveBeenCalled();
+  });
+
+  it('a reverted batch: every step is marked failed with a short error', async () => {
+    const d = deps();
+    d.createMarkets.mockRejectedValueOnce(new Error(`execution reverted: UnsupportedPolicy ${'x'.repeat(500)}`));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('failed');
+    expect(d.markFailed).toHaveBeenCalledTimes(3);
+    expect(String(d.markFailed.mock.calls[0][1]).length).toBeLessThanOrEqual(200);
+    expect(d.markPublished).not.toHaveBeenCalled();
+  });
+
+  it('a market missing from the receipt fails the unit; an index error is only a warning', async () => {
+    const d = deps();
+    d.createMarkets.mockResolvedValueOnce({ hash: '0xabc', blockNumber: 10n, addresses: new Map() });
+    expect((await publishUnit({ ladderId: null, intents: [intent()] }, d)).status).toBe('failed');
+
+    const d2 = deps();
+    d2.indexMarket.mockRejectedValueOnce(new Error('db down'));
+    const r = await publishUnit({ ladderId: null, intents: [intent()] }, d2);
+    expect(r.status).toBe('published');
+    expect(r.warnings.join(' ')).toContain('db down');
+    expect(d2.markPublished).toHaveBeenCalledTimes(1);
+  });
+});
