@@ -1,0 +1,200 @@
+{
+  "markets": {
+    "seconds": 106,
+    "text": "{\"topics\":[{\"topic\":\"Bitcoin crash on quantum and AI cryptography fears\",\"whyTrending\":\"Bitcoin plunged toward $42k after NSA and AI-lab cryptography warnings, with extreme fear and huge liquidations.\",\"approxPosts\":\"est. 50k+\",\"lean\":\"Fear is extreme; many still expect a bounce\",\"question\":\"Will Bitcoin trade above $50,000 on Binance BTCUSDT by December 31, 2026?\",\"deadline\":\"2026-12-31\",\"resolutionSource\":\"Binance BTCUSDT trade prints (binance.com)\",\"venueMatch\":\"yes\",\"venueUrl\":\"\"},{\"topic\":\"December 9 Federal Reserve rate decision\",\"whyTrending\":\"December 9 FOMC is priced for a 25bp hike, but a payrolls miss is fueling hold debate.\",\"approxPosts\":\"est. 20k+\",\"lean\":\"A 25bp hike remains the base case\",\"question\":\"Will the Federal Reserve raise the federal funds target range by 25 basis points by December 9, 2026?\",\"deadline\":\"2026-12-09\",\"resolutionSource\":\"Federal Reserve FOMC statement (federalreserve.gov)\",\"venueMatch\":\"yes\",\"venueUrl\":\"https://kalshi.com/markets/kxfeddecision/fed-meeting/kxfeddecision-26dec\"},{\"topic\":\"Nvidia delayed 10-Q and control-failure disclosure\",\"whyTrending\":\"Nvidia missed its 10-Q deadline, disclosed control failures, and the Huang probe hit the stock.\",\"approxPosts\":\"est. 15k+\",\"lean\":\"Most expect the 10-Q by Wednesday\",\"question\":\"Will NVIDIA's Form 10-Q for the quarter ended October 25, 2026 be accepted on SEC EDGAR by December 9, 2026?\",\"deadline\":\"2026-12-09\",\"resolutionSource\":\"SEC EDGAR filing acceptance record (sec.gov)\",\"venueMatch\":\"no\",\"venueUrl\":\"\"},{\"topic\":\"US spot Bitcoin ETF outflows\",\"whyTrending\":\"Spot Bitcoin ETFs saw about $716 million in one-day outflows as prices crashed.\",\"approxPosts\":\"est. 10k+\",\"lean\":\"Traders expect further ETF outflows\",\"question\":\"Will Farside Investors show a positive total net flow for US spot Bitcoin ETFs for December 7-11, 2026 by December 12, 2026?\",\"deadline\":\"2026-12-12\",\"resolutionSource\":\"Farside Investors Bitcoin ETF flow table (farside.co.uk/btc/)\",\"venueMatch\":\"yes\",\"venueUrl\":\"https://polymarket.com/event/bitcoin-etf-flows-on-december-4-2026\"},{\"topic\":\"Bitcoin-treasury stocks sliding with BTC\",\"whyTrending\":\"Strategy and other Bitcoin-treasury stocks sank with BTC on huge unrealized losses.\",\"approxPosts\":\"est. 8k+\",\"lean\":\"More pressure until Bitcoin stabilizes\",\"question\":\"Will MSTR trade above its December 4, 2026 Nasdaq closing price by January 8, 2027?\",\"deadline\":\"2027-01-08\",\"resolutionSource\":\"Nasdaq official MSTR prices (nasdaq.com)\",\"venueMatch\":\"unknown\",\"venueUrl\":\"\"}]}",
+    "citations": [
+      {
+        "url": "https://www.eventquant.com/markets/all/",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://x.com/i/status/2129118678281081032",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129116823257751661",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129118646425276539",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://trendandticker.com/news/markets/semiconductors/2026-12-04/nvidia-nvda-late-10-q-notice-material-weaknesses-huang-probe",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://x.com/i/status/2128727190334525549",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://news.kalshi.com/p/fed-interest-rate-odds-traders-see-87-chance-of-quarter-point-hike-in-december",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://www.talkesport.com/business/nvidia-late-10-q-material-weakness-taiwan-shipments/",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://www.theblock.co/data/prediction-markets",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://kalshi.com/category/economics/fed",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://www.theblock.co/news/markets/2026-12-04-bitcoin-etfs-shed-716-million-as-volume-spikes-amid-largest-capitulation-day-ever-450147",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://x.com/i/status/2129118686015295792",
+        "title": null,
+        "kind": "x"
+      }
+    ]
+  },
+  "geopolitics": {
+    "seconds": 112,
+    "text": "{\"topics\":[{\"topic\":\"US-Iran war and Strait of Hormuz blockade\",\"whyTrending\":\"F-16 down near Hormuz; Trump and IRGC dispute cause as blockade and war funding dominate feeds.\",\"approxPosts\":\"100k+\",\"lean\":\"Expects blockade to continue\",\"question\":\"Will U.S. Naval Forces Central Command’s official site state the naval blockade of Iranian ports has ended by January 15, 2027?\",\"deadline\":\"2027-01-15\",\"resolutionSource\":\"U.S. Naval Forces Central Command official website (cusnc.navy.mil)\",\"venueMatch\":\"yes\",\"venueUrl\":\"\"},{\"topic\":\"US funding deadline and Iran-war spending fight\",\"whyTrending\":\"Appropriations expire December 11; Iran-war funding limits drive shutdown speculation in Congress coverage.\",\"approxPosts\":\"50k+\",\"lean\":\"Expects a deal, no shutdown\",\"question\":\"Will the U.S. Office of Personnel Management announce a federal shutdown from a lapse in appropriations by December 12, 2026?\",\"deadline\":\"2026-12-12\",\"resolutionSource\":\"U.S. Office of Personnel Management operating status (opm.gov)\",\"venueMatch\":\"yes\",\"venueUrl\":\"https://kalshi.com/markets/kxgovtshutdown/will-the-government-shut-down/kxgovtshutdown-26dec12\"},{\"topic\":\"Russia-Ukraine peace talks stall\",\"whyTrending\":\"Rubio says Moscow is not serious; Kremlin fake-call claims and continued strikes fuel ceasefire debate.\",\"approxPosts\":\"50k+\",\"lean\":\"No near-term ceasefire expected\",\"question\":\"Will the foreign ministries of Ukraine and Russia both confirm a bilateral ceasefire by January 15, 2027?\",\"deadline\":\"2027-01-15\",\"resolutionSource\":\"Official statements on mfa.gov.ua and mid.ru\",\"venueMatch\":\"yes\",\"venueUrl\":\"\"},{\"topic\":\"Israeli government formation deadline\",\"whyTrending\":\"Eisenkot’s mandate to form a government hits December 6, with a possible 14-day extension.\",\"approxPosts\":\"10k+\",\"lean\":\"Expects delay, not a quick swearing-in\",\"question\":\"Will Israel’s Knesset record a newly sworn-in government by December 20, 2026?\",\"deadline\":\"2026-12-20\",\"resolutionSource\":\"Official Knesset records (knesset.gov.il)\",\"venueMatch\":\"yes\",\"venueUrl\":\"\"},{\"topic\":\"G20 Miami summit and Ukraine diplomacy\",\"whyTrending\":\"Trump’s Doral G20 is days away; Putin’s absence and stalled Ukraine talks dominate summit coverage.\",\"approxPosts\":\"20k+\",\"lean\":\"No ceasefire commitment in the communique\",\"question\":\"Will the official G20 Leaders’ Summit communique commit participants to a Russia-Ukraine ceasefire by December 16, 2026?\",\"deadline\":\"2026-12-16\",\"resolutionSource\":\"Official host communique published on whitehouse.gov or g20.org\",\"venueMatch\":\"unknown\",\"venueUrl\":\"\"}]}",
+    "citations": [
+      {
+        "url": "https://x.com/i/status/2129119115554234840",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129046478731841890",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129094457932849294",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://www.assymetrix.com/learn/iran-israel-prediction-markets",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://predictpedia.com/events/7rQ_WQ/where-will-putin-and-zelenskyy-meet-next",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://polymarket.com/ru/event/another-us-government-shutdown-house-winner-2026",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://www.theguardian.com/us-news/us-foreign-policy",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://geopoliticaleconomist.com/articles/geopolitical-risk-monitor-december-2026",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://news.polymarket.com/p/fight-dirty",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://kalshi.com/category/politics/budget-shutdowns",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://x.com/i/status/2129104491404497241",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129113811810668837",
+        "title": null,
+        "kind": "x"
+      }
+    ]
+  },
+  "trending": {
+    "seconds": 121,
+    "text": "{\"topics\":[{\"topic\":\"Tesla Robotaxi real-world use and city expansion\",\"whyTrending\":\"Viral stories of unsupervised Robotaxi rides and new city rumors dominate tech discussions.\",\"approxPosts\":\"100k+\",\"lean\":\"Expects more cities added before year-end\",\"question\":\"Will Tesla publicly launch unsupervised Robotaxi service open to the general public in Nevada by January 10, 2027?\",\"deadline\":\"2027-01-10\",\"resolutionSource\":\"Official Tesla blog or press release on tesla.com, corroborated by Nevada DMV public filings\",\"venueMatch\":\"yes\",\"venueUrl\":\"https://polymarket.com/event/will-tesla-launch-robotaxis-in-california-by-december-31-20260630142749586\"},{\"topic\":\"Tesla Cybertruck order fee and availability changes\",\"whyTrending\":\"Fee hike to $1000 and limited Cyberbeast-only orders with 2027 waits spark debate.\",\"approxPosts\":\"80k+\",\"lean\":\"Expects fees to stay high or rise further\",\"question\":\"Will Tesla list the Cybertruck non-refundable order fee at $250 or lower on its official site by January 5, 2027?\",\"deadline\":\"2027-01-05\",\"resolutionSource\":\"Tesla official Cybertruck order page at tesla.com\",\"venueMatch\":\"no\",\"venueUrl\":\"\"},{\"topic\":\"GTA 6 post-launch features and PC version speculation\",\"whyTrending\":\"In-game NPC details, tattoos, and unauthorized PC port arrest fuel ongoing fan debates.\",\"approxPosts\":\"50k+\",\"lean\":\"Fans expect PC announcement relatively soon\",\"question\":\"Will Rockstar Games officially announce a PC release date for GTA 6 by January 15, 2027?\",\"deadline\":\"2027-01-15\",\"resolutionSource\":\"Official announcement page on rockstargames.com\",\"venueMatch\":\"yes\",\"venueUrl\":\"https://polymarket.com\"},{\"topic\":\"New frontier AI model launches and comparisons\",\"whyTrending\":\"Gemini 4 variants, Amazon Ergo release, and OpenAI Astra reliability complaints drive tech talk.\",\"approxPosts\":\"30k+\",\"lean\":\"Google models viewed as currently leading\",\"question\":\"Will Google make a new Gemini model labeled Pro or equivalent publicly available by December 31, 2026?\",\"deadline\":\"2026-12-31\",\"resolutionSource\":\"Official Google AI or DeepMind blog announcement\",\"venueMatch\":\"yes\",\"venueUrl\":\"https://polymarket.com\"},{\"topic\":\"Sports data integrations on social platforms\",\"whyTrending\":\"TikTok GamePlan NFL live scores partnership and AI tools for teams gain attention.\",\"approxPosts\":\"20k+\",\"lean\":\"Expects broader rollout of live sports features\",\"question\":\"Will TikTok officially expand NFL GamePlan live scores to at least three new countries by January 10, 2027?\",\"deadline\":\"2027-01-10\",\"resolutionSource\":\"Official TikTok newsroom or blog post\",\"venueMatch\":\"unknown\",\"venueUrl\":\"\"}]}",
+    "citations": [
+      {
+        "url": "https://pdata.world/events/polymarket/549546",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://x.com/i/status/2128322584781693418",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129108506313924704",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129097778399723712",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://polymarket.com/predictions/robotaxi",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://x.com/i/status/2129108542149759396",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://x.com/i/status/2129119492080869785",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://www.benzinga.com/markets/prediction-markets/26/10/62298185/tesla-robotaxi-speeding-school-zones-probe",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://x.com/i/status/2128520812932014258",
+        "title": null,
+        "kind": "x"
+      },
+      {
+        "url": "https://www.playtexas.com/news/gta-6-launch-kalshi-payout-game-of-the-year-odds/",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://mercadodice.com/en/analysis/best-ai-model-2026-polymarket",
+        "title": null,
+        "kind": "web"
+      },
+      {
+        "url": "https://predictpedia.com/events/ANXIyJ/which-states-will-robotaxi-be-offered-to-in-2026",
+        "title": null,
+        "kind": "web"
+      }
+    ]
+  }
+}
