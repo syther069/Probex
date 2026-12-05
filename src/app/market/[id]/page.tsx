@@ -11,6 +11,7 @@ import { toSerializableV2Markets } from '@/lib/v2-market-adapter';
 import { getLiveMarketIntelligence } from '@/lib/markets/liveMarketAggregator';
 import { liveOddsVenues, withTimeout } from '@/lib/markets/promotion';
 import type { ArcSignalLiveMarket, LiveMarketSource } from '@/lib/markets/liveMarketTypes';
+import { parseXIntentDisplay } from '@/lib/x-intent-display';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +62,6 @@ export default async function MarketDetailPage({
     )
     : [];
 
-  return <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} oddsVenues={oddsVenues} />;
+  return <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} oddsVenues={oddsVenues} xIntent={parseXIntentDisplay(serialized.analysis)} />;
 }
 

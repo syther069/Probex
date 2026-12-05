@@ -67,6 +67,8 @@ import { tradingStatus } from '@/lib/v2_1-trade';
 import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
 import { ResolutionCard } from '@/components/markets/ResolutionCard';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
+import XIntentPanel from '@/components/markets/XIntentPanel';
+import type { XIntentDisplay } from '@/lib/x-intent-display';
 import type { ResolutionEvidence } from '@/lib/oracle-evidence';
 import { tradingDesign } from '@/components/layout/TradingDesign';
 import {
@@ -110,6 +112,8 @@ interface MarketDetailClientProps {
   signalCoverage?: SignalCoverageRecord;
   /** Confirmed cross-venue match: each venue's YES price for the odds-gap badge (empty otherwise). */
   oddsVenues?: { source: import('@/lib/markets/liveMarketTypes').LiveMarketSource; price: number }[];
+  /** Set when the market was published from an X Intent (parsed from its analysis). */
+  xIntent?: XIntentDisplay | null;
 }
 
 function getTimeframe(marketId: string) {
@@ -120,7 +124,7 @@ function safeAddress(value: string | undefined): `0x${string}` | undefined {
   return value && /^0x[a-fA-F0-9]{40}$/.test(value) ? value as `0x${string}` : undefined;
 }
 
-export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [] }: MarketDetailClientProps) {
+export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [], xIntent = null }: MarketDetailClientProps) {
   const [stakeModalSide, setStakeModalSide] = useState<StakeSide | null>(null);
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
   const [quickBetLimit, setQuickBetLimit] = useState<number | null>(null);
@@ -629,6 +633,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   onChange={() => void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()])}
                 />
               ) : null}
+
+              {xIntent ? <XIntentPanel marketId={market.marketId} intent={xIntent} marketYes={v2YesProb} aiYes={forecastYes} /> : null}
 
               {/* Research, Analysis & Settlement Section */}
               <ResolutionCard

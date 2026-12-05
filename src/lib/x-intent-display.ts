@@ -1,0 +1,125 @@
+/**
+ * X Intents market page (docs/superpowers/specs/2026-12-05-x-intents-design.md, task T8): pure display helpers.
+ * Reads the `xIntent` block a published X Intent market stores in its analysis, tolerating missing fields, and
+ * decides the badges and the gap wording. Every URL here is model output, so only http(s) links survive.
+ */
+import { gapBadge, isCooling } from '@/lib/x-intents-rules';
+import type { HeatFlag, IntentCitation, IntentKind, VenueMatch } from '@/lib/x-intents-types';
+
+export type XIntentDisplay = {
+  kind: IntentKind | null;
+  rule: string | null;
+  ifUnclear: string | null;
+  sourceName: string | null;
+  sourceUrl: string | null;
+  watchWord: string | null;
+  /** Share (0..1) of X posts expecting YES. */
+  xLean: number | null;
+  counterCase: string | null;
+  /** null: checked, no similar market (First on Probex). undefined: not known. */
+  venue: VenueMatch | null | undefined;
+  ladderId: string | null;
+  ladderStep: number | null;
+  citations: IntentCitation[];
+};
+
+/** The live part, read from x_intents by /api/x-intents/by-market/[marketId]. */
+export type XIntentLive = { heat: number; peakHeat: number; heatFlags: HeatFlag[]; status: string };
+
+export type XIntentBadge = { key: 'from-x' | 'first' | 'venue' | 'coordinated' | 'cooling'; label: string; href?: string };
+
+const KINDS = new Set<IntentKind>(['price', 'event', 'word_watch']);
+const HEAT_FLAGS = new Set<HeatFlag>(['coordinated', 'new_accounts', 'spike']);
+const VENUE_NAMES: Record<VenueMatch['venue'], string> = { kalshi: 'Kalshi', polymarket: 'Polymarket' };
+const SIDE_NAMES = { x: 'X', market: 'the market', ai: 'the AI' } as const;
+
+export function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+const isProbability = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+export function formatPercent(p: number | null): string {
+  return p !== null && isProbability(p) ? `${Math.round(p * 100)}%` : '—';
+}
+
+/** Keeps only the heat flags the scorer knows. */
+export function knownHeatFlags(value: unknown): HeatFlag[] {
+  return Array.isArray(value) ? value.filter((f): f is HeatFlag => typeof f === 'string' && HEAT_FLAGS.has(f as HeatFlag)) : [];
+}
+
+function parseVenue(value: unknown): VenueMatch | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object') return undefined;
+  const v = value as Record<string, unknown>;
+  const url = safeHttpUrl(v.url);
+  if ((v.venue !== 'kalshi' && v.venue !== 'polymarket') || !url) return undefined;
+  return { venue: v.venue, url, title: text(v.title) ?? '', yesPrice: isProbability(v.yesPrice) ? v.yesPrice : null };
+}
+
+function parseCitations(value: unknown): IntentCitation[] {
+  if (!Array.isArray(value)) return [];
+  const out: IntentCitation[] = [];
+  for (const c of value) {
+    if (!c || typeof c !== 'object') continue;
+    const r = c as Record<string, unknown>;
+    const url = safeHttpUrl(r.url);
+    if (url) out.push({ url, title: text(r.title), kind: r.kind === 'x' ? 'x' : 'web' });
+  }
+  return out;
+}
+
+/** The X Intent block of a market's analysis (object or JSON string), or null when the market is not an X Intent. */
+export function parseXIntentDisplay(analysis: unknown): XIntentDisplay | null {
+  let a: unknown = analysis;
+  if (typeof a === 'string') {
+    try { a = JSON.parse(a); } catch { return null; }
+  }
+  if (!a || typeof a !== 'object' || (a as { source?: unknown }).source !== 'x-intent') return null;
+  const raw = (a as { xIntent?: unknown }).xIntent;
+  const x = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  return {
+    kind: typeof x.kind === 'string' && KINDS.has(x.kind as IntentKind) ? x.kind as IntentKind : null,
+    rule: text(x.rule),
+    ifUnclear: text(x.ifUnclear),
+    sourceName: text(x.sourceName),
+    sourceUrl: safeHttpUrl(x.sourceUrl),
+    watchWord: text(x.watchWord),
+    xLean: isProbability(x.xLean) ? x.xLean : null,
+    counterCase: text(x.counterCase),
+    venue: parseVenue(x.venue),
+    ladderId: text(x.ladderId),
+    ladderStep: typeof x.ladderStep === 'number' && Number.isFinite(x.ladderStep) ? x.ladderStep : null,
+    citations: parseCitations(x.citations),
+  };
+}
+
+/** Idea 2: the Gap badge text, naming the two sides that differ most. All values are 0..1 or null. */
+export function gapSummary(v: { x: number | null; market: number | null; ai: number | null }): { gap: boolean; text: string | null } {
+  const clean = (p: number | null) => (p !== null && isProbability(p) ? p : null);
+  const g = gapBadge({ x: clean(v.x), market: clean(v.market), ai: clean(v.ai) });
+  if (!g.gap || !g.between) return { gap: false, text: null };
+  const [a, b] = g.between;
+  return { gap: true, text: `Gap: ${SIDE_NAMES[a]} and ${SIDE_NAMES[b]} differ by ${Math.round(g.largest * 100)} points` };
+}
+
+/** Ideas 5, 6 and 8: which badges show. Coordinated and Cooling need the live read. */
+export function xIntentBadges(intent: XIntentDisplay, live: XIntentLive | null): XIntentBadge[] {
+  const badges: XIntentBadge[] = [{ key: 'from-x', label: 'From X' }];
+  if (intent.venue === null) badges.push({ key: 'first', label: 'First on Probex' });
+  else if (intent.venue) {
+    const name = VENUE_NAMES[intent.venue.venue];
+    const price = intent.venue.yesPrice !== null ? ` (YES ${formatPercent(intent.venue.yesPrice)})` : '';
+    badges.push({ key: 'venue', label: `Similar on ${name}${price}`, href: intent.venue.url });
+  }
+  if (live?.heatFlags.includes('coordinated')) badges.push({ key: 'coordinated', label: 'Coordinated' });
+  if (live && isCooling(live.heat, live.peakHeat)) badges.push({ key: 'cooling', label: 'Cooling' });
+  return badges;
+}
