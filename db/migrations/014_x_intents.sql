@@ -46,3 +46,19 @@ create index if not exists x_intents_ladder_idx
 -- The same question cannot be live twice on one network; rejected, failed and expired rows do not block a redraft.
 create unique index if not exists x_intents_live_question_uniq
   on x_intents (chain_id, lower(question)) where status in ('draft', 'approved', 'published')
+-- statement
+-- One row per x-intents job run per network (T5). started_at guards the run interval, grok_calls the daily call cap,
+-- and the row keeps what the run drafted, rejected and failed on.
+create table if not exists x_intents_runs (
+  id text primary key,
+  chain_id bigint not null,
+  started_at timestamptz not null default now(),
+  finished_at timestamptz,
+  grok_calls integer not null default 0 check (grok_calls >= 0),
+  drafted integer not null default 0 check (drafted >= 0),
+  rejected jsonb not null default '[]'::jsonb,
+  errors jsonb not null default '[]'::jsonb
+)
+-- statement
+create index if not exists x_intents_runs_chain_started_idx
+  on x_intents_runs (chain_id, started_at desc)

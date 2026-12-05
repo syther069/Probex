@@ -31,6 +31,9 @@ jobs:
           - { endpoint: evidence-packs, max-time: 115, retry: 1, retry-all-errors: false, timeout: 5, data: '' }
           - { endpoint: trend-drafts, max-time: 85, retry: 1, retry-all-errors: false, timeout: 4, data: '' }
           - { endpoint: x-pulse, max-time: 115, retry: 1, retry-all-errors: false, timeout: 5, data: '' }
+          # ENABLE_X_INTENTS. Called every 5 minutes; the route skips (no Grok call) unless X_INTENTS_INTERVAL_HOURS have passed.
+          # No retry: a run that timed out may still be scanning, and a retry would spend Grok calls twice.
+          - { endpoint: x-intents, max-time: 295, retry: 0, retry-all-errors: false, timeout: 6, data: '' }
           - { endpoint: settle-external-markets, max-time: 55, retry: 2, retry-all-errors: true, timeout: 4, data: '' }
           - { endpoint: promotion-queue, max-time: 55, retry: 1, retry-all-errors: false, timeout: 4, data: '' }
           - { endpoint: signals, max-time: 240, retry: 2, retry-all-errors: true, timeout: 14, data: '{"action":"generate-scheduled","maxMarkets":1}' }

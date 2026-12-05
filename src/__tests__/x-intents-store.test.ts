@@ -16,6 +16,7 @@ vi.mock('@/lib/db', () => ({
 import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, listIntents, liveIntentQuestions,
   markIntentFailed, markIntentPublished, updateHeat,
+  finishRun, grokCallsToday, lastRunStartedAt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
 } from '@/lib/x-intents-store';
 
 const CHAIN = 5042002;
@@ -164,7 +165,8 @@ describe('publish bookkeeping', () => {
   it('marks an approved row published with its market id', async () => {
     results = [[{ id: 'a' }]];
     expect(await markIntentPublished(CHAIN, 'a', '0xabc')).toBe(true);
-    expect(calls[0].text).toMatch(/set status = 'published', published_market_id = \?, error = null where chain_id = \? and id = \? and status = 'approved'/);
+    // An overlapping run may have marked it failed first (its duplicate createMarkets reverted): published still wins.
+    expect(calls[0].text).toMatch(/set status = 'published', published_market_id = \?, error = null where chain_id = \? and id = \? and status in \('approved', 'failed'\)/);
     expect(calls[0].values).toEqual(['0xabc', CHAIN, 'a']);
     expect(await markIntentPublished(CHAIN, 'a', '0xabc')).toBe(false);
   });
@@ -258,5 +260,89 @@ describe('migration 014: x_intents', () => {
 
   it('is additive only', () => {
     for (const s of sql) expect(s).not.toMatch(/\b(drop|delete|update|truncate|alter)\b/);
+  });
+});
+
+describe('job runs (T5)', () => {
+  it('starts a run only when none started within the interval, recording planned calls', async () => {
+    results = [[{ id: 'r1' }]];
+    const id = await startRun(CHAIN, 4, 3);
+    expect(id).toEqual(expect.any(String));
+    expect(calls[0].text).toMatch(/^insert into x_intents_runs/);
+    expect(calls[0].text).toMatch(/where not exists \(select 1 from x_intents_runs where chain_id = \? and started_at > now\(\) - make_interval\(secs => \?\)\)/);
+    expect(calls[0].values).toEqual([expect.any(String), CHAIN, 3, CHAIN, 14400]);
+    results = [[]];
+    expect(await startRun(CHAIN, 4, 3)).toBeNull();
+  });
+
+  it('finishes a run with counts, rejections and trimmed errors', async () => {
+    await finishRun(CHAIN, 'r1', { grokCalls: 7, drafted: 5, rejected: [{ question: 'q', reasons: ['x'] }], errors: ['e'.repeat(400)] });
+    const c = calls[0];
+    expect(c.text).toMatch(/^update x_intents_runs set finished_at = now\(\)/);
+    expect(c.values).toEqual([7, 5, JSON.stringify([{ question: 'q', reasons: ['x'] }]), JSON.stringify(['e'.repeat(300)]), CHAIN, 'r1']);
+  });
+
+  it('reads the last start time and the calls made today', async () => {
+    results = [[{ started_at: new Date('2026-12-05T08:00:00Z') }], [{ calls: '12' }]];
+    expect(await lastRunStartedAt(CHAIN)).toBe('2026-12-05T08:00:00.000Z');
+    expect(await grokCallsToday(CHAIN)).toBe(12);
+    expect(calls[1].text).toMatch(/date_trunc\('day'/);
+    results = [[{ started_at: null }], []];
+    expect(await lastRunStartedAt(CHAIN)).toBeNull();
+    expect(await grokCallsToday(CHAIN)).toBe(0);
+  });
+
+  it('lists approved and published intents for re-scoring', async () => {
+    results = [[{ id: 'a', topic: 't', question: 'q?', heat: '40', heat_flags: null }]];
+    expect(await liveIntentsForRescore(CHAIN)).toEqual([{ id: 'a', topic: 't', question: 'q?', heat: 40, heatFlags: [] }]);
+    expect(calls[0].text).toMatch(/status in \('approved', 'published'\)/);
+  });
+
+  it('scopes every run statement to the chain', async () => {
+    await startRun(CHAIN, 4, 3);
+    await finishRun(CHAIN, 'r', { grokCalls: 0, drafted: 0, rejected: [], errors: [] });
+    await lastRunStartedAt(CHAIN);
+    await grokCallsToday(CHAIN);
+    await liveIntentsForRescore(CHAIN);
+    for (const c of calls) {
+      expect(c.text).toMatch(/chain_id/);
+      expect(c.values).toContain(CHAIN);
+    }
+  });
+});
+
+describe('migration 014: x_intents_runs', () => {
+  const sql = statements('014_x_intents.sql').map(flat);
+  const table = sql.find((s) => s.startsWith('create table if not exists x_intents_runs')) ?? '';
+
+  it('creates the run log table and its index', () => {
+    for (const part of ['id text primary key', 'chain_id bigint not null', 'started_at timestamptz not null default now()',
+      'finished_at timestamptz', 'grok_calls integer not null default 0', 'drafted integer not null default 0',
+      "rejected jsonb not null default '[]'::jsonb", "errors jsonb not null default '[]'::jsonb"]) expect(table).toContain(part);
+    expect(sql).toContain('create index if not exists x_intents_runs_chain_started_idx on x_intents_runs (chain_id, started_at desc)');
+  });
+});
+
+describe('counter-case backfill (T5)', () => {
+  it('lists fresh drafts without a counter-case, coordinated last, hottest first', async () => {
+    results = [[row({ counter_case: null })]];
+    const list = await draftsMissingCounterCase(CHAIN, 5);
+    expect(list).toHaveLength(1);
+    const c = calls[0];
+    expect(c.text).toMatch(/status = 'draft' and counter_case is null and created_at > now\(\) - interval '12 hours'/);
+    expect(c.text).toContain(`order by (heat_flags @> '["coordinated"]'::jsonb) asc, heat desc`);
+    expect(c.values).toEqual([CHAIN, 5]);
+    calls.length = 0;
+    expect(await draftsMissingCounterCase(CHAIN, 0)).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('sets a counter-case only on a draft that has none, chain scoped', async () => {
+    results = [[{ id: 'a' }], []];
+    const cites = [{ url: 'https://www.bls.gov/x', title: null, kind: 'web' as const }];
+    expect(await setCounterCase(CHAIN, 'a', 'text', cites)).toBe(true);
+    expect(await setCounterCase(CHAIN, 'a', 'text', cites)).toBe(false);
+    expect(calls[0].text).toMatch(/where chain_id = \? and id = \? and status = 'draft' and counter_case is null/);
+    expect(calls[0].values).toEqual(['text', JSON.stringify(cites), CHAIN, 'a']);
   });
 });

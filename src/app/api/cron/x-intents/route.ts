@@ -1,0 +1,50 @@
+import { NextResponse } from 'next/server';
+import { activeArcNetwork } from '@/lib/arc-network';
+import { arcChain } from '@/lib/contracts';
+import { authorizeCronRequest } from '@/lib/cron-auth';
+import { xaiConfigured } from '@/lib/xai';
+import { jobConfig, runXIntents } from '@/lib/x-intents-job';
+import { scanGroup, writeCounterCase } from '@/lib/x-intents-scan';
+import {
+  draftsMissingCounterCase, expireOldDrafts, finishRun, grokCallsToday, insertIntentDrafts, lastRunStartedAt, liveIntentQuestions,
+  liveIntentsForRescore, setCounterCase, startRun, updateHeat,
+} from '@/lib/x-intents-store';
+import { checkVenues } from '@/lib/x-intents-venue';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+// Three Grok scans run in parallel (about 2 minutes each), then counter-cases in parallel until 230 s into the run.
+export const maxDuration = 300;
+
+/**
+ * Scheduled: X Intents scan (plan T5). Grok drafts YES/NO markets from X; they wait for an operator at /ops/intents.
+ * This route only drafts and signs nothing (read-only cron secret). Publishing is a separate route.
+ */
+async function run(request: Request) {
+  const authorization = authorizeCronRequest(request);
+  if (!authorization.ok) return authorization.response;
+  if (process.env.ENABLE_X_INTENTS !== 'true') return NextResponse.json({ skipped: true, reason: 'ENABLE_X_INTENTS is not true' });
+  if (!xaiConfigured()) return NextResponse.json({ error: 'XAI_API_KEY is not configured' }, { status: 503 });
+  try {
+    const result = await runXIntents({
+      chainId: arcChain.id,
+      network: activeArcNetwork.testnet ? 'testnet' : 'mainnet',
+      now: () => new Date(),
+      config: jobConfig(),
+      store: {
+        lastRunStartedAt, grokCallsToday, startRun, finishRun, expireOldDrafts, liveIntentQuestions, insertIntentDrafts,
+        liveIntentsForRescore, updateHeat, draftsMissingCounterCase, setCounterCase,
+      },
+      scanGroup: (group) => scanGroup(group),
+      checkVenues: (candidate) => checkVenues(candidate),
+      writeCounterCase: (candidate) => writeCounterCase(candidate),
+    });
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error('X Intents run failed:', error);
+    return NextResponse.json({ error: 'X Intents run failed', message: error instanceof Error ? error.message : String(error) }, { status: 500 });
+  }
+}
+
+export async function GET(request: Request) { return run(request); }
+export async function POST(request: Request) { return run(request); }

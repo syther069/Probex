@@ -1,0 +1,314 @@
+import { describe, expect, it, vi } from 'vitest';
+import legacyScan from './fixtures/xai/x-intents-scan-2026-12-05.json';
+import liveScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
+import { parseScan, type ScanResult } from '@/lib/x-intents-scan';
+import {
+  assignLadders, jobConfig, questionStem, runXIntents, type XIntentsJobDeps,
+} from '@/lib/x-intents-job';
+import type { IntentGroup, NewIntentDraft, RawIntentCandidate, XIntent } from '@/lib/x-intents-types';
+import type { GrokSearchResult } from '@/lib/xai';
+
+const CHAIN = 5042002;
+const NOW = new Date('2026-12-05T16:00:00Z');
+
+const base = (over: Partial<RawIntentCandidate> = {}): RawIntentCandidate => ({
+  group: 'markets', topic: 'Fed December decision', whyTrending: 'w',
+  question: 'Will the FOMC statement on December 9, 2026 raise the federal funds target range?', kind: 'event',
+  deadline: '2026-12-09', deadlineTime: null, rule: 'YES if the FOMC statement raises the target range.', ifUnclear: 'UNDETERMINED',
+  sourceName: 'Federal Reserve', sourceUrl: 'https://www.federalreserve.gov/monetarypolicy.htm', xLean: 0.7,
+  heatInputs: { approxPosts: 20000, uniqueAuthors: 40, sampleSize: 50, top10AuthorShare: 0.2, newAccountShare: 0, sustained: true },
+  symbol: null, threshold: null, watchWord: null, citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
+  ...over,
+});
+
+const scan = (group: IntentGroup, candidates: RawIntentCandidate[], errors: string[] = []): ScanResult =>
+  ({ group, candidates: candidates.map((c) => ({ ...c, group })), errors, model: 'grok-test' });
+
+type Store = XIntentsJobDeps['store'];
+
+function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>>; store?: Partial<Store>; cfg?: Partial<XIntentsJobDeps['config']> } = {}) {
+  const inserted: NewIntentDraft[] = [];
+  const store: Store = {
+    lastRunStartedAt: vi.fn(async () => null),
+    grokCallsToday: vi.fn(async () => 0),
+    startRun: vi.fn(async () => 'run-1'),
+    finishRun: vi.fn(async () => undefined),
+    expireOldDrafts: vi.fn(async () => 2),
+    liveIntentQuestions: vi.fn(async () => []),
+    insertIntentDrafts: vi.fn(async (_chain: number, drafts: NewIntentDraft[]) => {
+      inserted.push(...drafts);
+      return drafts.map((d, i) => ({ ...d, id: `i${i}` }) as unknown as XIntent);
+    }),
+    liveIntentsForRescore: vi.fn(async () => []),
+    updateHeat: vi.fn(async () => true),
+    draftsMissingCounterCase: vi.fn(async () => []),
+    setCounterCase: vi.fn(async () => true),
+    ...over.store,
+  };
+  const scans = { markets: scan('markets', [base()]), world: scan('world', []), trending: scan('trending', []), ...over.scans };
+  let ids = 0;
+  const deps: XIntentsJobDeps = {
+    chainId: CHAIN,
+    network: 'testnet',
+    now: () => NOW,
+    config: { intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, blockedElectionCountries: [], ...over.cfg },
+    store,
+    scanGroup: vi.fn(async (group: IntentGroup) => {
+      const s = scans[group];
+      if (s instanceof Error) throw s;
+      return s;
+    }),
+    checkVenues: vi.fn(async () => ({ match: null, complete: true })),
+    writeCounterCase: vi.fn(async (c: RawIntentCandidate) => ({ text: `against ${c.topic}`, citations: [{ url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' as const }] })),
+    newId: () => `L${++ids}`,
+  };
+  return { deps, store, inserted };
+}
+
+describe('jobConfig', () => {
+  it('reads the env with defaults and bounds', () => {
+    expect(jobConfig({})).toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, blockedElectionCountries: [] });
+    expect(jobConfig({
+      X_INTENTS_INTERVAL_HOURS: '2', X_INTENTS_DAILY_CALL_CAP: '12', X_INTENTS_MAX_PER_RUN: '3',
+      X_INTENTS_BLOCKED_ELECTION_COUNTRIES: ' India, , United States ',
+    })).toEqual({ intervalHours: 2, dailyCallCap: 12, maxPerRun: 3, blockedElectionCountries: ['india', 'united states'] });
+    expect(jobConfig({ X_INTENTS_INTERVAL_HOURS: 'x', X_INTENTS_DAILY_CALL_CAP: '-1', X_INTENTS_MAX_PER_RUN: '0' }))
+      .toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, blockedElectionCountries: [] });
+  });
+});
+
+describe('guards', () => {
+  it('skips when the last run started within the interval', async () => {
+    const { deps, store } = harness({ store: { lastRunStartedAt: vi.fn(async () => '2026-12-05T13:00:00.000Z') } });
+    const out = await runXIntents(deps);
+    expect(out.skipped).toMatch(/within the last 4 hours/);
+    expect(store.startRun).not.toHaveBeenCalled();
+    expect(store.grokCallsToday).not.toHaveBeenCalled();
+    // The skip path never reaches Grok or the venues.
+    expect(deps.scanGroup).not.toHaveBeenCalled();
+    expect(deps.writeCounterCase).not.toHaveBeenCalled();
+    expect(deps.checkVenues).not.toHaveBeenCalled();
+    expect(out.grokCalls).toBe(0);
+  });
+
+  it('skips when today\'s calls plus the 3 scans would pass the cap', async () => {
+    const { deps } = harness({ store: { grokCallsToday: vi.fn(async () => 28) } });
+    const out = await runXIntents(deps);
+    expect(out.skipped).toMatch(/daily Grok call cap/);
+    expect(deps.scanGroup).not.toHaveBeenCalled();
+  });
+
+  it('skips when another run started first (atomic start)', async () => {
+    const { deps } = harness({ store: { startRun: vi.fn(async () => null) } });
+    expect((await runXIntents(deps)).skipped).toMatch(/another run/);
+    expect(deps.scanGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe('a run', () => {
+  it('expires old drafts, scans the 3 groups and stores valid drafts with heat, category, venue and counter-case', async () => {
+    const venue = { venue: 'kalshi' as const, url: 'https://kalshi.com/markets/kxfeddecision', title: 'Fed hike?', yesPrice: 0.96 };
+    const { deps, store, inserted } = harness();
+    deps.checkVenues = vi.fn(async () => ({ match: venue, complete: true }));
+    const out = await runXIntents(deps);
+    expect(store.expireOldDrafts).toHaveBeenCalledWith(CHAIN);
+    expect(deps.scanGroup).toHaveBeenCalledTimes(3);
+    expect(store.startRun).toHaveBeenCalledWith(CHAIN, 4, 3);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({
+      chainId: CHAIN, group: 'markets', kind: 'event', category: 'ECONOMICS', ladderId: null, ladderStep: null,
+      venue, counterCase: 'against Fed December decision', model: 'grok-test', approxPosts: 20000, xLean: 0.7,
+    });
+    expect(inserted[0].heat).toBeGreaterThan(0);
+    expect(inserted[0].citations.map((c) => c.url)).toEqual(['https://x.com/a/status/1', 'https://www.bls.gov/x']);
+    expect(out).toMatchObject({ runId: 'run-1', drafted: 1, stored: 1, grokCalls: 4, expired: 2 });
+    expect(out.groups.markets).toEqual({ scanned: 1, valid: 1, stored: 1 });
+    expect(store.finishRun).toHaveBeenCalledWith(CHAIN, 'run-1', expect.objectContaining({ grokCalls: 4, drafted: 1 }));
+  });
+
+  it('rejects invalid candidates with reasons, including duplicates of live and same-batch questions', async () => {
+    const live = base({ question: 'Will the BLS report CPI above 3 percent for November 2026?', topic: 'CPI' });
+    const { deps, inserted } = harness({
+      scans: {
+        markets: scan('markets', [base(), base(), base({ question: 'Will OPM report a shutdown on 2026-12-12?', sourceUrl: 'https://x.com/opm' }), live]),
+      },
+      store: { liveIntentQuestions: vi.fn(async () => [live.question.toLowerCase()]) },
+    });
+    const out = await runXIntents(deps);
+    expect(inserted).toHaveLength(1);
+    expect(out.rejected).toHaveLength(3);
+    expect(out.rejected.map((r) => r.reasons.join('; ')).join(' | ')).toMatch(/duplicate of a live intent.*not an official settlement source.*duplicate of a live intent/s);
+    expect(out.groups.markets).toEqual({ scanned: 4, valid: 1, stored: 1 });
+  });
+
+  it('keeps going when one group fails, and reports the error', async () => {
+    const { deps, inserted } = harness({ scans: { world: new Error('xAI 503') } });
+    const out = await runXIntents(deps);
+    expect(inserted).toHaveLength(1);
+    expect(out.errors.join(' ')).toMatch(/world.*503/);
+  });
+
+  it('never fails the run on a venue error, and notes an incomplete venue search', async () => {
+    const { deps, inserted } = harness();
+    deps.checkVenues = vi.fn(async () => { throw new Error('boom'); });
+    const out = await runXIntents(deps);
+    expect(inserted[0].venue).toBeNull();
+    expect(out.errors.join(' ')).toMatch(/venue/);
+    const second = harness();
+    second.deps.checkVenues = vi.fn(async () => ({ match: null, complete: false }));
+    expect((await runXIntents(second.deps)).errors.join(' ')).toMatch(/venue search incomplete/);
+  });
+
+  it('writes counter-cases only for the top drafts by heat, coordinated last, within the call cap', async () => {
+    const hot = (topic: string, posts: number, over: Partial<RawIntentCandidate> = {}) =>
+      base({ topic, question: `Will the Federal Reserve publish the ${topic} statement by December 9, 2026?`, heatInputs: { ...base().heatInputs, approxPosts: posts }, ...over });
+    const coordinated = hot('coordinated', 150000, { heatInputs: { ...base().heatInputs, approxPosts: 150000, top10AuthorShare: 0.9 } });
+    const { deps, inserted } = harness({
+      scans: { markets: scan('markets', [hot('low', 100), coordinated, hot('high', 100000), hot('mid', 5000)]) },
+      cfg: { maxPerRun: 2, dailyCallCap: 30 },
+    });
+    const out = await runXIntents(deps);
+    expect(inserted.map((d) => d.topic)).toEqual(['high', 'mid', 'low', 'coordinated']);
+    expect(inserted[3].heatFlags).toContain('coordinated');
+    expect(inserted.map((d) => d.counterCase !== null)).toEqual([true, true, false, false]);
+    expect(out.grokCalls).toBe(5);
+
+    const capped = harness({ scans: { markets: scan('markets', [hot('a', 100), hot('b', 1000)]) }, store: { grokCallsToday: vi.fn(async () => 26) } });
+    const cappedOut = await runXIntents(capped.deps);
+    expect(capped.deps.writeCounterCase).toHaveBeenCalledTimes(1);
+    expect(cappedOut.grokCalls).toBe(4);
+  });
+
+  it('counts a failed counter-case call against the cap and stores the draft without one', async () => {
+    const { deps, inserted } = harness();
+    deps.writeCounterCase = vi.fn(async () => null);
+    const out = await runXIntents(deps);
+    expect(inserted[0].counterCase).toBeNull();
+    expect(out.grokCalls).toBe(4);
+  });
+
+  it('records the run as finished even when storing fails', async () => {
+    const { deps, store } = harness({ store: { insertIntentDrafts: vi.fn(async () => { throw new Error('db down'); }) } });
+    await expect(runXIntents(deps)).rejects.toThrow('db down');
+    expect(store.finishRun).toHaveBeenCalledWith(CHAIN, 'run-1', expect.objectContaining({ errors: expect.arrayContaining([expect.stringMatching(/db down/)]) }));
+  });
+});
+
+describe('ladders', () => {
+  const price = (threshold: number, topic = 'Bitcoin $50k') => base({
+    topic, kind: 'price', symbol: 'BTC', threshold, deadlineTime: '2026-12-12T00:00:00Z', deadline: '2026-12-12',
+    question: `Will Bitcoin be at or above $${threshold.toLocaleString('en-US')} at 00:00 UTC on December 12, 2026?`,
+  });
+
+  it('groups price levels on one topic, steps by threshold, max 3', () => {
+    let n = 0;
+    const out = assignLadders([price(55000), price(45000), price(50000), price(60000), price(50000, 'Other')], () => `L${++n}`);
+    const ladder = out.items.filter((x) => x.ladderId === 'L1');
+    expect(ladder.map((x) => [x.candidate.threshold, x.ladderStep])).toEqual([[45000, 1], [50000, 2], [55000, 3]]);
+    expect(out.items.find((x) => x.candidate.topic === 'Other')?.ladderId).toBeNull();
+    expect(out.overflow.map((c) => c.threshold)).toEqual([60000]);
+  });
+
+  it('groups the same question stem with different deadlines, steps by date', () => {
+    const shut = (day: number) => base({
+      topic: `Shutdown ${day}`, deadline: `2026-12-${day}`, question: `Will OPM report a federal shutdown by December ${day}, 2026?`,
+    });
+    let n = 0;
+    const out = assignLadders([shut(19), shut(12), base()], () => `D${++n}`);
+    expect(out.items.filter((x) => x.ladderId === 'D1').map((x) => [x.candidate.deadline, x.ladderStep])).toEqual([['2026-12-12', 1], ['2026-12-19', 2]]);
+    expect(out.items.find((x) => x.candidate.topic === 'Fed December decision')?.ladderId).toBeNull();
+    expect(questionStem('Will OPM report a federal shutdown by December 12, 2026?')).toBe(questionStem('Will OPM report a federal shutdown by Dec 19 2026?'));
+  });
+
+  it('a run stores ladder steps with one ladder id', async () => {
+    const { deps, inserted } = harness({ scans: { markets: scan('markets', [price(50000), price(45000)]) } });
+    await runXIntents(deps);
+    expect(inserted.map((d) => [d.threshold, d.ladderId, d.ladderStep])).toEqual([[45000, 'L1', 1], [50000, 'L1', 2]]);
+  });
+});
+
+describe('re-score (idea 8)', () => {
+  it('gives a matching live intent the fresh heat and decays the others', async () => {
+    const { deps, store } = harness({
+      store: {
+        liveIntentsForRescore: vi.fn(async () => [
+          { id: 'match', topic: 'Fed', question: 'Will the FOMC statement raise the federal funds target range on December 9?', heat: 30, heatFlags: [] },
+          { id: 'cold', topic: 'GTA 6 PC', question: 'Will Rockstar announce GTA 6 for PC?', heat: 51, heatFlags: ['spike' as const] },
+        ]),
+      },
+    });
+    const out = await runXIntents(deps);
+    const calls = (store.updateHeat as ReturnType<typeof vi.fn>).mock.calls;
+    const fresh = calls.find((c) => c[1] === 'match')!;
+    expect(fresh[2]).toBeGreaterThan(30);
+    expect(calls.find((c) => c[1] === 'cold')).toEqual([CHAIN, 'cold', 31, ['spike']]);
+    expect(out).toMatchObject({ rescored: 1, decayed: 1 });
+  });
+});
+
+describe('recorded scans end to end', () => {
+  const fromFixture = (group: IntentGroup, entry: { text: string; citations: unknown }): ScanResult =>
+    ({ group, ...parseScan(group, entry.text, entry.citations as GrokSearchResult['citations']), model: 'grok-4.7' });
+
+  it('drafts from the 2026-12-05 scans and explains every rejection', async () => {
+    const { deps, inserted } = harness({
+      scans: {
+        markets: fromFixture('markets', liveScan),
+        world: fromFixture('world', legacyScan.geopolitics),
+        trending: fromFixture('trending', legacyScan.trending),
+      },
+    });
+    const out = await runXIntents(deps);
+    const total = out.groups.markets.scanned + out.groups.world.scanned + out.groups.trending.scanned;
+    expect(total).toBe(6 + 5 + 3);
+    expect(inserted.length + out.rejected.length).toBe(total);
+    expect(inserted.length).toBeGreaterThan(0);
+    for (const r of out.rejected) expect(r.reasons.length).toBeGreaterThan(0);
+    // NVDA is not a supported price symbol.
+    expect(out.rejected.some((r) => /NVDA/.test(r.question) && r.reasons.some((x) => /symbol/.test(x)))).toBe(true);
+    for (const d of inserted) expect(['CRYPTO', 'ECONOMICS', 'POLITICS', 'TECHNOLOGY', 'SPORTS', 'CULTURE']).toContain(d.category);
+  });
+});
+
+describe('time budget and backfill', () => {
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((t, i) => base({
+    topic: t, question: `Will the Federal Reserve publish the ${t} statement by December 9, 2026?`,
+    heatInputs: { ...base().heatInputs, approxPosts: 1000 * (6 - i) },
+  }));
+
+  it('starts no counter-case after the time budget, stores the rest with counterCase null (fake clock)', async () => {
+    const { deps, inserted, store } = harness({ scans: { markets: scan('markets', six) } });
+    let clockMs = NOW.getTime();
+    deps.now = () => new Date(clockMs);
+    deps.timeBudgetMs = 230_000;
+    // Each counter-case takes 100 s of the clock as soon as it starts.
+    deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate) => {
+      clockMs += 100_000;
+      return { text: `against ${c.topic}`, citations: [] };
+    });
+    const out = await runXIntents(deps);
+    expect(deps.writeCounterCase).toHaveBeenCalledTimes(3); // started at 0 s, 100 s and 200 s; not at 300 s
+    expect(inserted).toHaveLength(6);
+    expect(inserted.filter((d) => d.counterCase !== null).map((d) => d.topic)).toEqual(['a', 'b', 'c']);
+    expect(out).toMatchObject({ counterCases: 3, skippedForTime: 3, grokCalls: 6, backfilled: 0 });
+    expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
+  });
+
+  it('fills missing counter-cases on earlier drafts with the calls left, and counts them', async () => {
+    const old = { id: 'old1', group: 'world', topic: 'Shutdown', question: 'Will OPM report a shutdown on 2026-12-12?', citations: [{ url: 'https://x.com/a/status/9', title: null, kind: 'x' }] } as unknown as XIntent;
+    const { deps, store } = harness({ store: { draftsMissingCounterCase: vi.fn(async () => [{ ...old, id: 'i0' } as XIntent, old]) } });
+    const out = await runXIntents(deps);
+    expect(deps.writeCounterCase).toHaveBeenCalledTimes(2); // the new draft, then old1 (i0 was just stored)
+    expect(store.setCounterCase).toHaveBeenCalledWith(CHAIN, 'old1', 'against Shutdown', [
+      { url: 'https://x.com/a/status/9', title: null, kind: 'x' }, { url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' },
+    ]);
+    expect(out).toMatchObject({ counterCases: 1, backfilled: 1, grokCalls: 5 });
+  });
+
+  it('backfills nothing when the daily cap is used up', async () => {
+    const { deps, store } = harness({ store: { grokCallsToday: vi.fn(async () => 26) } });
+    const out = await runXIntents(deps);
+    expect(out.grokCalls).toBe(4);
+    expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
+  });
+});

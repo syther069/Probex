@@ -6,6 +6,8 @@ name: Production operations (signing)
 on:
   schedule:
     - cron: '*/5 * * * *'
+    # Hourly, at a minute the 5-minute schedule never hits, so each job can tell its own trigger apart.
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,6 +16,7 @@ permissions:
 jobs:
   cron:
     name: ${{ matrix.endpoint }}
+    if: github.event.schedule != '17 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     concurrency:
@@ -36,3 +39,21 @@ jobs:
           test -n "$CRON_SIGNING_SECRET"
           curl --silent --show-error --fail-with-body --retry ${{ matrix.retry }} --connect-timeout 10 --max-time ${{ matrix.max-time }} \
             --request POST --header "Authorization: Bearer $CRON_SIGNING_SECRET" "$URL"
+
+  # Publishes operator-approved X Intents on Arc testnet (ENABLE_X_INTENTS; refused on networks outside
+  # X_INTENTS_ALLOW_PUBLISH_NETWORKS). Hourly. No retry: a retry after a timeout could overlap a run that is creating markets.
+  x-intents-publish:
+    if: github.event.schedule == '17 * * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: production-operations-x-intents-publish
+      cancel-in-progress: false
+    steps:
+      - name: POST /api/cron/x-intents-publish
+        env:
+          CRON_SIGNING_SECRET: ${{ secrets.CRON_SIGNING_SECRET }}
+          URL: https://arc-signal.xyz/api/cron/x-intents-publish
+        run: |
+          test -n "$CRON_SIGNING_SECRET"
+          curl --silent --show-error --fail-with-body --retry 0 --connect-timeout 10 --max-time 75             --request POST --header "Authorization: Bearer $CRON_SIGNING_SECRET" "$URL"

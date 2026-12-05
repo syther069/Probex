@@ -109,10 +109,13 @@ export async function approvedIntentsToPublish(chainId: number, limit: number): 
   return rows.map(toIntent);
 }
 
-/** Only an approved row can become published. */
+/**
+ * An approved row becomes published. A failed row can too: an overlapping publish run may have marked it failed after
+ * its own createMarkets reverted on the duplicate market id, while this run's transaction created the market.
+ */
 export async function markIntentPublished(chainId: number, id: string, marketId: string): Promise<boolean> {
   const rows = await getSql()`update x_intents set status = 'published', published_market_id = ${marketId}, error = null
-    where chain_id = ${chainId} and id = ${id} and status = 'approved' returning id`;
+    where chain_id = ${chainId} and id = ${id} and status in ('approved', 'failed') returning id`;
   return rows.length > 0;
 }
 
@@ -143,4 +146,78 @@ export async function liveIntentQuestions(chainId: number): Promise<string[]> {
   const rows = await getSql()`select lower(question) as q from x_intents
     where chain_id = ${chainId} and status in ('draft', 'approved', 'published')`;
   return rows.map((r) => String(r.q));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Job runs (x_intents_runs, T5): interval guard, daily Grok call cap and a log of each run.
+
+export type IntentRunSummary = { grokCalls: number; drafted: number; rejected: unknown[]; errors: string[] };
+
+/**
+ * Start a run unless one started on this chain within `minIntervalHours` (checked in the same statement, so two
+ * overlapping cron calls cannot both start). `plannedCalls` is recorded up front so a run still in progress already
+ * counts against the daily cap. Returns the run id, or null when skipped.
+ */
+export async function startRun(chainId: number, minIntervalHours: number, plannedCalls: number): Promise<string | null> {
+  const id = randomUUID();
+  const seconds = Math.max(0, Math.round(minIntervalHours * 3600));
+  const rows = await getSql()`insert into x_intents_runs (id, chain_id, grok_calls)
+    select ${id}, ${chainId}, ${Math.max(0, Math.floor(plannedCalls))}
+    where not exists (select 1 from x_intents_runs where chain_id = ${chainId}
+      and started_at > now() - make_interval(secs => ${seconds}))
+    returning id`;
+  return rows.length ? String(rows[0].id) : null;
+}
+
+/** Record how a run ended. */
+export async function finishRun(chainId: number, id: string, summary: IntentRunSummary): Promise<void> {
+  await getSql()`update x_intents_runs set finished_at = now(), grok_calls = ${Math.max(0, Math.floor(summary.grokCalls))},
+      drafted = ${Math.max(0, Math.floor(summary.drafted))}, rejected = ${JSON.stringify(summary.rejected)}::jsonb,
+      errors = ${JSON.stringify(summary.errors.map((e) => e.slice(0, 300)))}::jsonb
+    where chain_id = ${chainId} and id = ${id}`;
+}
+
+/** When the last run on this chain started (ISO), or null. */
+export async function lastRunStartedAt(chainId: number): Promise<string | null> {
+  const rows = await getSql()`select max(started_at) as started_at from x_intents_runs where chain_id = ${chainId}`;
+  return nullableIso(rows[0]?.started_at);
+}
+
+/** Grok calls made (or planned by runs in progress) on this chain since 00:00 UTC today. */
+export async function grokCallsToday(chainId: number): Promise<number> {
+  const rows = await getSql()`select coalesce(sum(grok_calls), 0) as calls from x_intents_runs
+    where chain_id = ${chainId} and started_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`;
+  return Number(rows[0]?.calls ?? 0);
+}
+
+export type LiveIntentHeat = { id: string; topic: string; question: string; heat: number; heatFlags: HeatFlag[] };
+
+/** Approved and published intents on this chain, for re-scoring heat (spec idea 8). */
+export async function liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]> {
+  const rows = await getSql()`select id, topic, question, heat, heat_flags from x_intents
+    where chain_id = ${chainId} and status in ('approved', 'published')`;
+  return rows.map((r) => ({
+    id: String(r.id), topic: String(r.topic), question: String(r.question), heat: Number(r.heat),
+    heatFlags: (r.heat_flags ?? []) as HeatFlag[],
+  }));
+}
+
+/**
+ * Fresh drafts (under 12 h) still without a counter-case, hottest first with coordinated ones last, so a later run can
+ * fill what an earlier run had no time or call budget for.
+ */
+export async function draftsMissingCounterCase(chainId: number, limit: number): Promise<XIntent[]> {
+  const n = Math.max(0, Math.min(50, Math.floor(limit)));
+  if (n === 0) return [];
+  const rows = await getSql()`select * from x_intents where chain_id = ${chainId} and status = 'draft' and counter_case is null
+      and created_at > now() - interval '12 hours'
+    order by (heat_flags @> '["coordinated"]'::jsonb) asc, heat desc, created_at asc limit ${n}`;
+  return rows.map(toIntent);
+}
+
+/** Store a counter-case on a draft that has none yet. `citations` replaces the row's list (pass the merged list). */
+export async function setCounterCase(chainId: number, id: string, text: string, citations: IntentCitation[]): Promise<boolean> {
+  const rows = await getSql()`update x_intents set counter_case = ${text}, citations = ${JSON.stringify(citations)}::jsonb
+    where chain_id = ${chainId} and id = ${id} and status = 'draft' and counter_case is null returning id`;
+  return rows.length > 0;
 }

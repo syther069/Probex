@@ -1,0 +1,373 @@
+/**
+ * X Intents job (plan T5; spec section 4). One run per interval on the active network:
+ *   guards (interval, daily Grok call cap) → expire old drafts → scan 3 groups → validate (rules) → heat, category →
+ *   ladders → venue check → counter-case for the top drafts → store as drafts → re-score live intents.
+ * Every dependency is injected so the whole run is testable without a database, Grok or the venues. The job only
+ * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
+ */
+import { randomUUID } from 'node:crypto';
+import { categoryFor, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
+import type { CounterCase, ScanResult } from '@/lib/x-intents-scan';
+import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
+import { matchScore, MIN_OVERLAP } from '@/lib/x-intents-venue';
+import {
+  INTENT_GROUPS, type HeatScore, type IntentCitation, type IntentGroup, type NewIntentDraft, type RawIntentCandidate,
+  type VenueMatch, type XIntent,
+} from '@/lib/x-intents-types';
+
+/** The 3 scans each run makes, counted against the daily cap before the run starts. */
+export const SCAN_CALLS = INTENT_GROUPS.length;
+export const MAX_LADDER_STEPS = 3;
+/** A live intent whose topic no longer shows up in a scan keeps 60% of its heat (spec idea 8, cheap re-score). */
+export const HEAT_DECAY = 0.6;
+const CONCURRENCY = 4;
+/** No new counter-case starts after this long into a run, so the run ends inside the route's 300 s limit. */
+export const COUNTER_CASE_TIME_BUDGET_MS = 230_000;
+
+export type JobConfig = { intervalHours: number; dailyCallCap: number; maxPerRun: number; blockedElectionCountries: string[] };
+
+const positive = (value: string | undefined, fallback: number, { integer = false, max = Infinity } = {}) => {
+  const n = Number(value);
+  if (value === undefined || value.trim() === '' || !Number.isFinite(n) || n <= 0 || (integer && !Number.isInteger(n))) return fallback;
+  return Math.min(n, max);
+};
+
+/** X_INTENTS_* settings with defaults (interval 4 h, cap 30 calls/day, 8 counter-cases per run). */
+export function jobConfig(env: Record<string, string | undefined> = process.env): JobConfig {
+  return {
+    intervalHours: positive(env.X_INTENTS_INTERVAL_HOURS, 4, { max: 24 }),
+    dailyCallCap: positive(env.X_INTENTS_DAILY_CALL_CAP, 30, { integer: true, max: 500 }),
+    maxPerRun: positive(env.X_INTENTS_MAX_PER_RUN, 8, { integer: true, max: 20 }),
+    blockedElectionCountries: (env.X_INTENTS_BLOCKED_ELECTION_COUNTRIES ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+  };
+}
+
+export type XIntentsJobDeps = {
+  chainId: number;
+  network: 'testnet' | 'mainnet';
+  now: () => Date;
+  config: JobConfig;
+  store: {
+    lastRunStartedAt(chainId: number): Promise<string | null>;
+    grokCallsToday(chainId: number): Promise<number>;
+    startRun(chainId: number, minIntervalHours: number, plannedCalls: number): Promise<string | null>;
+    finishRun(chainId: number, id: string, summary: IntentRunSummary): Promise<void>;
+    expireOldDrafts(chainId: number): Promise<number>;
+    liveIntentQuestions(chainId: number): Promise<string[]>;
+    insertIntentDrafts(chainId: number, drafts: NewIntentDraft[]): Promise<XIntent[]>;
+    liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]>;
+    updateHeat(chainId: number, id: string, heat: number, flags: HeatScore['flags']): Promise<boolean>;
+    draftsMissingCounterCase(chainId: number, limit: number): Promise<XIntent[]>;
+    setCounterCase(chainId: number, id: string, text: string, citations: IntentCitation[]): Promise<boolean>;
+  };
+  scanGroup(group: IntentGroup): Promise<ScanResult>;
+  checkVenues(candidate: RawIntentCandidate): Promise<{ match: VenueMatch | null; complete: boolean }>;
+  writeCounterCase(candidate: RawIntentCandidate): Promise<CounterCase | null>;
+  newId?: () => string;
+  /** Override of COUNTER_CASE_TIME_BUDGET_MS (tests). */
+  timeBudgetMs?: number;
+};
+
+export type Rejection = { group: IntentGroup; question: string; reasons: string[] };
+type GroupCounts = { scanned: number; valid: number; stored: number };
+
+export type XIntentsRunResult = {
+  chainId: number;
+  network: 'testnet' | 'mainnet';
+  skipped?: string;
+  runId: string | null;
+  groups: Record<IntentGroup, GroupCounts>;
+  /** Drafts prepared for the store; `stored` is how many it kept (a live duplicate question is skipped there too). */
+  drafted: number;
+  stored: number;
+  rejected: Rejection[];
+  errors: string[];
+  /** Grok calls this run made (scans plus counter-cases). */
+  grokCalls: number;
+  /** Counter-cases written for this run's drafts, and for earlier drafts that had none (backfill). */
+  counterCases: number;
+  backfilled: number;
+  /** Counter-cases not started because the run's time budget ran out. */
+  skippedForTime: number;
+  callsToday: number;
+  expired: number;
+  rescored: number;
+  decayed: number;
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ladders (spec idea 4)
+
+const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+
+/** The question with its dates removed, for spotting the same question asked for several deadlines. */
+export function questionStem(question: string): string {
+  return question.toLowerCase()
+    .replace(/\b\d{4}-\d{2}-\d{2}(t[\d:.]+z?)?\b/g, ' ')
+    .replace(new RegExp(`\\b${MONTH}\\.?\\s*\\d{0,2}(st|nd|rd|th)?,?\\s*(\\d{4})?\\b`, 'g'), ' ')
+    .replace(/\b(19|20)\d{2}\b/g, ' ')
+    .replace(/[^a-z0-9$%.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export type LadderItem = { candidate: RawIntentCandidate; ladderId: string | null; ladderStep: number | null };
+
+/**
+ * Price levels on one topic (kind 'price', same symbol, different thresholds) or one question stem with different
+ * deadlines become one ladder of at most 3 steps, ordered by level or date. Steps past the third are returned as
+ * overflow. Order of `items` follows the input, except that ladder steps sit together in step order.
+ */
+export function assignLadders(candidates: RawIntentCandidate[], newId: () => string = randomUUID): { items: LadderItem[]; overflow: RawIntentCandidate[] } {
+  const groups = new Map<string, RawIntentCandidate[]>();
+  const keyOf = (c: RawIntentCandidate) => (c.kind === 'price' && c.symbol && typeof c.threshold === 'number'
+    ? `price|${c.topic.trim().toLowerCase()}|${c.symbol.toUpperCase()}`
+    : `date|${c.kind}|${questionStem(c.question)}`);
+  for (const c of candidates) groups.set(keyOf(c), [...(groups.get(keyOf(c)) ?? []), c]);
+
+  const items: LadderItem[] = [];
+  const overflow: RawIntentCandidate[] = [];
+  const done = new Set<string>();
+  for (const c of candidates) {
+    const key = keyOf(c);
+    if (done.has(key)) continue;
+    done.add(key);
+    const members = groups.get(key)!;
+    const order = key.startsWith('price|')
+      ? (x: RawIntentCandidate) => x.threshold as number
+      : (x: RawIntentCandidate) => Date.parse(x.deadlineTime || `${x.deadline}T23:59:59Z`);
+    const distinct = new Set(members.map(order));
+    if (members.length < 2 || distinct.size !== members.length) {
+      for (const m of members) items.push({ candidate: m, ladderId: null, ladderStep: null });
+      continue;
+    }
+    const sorted = [...members].sort((a, b) => order(a) - order(b));
+    const id = newId();
+    sorted.slice(0, MAX_LADDER_STEPS).forEach((m, i) => items.push({ candidate: m, ladderId: id, ladderStep: i + 1 }));
+    overflow.push(...sorted.slice(MAX_LADDER_STEPS));
+  }
+  return { items, overflow };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Helpers
+
+async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(list.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++;
+      out[i] = await fn(list[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
+  return out;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const short = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}...` : text);
+
+function mergeCitations(a: IntentCitation[], b: IntentCitation[]): IntentCitation[] {
+  const seen = new Set<string>();
+  return [...a, ...b].filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)));
+}
+
+/** A stored draft in the shape writeCounterCase takes (it reads the question, rule, source, topic and lean). */
+function intentAsCandidate(x: XIntent): RawIntentCandidate {
+  return {
+    group: x.group, topic: x.topic, whyTrending: '', question: x.question, kind: x.kind, deadline: x.deadline,
+    deadlineTime: x.deadlineTime, rule: x.rule, ifUnclear: x.ifUnclear, sourceName: x.sourceName, sourceUrl: x.sourceUrl,
+    xLean: x.xLean, heatInputs: { approxPosts: x.approxPosts, uniqueAuthors: 0, sampleSize: 0, top10AuthorShare: 0, newAccountShare: 0, sustained: false },
+    symbol: x.symbol, threshold: x.threshold, watchWord: x.watchWord, citations: x.citations,
+  };
+}
+
+const emptyGroups = (): Record<IntentGroup, GroupCounts> =>
+  Object.fromEntries(INTENT_GROUPS.map((g) => [g, { scanned: 0, valid: 0, stored: 0 }])) as Record<IntentGroup, GroupCounts>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The run
+
+type Draft = LadderItem & { heat: HeatScore; model: string; venue: VenueMatch | null; counter: CounterCase | null };
+
+export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
+  const { chainId, network, config, store } = deps;
+  const now = deps.now();
+  const result: XIntentsRunResult = {
+    chainId, network, runId: null, groups: emptyGroups(), drafted: 0, stored: 0, rejected: [], errors: [],
+    grokCalls: 0, counterCases: 0, backfilled: 0, skippedForTime: 0, callsToday: 0, expired: 0, rescored: 0, decayed: 0,
+  };
+  const started = now.getTime();
+  const timeBudget = deps.timeBudgetMs ?? COUNTER_CASE_TIME_BUDGET_MS;
+
+  const last = await store.lastRunStartedAt(chainId);
+  if (last && now.getTime() - Date.parse(last) < config.intervalHours * 3_600_000) {
+    return { ...result, skipped: `A run started within the last ${config.intervalHours} hours (${last})` };
+  }
+  result.callsToday = await store.grokCallsToday(chainId);
+  if (result.callsToday + SCAN_CALLS > config.dailyCallCap) {
+    return { ...result, skipped: `The daily Grok call cap (${config.dailyCallCap}) would be passed: ${result.callsToday} used today` };
+  }
+  const runId = await store.startRun(chainId, config.intervalHours, SCAN_CALLS);
+  if (!runId) return { ...result, skipped: 'another run started first' };
+  result.runId = runId;
+
+  try {
+    result.expired = await store.expireOldDrafts(chainId).catch((error) => { result.errors.push(`expire: ${message(error)}`); return 0; });
+
+    // 1. Scan the three groups at once (each call takes about two minutes).
+    result.grokCalls += SCAN_CALLS;
+    const scans = await Promise.allSettled(INTENT_GROUPS.map((group) => deps.scanGroup(group)));
+    const scanned: { candidate: RawIntentCandidate; model: string }[] = [];
+    scans.forEach((outcome, i) => {
+      const group = INTENT_GROUPS[i];
+      if (outcome.status === 'rejected') {
+        result.errors.push(`${group}: scan failed: ${message(outcome.reason)}`);
+        return;
+      }
+      result.errors.push(...outcome.value.errors);
+      result.groups[group].scanned = outcome.value.candidates.length;
+      for (const candidate of outcome.value.candidates) scanned.push({ candidate: { ...candidate, group }, model: outcome.value.model ?? 'unknown' });
+    });
+
+    // 2. Validate (rules, idea 9 and 3). A question accepted earlier in this batch counts as live.
+    const live = new Set(await store.liveIntentQuestions(chainId));
+    const valid: { candidate: RawIntentCandidate; model: string }[] = [];
+    for (const item of scanned) {
+      const check = validateCandidate(item.candidate, {
+        now, network, liveQuestions: live, blockedElectionCountries: config.blockedElectionCountries,
+      });
+      if (!check.ok) {
+        result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: check.reasons });
+        continue;
+      }
+      live.add(item.candidate.question.trim().toLowerCase());
+      result.groups[item.candidate.group].valid += 1;
+      valid.push(item);
+    }
+
+    // 3. Ladders, heat, venue check.
+    const modelOf = new Map(valid.map((v) => [v.candidate, v.model]));
+    const { items, overflow } = assignLadders(valid.map((v) => v.candidate), deps.newId ?? randomUUID);
+    for (const c of overflow) result.rejected.push({ group: c.group, question: c.question, reasons: [`ladder has more than ${MAX_LADDER_STEPS} steps`] });
+    const drafts: Draft[] = await mapLimit(items, CONCURRENCY, async (item) => {
+      let venue: VenueMatch | null = null;
+      try {
+        const check = await deps.checkVenues(item.candidate);
+        venue = check.match;
+        if (!check.complete) result.errors.push(`venue search incomplete for "${short(item.candidate.topic)}": "First on Probex" is not proven`);
+      } catch (error) {
+        result.errors.push(`venue check failed for "${short(item.candidate.topic)}": ${message(error)}`);
+      }
+      return { ...item, heat: scoreHeat(item.candidate.heatInputs), model: modelOf.get(item.candidate) ?? 'unknown', venue, counter: null };
+    });
+
+    // 4. Rank: coordinated last, then heat (a ladder ranks by its hottest step and its steps stay together).
+    const units = new Map<string, Draft[]>();
+    drafts.forEach((d, i) => {
+      const key = d.ladderId ?? `single:${i}`;
+      units.set(key, [...(units.get(key) ?? []), d]);
+    });
+    const ranked = [...units.values()]
+      .map((steps) => ({
+        steps: [...steps].sort((a, b) => (a.ladderStep ?? 0) - (b.ladderStep ?? 0)),
+        heat: Math.max(...steps.map((s) => s.heat.heat)),
+        coordinated: steps.some((s) => s.heat.flags.includes('coordinated')),
+      }))
+      .sort((a, b) => Number(a.coordinated) - Number(b.coordinated) || b.heat - a.heat)
+      .flatMap((u) => u.steps);
+
+    // 5. Counter-cases for the top drafts, in parallel. Each call takes one unit of the per-run limit and the daily
+    // cap (a failed call still counts), and none starts once the time budget is spent. Drafts without one are stored
+    // with counterCase null; a later run fills them (step 7).
+    let perRunLeft = config.maxPerRun;
+    let capLeft = Math.max(0, config.dailyCallCap - result.callsToday - SCAN_CALLS);
+    const outOfTime = () => deps.now().getTime() - started >= timeBudget;
+    const takeCall = (): 'ok' | 'calls' | 'time' => {
+      if (perRunLeft <= 0 || capLeft <= 0) return 'calls';
+      if (outOfTime()) return 'time';
+      perRunLeft -= 1;
+      capLeft -= 1;
+      result.grokCalls += 1;
+      return 'ok';
+    };
+    const counterCase = async (candidate: RawIntentCandidate): Promise<CounterCase | null> => {
+      const take = takeCall();
+      if (take === 'time') result.skippedForTime += 1;
+      if (take !== 'ok') return null;
+      try {
+        return await deps.writeCounterCase(candidate);
+      } catch (error) {
+        result.errors.push(`counter-case failed for "${short(candidate.topic)}": ${message(error)}`);
+        return null;
+      }
+    };
+    await mapLimit(ranked.slice(0, config.maxPerRun), CONCURRENCY, async (d) => {
+      d.counter = await counterCase(d.candidate);
+      if (d.counter) result.counterCases += 1;
+    });
+
+    // 6. Store.
+    const rows: NewIntentDraft[] = ranked.map((d) => {
+      const c = d.candidate;
+      return {
+        chainId, group: c.group, kind: c.kind, category: categoryFor(c), ladderId: d.ladderId, ladderStep: d.ladderStep,
+        topic: c.topic, question: c.question, rule: c.rule, ifUnclear: c.ifUnclear, deadline: c.deadline,
+        deadlineTime: c.deadlineTime ?? null, sourceName: c.sourceName, sourceUrl: c.sourceUrl, symbol: c.symbol ?? null,
+        threshold: c.threshold ?? null, watchWord: c.watchWord ?? null, heat: d.heat.heat, heatFlags: d.heat.flags,
+        xLean: c.xLean, approxPosts: c.heatInputs.approxPosts, venue: d.venue, counterCase: d.counter?.text ?? null,
+        citations: mergeCitations(c.citations, d.counter?.citations ?? []), model: d.model,
+      };
+    });
+    result.drafted = rows.length;
+    const stored = rows.length ? await store.insertIntentDrafts(chainId, rows) : [];
+    result.stored = stored.length;
+    for (const s of stored) if (result.groups[s.group]) result.groups[s.group].stored += 1;
+
+    // 7. Backfill: earlier fresh drafts still without a counter-case, while calls and time remain. Never fails the run.
+    if (perRunLeft > 0 && capLeft > 0 && !outOfTime()) {
+      try {
+        const storedIds = new Set(stored.map((s) => s.id));
+        const missing = (await store.draftsMissingCounterCase(chainId, Math.min(perRunLeft, capLeft) + storedIds.size))
+          .filter((x) => !storedIds.has(x.id));
+        await mapLimit(missing, CONCURRENCY, async (intent) => {
+          const counter = await counterCase(intentAsCandidate(intent));
+          if (!counter) return;
+          if (await store.setCounterCase(chainId, intent.id, counter.text, mergeCitations(intent.citations, counter.citations))) result.backfilled += 1;
+        });
+      } catch (error) {
+        result.errors.push(`counter-case backfill: ${message(error)}`);
+      }
+    }
+
+    // 8. Re-score live intents from this run's scans (idea 8). Never fails the run.
+    try {
+      const fresh = scanned.map((s) => ({ c: s.candidate, heat: scoreHeat(s.candidate.heatInputs) }));
+      for (const intent of await store.liveIntentsForRescore(chainId)) {
+        let best: { score: number; heat: HeatScore } | null = null;
+        for (const f of fresh) {
+          const score = f.c.topic.trim().toLowerCase() === intent.topic.trim().toLowerCase() ? 1 : matchScore(intent.question, f.c.question);
+          if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && f.heat.heat > best.heat.heat))) best = { score, heat: f.heat };
+        }
+        if (best) {
+          await store.updateHeat(chainId, intent.id, best.heat.heat, best.heat.flags);
+          result.rescored += 1;
+        } else {
+          await store.updateHeat(chainId, intent.id, Math.round(intent.heat * HEAT_DECAY), intent.heatFlags);
+          result.decayed += 1;
+        }
+      }
+    } catch (error) {
+      result.errors.push(`re-score: ${message(error)}`);
+    }
+    return result;
+  } catch (error) {
+    result.errors.push(`run failed: ${message(error)}`);
+    throw error;
+  } finally {
+    await store.finishRun(chainId, runId, {
+      grokCalls: result.grokCalls, drafted: result.stored, rejected: result.rejected, errors: result.errors,
+    }).catch(() => undefined);
+  }
+}

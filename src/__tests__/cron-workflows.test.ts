@@ -21,8 +21,10 @@ const endpoints = (wf: { text: string; doc: { jobs?: Record<string, Job> } | nul
 
 // settle-external-markets is read-only (no signer; ENABLE_EXTERNAL_SETTLEMENT_SYNC), so it stays on CRON_SECRET.
 // promotion-queue only writes candidates to the database (ENABLE_PROMOTION_QUEUE); publishing stays on the signing route.
-const READ_ONLY = ['evidence-packs', 'index', 'index-v2', 'index-v2_1', 'price-moves', 'promotion-queue', 'settle-external-markets', 'signals', 'trend-drafts', 'x-pulse'];
-const SIGNING = ['anchor-signals', 'maintain-v2', 'promote-live-markets'];
+const READ_ONLY = ['evidence-packs', 'index', 'index-v2', 'index-v2_1', 'price-moves', 'promotion-queue', 'settle-external-markets', 'signals', 'trend-drafts', 'x-intents', 'x-pulse'];
+const SIGNING_MATRIX = ['anchor-signals', 'maintain-v2', 'promote-live-markets'];
+// x-intents-publish runs hourly in its own job, not in the 5-minute matrix.
+const SIGNING = [...SIGNING_MATRIX, 'x-intents-publish'].sort();
 
 describe('indexer.yml (read-only jobs)', () => {
   const wf = workflow('indexer.yml');
@@ -60,7 +62,20 @@ describe('operations.yml (jobs that can sign transactions)', () => {
     expect(doc, 'operations.yml is missing').not.toBeNull();
     expect(endpoints(wf)).toEqual(SIGNING);
     expect(doc.jobs.cron.strategy['fail-fast']).toBe(false);
-    expect(doc.jobs.cron.strategy.matrix.include.map((i: { endpoint: string }) => i.endpoint).sort()).toEqual(SIGNING);
+    expect(doc.jobs.cron.strategy.matrix.include.map((i: { endpoint: string }) => i.endpoint).sort()).toEqual(SIGNING_MATRIX);
+  });
+
+  it('publishes approved X Intents hourly in its own job, without a retry, and keeps it out of the 5-minute matrix run', () => {
+    const crons = doc.on.schedule.map((s: { cron: string }) => s.cron);
+    expect(crons).toEqual(['*/5 * * * *', '17 * * * *']);
+    expect(doc.jobs.cron.if).toBe("github.event.schedule != '17 * * * *'");
+    const job = doc.jobs['x-intents-publish'];
+    expect(job.if).toBe("github.event.schedule == '17 * * * *' || github.event_name == 'workflow_dispatch'");
+    const run = job.steps[0].run as string;
+    expect(job.steps[0].env.URL).toBe('https://arc-signal.xyz/api/cron/x-intents-publish');
+    expect(job.steps[0].env.CRON_SIGNING_SECRET).toBe('${{ secrets.CRON_SIGNING_SECRET }}');
+    expect(run).toContain('--retry 0');
+    expect(run).toContain('--max-time 75');
   });
 
   it('never retries promote-live-markets (a retry after a timeout overlaps a run that is still creating markets) and waits past its 60s limit', () => {
