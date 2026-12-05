@@ -26,4 +26,13 @@ describe('V2 and V2.1 indexers share the tables, with one cursor each', () => {
     expect(v21).toContain("from '@/lib/contracts-v2_1'");
     expect(v21).toContain('where id = ${otherSyncId}');
   });
+
+  it('both indexers advance their cursor by compare-and-set and roll back the batch if it moved (review I6)', () => {
+    for (const name of ['index-v2', 'index-v2_1']) {
+      const src = route(name);
+      expect(src).toContain('and last_block = ${savedBlock}');
+      // No rows advanced raises inside the transaction (division by zero), so nothing in the batch commits.
+      expect(src).toContain('select 1 / (select count(*)::int from advanced) as advanced');
+    }
+  });
 });

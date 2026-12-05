@@ -450,14 +450,24 @@ async function syncV2(request: Request) {
       values (${chainId}, ${toBlock}, ${checkpointBlock.hash})
       on conflict (chain_id, block_number) do update set block_hash = excluded.block_hash
     `);
+    // Compare-and-set (review I6): the other indexer may rewind this cursor after a reorg reset without holding our
+    // lease. If the cursor moved or the lease expired, the guard divides by zero and the whole batch rolls back.
     queries.push(sql`
-      update sync_state set last_block = ${toBlock}, updated_at = now(),
-        lease_expires_at = now() + (${LEASE_SECONDS} * interval '1 second')
-      where id = ${syncId} and lease_token = ${leaseToken} and lease_expires_at > now()
-      returning last_block
+      with advanced as (
+        update sync_state set last_block = ${toBlock}, updated_at = now(),
+          lease_expires_at = now() + (${LEASE_SECONDS} * interval '1 second')
+        where id = ${syncId} and lease_token = ${leaseToken} and lease_expires_at > now()
+          and last_block = ${savedBlock}
+        returning last_block
+      )
+      select 1 / (select count(*)::int from advanced) as advanced
     `);
-    const result = await sql.transaction(queries, { isolationLevel: 'Serializable' });
-    if (result[result.length - 1].length === 0) throw new Error('V2 indexer lease expired before commit');
+    await sql.transaction(queries, { isolationLevel: 'Serializable' }).catch((error: unknown) => {
+      if (String(error).includes('division by zero')) {
+        throw new Error('V2 indexer cursor moved or lease expired before commit; the batch was rolled back');
+      }
+      throw error;
+    });
     return NextResponse.json({
       indexed: true,
       fromBlock: fromBlock.toString(),
