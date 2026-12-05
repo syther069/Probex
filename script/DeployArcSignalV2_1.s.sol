@@ -23,7 +23,9 @@ import {OraclePolicyVersionData} from "../src/contracts/v2_1/ArcSignalTypesV2_1.
 /// Handoff is two-step: the oracle owner and the admin role of every AccessControl contract are offered to
 /// PROTOCOL_ADMIN, who accepts (the admin role after 2 days). Operational roles move at once and the deployer keeps none.
 /// Safety: refuses the known-compromised wallets in every role; proposer != arbiter unless ALLOW_SINGLE_OPERATOR
-/// (never on mainnet); mainnet minimum liveness 2 hours.
+/// (never on mainnet); mainnet minimum liveness 2 hours. The admin is non-zero, not the deployer and holds no
+/// operational role; on mainnet the admin and the arbiter must be contracts (Safe multisigs). After the handoff,
+/// retire the deployer key (docs/audit/v2_1/README.md, deployment runbook).
 contract DeployArcSignalV2_1 is Script {
     uint256 internal constant ARC_MAINNET = 5042;
     uint64 internal constant MAINNET_MIN_LIVENESS = 2 hours;
@@ -143,8 +145,18 @@ contract DeployArcSignalV2_1 is Script {
         require(c.settlementProposer != address(0) && c.settlementArbiter != address(0), "settlement roles required");
         require(!_isCompromised(c.settlementProposer), "settlement proposer wallet is compromised");
         require(!_isCompromised(c.settlementArbiter), "settlement arbiter wallet is compromised");
+        // Review I5: the admin is a real holder, not the deployer, and holds no operational role.
+        require(c.protocolAdmin != address(0), "protocol admin required");
+        require(c.protocolAdmin != c.deployer, "admin must not be the deployer");
+        require(
+            c.protocolAdmin != c.marketCreator && c.protocolAdmin != c.resolutionOperator
+                && c.protocolAdmin != c.settlementProposer && c.protocolAdmin != c.settlementArbiter,
+            "admin must differ from the operators and the arbiter"
+        );
         if (block.chainid == ARC_MAINNET) {
             require(c.settlementProposer != c.settlementArbiter, "mainnet requires separate proposer and arbiter");
+            require(c.protocolAdmin.code.length > 0, "mainnet admin must be a contract (Safe)");
+            require(c.settlementArbiter.code.length > 0, "mainnet arbiter must be a contract (Safe)");
             require(c.minLiveness >= MAINNET_MIN_LIVENESS, "mainnet minimum liveness is 2 hours");
         } else if (!c.allowSingleOperator) {
             require(c.settlementProposer != c.settlementArbiter, "proposer and arbiter must differ");

@@ -151,7 +151,45 @@ contract DeployArcSignalV2_1Test is Test {
 
         DeployArcSignalV2_1.DeploymentConfig memory c = _config(operator, arbiter, false);
         c.minLiveness = 1 hours;
+        vm.etch(admin, hex"00");
+        vm.etch(arbiter, hex"00");
         vm.expectRevert(bytes("mainnet minimum liveness is 2 hours"));
         script.deploy(c);
+    }
+
+    // Review I5: the admin must be a real, separate holder.
+    function testRefusesZeroOrSharedAdmin() public {
+        DeployArcSignalV2_1.DeploymentConfig memory c = _config(operator, arbiter, false);
+        c.protocolAdmin = address(0);
+        vm.expectRevert(bytes("protocol admin required"));
+        script.deploy(c);
+
+        c = _config(operator, arbiter, false);
+        c.protocolAdmin = deployer;
+        vm.expectRevert(bytes("admin must not be the deployer"));
+        script.deploy(c);
+
+        c = _config(operator, arbiter, false);
+        c.protocolAdmin = operator;
+        vm.expectRevert(bytes("admin must differ from the operators and the arbiter"));
+        script.deploy(c);
+
+        c = _config(operator, arbiter, false);
+        c.protocolAdmin = arbiter;
+        vm.expectRevert(bytes("admin must differ from the operators and the arbiter"));
+        script.deploy(c);
+    }
+
+    function testMainnetAdminAndArbiterMustBeContracts() public {
+        vm.chainId(5042);
+        vm.expectRevert(bytes("mainnet admin must be a contract (Safe)"));
+        script.deploy(_config(operator, arbiter, false));
+
+        vm.etch(admin, hex"00");
+        vm.expectRevert(bytes("mainnet arbiter must be a contract (Safe)"));
+        script.deploy(_config(operator, arbiter, false));
+
+        vm.etch(arbiter, hex"00");
+        script.deploy(_config(operator, arbiter, false));
     }
 }
