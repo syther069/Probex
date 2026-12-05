@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
-  awaitingProposal, deadlineAt, isIntentId, organizeIntents, parseDecideBody,
+  applyEdits, awaitingProposal, deadlineAt, editRefusal, isIntentId, organizeIntents, parseDecideBody,
 } from '@/app/ops/intents/intent-view';
 import { IntentCard } from '@/app/ops/intents/IntentCard';
 
@@ -120,5 +120,37 @@ describe('IntentCard', () => {
     expect(out).toContain('37%');
     expect(out).not.toContain('First on Probex');
     expect(out).toContain('16:00 UTC');
+  });
+});
+
+describe('editRefusal (approval edits)', () => {
+  it('allows wording edits on a single event or Word Watch intent', () => {
+    expect(editRefusal(intent(), { question: 'Will OPM say closed?', rule: 'YES if closed.', ifUnclear: 'NO' })).toBeNull();
+    expect(editRefusal(intent({ kind: 'word_watch', watchWord: 'tariff' }), { rule: 'YES if the word appears.' })).toBeNull();
+  });
+
+  it('refuses question or rule edits on a price intent, but allows ifUnclear', () => {
+    const price = intent({ kind: 'price', symbol: 'BTC', threshold: 100000, deadlineTime: '2026-12-12T16:00:00Z' });
+    const msg = 'Price wording cannot be edited; reject it and let the next scan redraft it.';
+    expect(editRefusal(price, { question: 'Will BTC be below $100,000?' })).toBe(msg);
+    expect(editRefusal(price, { rule: 'YES if BTC is below.' })).toBe(msg);
+    expect(editRefusal(price, { ifUnclear: 'UNDETERMINED' })).toBeNull();
+  });
+
+  it('refuses any wording edit on a ladder step', () => {
+    expect(editRefusal(intent({ ladderId: 'lad-1', ladderStep: 1 }), { ifUnclear: 'NO' })).toMatch(/Ladder wording cannot be edited/);
+  });
+
+  it('has nothing to refuse when there are no edits', () => {
+    expect(editRefusal(intent({ kind: 'price', ladderId: 'lad-1' }), {})).toBeNull();
+  });
+});
+
+describe('applyEdits', () => {
+  it('lays the edited fields over the stored row and keeps the rest', () => {
+    const merged = applyEdits(intent(), { question: 'Will OPM say offices are closed?' });
+    expect(merged.question).toBe('Will OPM say offices are closed?');
+    expect(merged.rule).toBe('YES if the OPM page says closed.');
+    expect(merged.sourceUrl).toBe('https://www.opm.gov/status');
   });
 });

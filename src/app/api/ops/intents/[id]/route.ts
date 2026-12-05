@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { arcChain } from '@/lib/contracts';
 import { authorizeOpsRequest } from '@/lib/ops-auth';
-import { decideIntent } from '@/lib/x-intents-store';
-import { isIntentId, parseDecideBody } from '@/app/ops/intents/intent-view';
+import { activeArcNetwork } from '@/lib/arc-network';
+import { decideIntent, getIntent } from '@/lib/x-intents-store';
+import { validateWording } from '@/lib/x-intents-rules';
+import { applyEdits, editRefusal, isIntentId, parseDecideBody } from '@/app/ops/intents/intent-view';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -18,9 +20,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!isIntentId(id)) return NextResponse.json({ error: 'Invalid intent id' }, { status: 400 });
   const parsed = parseDecideBody(await request.json().catch(() => null));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const NOT_WAITING = 'Intent not found, already decided, or older than 12 hours';
   try {
+    if (parsed.decision === 'approved' && Object.keys(parsed.edits).length) {
+      // Edited wording goes into termsHash, so it must pass the same text checks as a scanned draft.
+      const intent = await getIntent(arcChain.id, id);
+      if (!intent) return NextResponse.json({ error: NOT_WAITING }, { status: 409 });
+      const refusal = editRefusal(intent, parsed.edits);
+      if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
+      const check = validateWording(applyEdits(intent, parsed.edits), { network: activeArcNetwork.id });
+      if (!check.ok) return NextResponse.json({ error: 'The edited wording does not pass the checks', reasons: check.reasons }, { status: 400 });
+    }
     const changed = await decideIntent(arcChain.id, id, parsed.decision, parsed.edits);
-    if (!changed) return NextResponse.json({ error: 'Intent not found, already decided, or older than 12 hours' }, { status: 409 });
+    if (!changed) return NextResponse.json({ error: NOT_WAITING }, { status: 409 });
     return NextResponse.json({ id, status: parsed.decision, changed });
   } catch (error) {
     if ((error as { code?: string } | null)?.code === '23505') {

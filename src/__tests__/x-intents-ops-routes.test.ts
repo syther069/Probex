@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const store = vi.hoisted(() => ({ listIntents: vi.fn(), decideIntent: vi.fn() }));
+const store = vi.hoisted(() => ({ listIntents: vi.fn(), decideIntent: vi.fn(), getIntent: vi.fn() }));
+const rules = vi.hoisted(() => ({ validateWording: vi.fn() }));
 vi.mock('@/lib/db', () => ({ getSql: () => { throw new Error('database must not be reached directly'); } }));
 vi.mock('@/lib/x-intents-store', () => store);
+vi.mock('@/lib/x-intents-rules', async (importOriginal) => ({ ...(await importOriginal<object>()), ...rules }));
 
 import { GET } from '@/app/api/ops/intents/route';
 import { POST } from '@/app/api/ops/intents/[id]/route';
 import { arcChain } from '@/lib/contracts';
+import { activeArcNetwork } from '@/lib/arc-network';
 
 const OPS = 'ops-admin-secret-0123456789';
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -19,11 +22,20 @@ const post = (body: unknown, secret: string | null = OPS) => new Request(`http:/
   body: JSON.stringify(body),
 });
 const ctx = (id = ID) => ({ params: Promise.resolve({ id }) });
+const stored = (over: Record<string, unknown> = {}) => ({
+  id: ID, chainId: arcChain.id, status: 'draft', kind: 'event', ladderId: null, ladderStep: null, topic: 'Shutdown',
+  question: 'Will OPM report offices closed?', rule: 'YES if the OPM page says closed.', ifUnclear: 'NO',
+  sourceName: 'OPM', sourceUrl: 'https://www.opm.gov/status', deadline: '2026-12-12', deadlineTime: null, ...over,
+});
 
 beforeEach(() => {
   vi.stubEnv('OPS_ADMIN_SECRET', OPS);
   store.listIntents.mockReset();
   store.decideIntent.mockReset();
+  store.getIntent.mockReset();
+  store.getIntent.mockResolvedValue(stored());
+  rules.validateWording.mockReset();
+  rules.validateWording.mockReturnValue({ ok: true });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -82,6 +94,63 @@ describe('POST /api/ops/intents/[id]', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ id: ID, status: 'approved', changed: 3 });
     expect(store.decideIntent).toHaveBeenCalledWith(arcChain.id, ID, 'approved', { question: 'New Q?' });
+  });
+
+  it('re-validates edited wording against the stored row on this network before deciding', async () => {
+    store.decideIntent.mockResolvedValue(1);
+    await POST(post({ decision: 'approved', edits: { rule: 'YES if the OPM status page says closed.' } }), ctx());
+    expect(store.getIntent).toHaveBeenCalledWith(arcChain.id, ID);
+    expect(rules.validateWording).toHaveBeenCalledWith(
+      expect.objectContaining({ question: 'Will OPM report offices closed?', rule: 'YES if the OPM status page says closed.', ifUnclear: 'NO', sourceName: 'OPM' }),
+      { network: activeArcNetwork.id },
+    );
+  });
+
+  it('refuses edited wording that fails validation, with the reasons, and decides nothing', async () => {
+    rules.validateWording.mockReturnValue({ ok: false, reasons: ['harm: deaths, injuries, attacks or violence are never a market'] });
+    const res = await POST(post({ decision: 'approved', edits: { question: 'Will the attack kill anyone?' } }), ctx());
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toMatch(/wording/i);
+    expect(body.reasons).toEqual(['harm: deaths, injuries, attacks or violence are never a market']);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when an edited intent is not found, without validating or deciding', async () => {
+    store.getIntent.mockResolvedValue(null);
+    const res = await POST(post({ decision: 'approved', edits: { question: 'New Q?' } }), ctx());
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('Intent not found, already decided, or older than 12 hours');
+    expect(rules.validateWording).not.toHaveBeenCalled();
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('refuses question or rule edits on a price intent, allows ifUnclear', async () => {
+    store.getIntent.mockResolvedValue(stored({ kind: 'price', symbol: 'BTC', threshold: 100000, deadlineTime: '2026-12-12T16:00:00Z' }));
+    for (const edits of [{ question: 'Will BTC be below $100,000?' }, { rule: 'YES if BTC is below.' }]) {
+      const res = await POST(post({ decision: 'approved', edits }), ctx());
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('Price wording cannot be edited; reject it and let the next scan redraft it.');
+    }
+    expect(store.decideIntent).not.toHaveBeenCalled();
+    store.decideIntent.mockResolvedValue(1);
+    expect((await POST(post({ decision: 'approved', edits: { ifUnclear: 'UNDETERMINED' } }), ctx())).status).toBe(200);
+  });
+
+  it('refuses wording edits on a ladder step', async () => {
+    store.getIntent.mockResolvedValue(stored({ ladderId: 'lad-1', ladderStep: 1 }));
+    const res = await POST(post({ decision: 'approved', edits: { ifUnclear: 'NO' } }), ctx());
+    expect(res.status).toBe(400);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('needs no load or validation for an approval without edits or a rejection', async () => {
+    store.decideIntent.mockResolvedValue(1);
+    await POST(post({ decision: 'approved' }), ctx());
+    await POST(post({ decision: 'rejected', edits: { question: 'Ignored?' } }), ctx());
+    expect(store.getIntent).not.toHaveBeenCalled();
+    expect(rules.validateWording).not.toHaveBeenCalled();
+    expect(store.decideIntent).toHaveBeenCalledTimes(2);
   });
 
   it('answers 409 when nothing was waiting', async () => {

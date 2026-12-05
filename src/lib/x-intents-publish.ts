@@ -11,6 +11,7 @@ import { V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
 import { creationTarget, type CreationTarget } from '@/lib/v2-creation-target';
 import { v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import type { ArcNetworkId } from '@/lib/arc-network';
+import { priceWordingOk } from '@/lib/x-intents-rules';
 import type { IntentCategory, XIntent } from '@/lib/x-intents-types';
 
 /** Registry ids from script/DeployArcSignalV2_1.s.sol `_registerCategories`. */
@@ -131,6 +132,8 @@ export function buildIntentMarket(
     if (!categoryId) return { ok: false, error: `unknown category ${intent.category}` };
 
     const isPrice = intent.kind === 'price';
+    // The crypto oracle is always comparator gte on threshold: wording that reads another way would settle inverted.
+    if (isPrice && !priceWordingOk(intent)) return { ok: false, error: 'price wording does not match at-or-above threshold' };
     const closeTime = BigInt(close);
     const timing = target.timing(closeTime, isPrice ? 'crypto' : 'event');
     const tradingCutoff = timing.extraParams.tradingCutoff;
@@ -253,6 +256,19 @@ export function selectPublishUnits(rows: XIntent[], opts: { perRun: number; page
 
 export type CreatedBatch = { hash: Hash; blockNumber: bigint; addresses: Map<string, Address> };
 
+/** Thrown by createMarkets when the transaction was sent but its outcome is unknown (receipt wait failed). */
+export class PublishPendingError extends Error {
+  constructor(public readonly hash: Hash, message: string) {
+    super(message);
+    this.name = 'PublishPendingError';
+  }
+}
+
+/** Review A: start a unit only while at least 35 s of the function's maxDuration remain. */
+export function shouldStartUnit(startedAtMs: number, nowMs: number, maxDurationSeconds: number): boolean {
+  return nowMs - startedAtMs <= (maxDurationSeconds - 35) * 1000;
+}
+
 export type PublishDeps = {
   build: (intent: XIntent) => BuildResult;
   /** Sends every market of the unit in one createMarkets transaction; the map is keyed by lowercase market id. */
@@ -260,10 +276,13 @@ export type PublishDeps = {
   indexMarket: (market: IntentMarket, created: { blockNumber: bigint; contractAddress: Address }) => Promise<void>;
   markPublished: (intentId: string, marketId: string) => Promise<boolean>;
   markFailed: (intentId: string, error: string) => Promise<boolean>;
+  /** Factory marketById for each market (lowercase id -> address, null when not created). */
+  lookupMarkets: (markets: IntentMarket[]) => Promise<Map<string, Address | null>>;
 };
 
 export type UnitResult = {
-  status: 'published' | 'failed';
+  /** unknown: the outcome could not be settled this run; the rows stay approved for the next run. */
+  status: 'published' | 'failed' | 'unknown';
   intentIds: string[];
   marketIds: string[];
   hash?: Hash;
@@ -296,24 +315,59 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
     markets.push(built.market);
   }
 
+  const unknown = (error: string, hash?: Hash): UnitResult => ({ status: 'unknown', intentIds, marketIds: [], hash, error, warnings });
+  const onChain = async (): Promise<{ all: Map<string, Address> | null; some: boolean } | null> => {
+    const found = await deps.lookupMarkets(markets).catch(() => null);
+    if (!found) return null;
+    const present = new Map<string, Address>();
+    for (const m of markets) {
+      const address = found.get(m.marketId.toLowerCase());
+      if (address && !/^0x0{40}$/i.test(address)) present.set(m.marketId.toLowerCase(), address);
+    }
+    return { all: present.size === markets.length ? present : null, some: present.size > 0 };
+  };
+  const partly = () => `${unit.ladderId ? 'ladder' : 'market'} partly on chain: operator check needed`;
+
+  // Review A: a market may already exist from a run that was cut off after sending. Never send twice.
+  const before = await onChain();
+  if (!before) return unknown('could not read the factory: try again next run');
+  if (before.all) return finish(before.all, 0n);
+  if (before.some) { console.error(`X Intents: ${partly()} (${intentIds.join(', ')})`); return fail(partly()); }
+
   let batch: CreatedBatch;
   try {
     batch = await deps.createMarkets(markets);
   } catch (error) {
+    // The transaction may have landed anyway: ask the factory before recording anything.
+    const after = await onChain();
+    if (after?.all) return finish(after.all, 0n);
+    if (error instanceof PublishPendingError || !after) {
+      return unknown(`outcome unknown: ${shortError(error)}`.slice(0, 200), error instanceof PublishPendingError ? error.hash : undefined);
+    }
+    if (after.some) return fail(partly());
     return fail(`createMarkets failed: ${shortError(error)}`.slice(0, 200));
   }
-  const missing = markets.filter((m) => !batch.addresses.get(m.marketId.toLowerCase()));
-  if (missing.length) return fail(`market created event missing for ${missing.map((m) => m.legacyMarketId).join(', ')}`.slice(0, 200));
-
-  for (const market of markets) {
-    const contractAddress = batch.addresses.get(market.marketId.toLowerCase())!;
-    await deps.indexMarket(market, { blockNumber: batch.blockNumber, contractAddress })
-      .catch((error) => warnings.push(`[${market.legacyMarketId}] index update failed: ${shortError(error)}`));
-    const marked = await deps.markPublished(market.intentId, market.marketId).catch((error) => {
-      warnings.push(`[${market.legacyMarketId}] on chain but not marked published: ${shortError(error)}`);
-      return true;
-    });
-    if (!marked) warnings.push(`[${market.legacyMarketId}] on chain but the intent was no longer approved`);
+  const fromReceipt = new Map<string, Address>();
+  for (const m of markets) {
+    const address = batch.addresses.get(m.marketId.toLowerCase());
+    if (address) fromReceipt.set(m.marketId.toLowerCase(), address);
   }
-  return { status: 'published', intentIds, marketIds: markets.map((m) => m.marketId), hash: batch.hash, warnings };
+  if (fromReceipt.size === markets.length) return finish(fromReceipt, batch.blockNumber, batch.hash);
+  const after = await onChain();
+  if (after?.all) return finish(after.all, batch.blockNumber, batch.hash);
+  return fail(`market created event missing for ${markets.filter((m) => !fromReceipt.has(m.marketId.toLowerCase())).map((m) => m.legacyMarketId).join(', ')}`.slice(0, 200));
+
+  async function finish(addresses: Map<string, Address>, blockNumber: bigint, hash?: Hash): Promise<UnitResult> {
+    for (const market of markets) {
+      const contractAddress = addresses.get(market.marketId.toLowerCase())!;
+      await deps.indexMarket(market, { blockNumber, contractAddress })
+        .catch((error) => warnings.push(`[${market.legacyMarketId}] index update failed: ${shortError(error)}`));
+      const marked = await deps.markPublished(market.intentId, market.marketId).catch((error) => {
+        warnings.push(`[${market.legacyMarketId}] on chain but not marked published: ${shortError(error)}`);
+        return true;
+      });
+      if (!marked) warnings.push(`[${market.legacyMarketId}] on chain but the intent was no longer approved`);
+    }
+    return { status: 'published', intentIds, marketIds: markets.map((m) => m.marketId), hash, warnings };
+  }
 }

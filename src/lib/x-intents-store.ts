@@ -52,20 +52,22 @@ export function toIntent(r: Record<string, unknown>): XIntent {
 }
 
 /** Store new drafts as status 'draft'. A question already live on this chain is skipped (unique index). */
+/** Grok's post counts are estimates ("5B" parses to 5e9): keep them a non-negative safe integer for the bigint column. */
+const safeCount = (n: number) => (Number.isFinite(n) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(n))) : 0);
+
+/** Stores a batch of drafts in one transaction: all of them (minus live duplicates, skipped by the index) or none. */
 export async function insertIntentDrafts(chainId: number, drafts: NewIntentDraft[]): Promise<XIntent[]> {
-  const stored: XIntent[] = [];
-  for (const d of drafts) {
-    const rows = await getSql()`insert into x_intents (id, chain_id, status, grp, kind, category, ladder_id, ladder_step, topic,
+  if (!drafts.length) return [];
+  const sql = getSql();
+  const results = await sql.transaction(drafts.map((d) => sql`insert into x_intents (id, chain_id, status, grp, kind, category, ladder_id, ladder_step, topic,
         question, rule, if_unclear, deadline, deadline_time, source_name, source_url, symbol, threshold, watch_word, heat, heat_flags,
         peak_heat, x_lean, approx_posts, venue, counter_case, citations, model)
       values (${randomUUID()}, ${chainId}, 'draft', ${d.group}, ${d.kind}, ${d.category}, ${d.ladderId}, ${d.ladderStep}, ${d.topic},
         ${d.question}, ${d.rule}, ${d.ifUnclear}, ${d.deadline}, ${d.deadlineTime}, ${d.sourceName}, ${d.sourceUrl}, ${d.symbol},
-        ${d.threshold}, ${d.watchWord}, ${d.heat}, ${JSON.stringify(d.heatFlags)}::jsonb, ${d.heat}, ${d.xLean}, ${d.approxPosts},
+        ${d.threshold}, ${d.watchWord}, ${d.heat}, ${JSON.stringify(d.heatFlags)}::jsonb, ${d.heat}, ${d.xLean}, ${safeCount(d.approxPosts)},
         ${d.venue ? JSON.stringify(d.venue) : null}::jsonb, ${d.counterCase}, ${JSON.stringify(d.citations)}::jsonb, ${d.model})
-      on conflict do nothing returning *`;
-    stored.push(...rows.map(toIntent));
-  }
-  return stored;
+      on conflict do nothing returning *`));
+  return results.flatMap((rows) => (rows as Record<string, unknown>[]).map(toIntent));
 }
 
 /** Newest first, optionally one status only. */
@@ -141,6 +143,12 @@ export async function updateHeat(chainId: number, id: string, heat: number, flag
   return rows.length > 0;
 }
 
+/** One intent on this chain, or null. */
+export async function getIntent(chainId: number, id: string): Promise<XIntent | null> {
+  const rows = await getSql()`select * from x_intents where chain_id = ${chainId} and id = ${id} limit 1`;
+  return rows.length ? toIntent(rows[0]) : null;
+}
+
 /** Lowercase questions that are live on this chain (draft, approved, published), for duplicate checks. */
 export async function liveIntentQuestions(chainId: number): Promise<string[]> {
   const rows = await getSql()`select lower(question) as q from x_intents
@@ -154,18 +162,23 @@ export async function liveIntentQuestions(chainId: number): Promise<string[]> {
 export type IntentRunSummary = { grokCalls: number; drafted: number; rejected: unknown[]; errors: string[] };
 
 /**
- * Start a run unless one started on this chain within `minIntervalHours` (checked in the same statement, so two
- * overlapping cron calls cannot both start). `plannedCalls` is recorded up front so a run still in progress already
- * counts against the daily cap. Returns the run id, or null when skipped.
+ * Starts a run unless one started on this chain within the interval. Returns the run id, or null when another run won.
+ * Two statements in one transaction: a per-chain advisory lock first, so a second caller waits for the first to commit
+ * and its insert (a new snapshot under READ COMMITTED) then sees that run. A single insert ... where not exists is not
+ * enough on its own: two of them can both see no recent run and both insert. Not tested against a real Postgres.
  */
 export async function startRun(chainId: number, minIntervalHours: number, plannedCalls: number): Promise<string | null> {
   const id = randomUUID();
   const seconds = Math.max(0, Math.round(minIntervalHours * 3600));
-  const rows = await getSql()`insert into x_intents_runs (id, chain_id, grok_calls)
-    select ${id}, ${chainId}, ${Math.max(0, Math.floor(plannedCalls))}
-    where not exists (select 1 from x_intents_runs where chain_id = ${chainId}
-      and started_at > now() - make_interval(secs => ${seconds}))
-    returning id`;
+  const sql = getSql();
+  const [, rows] = await sql.transaction([
+    sql`select pg_advisory_xact_lock(hashtext(${`x-intents:${chainId}`}))`,
+    sql`insert into x_intents_runs (id, chain_id, grok_calls)
+      select ${id}, ${chainId}, ${Math.max(0, Math.floor(plannedCalls))}
+      where not exists (select 1 from x_intents_runs where chain_id = ${chainId}
+        and started_at > now() - make_interval(secs => ${seconds}))
+      returning id`,
+  ]) as Record<string, unknown>[][];
   return rows.length ? String(rows[0].id) : null;
 }
 

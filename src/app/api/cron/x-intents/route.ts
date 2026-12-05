@@ -13,7 +13,8 @@ import { checkVenues } from '@/lib/x-intents-venue';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-// Three Grok scans run in parallel (about 2 minutes each), then counter-cases in parallel until 230 s into the run.
+// Three Grok scans run in parallel (about 2 minutes each, aborted at 200 s), then counter-cases in parallel: none starts
+// after 230 s and every Grok request is aborted at 255 s, so drafts are stored and the run log closed before 300 s.
 export const maxDuration = 300;
 
 /**
@@ -35,9 +36,9 @@ async function run(request: Request) {
         lastRunStartedAt, grokCallsToday, startRun, finishRun, expireOldDrafts, liveIntentQuestions, insertIntentDrafts,
         liveIntentsForRescore, updateHeat, draftsMissingCounterCase, setCounterCase,
       },
-      scanGroup: (group) => scanGroup(group),
+      scanGroup: (group, control) => scanGroup(group, control),
       checkVenues: (candidate) => checkVenues(candidate),
-      writeCounterCase: (candidate) => writeCounterCase(candidate),
+      writeCounterCase: (candidate, control) => writeCounterCase(candidate, control),
     });
     return NextResponse.json(result);
   } catch (error) {

@@ -6,22 +6,27 @@ import type { NewIntentDraft } from '@/lib/x-intents-types';
 // Every tagged-template call is recorded; each call takes the next queued result (or [] when the queue is empty).
 const calls: { text: string; values: unknown[] }[] = [];
 let results: Record<string, unknown>[][] = [];
+/** Each sql.transaction([...]) call: how many statements it carried. */
+const transactions: number[] = [];
 vi.mock('@/lib/db', () => ({
-  getSql: () => (strings: TemplateStringsArray, ...values: unknown[]) => {
-    calls.push({ text: strings.join('?').replace(/\s+/g, ' ').trim(), values });
-    return Promise.resolve(results.shift() ?? []);
-  },
+  getSql: () => Object.assign(
+    (strings: TemplateStringsArray, ...values: unknown[]) => {
+      calls.push({ text: strings.join('?').replace(/\s+/g, ' ').trim(), values });
+      return Promise.resolve(results.shift() ?? []);
+    },
+    { transaction: (queries: Promise<unknown>[]) => { transactions.push(queries.length); return Promise.all(queries); } },
+  ),
 }));
 
 import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, listIntents, liveIntentQuestions,
-  markIntentFailed, markIntentPublished, updateHeat,
+  markIntentFailed, markIntentPublished, updateHeat, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
 } from '@/lib/x-intents-store';
 
 const CHAIN = 5042002;
 
-beforeEach(() => { calls.length = 0; results = []; });
+beforeEach(() => { calls.length = 0; results = []; transactions.length = 0; });
 
 const draft = (over: Partial<NewIntentDraft> = {}): NewIntentDraft => ({
   chainId: CHAIN, group: 'world', kind: 'event', category: 'POLITICS', ladderId: null, ladderStep: null,
@@ -71,6 +76,20 @@ describe('row mapping', () => {
 });
 
 describe('insertIntentDrafts', () => {
+  it('writes the whole batch in one transaction, so a bad row cannot leave half of it stored', async () => {
+    results = [[row({ id: 'a' })], [row({ id: 'b' })]];
+    const stored = await insertIntentDrafts(CHAIN, [draft(), draft({ question: 'Second?' })]);
+    expect(transactions).toEqual([2]);
+    expect(stored.map((s) => s.id)).toEqual(['a', 'b']);
+  });
+
+  it('clamps approx_posts to a non-negative safe integer (Grok can say "5B")', async () => {
+    await insertIntentDrafts(CHAIN, [draft({ approxPosts: 5e18 }), draft({ question: 'Neg?', approxPosts: -3 }), draft({ question: 'NaN?', approxPosts: Number.NaN })]);
+    expect(calls[0].values).toContain(Number.MAX_SAFE_INTEGER);
+    expect(calls[1].values).toContain(0);
+    expect(calls[2].values).toContain(0);
+  });
+
   it('stores each draft as status draft with peak_heat = heat, skipping duplicates', async () => {
     results = [[row({ id: 'stored' })], []];
     const stored = await insertIntentDrafts(CHAIN, [draft(), draft({ question: 'Dup?' })]);
@@ -246,7 +265,7 @@ describe('migration 014: x_intents', () => {
       'if_unclear text not null', 'deadline text not null', 'deadline_time timestamptz', 'source_name text not null',
       'source_url text not null', 'symbol text', 'threshold double precision', 'watch_word text', 'heat double precision not null',
       "heat_flags jsonb not null default '[]'::jsonb", 'peak_heat double precision not null', 'x_lean double precision not null',
-      'approx_posts integer not null', 'venue jsonb', 'counter_case text', "citations jsonb not null default '[]'::jsonb",
+      'approx_posts bigint not null', 'venue jsonb', 'counter_case text', "citations jsonb not null default '[]'::jsonb",
       'model text not null', 'created_at timestamptz not null default now()', 'decided_at timestamptz',
       'published_market_id text', 'error text',
     ]) expect(table).toContain(part);
@@ -264,14 +283,18 @@ describe('migration 014: x_intents', () => {
 });
 
 describe('job runs (T5)', () => {
-  it('starts a run only when none started within the interval, recording planned calls', async () => {
-    results = [[{ id: 'r1' }]];
+  it('starts a run only when none started within the interval, under a per-chain lock, recording planned calls', async () => {
+    results = [[], [{ id: 'r1' }]];
     const id = await startRun(CHAIN, 4, 3);
     expect(id).toEqual(expect.any(String));
-    expect(calls[0].text).toMatch(/^insert into x_intents_runs/);
-    expect(calls[0].text).toMatch(/where not exists \(select 1 from x_intents_runs where chain_id = \? and started_at > now\(\) - make_interval\(secs => \?\)\)/);
-    expect(calls[0].values).toEqual([expect.any(String), CHAIN, 3, CHAIN, 14400]);
-    results = [[]];
+    // Two statements in one transaction: the lock first, so the insert's not-exists check sees any run that won it.
+    expect(transactions).toEqual([2]);
+    expect(calls[0].text).toMatch(/^select pg_advisory_xact_lock\(hashtext\(\?\)\)/);
+    expect(calls[0].values).toEqual([`x-intents:${CHAIN}`]);
+    expect(calls[1].text).toMatch(/^insert into x_intents_runs/);
+    expect(calls[1].text).toMatch(/where not exists \(select 1 from x_intents_runs where chain_id = \? and started_at > now\(\) - make_interval\(secs => \?\)\)/);
+    expect(calls[1].values).toEqual([expect.any(String), CHAIN, 3, CHAIN, 14400]);
+    results = [[], []];
     expect(await startRun(CHAIN, 4, 3)).toBeNull();
   });
 
@@ -305,6 +328,8 @@ describe('job runs (T5)', () => {
     await grokCallsToday(CHAIN);
     await liveIntentsForRescore(CHAIN);
     for (const c of calls) {
+      // The run lock is keyed by chain id; every other statement filters on chain_id.
+      if (c.text.startsWith('select pg_advisory_xact_lock')) { expect(c.values).toEqual([`x-intents:${CHAIN}`]); continue; }
       expect(c.text).toMatch(/chain_id/);
       expect(c.values).toContain(CHAIN);
     }
@@ -344,5 +369,15 @@ describe('counter-case backfill (T5)', () => {
     expect(await setCounterCase(CHAIN, 'a', 'text', cites)).toBe(false);
     expect(calls[0].text).toMatch(/where chain_id = \? and id = \? and status = 'draft' and counter_case is null/);
     expect(calls[0].values).toEqual(['text', JSON.stringify(cites), CHAIN, 'a']);
+  });
+});
+
+describe('getIntent', () => {
+  it('reads one intent scoped to the chain, or null', async () => {
+    results = [[row({ id: 'i9' })]];
+    expect((await getIntent(CHAIN, 'i9'))?.id).toBe('i9');
+    expect(calls[0].text).toMatch(/where chain_id = \? and id = \?/);
+    expect(calls[0].values).toEqual([CHAIN, 'i9']);
+    expect(await getIntent(CHAIN, 'missing')).toBeNull();
   });
 });

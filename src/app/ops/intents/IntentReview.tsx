@@ -57,7 +57,7 @@ export default function IntentReview() {
   const call = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}`, ...(init?.headers ?? {}) } });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
+    if (!response.ok) throw new Error(`${body.error ?? `Request failed (${response.status})`}${Array.isArray(body.reasons) && body.reasons.length ? `: ${body.reasons.join('; ')}` : ''}`);
     return body;
   }, [secret]);
 

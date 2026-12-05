@@ -18,11 +18,19 @@ import {
 /** The 3 scans each run makes, counted against the daily cap before the run starts. */
 export const SCAN_CALLS = INTENT_GROUPS.length;
 export const MAX_LADDER_STEPS = 3;
-/** A live intent whose topic no longer shows up in a scan keeps 60% of its heat (spec idea 8, cheap re-score). */
-export const HEAT_DECAY = 0.6;
 const CONCURRENCY = 4;
 /** No new counter-case starts after this long into a run, so the run ends inside the route's 300 s limit. */
 export const COUNTER_CASE_TIME_BUDGET_MS = 230_000;
+/** Scans are aborted this long into a run (each normally takes about two minutes). */
+export const SCAN_TIME_BUDGET_MS = 200_000;
+/**
+ * No Grok request (or retry) is still running this long into a run: the signal aborts it, so the store, the backfill
+ * write-back and finishRun always happen inside the route's 300 s limit.
+ */
+export const GROK_DEADLINE_MS = 255_000;
+
+/** Passed to every Grok call: an abort signal for the run's deadline and a callback per HTTP attempt (retries too). */
+export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void };
 
 export type JobConfig = { intervalHours: number; dailyCallCap: number; maxPerRun: number; blockedElectionCountries: string[] };
 
@@ -60,9 +68,9 @@ export type XIntentsJobDeps = {
     draftsMissingCounterCase(chainId: number, limit: number): Promise<XIntent[]>;
     setCounterCase(chainId: number, id: string, text: string, citations: IntentCitation[]): Promise<boolean>;
   };
-  scanGroup(group: IntentGroup): Promise<ScanResult>;
+  scanGroup(group: IntentGroup, control?: GrokCallControl): Promise<ScanResult>;
   checkVenues(candidate: RawIntentCandidate): Promise<{ match: VenueMatch | null; complete: boolean }>;
-  writeCounterCase(candidate: RawIntentCandidate): Promise<CounterCase | null>;
+  writeCounterCase(candidate: RawIntentCandidate, control?: GrokCallControl): Promise<CounterCase | null>;
   newId?: () => string;
   /** Override of COUNTER_CASE_TIME_BUDGET_MS (tests). */
   timeBudgetMs?: number;
@@ -92,7 +100,8 @@ export type XIntentsRunResult = {
   callsToday: number;
   expired: number;
   rescored: number;
-  decayed: number;
+  /** Live intents no scan saw this run: their heat is kept as it was (not re-seen is not the same as cooling). */
+  unseen: number;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -121,7 +130,8 @@ export type LadderItem = { candidate: RawIntentCandidate; ladderId: string | nul
 export function assignLadders(candidates: RawIntentCandidate[], newId: () => string = randomUUID): { items: LadderItem[]; overflow: RawIntentCandidate[] } {
   const groups = new Map<string, RawIntentCandidate[]>();
   const keyOf = (c: RawIntentCandidate) => (c.kind === 'price' && c.symbol && typeof c.threshold === 'number'
-    ? `price|${c.topic.trim().toLowerCase()}|${c.symbol.toUpperCase()}`
+    // Steps of a price ladder share one settlement time; normalised so '...00Z' and '...00.000Z' match.
+    ? `price|${c.topic.trim().toLowerCase()}|${c.symbol.toUpperCase()}|${Date.parse(c.deadlineTime || `${c.deadline}T23:59:59Z`)}`
     : `date|${c.kind}|${questionStem(c.question)}`);
   for (const c of candidates) groups.set(keyOf(c), [...(groups.get(keyOf(c)) ?? []), c]);
 
@@ -196,10 +206,22 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   const now = deps.now();
   const result: XIntentsRunResult = {
     chainId, network, runId: null, groups: emptyGroups(), drafted: 0, stored: 0, rejected: [], errors: [],
-    grokCalls: 0, counterCases: 0, backfilled: 0, skippedForTime: 0, callsToday: 0, expired: 0, rescored: 0, decayed: 0,
+    grokCalls: 0, counterCases: 0, backfilled: 0, skippedForTime: 0, callsToday: 0, expired: 0, rescored: 0, unseen: 0,
   };
   const started = now.getTime();
   const timeBudget = deps.timeBudgetMs ?? COUNTER_CASE_TIME_BUDGET_MS;
+  /** First attempt of each call is counted up front; every retry is counted here, and `onRetry` charges it elsewhere. */
+  const control = (deadlineMs: number, onRetry: () => void = () => undefined): GrokCallControl => {
+    const remaining = deadlineMs - (deps.now().getTime() - started);
+    let attempts = 0;
+    return {
+      signal: AbortSignal.timeout(Math.max(1, remaining)),
+      onAttempt: () => {
+        attempts += 1;
+        if (attempts > 1) { result.grokCalls += 1; onRetry(); }
+      },
+    };
+  };
 
   const last = await store.lastRunStartedAt(chainId);
   if (last && now.getTime() - Date.parse(last) < config.intervalHours * 3_600_000) {
@@ -218,7 +240,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
 
     // 1. Scan the three groups at once (each call takes about two minutes).
     result.grokCalls += SCAN_CALLS;
-    const scans = await Promise.allSettled(INTENT_GROUPS.map((group) => deps.scanGroup(group)));
+    const scans = await Promise.allSettled(INTENT_GROUPS.map((group) => deps.scanGroup(group, control(SCAN_TIME_BUDGET_MS))));
     const scanned: { candidate: RawIntentCandidate; model: string }[] = [];
     scans.forEach((outcome, i) => {
       const group = INTENT_GROUPS[i];
@@ -297,7 +319,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       if (take === 'time') result.skippedForTime += 1;
       if (take !== 'ok') return null;
       try {
-        return await deps.writeCounterCase(candidate);
+        return await deps.writeCounterCase(candidate, control(GROK_DEADLINE_MS, () => { capLeft -= 1; }));
       } catch (error) {
         result.errors.push(`counter-case failed for "${short(candidate.topic)}": ${message(error)}`);
         return null;
@@ -354,8 +376,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
           await store.updateHeat(chainId, intent.id, best.heat.heat, best.heat.flags);
           result.rescored += 1;
         } else {
-          await store.updateHeat(chainId, intent.id, Math.round(intent.heat * HEAT_DECAY), intent.heatFlags);
-          result.decayed += 1;
+          result.unseen += 1;
         }
       }
     } catch (error) {

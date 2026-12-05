@@ -29,19 +29,43 @@ export function xaiConfigured(): boolean {
   return Boolean(process.env.XAI_API_KEY);
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits, but wakes early (and throws) when the signal aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortReason(signal));
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+    const onAbort = () => { clearTimeout(timer); reject(abortReason(signal as AbortSignal)); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function abortReason(signal: AbortSignal): Error {
+  const reason = signal.reason;
+  return reason instanceof Error ? reason : new XaiError(`aborted: ${String(reason ?? 'time budget spent')}`);
+}
+
+export type XaiCallOptions = {
+  /** Aborts the request and any retry; no attempt starts once it has fired. */
+  signal?: AbortSignal;
+  /** Called once per HTTP attempt, retries included, so callers can count every billed call. */
+  onAttempt?: () => void;
+};
 
 /** POST with retries on network errors, 429 and 5xx. 4xx (bad request, auth) fail at once. */
-export async function xaiPost(path: string, body: unknown, retries = RETRY_DELAYS.length): Promise<any> {
+export async function xaiPost(path: string, body: unknown, retries = RETRY_DELAYS.length, options: XaiCallOptions = {}): Promise<any> {
   const key = process.env.XAI_API_KEY;
   if (!key) throw new XaiError('XAI_API_KEY is not configured');
+  const { signal, onAttempt } = options;
   let lastError: unknown;
   for (let attempt = 0; attempt < Math.max(1, retries); attempt++) {
+    if (signal?.aborted) throw abortReason(signal);
+    onAttempt?.();
     try {
       const response = await fetch(`${BASE_URL}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify(body),
+        signal,
       });
       if (response.ok) return await response.json();
       const text = (await response.text()).slice(0, 300);
@@ -50,9 +74,10 @@ export async function xaiPost(path: string, body: unknown, retries = RETRY_DELAY
       lastError = error;
     } catch (error) {
       if (error instanceof XaiError && error.status && error.status < 500 && error.status !== 429) throw error;
+      if (signal?.aborted) throw abortReason(signal);
       lastError = error;
     }
-    if (attempt < retries - 1) await sleep(RETRY_DELAYS[attempt] ?? 4000);
+    if (attempt < retries - 1) await sleep(RETRY_DELAYS[attempt] ?? 4000, signal);
   }
   throw lastError instanceof Error ? lastError : new XaiError(String(lastError));
 }
@@ -115,6 +140,8 @@ export async function grokSearch(input: {
   lookbackDays?: number;
   maxTurns?: number;
   now?: Date;
+  signal?: AbortSignal;
+  onAttempt?: () => void;
 }): Promise<GrokSearchResult> {
   const sources = input.sources ?? ['x', 'web'];
   const now = input.now ?? new Date();
@@ -128,7 +155,7 @@ export async function grokSearch(input: {
     input: [{ role: 'user', content: input.prompt }],
     tools,
     max_turns: input.maxTurns ?? 3,
-  });
+  }, RETRY_DELAYS.length, { signal: input.signal, onAttempt: input.onAttempt });
   const { text, citations } = parseResponsesOutput(json);
   if (!text) throw new XaiError('Grok returned no answer text');
   return { text, citations, model: String(json?.model ?? xaiModel()), responseId: json?.id ? String(json.id) : null, usage: json?.usage ?? null };

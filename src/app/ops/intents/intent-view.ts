@@ -36,6 +36,22 @@ export function parseDecideBody(body: unknown): ParsedDecision {
   return { ok: true, decision, edits: decision === 'approved' ? out : {} };
 }
 
+export const PRICE_EDIT_REFUSAL = 'Price wording cannot be edited; reject it and let the next scan redraft it.';
+export const LADDER_EDIT_REFUSAL = 'Ladder wording cannot be edited; reject it if a step is wrong.';
+
+/** Why these approval edits are refused outright for this intent, or null. Price question/rule and ladder steps are fixed. */
+export function editRefusal(intent: Pick<XIntent, 'kind' | 'ladderId'>, edits: IntentEditInput): string | null {
+  if (!Object.keys(edits).length) return null;
+  if (intent.ladderId) return LADDER_EDIT_REFUSAL;
+  if (intent.kind === 'price' && (edits.question !== undefined || edits.rule !== undefined)) return PRICE_EDIT_REFUSAL;
+  return null;
+}
+
+/** The stored row with the operator's edits laid over it, for re-validation. */
+export function applyEdits(intent: XIntent, edits: IntentEditInput): XIntent {
+  return { ...intent, ...edits };
+}
+
 /** The deadline in ms: the exact UTC time when set, else the end of the UTC day. */
 export function deadlineAt(i: Pick<XIntent, 'deadline' | 'deadlineTime'>): number {
   return i.deadlineTime ? Date.parse(i.deadlineTime) : Date.parse(`${i.deadline}T23:59:59Z`);

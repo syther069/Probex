@@ -32,6 +32,7 @@ const GROUP_BRIEF: Record<IntentGroup, string> = {
 
 type GrokSearchFn = (input: {
   prompt: string; sources?: ('x' | 'web')[]; lookbackDays?: number; maxTurns?: number; now?: Date;
+  signal?: AbortSignal; onAttempt?: () => void;
 }) => Promise<GrokSearchResult>;
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -204,7 +205,8 @@ function shapeItem(group: IntentGroup, raw: unknown, fallbackCitations: GrokCita
     kind,
     deadline: day!,
     deadlineTime: str(item.deadlineTime) || null,
-    rule: str(item.rule) || `YES if ${sourceName} shows the answer to "${question}" is yes by ${day}.`,
+    // Never invented: spec §3 needs an exact rule, so a missing one stays empty and the rules gate rejects the item.
+    rule: str(item.rule),
     ifUnclear: str(item.ifUnclear) || DEFAULT_IF_UNCLEAR,
     sourceName,
     sourceUrl: src.url!,
@@ -242,7 +244,8 @@ export function parseScan(group: IntentGroup, text: string, responseCitations: G
   return { candidates, errors };
 }
 
-export type ScanDeps = { grokSearch?: GrokSearchFn; now?: Date };
+/** `signal` and `onAttempt` come from the job: the run's deadline and a counter for every billed attempt. */
+export type ScanDeps = { grokSearch?: GrokSearchFn; now?: Date; signal?: AbortSignal; onAttempt?: () => void };
 export type ScanResult = { group: IntentGroup; candidates: RawIntentCandidate[]; errors: string[]; model: string | null };
 
 /** One Grok scan for one group (x + web, 48 h). Never throws: a failed call comes back as an error. */
@@ -250,7 +253,9 @@ export async function scanGroup(group: IntentGroup, deps: ScanDeps = {}): Promis
   const search = deps.grokSearch ?? defaultGrokSearch;
   const now = deps.now ?? new Date();
   try {
-    const result = await search({ prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now });
+    const result = await search({
+      prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt,
+    });
     return { group, ...parseScan(group, result.text, result.citations), model: result.model };
   } catch (error) {
     return { group, candidates: [], errors: [`${group}: scan failed: ${error instanceof Error ? error.message : String(error)}`], model: null };
@@ -279,10 +284,13 @@ ${data}`;
 export type CounterCase = { text: string; citations: IntentCitation[] };
 
 /** At most 80 words plus citations, or null when Grok fails or says nothing. */
-export async function writeCounterCase(candidate: RawIntentCandidate, deps: { grokSearch?: GrokSearchFn; now?: Date } = {}): Promise<CounterCase | null> {
+export async function writeCounterCase(candidate: RawIntentCandidate, deps: ScanDeps = {}): Promise<CounterCase | null> {
   const search = deps.grokSearch ?? defaultGrokSearch;
   try {
-    const result = await search({ prompt: counterCasePrompt(candidate), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 2, now: deps.now });
+    const result = await search({
+      prompt: counterCasePrompt(candidate), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 2, now: deps.now,
+      signal: deps.signal, onAttempt: deps.onAttempt,
+    });
     const words = String(result.text ?? '')
       .replace(/\[\[\d+\]\]\([^)]*\)/g, '')
       .replace(/\[(\d+)\]/g, '')

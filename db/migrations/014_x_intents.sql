@@ -26,7 +26,7 @@ create table if not exists x_intents (
   heat_flags jsonb not null default '[]'::jsonb,
   peak_heat double precision not null,
   x_lean double precision not null check (x_lean >= 0 and x_lean <= 1),
-  approx_posts integer not null check (approx_posts >= 0),
+  approx_posts bigint not null check (approx_posts >= 0),
   venue jsonb,
   counter_case text,
   citations jsonb not null default '[]'::jsonb,

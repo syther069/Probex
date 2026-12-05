@@ -12,7 +12,8 @@ import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
 import { approvedIntentsToPublish, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
 import {
-  buildIntentMarket, creationParams, publishNetworkGuard, publishUnit, selectPublishUnits, X_INTENTS_PUBLISH_PAGE,
+  buildIntentMarket, creationParams, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
+  X_INTENTS_PUBLISH_PAGE,
   X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
 } from '@/lib/x-intents-publish';
 
@@ -27,6 +28,7 @@ export const maxDuration = 60;
  * target, the creator role, then settlement readiness for the oracle policy each unit needs.
  */
 async function run(request: Request) {
+  const startedAt = Date.now();
   const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
   if (process.env.ENABLE_X_INTENTS !== 'true') {
@@ -84,7 +86,9 @@ async function run(request: Request) {
         account, address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'createMarkets', args: [markets.map(creationParams)],
       });
       const hash = await walletClient.writeContract(simulated);
-      const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 30_000 });
+      // After sending, a failed wait is "unknown", not failed: the next run's marketById check settles it.
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 })
+        .catch((error) => { throw new PublishPendingError(hash, error instanceof Error ? error.message : String(error)); });
       if (receipt.status !== 'success') throw new Error(`createMarkets transaction reverted: ${hash}`);
       const addresses = new Map<string, Address>();
       for (const log of receipt.logs) {
@@ -101,6 +105,11 @@ async function run(request: Request) {
     const now = new Date();
     const results: (UnitResult | { status: 'skipped'; intentIds: string[]; reason: string })[] = [];
     for (const unit of units) {
+      // Review A: stop starting units with under 35 s of maxDuration left.
+      if (!shouldStartUnit(startedAt, Date.now(), maxDuration)) {
+        results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: 'time budget: next run' });
+        continue;
+      }
       const kinds = new Set(unit.intents.map((i) => (i.kind === 'price' ? 'crypto' as const : 'event' as const)));
       let notReady: string | null = null;
       for (const kind of kinds) {
@@ -122,6 +131,10 @@ async function run(request: Request) {
         }),
         markPublished: (id, marketId) => markIntentPublished(arcChain.id, id, marketId),
         markFailed: (id, error) => markIntentFailed(arcChain.id, id, error),
+        lookupMarkets: async (markets) => new Map(await Promise.all(markets.map(async (m) => [
+          m.marketId.toLowerCase(),
+          await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'marketById', args: [m.marketId] }) as Address,
+        ] as const))),
       }));
     }
 

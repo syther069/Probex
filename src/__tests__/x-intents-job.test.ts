@@ -137,7 +137,7 @@ describe('a run', () => {
     const out = await runXIntents(deps);
     expect(inserted).toHaveLength(1);
     expect(out.rejected).toHaveLength(3);
-    expect(out.rejected.map((r) => r.reasons.join('; ')).join(' | ')).toMatch(/duplicate of a live intent.*not an official settlement source.*duplicate of a live intent/s);
+    expect(out.rejected.map((r) => r.reasons.join('; ')).join(' | ')).toMatch(/duplicate of a live intent.*not on the official-source allowlist.*duplicate of a live intent/s);
     expect(out.groups.markets).toEqual({ scanned: 4, valid: 1, stored: 1 });
   });
 
@@ -198,6 +198,7 @@ describe('ladders', () => {
   const price = (threshold: number, topic = 'Bitcoin $50k') => base({
     topic, kind: 'price', symbol: 'BTC', threshold, deadlineTime: '2026-12-12T00:00:00Z', deadline: '2026-12-12',
     question: `Will Bitcoin be at or above $${threshold.toLocaleString('en-US')} at 00:00 UTC on December 12, 2026?`,
+    rule: `YES if the CoinGecko BTC/USD price at 2026-12-12 00:00 UTC is at or above $${threshold.toLocaleString('en-US')}.`,
   });
 
   it('groups price levels on one topic, steps by threshold, max 3', () => {
@@ -207,6 +208,15 @@ describe('ladders', () => {
     expect(ladder.map((x) => [x.candidate.threshold, x.ladderStep])).toEqual([[45000, 1], [50000, 2], [55000, 3]]);
     expect(out.items.find((x) => x.candidate.topic === 'Other')?.ladderId).toBeNull();
     expect(out.overflow.map((c) => c.threshold)).toEqual([60000]);
+  });
+
+  it('keeps price levels with different settlement times out of one ladder', () => {
+    let n = 0;
+    const later = { ...price(50000), deadlineTime: '2026-12-12T16:00:00Z' };
+    const sameTime = { ...price(55000), deadlineTime: '2026-12-12T00:00:00.000Z' };
+    const out = assignLadders([price(45000), later, sameTime], () => `L${++n}`);
+    expect(out.items.filter((x) => x.ladderId === 'L1').map((x) => x.candidate.threshold)).toEqual([45000, 55000]);
+    expect(out.items.find((x) => x.candidate === later)?.ladderId).toBeNull();
   });
 
   it('groups the same question stem with different deadlines, steps by date', () => {
@@ -228,7 +238,7 @@ describe('ladders', () => {
 });
 
 describe('re-score (idea 8)', () => {
-  it('gives a matching live intent the fresh heat and decays the others', async () => {
+  it('gives a matching live intent the fresh heat and leaves unseen ones as they were', async () => {
     const { deps, store } = harness({
       store: {
         liveIntentsForRescore: vi.fn(async () => [
@@ -241,8 +251,9 @@ describe('re-score (idea 8)', () => {
     const calls = (store.updateHeat as ReturnType<typeof vi.fn>).mock.calls;
     const fresh = calls.find((c) => c[1] === 'match')!;
     expect(fresh[2]).toBeGreaterThan(30);
-    expect(calls.find((c) => c[1] === 'cold')).toEqual([CHAIN, 'cold', 31, ['spike']]);
-    expect(out).toMatchObject({ rescored: 1, decayed: 1 });
+    // Not re-seen is not the same as cooling: the intent keeps its last heat until a scan sees it again.
+    expect(calls.find((c) => c[1] === 'cold')).toBeUndefined();
+    expect(out).toMatchObject({ rescored: 1, unseen: 1 });
   });
 });
 
@@ -292,6 +303,29 @@ describe('time budget and backfill', () => {
     expect(inserted.filter((d) => d.counterCase !== null).map((d) => d.topic)).toEqual(['a', 'b', 'c']);
     expect(out).toMatchObject({ counterCases: 3, skippedForTime: 3, grokCalls: 6, backfilled: 0 });
     expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
+  });
+
+  it('gives every Grok call a deadline signal and counts retries toward the daily cap', async () => {
+    const { deps } = harness();
+    const seen: AbortSignal[] = [];
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: { signal?: AbortSignal; onAttempt?: () => void }) => {
+      seen.push(ctl!.signal!);
+      ctl!.onAttempt!(); ctl!.onAttempt!(); // one retry
+      return scan(group, group === 'markets' ? [base()] : []);
+    });
+    deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate, ctl?: { signal?: AbortSignal; onAttempt?: () => void }) => {
+      seen.push(ctl!.signal!);
+      ctl!.onAttempt!(); ctl!.onAttempt!(); ctl!.onAttempt!(); // two retries
+      return { text: `against ${c.topic}`, citations: [] };
+    });
+    const out = await runXIntents(deps);
+    expect(seen).toHaveLength(4);
+    for (const signal of seen) {
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(signal.aborted).toBe(false);
+    }
+    // 3 scans + 3 scan retries + 1 counter-case + 2 counter-case retries.
+    expect(out.grokCalls).toBe(9);
   });
 
   it('fills missing counter-cases on earlier drafts with the calls left, and counts them', async () => {

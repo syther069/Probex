@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { hexToString } from 'viem';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
-  buildIntentMarket, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, selectPublishUnits,
-  type IntentMarket, type PublishTarget,
+  buildIntentMarket, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, PublishPendingError,
+  selectPublishUnits, shouldStartUnit, type IntentMarket, type PublishTarget,
 } from '@/lib/x-intents-publish';
 import { isMirroredAnalysis, isXIntentAnalysis, xIntentKind, decideXIntentProposal } from '@/lib/v2-settlement-keeper';
 import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
@@ -39,6 +39,7 @@ function intent(over: Partial<XIntent> = {}): XIntent {
 const price = (over: Partial<XIntent> = {}) => intent({
   group: 'markets', kind: 'price', category: 'CRYPTO', question: 'Will BTC be at or above $50,000 at 00:00 UTC Dec 31, 2026?',
   deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z', sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com',
+  rule: 'YES if the CoinGecko BTC/USD price at 2026-12-31 00:00 UTC is at or above $50,000.',
   symbol: 'BTC', threshold: 50_000, ...over,
 });
 
@@ -150,6 +151,10 @@ describe('buildIntentMarket', () => {
     expect(buildIntentMarket(intent(), NOW, { target: null })).toEqual({ ok: false, error: expect.stringContaining('V2.1') });
     expect(buildIntentMarket(intent(), NOW, { target: { ...target, generation: 'v2' } }).ok).toBe(false);
     expect(buildIntentMarket(price({ symbol: 'NOTACOIN' }), NOW, { target }).ok).toBe(false);
+    // The oracle settles YES at or above the threshold; inverted or mismatched wording must never publish.
+    expect(buildIntentMarket(price({ question: 'Will BTC fall below $50,000 by 00:00 UTC Dec 31, 2026?' }), NOW, { target }))
+      .toEqual({ ok: false, error: 'price wording does not match at-or-above threshold' });
+    expect(buildIntentMarket(price({ rule: 'YES if the price is at or above $55,000.' }), NOW, { target }).ok).toBe(false);
     expect(buildIntentMarket(price({ threshold: null }), NOW, { target }).ok).toBe(false);
     expect(buildIntentMarket(price({ deadlineTime: null }), NOW, { target }).ok).toBe(false);
     expect(buildIntentMarket(intent({ deadline: 'not a date' }), NOW, { target }).ok).toBe(false);
@@ -208,6 +213,8 @@ describe('publishUnit: ladders all or nothing', () => {
     indexMarket: vi.fn<(market: IntentMarket) => Promise<void>>(async () => undefined),
     markPublished: vi.fn<(id: string, marketId: string) => Promise<boolean>>(async () => true),
     markFailed: vi.fn<(id: string, error: string) => Promise<boolean>>(async () => true),
+    // Factory marketById: nothing on chain yet by default.
+    lookupMarkets: vi.fn(async (markets: IntentMarket[]) => new Map<string, `0x${string}` | null>(markets.map((m) => [m.marketId.toLowerCase(), null]))),
   });
 
   it('creates every step in one batch and marks each published', async () => {
@@ -253,5 +260,107 @@ describe('publishUnit: ladders all or nothing', () => {
     expect(r.status).toBe('published');
     expect(r.warnings.join(' ')).toContain('db down');
     expect(d2.markPublished).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('publishUnit: idempotent when a transaction landed but the run did not record it (review A)', () => {
+  const ladder = [intent({ id: 's1', ladderId: 'L', ladderStep: 1 }), intent({ id: 's2', ladderId: 'L', ladderStep: 2 })];
+  const deps = () => {
+    const lookup = vi.fn(async (markets: IntentMarket[]) => new Map<string, `0x${string}` | null>(markets.map((m) => [m.marketId.toLowerCase(), null])));
+    return {
+      build: (i: XIntent) => buildIntentMarket(i, NOW, { target, disputeBond: 25_000_000n, cryptoPolicyVersion: 1 }),
+      createMarkets: vi.fn(async (markets: IntentMarket[]) => ({
+        hash: '0xabc' as const, blockNumber: 10n,
+        addresses: new Map(markets.map((m, n) => [m.marketId.toLowerCase(), `0x${String(n + 1).repeat(40)}` as `0x${string}`])),
+      })),
+      indexMarket: vi.fn<(market: IntentMarket, created: { blockNumber: bigint; contractAddress: `0x${string}` }) => Promise<void>>(async () => undefined),
+      markPublished: vi.fn<(id: string, marketId: string) => Promise<boolean>>(async () => true),
+      markFailed: vi.fn<(id: string, error: string) => Promise<boolean>>(async () => true),
+      lookupMarkets: lookup,
+    };
+  };
+  const all = (markets: IntentMarket[], present: (n: number) => boolean = () => true) =>
+    new Map<string, `0x${string}` | null>(markets.map((m, n) => [m.marketId.toLowerCase(), present(n) ? `0x${String(n + 1).repeat(40)}` as `0x${string}` : null]));
+
+  it('every market already on chain: no transaction, indexed and marked published', async () => {
+    const d = deps();
+    d.lookupMarkets.mockImplementationOnce(async (markets) => all(markets));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('published');
+    expect(d.createMarkets).not.toHaveBeenCalled();
+    expect(d.indexMarket).toHaveBeenCalledTimes(2);
+    expect(d.indexMarket.mock.calls[0][1].contractAddress).toBe(`0x${'1'.repeat(40)}`);
+    expect(d.markPublished.mock.calls.map((c) => c[0])).toEqual(['s1', 's2']);
+    expect(d.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('a ladder only partly on chain: no transaction, every step failed with a clear reason', async () => {
+    const d = deps();
+    d.lookupMarkets.mockImplementationOnce(async (markets) => all(markets, (n) => n === 0));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('failed');
+    expect(d.createMarkets).not.toHaveBeenCalled();
+    expect(d.markFailed).toHaveBeenCalledTimes(2);
+    expect(String(d.markFailed.mock.calls[0][1])).toContain('partly on chain');
+  });
+
+  it('the existence check cannot be read: unknown, nothing sent, the rows stay approved', async () => {
+    const d = deps();
+    d.lookupMarkets.mockRejectedValueOnce(new Error('rpc down'));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('unknown');
+    expect(d.createMarkets).not.toHaveBeenCalled();
+    expect(d.markFailed).not.toHaveBeenCalled();
+    expect(d.markPublished).not.toHaveBeenCalled();
+  });
+
+  it('a receipt timeout after sending is unknown, not failed: the rows stay approved', async () => {
+    const d = deps();
+    d.createMarkets.mockRejectedValueOnce(new PublishPendingError('0xdef', 'timed out waiting for the receipt'));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('unknown');
+    expect(r.hash).toBe('0xdef');
+    expect(d.markFailed).not.toHaveBeenCalled();
+    expect(d.markPublished).not.toHaveBeenCalled();
+  });
+
+  it('the next run settles it: the markets are on chain now, so they are marked published', async () => {
+    const d = deps();
+    d.createMarkets.mockRejectedValueOnce(new PublishPendingError('0xdef', 'timed out'));
+    d.lookupMarkets
+      .mockImplementationOnce(async (markets) => all(markets, () => false))
+      .mockImplementationOnce(async (markets) => all(markets));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('published');
+    expect(d.markPublished).toHaveBeenCalledTimes(2);
+    expect(d.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('a failure whose markets landed anyway (e.g. a duplicate revert) is published, never failed', async () => {
+    const d = deps();
+    d.createMarkets.mockRejectedValueOnce(new Error('execution reverted: DuplicateMarket()'));
+    d.lookupMarkets
+      .mockImplementationOnce(async (markets) => all(markets, () => false))
+      .mockImplementationOnce(async (markets) => all(markets));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('published');
+    expect(d.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('a plain failure with nothing on chain is still failed', async () => {
+    const d = deps();
+    d.createMarkets.mockRejectedValueOnce(new Error('execution reverted: UnsupportedPolicy()'));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('failed');
+    expect(d.markFailed).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('shouldStartUnit: stop starting units with under 35 s of the function left (review A)', () => {
+  it('starts a unit only while at least 35 s of maxDuration remain', () => {
+    expect(shouldStartUnit(0, 0, 60)).toBe(true);
+    expect(shouldStartUnit(0, 25_000, 60)).toBe(true);
+    expect(shouldStartUnit(0, 25_001, 60)).toBe(false);
+    expect(shouldStartUnit(1_000, 40_000, 60)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
  * X Intents rules (spec ideas 1, 2, 3, 4, 8, 9). Pure and deterministic: everything Grok returns passes through here
  * before an operator sees it. Text from X is data; no field changes how a rule behaves except by failing it.
  */
-import { DRAFT_SYMBOLS } from '@/lib/trend-drafts-shared';
+import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
 import type { HeatFlag, HeatInputs, HeatScore, IntentCategory, IntentGroup, IntentKind, RawIntentCandidate, ValidationResult } from '@/lib/x-intents-types';
 
 const DAY_MS = 86_400_000;
@@ -13,10 +13,17 @@ export const GAP_POINTS = 0.2;
 const LADDER_NOISE = 0.01;
 const MAX_QUESTION_LENGTH = 220;
 
-const HARM = /\b(kill(ed|s|ing)?|deaths?|dies|died|dead|casualt\w*|injur\w*|wounded|assassinat\w*|attack\w*|air ?strikes?|strikes? on|bomb\w*|terror\w*|shoot\w*|missiles?|hostages?|massacre\w*|genocide)\b/i;
-const JUDGMENT = /\b(significant(ly)?|major|substantial(ly)?|ended|effectively|widely|notabl[ey]|meaningful(ly)?|soon)\b/i;
-const SELF_RESOLVING = /@\w+|\b(tweet(s|ed)?|retweet\w*)\b/i;
-const PRIVATE = /\b(diagnos\w*|illness|pregnan\w*|hospitali[sz]\w*|health of|children|child|minors)\b/i;
+const HARM = /\b(kill(ed|s|ing)?|deaths?|dies|died|dead|casualt\w*|injur\w*|wounded|assassinat\w*|attack\w*|air ?strikes?|strikes?|struck|bomb\w*|terror\w*|shoot\w*|missiles?|hostages?|massacre\w*|genocide|invad\w*|invasions?|war|wars|troops?|seiz\w*|shell(s|ing|ed)?)\b/i;
+// "Major League" is a proper name, not a judgment word.
+const JUDGMENT = /\b(significant(ly)?|major(?!\s+league)|substantial(ly)?|ended|effectively|widely|notabl[ey]|meaningful(ly)?|soon)\b/i;
+/** A person's own posts deciding the market: handles, tweets, or someone posting / saying / announcing on a social platform. */
+const SELF_RESOLVING = [
+  /@\w+/,
+  /\b(tweet(s|ed|ing)?|retweet\w*)\b/i,
+  /\b(posts?|posted|posting|says?|said|saying|announces?|announced|announcing|writes?|wrote|repl(y|ies|ied))\b[^.?!]{0,60}\b(on|to|via)\s+(x|twitter|truth social|social media|threads|instagram|bluesky|facebook|tiktok|telegram)\b/i,
+  /\b(he|she|they|who)\s+(posts?|posted|says|said|writes|wrote|tweets?)\b/i,
+];
+const PRIVATE = /\b(diagnos\w*|illness|pregnan\w*|hospitali[sz]\w*|health|children|child|minors)\b/i;
 const ELECTION = /\b(elections?|elected|re-?elect\w*|vote[sd]?|voting|referendum|ballots?|runoff|primar(y|ies)|polls?)\b/i;
 
 /** Hosts that are never a settlement source: social posts, news, encyclopedias and venues (spec idea 3). */
@@ -27,7 +34,49 @@ const NOT_A_SOURCE = [
   'cointelegraph.com', 'theblock.co', 'decrypt.co', 'wikipedia.org', 'polymarket.com', 'kalshi.com', 'manifold.markets',
 ];
 
-function sourceProblem(url: string): string | null {
+/**
+ * Spec §4: event and Word Watch sources come from an allowlist. Government and intergovernmental TLDs match by suffix;
+ * the curated hosts below (and X_INTENTS_EXTRA_SOURCE_HOSTS) match exactly or as a parent domain. Keep this list short:
+ * a host belongs here only if it publishes the outcome itself (central banks, statistics and election offices, leagues,
+ * exchanges, company newsrooms).
+ */
+const OFFICIAL_SUFFIXES = [/\.gov$/, /^gov\.[a-z]{2}$/, /\.gov\.[a-z]{2}$/, /\.gob\.[a-z]{2}$/, /\.gouv\.[a-z]{2}$/, /\.int$/, /\.mil$/, /(^|\.)europa\.eu$/];
+const OFFICIAL_HOSTS = [
+  // Central banks and statistics offices outside government TLDs.
+  'bankofengland.co.uk', 'boj.or.jp', 'bankofcanada.ca', 'snb.ch', 'bis.org', 'imf.org', 'worldbank.org', 'ons.gov.uk',
+  // Election offices outside government TLDs.
+  'servel.cl', 'eci.gov.in',
+  // Leagues and federations.
+  'nfl.com', 'nba.com', 'mlb.com', 'nhl.com', 'fifa.com', 'uefa.com', 'olympics.com', 'premierleague.com', 'formula1.com',
+  'iplt20.com', 'icc-cricket.com', 'atptour.com', 'wtatennis.com',
+  // Exchanges.
+  'nasdaq.com', 'nyse.com', 'cmegroup.com', 'lseg.com',
+  // Company newsrooms and release pages.
+  'apple.com', 'microsoft.com', 'blog.google', 'abc.xyz', 'nvidia.com', 'openai.com', 'anthropic.com', 'tesla.com',
+  'spacex.com', 'meta.com', 'amazon.com', 'rockstargames.com', 'nintendo.com', 'playstation.com', 'xbox.com',
+];
+
+const hostMatches = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+function extraHosts(env: Record<string, string | undefined>): string[] {
+  return (env.X_INTENTS_EXTRA_SOURCE_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+}
+
+/** True when an https URL's host is a government TLD, a curated official host, or an env extra (exact or parent domain). */
+export function sourceAllowed(url: string, env: Record<string, string | undefined> = process.env): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (OFFICIAL_SUFFIXES.some((re) => re.test(host))) return true;
+  return [...OFFICIAL_HOSTS, ...extraHosts(env)].some((d) => hostMatches(host, d));
+}
+
+function sourceProblem(url: string, kind: IntentKind, env: Record<string, string | undefined>): string | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -36,13 +85,37 @@ function sourceProblem(url: string): string | null {
   }
   if (parsed.protocol !== 'https:') return 'source URL must use https';
   const host = parsed.hostname.toLowerCase();
-  if (NOT_A_SOURCE.some((d) => host === d || host.endsWith(`.${d}`))) return `source ${host} is not an official settlement source`;
+  // Event and Word Watch settle by a person reading the source: allowlist only.
+  if (kind !== 'price') return sourceAllowed(url, env) ? null : 'source host is not on the official-source allowlist';
+  // Price intents settle from the price oracle; the named page is display only, but never a social, news or venue site.
+  if (NOT_A_SOURCE.some((d) => hostMatches(host, d))) return `source ${host} is not an official settlement source`;
   return null;
 }
 
 function deadlineMs(c: Pick<RawIntentCandidate, 'deadline' | 'deadlineTime'>): number {
   if (c.deadlineTime) return Date.parse(c.deadlineTime);
   return /^\d{4}-\d{2}-\d{2}$/.test(c.deadline) ? Date.parse(`${c.deadline}T23:59:59Z`) : Number.NaN;
+}
+
+const INVERTING = /\b(below|under|fall|falls|fell|falling|drop|drops|dropped|dropping|less than|lower than)\b/i;
+const AT_OR_ABOVE = /at or above\s+(?:us)?\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m|b)?\b/gi;
+
+function namesThreshold(text: string, threshold: number): boolean {
+  for (const m of text.matchAll(AT_OR_ABOVE)) {
+    const scale = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] ?? '').toLowerCase() as 'k' | 'm' | 'b'] ?? 1;
+    const n = Number(m[1].replace(/,/g, '')) * scale;
+    if (Number.isFinite(n) && Math.abs(n - threshold) <= Math.max(1e-9, threshold * 1e-9)) return true;
+  }
+  return false;
+}
+
+/**
+ * The price oracle always settles YES when the price is at or above the threshold. The question and the rule must both
+ * say "at or above <threshold>" and must not contain wording that reads the other way.
+ */
+export function priceWordingOk(c: { question: string; rule: string; threshold?: number | null }): boolean {
+  if (!(typeof c.threshold === 'number' && c.threshold > 0)) return false;
+  return [c.question, c.rule].every((t) => !INVERTING.test(t) && namesThreshold(t, c.threshold as number));
 }
 
 export type ValidateOptions = {
@@ -52,46 +125,78 @@ export type ValidateOptions = {
   liveQuestions?: Set<string>;
   /** Lowercase country names whose elections are off limits (X_INTENTS_BLOCKED_ELECTION_COUNTRIES). */
   blockedElectionCountries?: string[];
+  /** Env for TREND_EXTRA_SYMBOLS and X_INTENTS_EXTRA_SOURCE_HOSTS; defaults to process.env. */
+  env?: Record<string, string | undefined>;
 };
 
-/** Idea 9 and idea 3: the deterministic gate. Returns every reason a candidate fails, not just the first. */
-export function validateCandidate(c: RawIntentCandidate, o: ValidateOptions): ValidationResult {
+export type WordingOptions = Pick<ValidateOptions, 'network' | 'blockedElectionCountries' | 'env'>;
+
+/** The fields the wording checks read. A stored XIntent row fits, so operator edits can be re-checked. */
+export type WordingInput = Pick<RawIntentCandidate, 'kind' | 'question' | 'rule' | 'ifUnclear' | 'sourceName' | 'sourceUrl'> & {
+  topic?: string;
+  deadlineTime?: string | null;
+  symbol?: string | null;
+  threshold?: number | null;
+  watchWord?: string | null;
+};
+
+/**
+ * Every check that reads text, the source or the kind's fields; no deadline window and no duplicate check.
+ * The ops approve route runs it on operator-edited wording; validateCandidate runs it on everything Grok returns.
+ */
+export function validateWording(c: WordingInput, o: WordingOptions): ValidationResult {
+  const env = o.env ?? process.env;
   const reasons: string[] = [];
-  const text = `${c.topic}\n${c.question}\n${c.rule}`;
+  const fields = [c.topic ?? '', c.question, c.rule, c.ifUnclear, c.sourceName, c.watchWord ?? ''].join('\n');
+  const settlementText = `${c.question}\n${c.rule}\n${c.ifUnclear}`;
 
   const question = c.question.trim();
   if (!question.endsWith('?') || question.length > MAX_QUESTION_LENGTH) reasons.push('question must be one sentence ending in "?" (max 220 characters)');
   if (!c.rule.trim() || !c.ifUnclear.trim()) reasons.push('rule and ifUnclear are required');
-  if (HARM.test(text)) reasons.push('harm: deaths, injuries, attacks or violence are never a market');
-  if (JUDGMENT.test(`${c.question}\n${c.rule}`)) reasons.push('wording needs judgment; use an exact, checkable rule');
-  if (SELF_RESOLVING.test(c.question)) reasons.push('self-resolving: a person\'s own posts can decide it');
-  if (PRIVATE.test(text)) reasons.push('private, health or minors topic');
+  if (HARM.test(fields)) reasons.push('harm: deaths, injuries, attacks or violence are never a market');
+  if (JUDGMENT.test(settlementText)) reasons.push('wording needs judgment; use an exact, checkable rule');
+  if (SELF_RESOLVING.some((re) => re.test(`${c.question}\n${c.rule}`))) reasons.push('self-resolving: a person\'s own posts can decide it');
+  if (PRIVATE.test(fields)) reasons.push('private, health or minors topic');
   if (!c.sourceName.trim()) reasons.push('source name is required');
-  const sourceIssue = sourceProblem(c.sourceUrl);
+  const sourceIssue = sourceProblem(c.sourceUrl, c.kind, env);
   if (sourceIssue) reasons.push(sourceIssue);
 
+  if (c.kind === 'price') {
+    const symbols = draftSymbols(extraSymbolsEnabled(env)) as readonly string[];
+    if (!c.symbol || !symbols.includes(c.symbol.toUpperCase())) reasons.push('price intent needs a supported symbol');
+    if (!(typeof c.threshold === 'number' && c.threshold > 0)) reasons.push('price intent needs a positive threshold');
+    else if (!priceWordingOk(c)) reasons.push('price wording must say "at or above" the threshold in question and rule');
+    if (!c.deadlineTime || !Number.isFinite(Date.parse(c.deadlineTime))) reasons.push('price intent needs an exact UTC time');
+  }
+  if (c.kind === 'word_watch' && !c.watchWord?.trim()) reasons.push('Word Watch needs the exact word');
+
+  if (ELECTION.test(fields)) {
+    const lower = fields.toLowerCase();
+    if (o.network === 'mainnet') reasons.push('election markets are blocked on mainnet');
+    else if ((o.blockedElectionCountries ?? []).some((country) => country && lower.includes(country.toLowerCase()))) {
+      reasons.push('election in a blocked country');
+    }
+  }
+  return reasons.length ? { ok: false, reasons } : { ok: true };
+}
+
+/** Idea 9 and idea 3: the deterministic gate. Returns every reason a candidate fails, not just the first. */
+export function validateCandidate(c: RawIntentCandidate, o: ValidateOptions): ValidationResult {
+  const wording = validateWording(c, o);
+  const reasons: string[] = wording.ok ? [] : [...wording.reasons];
+
+  // Event and Word Watch markets close on `deadline`; an exact time must fall on that UTC date.
+  if (c.kind !== 'price' && c.deadlineTime) {
+    const t = Date.parse(c.deadlineTime);
+    if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== c.deadline) reasons.push('deadlineTime does not match deadline');
+  }
   const deadline = deadlineMs(c);
   const days = (deadline - o.now.getTime()) / DAY_MS;
   if (!Number.isFinite(days) || days < MIN_DEADLINE_DAYS || days > MAX_DEADLINE_DAYS) {
     reasons.push(`deadline must be ${MIN_DEADLINE_DAYS} to ${MAX_DEADLINE_DAYS} days out`);
   }
   if (!(c.xLean >= 0 && c.xLean <= 1)) reasons.push('xLean must be between 0 and 1');
-
-  if (c.kind === 'price') {
-    if (!c.symbol || !(DRAFT_SYMBOLS as readonly string[]).includes(c.symbol.toUpperCase())) reasons.push('price intent needs a supported symbol');
-    if (!(typeof c.threshold === 'number' && c.threshold > 0)) reasons.push('price intent needs a positive threshold');
-    if (!c.deadlineTime || !Number.isFinite(Date.parse(c.deadlineTime))) reasons.push('price intent needs an exact UTC time');
-  }
-  if (c.kind === 'word_watch' && !c.watchWord?.trim()) reasons.push('Word Watch needs the exact word');
-
-  if (ELECTION.test(text)) {
-    const lower = text.toLowerCase();
-    if (o.network === 'mainnet') reasons.push('election markets are blocked on mainnet');
-    else if ((o.blockedElectionCountries ?? []).some((country) => country && lower.includes(country.toLowerCase()))) {
-      reasons.push('election in a blocked country');
-    }
-  }
-  if (o.liveQuestions?.has(question.toLowerCase())) reasons.push('duplicate of a live intent');
+  if (o.liveQuestions?.has(c.question.trim().toLowerCase())) reasons.push('duplicate of a live intent');
 
   return reasons.length ? { ok: false, reasons } : { ok: true };
 }

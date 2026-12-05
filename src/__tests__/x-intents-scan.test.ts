@@ -97,6 +97,11 @@ describe('parseScan: current schema', () => {
     expect(parseScan('markets', reply([{ ...fullItem, xLean: 7 }]), []).candidates[0].xLean).toBe(0.07);
   });
 
+  it('leaves a missing rule empty instead of inventing one', () => {
+    const c = parseScan('markets', reply([{ ...fullItem, rule: undefined }]), []).candidates[0];
+    expect(c.rule).toBe('');
+  });
+
   it('keeps price and Word Watch fields', () => {
     const price = { ...fullItem, kind: 'price', symbol: 'btc', threshold: '50,000', deadlineTime: '2026-12-31T16:00:00Z' };
     const word = { ...fullItem, kind: 'word_watch', watchWord: 'tariff' };
@@ -196,7 +201,8 @@ describe('parseScan: legacy fixture (2026-12-05, {topics} with resolutionSource)
       xLean: 0.5, ifUnclear: DEFAULT_IF_UNCLEAR,
       heatInputs: { approxPosts: 50000, uniqueAuthors: 0, sampleSize: 0, top10AuthorShare: 0, newAccountShare: 0, sustained: false },
     });
-    expect(btc.rule).toContain(btc.question);
+    // No generic rule is invented (spec §3 needs an exact rule): it stays empty and the rules gate rejects the item.
+    expect(btc.rule).toBe('');
     expect(btc.citations.length).toBeGreaterThan(0);
     expect(parsed.markets.candidates[3].sourceUrl).toBe('https://farside.co.uk/btc/');
     expect(parsed.world.candidates[0].heatInputs.approxPosts).toBe(100000);
@@ -284,5 +290,19 @@ describe('counter-case', () => {
     expect(await writeCounterCase(candidate, {
       grokSearch: async () => ({ text: '   ', citations: [], model: 'm', responseId: null, usage: null }),
     })).toBeNull();
+  });
+});
+
+describe('Grok call control (review fix 8)', () => {
+  it('scanGroup and writeCounterCase pass the run deadline signal and attempt counter to Grok', async () => {
+    const signal = new AbortController().signal;
+    const onAttempt = vi.fn();
+    const grokSearch = vi.fn(async (_input: { signal?: AbortSignal; onAttempt?: () => void }) =>
+      ({ text: 'not json', citations: [], model: 'grok-test', responseId: null, usage: null }) as GrokSearchResult);
+    await scanGroup('markets', { grokSearch, signal, onAttempt });
+    await writeCounterCase({ question: 'q?', rule: 'r', deadline: '2026-12-12', sourceName: 's', topic: 't', whyTrending: '', xLean: 0.4 } as RawIntentCandidate,
+      { grokSearch, signal, onAttempt });
+    expect(grokSearch).toHaveBeenCalledTimes(2);
+    for (const call of grokSearch.mock.calls) expect(call[0]).toMatchObject({ signal, onAttempt });
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  categoryFor, gapBadge, isCooling, isDraftExpired, ladderInconsistent, scoreHeat, validateCandidate,
+  categoryFor, gapBadge, isCooling, isDraftExpired, ladderInconsistent, priceWordingOk, scoreHeat, sourceAllowed, validateCandidate,
+  validateWording,
 } from '@/lib/x-intents-rules';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
 
@@ -66,6 +67,7 @@ describe('validateCandidate: the deterministic gate after Grok (ideas 3 and 9)',
 
   it('price intents need a supported symbol, a positive threshold and an exact time', () => {
     const price = base({ kind: 'price', question: 'Will BTC be at or above $50,000 at 00:00 UTC Dec 31, 2026?', deadline: '2026-12-31',
+      rule: 'YES if the CoinGecko BTC/USD price at 2026-12-31 00:00 UTC is at or above $50,000.',
       deadlineTime: '2026-12-31T00:00:00Z', symbol: 'BTC', threshold: 50_000, sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin' });
     expect(validateCandidate(price, opts)).toEqual({ ok: true });
     expect(reasons({ ...price, symbol: 'PEPE' })).toContainEqual(expect.stringMatching(/symbol/));
@@ -168,5 +170,104 @@ describe('isCooling (idea 8) and draft expiry', () => {
   it('drafts expire after 12 hours', () => {
     expect(isDraftExpired('2026-12-05T00:00:00Z', NOW)).toBe(false);
     expect(isDraftExpired('2026-12-04T23:59:00Z', NOW)).toBe(true);
+  });
+});
+
+describe('review fix pass', () => {
+  const price = (over: Partial<RawIntentCandidate> = {}) => base({
+    kind: 'price', question: 'Will BTC be at or above $80,000 at 00:00 UTC on Dec 31, 2026?', deadline: '2026-12-31',
+    deadlineTime: '2026-12-31T00:00:00Z', symbol: 'BTC', threshold: 80_000,
+    rule: 'YES if the CoinGecko BTC/USD price at 2026-12-31 00:00 UTC is at or above $80,000.',
+    sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', ...over,
+  });
+
+  it('1. harm covers strikes, invasions, war, troops, seizures and shelling, in every text field', () => {
+    for (const question of [
+      'Will the US strike Iran by Dec 20, 2026?', 'Will Russia invade Moldova by Dec 20, 2026?', 'Will the invasion begin by Dec 20, 2026?',
+      'Will the war widen by Dec 20, 2026?', 'Will the US send troops into Venezuela by Dec 20, 2026?', 'Will Iran seize a tanker by Dec 20, 2026?',
+      'Will Israel launch strikes against Lebanon by Dec 20, 2026?', 'Will shelling of Kharkiv stop by Dec 20, 2026?',
+    ]) expect(reasons(base({ question })), question).toContainEqual(expect.stringMatching(/harm/));
+    expect(reasons(base({ ifUnclear: 'NO if the city was struck again.' }))).toContainEqual(expect.stringMatching(/harm/));
+    expect(reasons(base({ sourceName: 'Ministry of Defence strike reports' }))).toContainEqual(expect.stringMatching(/harm/));
+    expect(reasons(base({ kind: 'word_watch', watchWord: 'invasion', question: 'Will the communique contain the word "invasion"?' }))).toContainEqual(expect.stringMatching(/harm/));
+    expect(reasons(base({ ifUnclear: 'UNDETERMINED unless a significant statement appears.' }))).toContainEqual(expect.stringMatching(/judgment/));
+    expect(reasons(base({ sourceName: 'Patient health records of the minister' }))).toContainEqual(expect.stringMatching(/private/));
+    // "Major League" is a name, not a judgment word.
+    expect(reasons(base({ group: 'trending', sourceName: 'Major League Baseball', sourceUrl: 'https://www.mlb.com/news' }))).toEqual([]);
+  });
+
+  it('2. event sources come from an allowlist: government TLDs, a curated list, and env extras', () => {
+    for (const url of ['https://www.federalreserve.gov/x', 'https://www.gov.uk/x', 'https://www.mea.gov.in/x', 'https://www.nato.int/x',
+      'https://www.ecb.europa.eu/x', 'https://www.defense.mil/x', 'https://www.bankofengland.co.uk/x', 'https://www.nfl.com/news',
+      'https://nvidianews.nvidia.com/news', 'https://www.rockstargames.com/newswire', 'https://www.nasdaq.com/x']) {
+      expect(sourceAllowed(url), url).toBe(true);
+      expect(reasons(base({ sourceUrl: url })), url).toEqual([]);
+    }
+    for (const url of ['https://www.coindesk.com/x', 'https://randomblog.io/post', 'https://gov.example.com/x', 'https://notfederalreserve.gov.evil.io/x']) {
+      expect(sourceAllowed(url), url).toBe(false);
+      expect(reasons(base({ sourceUrl: url })), url).toContainEqual('source host is not on the official-source allowlist');
+    }
+    expect(sourceAllowed('https://mid.ru/en/', { X_INTENTS_EXTRA_SOURCE_HOSTS: ' mid.ru , kremlin.ru' })).toBe(true);
+    expect(sourceAllowed('https://www.mid.ru/en/', { X_INTENTS_EXTRA_SOURCE_HOSTS: 'mid.ru' })).toBe(true);
+    expect(sourceAllowed('https://evilmid.ru/', { X_INTENTS_EXTRA_SOURCE_HOSTS: 'mid.ru' })).toBe(false);
+    expect(reasons(base({ sourceUrl: 'https://mid.ru/en/' }), { env: { X_INTENTS_EXTRA_SOURCE_HOSTS: 'mid.ru' } })).toEqual([]);
+  });
+
+  it('2. price intents keep the oracle path: the source only has to be https and not a social, news or venue site', () => {
+    expect(validateCandidate(price(), opts)).toEqual({ ok: true });
+    expect(reasons(price({ sourceUrl: 'https://x.com/coingecko' }))).toContainEqual(expect.stringMatching(/source/));
+  });
+
+  it('3. self-resolving: a person posting or saying something on X, in the question or the rule', () => {
+    expect(reasons(base({ question: 'Will Elon Musk post \'Dogecoin\' on X by Dec 20, 2026?' }))).toContainEqual(expect.stringMatching(/self-resolving/));
+    expect(reasons(base({ rule: 'YES if he posts the word Dogecoin before Dec 20 2026.' }))).toContainEqual(expect.stringMatching(/self-resolving/));
+    expect(reasons(base({ rule: 'YES if the CEO says on Twitter that the deal is done.' }))).toContainEqual(expect.stringMatching(/self-resolving/));
+    expect(reasons(base({ rule: 'YES if @elonmusk replies.' }))).toContainEqual(expect.stringMatching(/self-resolving/));
+    expect(reasons(base({ question: 'Will Trump announce on Truth Social a new tariff by Dec 20, 2026?' }))).toContainEqual(expect.stringMatching(/self-resolving/));
+    // Institutional announcements on official pages are fine.
+    expect(validateCandidate(base({ question: 'Will the Fed announce a rate cut by Dec 9, 2026?',
+      rule: 'YES if the FOMC statement released on or before Dec 9 2026 lowers the target range.' }), opts)).toEqual({ ok: true });
+  });
+
+  it('4. event and Word Watch: a set deadlineTime must fall on the deadline date (UTC)', () => {
+    expect(reasons(base({ deadlineTime: '2026-12-10T02:00:00Z' }))).toContain('deadlineTime does not match deadline');
+    expect(reasons(base({ deadlineTime: '2026-12-09T18:00:00Z' }))).toEqual([]);
+    expect(reasons(base({ deadlineTime: '2026-12-09T20:00:00-08:00' }))).toContain('deadlineTime does not match deadline');
+  });
+
+  it('5. priceWordingOk: "at or above" and the threshold in question and rule, no inverting words', () => {
+    expect(priceWordingOk(price())).toBe(true);
+    expect(priceWordingOk(price({ question: 'Will BTC be at or above $80000 on Dec 31, 2026?', rule: 'YES if the price is at or above 80,000 USD.' }))).toBe(true);
+    expect(priceWordingOk(price({ question: 'Will BTC be at or above $80k on Dec 31, 2026?' }))).toBe(true);
+    expect(priceWordingOk(price({ question: 'Will BTC be above $80,000 on Dec 31, 2026?' }))).toBe(false);
+    expect(priceWordingOk(price({ rule: 'YES if the price is at or above $75,000.' }))).toBe(false);
+    expect(priceWordingOk(price({ question: 'Will BTC fall below $80,000 or stay at or above $80,000 on Dec 31, 2026?' }))).toBe(false);
+    expect(priceWordingOk(price({ rule: 'YES if the price is at or above $80,000; NO if it is lower than that.' }))).toBe(false);
+    expect(priceWordingOk(price({ question: 'Will BTC drop to $80,000 or at or above it on Dec 31?' }))).toBe(false);
+    expect(reasons(price({ question: 'Will BTC be under $80,000 on Dec 31, 2026?' }))).toContainEqual(expect.stringMatching(/at or above/));
+  });
+
+  it('6. validateWording runs the text checks only, and validateCandidate includes them', () => {
+    const late = base({ deadline: '2027-06-01' });
+    expect(validateWording(late, { network: 'testnet' })).toEqual({ ok: true });
+    expect(reasons(late)).toContainEqual(expect.stringMatching(/deadline/));
+    expect(validateWording(base(), { network: 'testnet' })).toEqual({ ok: true });
+    const bad = base({ question: 'Will the US strike Iran', rule: '' });
+    const w = validateWording(bad, { network: 'testnet' });
+    expect(w.ok).toBe(false);
+    const wr = w.ok ? [] : w.reasons;
+    for (const r of wr) expect(reasons(bad)).toContain(r);
+    expect(wr).toEqual(expect.arrayContaining([expect.stringMatching(/question/), expect.stringMatching(/rule/), expect.stringMatching(/harm/)]));
+    const election = base({ question: 'Will Chile\'s election authority certify the runoff by Dec 20, 2026?' });
+    expect(validateWording(election, { network: 'mainnet' }).ok).toBe(false);
+    expect(validateWording(election, { network: 'testnet', blockedElectionCountries: ['chile'] }).ok).toBe(false);
+    expect(validateWording(price({ question: 'Will BTC be below $80,000 on Dec 31, 2026?' }), { network: 'testnet' }).ok).toBe(false);
+  });
+
+  it('7. extra coins only when TREND_EXTRA_SYMBOLS is "true"', () => {
+    const doge = price({ symbol: 'DOGE', threshold: 1, question: 'Will DOGE be at or above $1 at 00:00 UTC on Dec 31, 2026?',
+      rule: 'YES if the CoinGecko DOGE/USD price at 2026-12-31 00:00 UTC is at or above $1.' });
+    expect(reasons(doge, { env: {} })).toContainEqual(expect.stringMatching(/symbol/));
+    expect(reasons(doge, { env: { TREND_EXTRA_SYMBOLS: 'true' } })).toEqual([]);
   });
 });
