@@ -37,15 +37,22 @@ describe('parsePythLatest (Hermes /v2/updates/price/latest)', () => {
 });
 
 describe('parseChainlinkRound (latestRoundData on Arc mainnet, recorded)', () => {
-  it('reads an 8-decimal answer and accepts an update inside the heartbeat', () => {
+  it('reads an 8-decimal answer: the round current at close, read after close', () => {
     const btc = chainlink.feeds.BTC;
-    expect(parseChainlinkRound('BTC', BigInt(btc.answer), btc.updatedAt, chainlink.recordedAt)).toEqual({
+    expect(parseChainlinkRound('BTC', BigInt(btc.answer), btc.updatedAt, CLOSE, 120, chainlink.recordedAt)).toEqual({
       provider: 'chainlink', symbol: 'BTC', price: 59811.86, observedAt: btc.updatedAt,
     });
   });
-  it('rejects a stale round (older than the 24h heartbeat plus 10 min) or a non-positive answer', () => {
-    expect(parseChainlinkRound('BTC', 5981186000000n, CLOSE - 86_400 - 601, CLOSE)).toBeNull();
-    expect(parseChainlinkRound('BTC', 0n, CLOSE, CLOSE)).toBeNull();
+  it('rejects a stale round (older than the 24h heartbeat plus 10 min before close) or a non-positive answer', () => {
+    expect(parseChainlinkRound('BTC', 5981186000000n, CLOSE - 86_400 - 601, CLOSE, 120, CLOSE + 5)).toBeNull();
+    expect(parseChainlinkRound('BTC', 0n, CLOSE, CLOSE, 120, CLOSE + 5)).toBeNull();
+  });
+  it('is a price at close (review I4): never read before close, never a round updated after the window', () => {
+    expect(parseChainlinkRound('BTC', 5981186000000n, CLOSE - 60, CLOSE, 120, CLOSE - 1)).toBeNull();
+    expect(parseChainlinkRound('BTC', 5981186000000n, CLOSE + 121, CLOSE, 120, CLOSE + 200)).toBeNull();
+    expect(parseChainlinkRound('BTC', 5981186000000n, CLOSE + 60, CLOSE, 120, CLOSE + 200)).toMatchObject({ observedAt: CLOSE + 60 });
+    // A round that was current at close stays valid however late it is read.
+    expect(parseChainlinkRound('BTC', 5981186000000n, CLOSE - 60, CLOSE, 120, CLOSE + 3_600)).toMatchObject({ observedAt: CLOSE - 60 });
   });
 });
 
@@ -67,6 +74,9 @@ describe('crossCheckOutcome', () => {
   });
   it('a price exactly at the target counts as YES for both (comparator gte)', () => {
     expect(crossCheckOutcome(spec(59_815), gecko(59_815), pyth(59_815))).toMatchObject({ agree: true, questionResult: 'YES' });
+  });
+  it('a second source for a different symbol is never an agreement (review I4)', () => {
+    expect(crossCheckOutcome(spec(59_000), gecko(59_800), { ...pyth(59_815), symbol: 'ETH' })).toMatchObject({ agree: false });
   });
   it('no second source is never an agreement', () => {
     expect(crossCheckOutcome(spec(59_000), gecko(59_800), null)).toMatchObject({ agree: false });

@@ -50,21 +50,21 @@ const crossCheckEnabled = () => process.env.ENABLE_PRICE_CROSS_CHECK === 'true';
 type ArcReader = Parameters<typeof readChainlinkOnArc>[2];
 
 /**
- * Second price at close: Pyth's latest price (polled until published inside the window) when PYTH_API_KEY is set,
- * otherwise one read of the Chainlink feed on Arc mainnet. Null when neither has the symbol.
+ * Second price at close (review I4): Pyth's latest price (polled until published inside the window) when
+ * PYTH_API_KEY is set, then the Chainlink feed on Arc mainnet as the fallback, read only after close. Null when
+ * neither has a price at close for the symbol.
  */
 async function observeSecondary(symbol: string, closeTime: number, maxDelay: number, deadline: number, readContract: ArcReader): Promise<CrossCheckObservation | null> {
+  while (Date.now() < deadline && Date.now() / 1000 < closeTime) await sleep(POLL_MS);
   if (process.env.PYTH_API_KEY?.trim()) {
     while (Date.now() < deadline && Date.now() / 1000 - closeTime <= maxDelay) {
-      if (Date.now() / 1000 >= closeTime) {
-        const observation = await fetchPythAtClose(symbol, closeTime, maxDelay).catch(() => null);
-        if (observation) return observation;
-      }
+      const observation = await fetchPythAtClose(symbol, closeTime, maxDelay).catch(() => null);
+      if (observation) return observation;
       await sleep(POLL_MS);
     }
-    return null;
   }
-  return readChainlinkOnArc(symbol, arcChain.id, readContract, Math.floor(Date.now() / 1000)).catch(() => null);
+  const now = Math.floor(Date.now() / 1000);
+  return readChainlinkOnArc(symbol, arcChain.id, readContract, closeTime, maxDelay, now).catch(() => null);
 }
 
 /**

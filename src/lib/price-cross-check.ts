@@ -73,10 +73,17 @@ export async function fetchPythAtClose(
   return parsePythLatest(await response.json(), symbol, closeTime, maxDelaySeconds);
 }
 
-/** Chainlink round as an observation; null when stale (older than heartbeat + 10 min) or non-positive. */
-export function parseChainlinkRound(symbol: string, answer: bigint, updatedAt: number, now: number): CrossCheckObservation | null {
-  if (answer <= 0n) return null;
-  if (now - updatedAt > CHAINLINK_HEARTBEAT_SECONDS + CHAINLINK_STALENESS_BUFFER_SECONDS) return null;
+/**
+ * Chainlink round as the price at close (review I4). Read only after close. Accepted when the round was current at
+ * close (updated before close, within heartbeat + 10 min) or was updated inside [close, close + maxDelay]. A later
+ * round is not the price at close, and a read before close is not either.
+ */
+export function parseChainlinkRound(
+  symbol: string, answer: bigint, updatedAt: number, closeTime: number, maxDelaySeconds: number, now: number,
+): CrossCheckObservation | null {
+  if (answer <= 0n || now < closeTime) return null;
+  if (updatedAt > closeTime + maxDelaySeconds) return null;
+  if (closeTime - updatedAt > CHAINLINK_HEARTBEAT_SECONDS + CHAINLINK_STALENESS_BUFFER_SECONDS) return null;
   return { provider: 'chainlink', symbol: symbol.toUpperCase(), price: Number(answer) / 10 ** CHAINLINK_DECIMALS, observedAt: updatedAt };
 }
 
@@ -93,12 +100,14 @@ export const CHAINLINK_AGGREGATOR_ABI = [
 type ReadContract = (args: { address: `0x${string}`; abi: typeof CHAINLINK_AGGREGATOR_ABI; functionName: 'latestRoundData' }) =>
   Promise<readonly [bigint, bigint, bigint, bigint, bigint]>;
 
-/** Reads the Chainlink feed on Arc mainnet. Null on other chains (no feeds on testnet) or for SUI. */
-export async function readChainlinkOnArc(symbol: string, chainId: number, readContract: ReadContract, now: number) {
+/** Reads the Chainlink feed on Arc mainnet as the price at close. Null on other chains (no feeds on testnet) or for SUI. */
+export async function readChainlinkOnArc(
+  symbol: string, chainId: number, readContract: ReadContract, closeTime: number, maxDelaySeconds: number, now: number,
+) {
   const address = CHAINLINK_ARC_MAINNET_FEEDS[symbol.toUpperCase()];
-  if (chainId !== 5042 || !address) return null;
+  if (chainId !== 5042 || !address || now < closeTime) return null;
   const [, answer, , updatedAt] = await readContract({ address, abi: CHAINLINK_AGGREGATOR_ABI, functionName: 'latestRoundData' });
-  return parseChainlinkRound(symbol, answer, Number(updatedAt), now);
+  return parseChainlinkRound(symbol, answer, Number(updatedAt), closeTime, maxDelaySeconds, now);
 }
 
 export type CrossCheckResult = { agree: true; questionResult: 'YES' | 'NO'; reason: string } | { agree: false; reason: string };
@@ -110,6 +119,9 @@ export function crossCheckOutcome(
   secondary: CrossCheckObservation | null | undefined,
 ): CrossCheckResult {
   if (!secondary) return { agree: false, reason: `no second price source for ${spec.symbol} at close` };
+  if (secondary.symbol.toUpperCase() !== spec.symbol.toUpperCase()) {
+    return { agree: false, reason: `the second source is for ${secondary.symbol}, not ${spec.symbol}` };
+  }
   const primaryYes = primary.price >= spec.targetPrice;
   const secondaryYes = secondary.price >= spec.targetPrice;
   if (primaryYes !== secondaryYes) {
