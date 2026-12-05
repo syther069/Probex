@@ -29,15 +29,14 @@ export function planMaintenance(rows: MaintenanceRow[], now: bigint, venueSettle
     if (row.isV2_1 && row.marketState === 'OPEN' && row.closeTime > now && venueSettled.has(row.marketId.toLowerCase())) {
       plan.closeEarly.push(row.marketAddress);
     }
-    if (row.voidAfter <= now) {
-      plan.void.push(row.marketAddress);
+    // Settle before void (review I1): a proposed result cannot be voided, and only proposed results can settle
+    // (disputes wait for the arbiter); a too-early call no-ops in the batch.
+    if (row.oracleState === 'PROPOSED' && row.resolutionRequestedAt !== null && now >= row.resolutionRequestedAt + row.liveness) {
+      plan.settle.push(row.marketAddress);
+    } else if (row.voidAfter <= now) {
+      if (row.oracleState !== 'PROPOSED') plan.void.push(row.marketAddress);
     } else if (row.oracleState === 'NONE' && closed && now + row.liveness <= row.voidAfter) {
       plan.request.push(row.marketAddress);
-    } else if (
-      // Only proposed results can settle (disputes wait for the arbiter); a too-early call no-ops in the batch.
-      row.oracleState === 'PROPOSED' && row.resolutionRequestedAt !== null && now >= row.resolutionRequestedAt + row.liveness
-    ) {
-      plan.settle.push(row.marketAddress);
     }
   }
   return plan;

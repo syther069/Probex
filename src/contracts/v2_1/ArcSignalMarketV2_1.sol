@@ -293,6 +293,9 @@ contract ArcSignalMarketV2_1 is ReentrancyGuard, IOracleConsumerV2_1 {
     function voidExpiredMarket() external {
         _syncClosed();
         if (_marketState != MarketState.CLOSED || block.timestamp < voidAfter) revert ResolutionNotReady();
+        // Review I1: a proposal always ends its liveness before voidAfter, so a PROPOSED result can be settled;
+        // the losing side must not void it. A dispute the arbiter has not ruled on by voidAfter still voids.
+        if (oracleState == OracleState.PROPOSED) revert ResolutionNotReady();
         _marketState = MarketState.VOIDED;
         outcome = BinaryOutcome.UNDETERMINED;
         resolvedAt = uint64(block.timestamp);

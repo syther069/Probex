@@ -71,6 +71,9 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
     mapping(bytes32 requestKey => Request) private _requests;
     mapping(address market => bytes32 requestKey) public marketRequest;
 
+    /// @notice Time the arbiter has to rule on a dispute before the market can be voided (matches the market's).
+    uint64 public constant ARBITRATION_WINDOW = 48 hours;
+
     error Unauthorized();
     error ZeroAddress();
     error InvalidPrice();
@@ -238,8 +241,10 @@ contract ArcSignalSettlementOracleV2_1 is IArcSignalOracleAdapterV2_1, Reentranc
         Request storage r = _requests[requestKey];
         if (r.state == RequestState.NONE) revert InvalidRequest();
         if (r.state != RequestState.REQUESTED) revert InvalidState();
-        // V2.1: a proposal must leave its full dispute window before the market can be voided.
-        if (block.timestamp + r.liveness > IMarketStateViewV2_1(r.market).voidAfter()) revert TooLateToPropose();
+        // V2.1 (review I2): a proposal must leave its dispute window and the arbiter's window before voidAfter.
+        if (block.timestamp + r.liveness + ARBITRATION_WINDOW > IMarketStateViewV2_1(r.market).voidAfter()) {
+            revert TooLateToPropose();
+        }
 
         r.state = RequestState.PROPOSED;
         r.proposedPrice = price;

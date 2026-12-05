@@ -32,6 +32,19 @@ describe('planMaintenance', () => {
   });
 });
 
+describe('planMaintenance: settle before void (review I1)', () => {
+  it('a proposed result past its liveness settles instead of voiding, even after voidAfter', () => {
+    const r = row({ marketState: 'CLOSED', oracleState: 'PROPOSED', closeTime: NOW - 300_000n, voidAfter: NOW - 1n, resolutionRequestedAt: NOW - 100_000n });
+    const plan = planMaintenance([r], NOW, new Set());
+    expect(plan.settle).toEqual([r.marketAddress]);
+    expect(plan.void).toEqual([]);
+  });
+  it('a disputed market past voidAfter still voids (the arbiter had its window)', () => {
+    const r = row({ marketState: 'CLOSED', oracleState: 'DISPUTED', closeTime: NOW - 300_000n, voidAfter: NOW - 1n, resolutionRequestedAt: NOW - 100_000n });
+    expect(planMaintenance([r], NOW, new Set()).void).toEqual([r.marketAddress]);
+  });
+});
+
 describe('decideExternalProposal: the venue result, proposed through the same oracle', () => {
   const now = 1_800_000_000;
   const on = { now, minAgeSeconds: 3_600, autoPropose: true };

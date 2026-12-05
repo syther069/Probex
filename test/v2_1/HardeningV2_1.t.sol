@@ -173,6 +173,32 @@ contract HardeningV2_1Test is SettlementFixtureV2_1 {
         oracle.proposeOutcome(key, YES);
     }
 
+    // Review I2: a proposal must leave its liveness AND the arbitration window before voidAfter.
+    function testProposalMustLeaveTheArbitrationWindowBeforeVoid() public {
+        (ArcSignalMarketV2_1 market, bytes32 key) = _closedAndRequested("late-arbitration");
+        uint256 lastOk = market.voidAfter() - market.liveness() - market.ARBITRATION_WINDOW();
+        vm.warp(lastOk + 1);
+        vm.prank(proposer);
+        vm.expectRevert(ArcSignalSettlementOracleV2_1.TooLateToPropose.selector);
+        oracle.proposeOutcome(key, YES);
+        vm.warp(lastOk);
+        vm.prank(proposer);
+        oracle.proposeOutcome(key, YES);
+    }
+
+    // Review I1: the losing side must not void a proposed result that can still settle.
+    function testVoidCannotPreemptAProposedResult() public {
+        (ArcSignalMarketV2_1 market, bytes32 key) = _closedAndRequested("no-preempt");
+        vm.warp(market.voidAfter() - market.liveness() - market.ARBITRATION_WINDOW());
+        vm.prank(proposer);
+        oracle.proposeOutcome(key, YES);
+        vm.warp(market.voidAfter());
+        vm.expectRevert(ArcSignalMarketV2_1.ResolutionNotReady.selector);
+        market.voidExpiredMarket();
+        oracle.settle(key);
+        assertEq(uint8(market.marketState()), uint8(MarketState.RESOLVED));
+    }
+
     // ---- 4. Two-step ownership, delayed treasury ----------------------------------------------------
 
     function testOwnershipTransferNeedsAcceptance() public {
