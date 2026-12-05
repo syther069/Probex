@@ -87,5 +87,6 @@ describe('isMirroredAnalysis', () => {
     expect(isMirroredAnalysis(JSON.stringify({ prediction: 'YES', oracle: { provider: 'polymarket' } }))).toBe(true);
     expect(isMirroredAnalysis(JSON.stringify({ oracle: { provider: 'coingecko', symbol: 'BTC' } }))).toBe(false);
     expect(isMirroredAnalysis('not json')).toBe(false);
+    expect(isMirroredAnalysis(JSON.stringify({ source: 'x-intent', xIntent: { id: 'x1', kind: 'event', sourceName: 'SEC EDGAR' } }))).toBe(false);
   });
 });

@@ -3,7 +3,9 @@ pragma solidity ^0.8.35;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
-import {MarketCreationParams, MarketState, BinaryOutcome} from "../../src/contracts/v2_1/ArcSignalTypesV2_1.sol";
+import {
+    MarketCreationParams, MarketState, BinaryOutcome, OraclePolicyVersionData
+} from "../../src/contracts/v2_1/ArcSignalTypesV2_1.sol";
 import {ArcSignalFactoryV2_1} from "../../src/contracts/v2_1/ArcSignalFactoryV2_1.sol";
 import {ArcSignalMarketV2_1} from "../../src/contracts/v2_1/ArcSignalMarketV2_1.sol";
 import {OraclePolicyRegistryV2_1} from "../../src/contracts/v2_1/OraclePolicyRegistryV2_1.sol";
@@ -64,6 +66,74 @@ contract DeployArcSignalV2_1Test is Test {
         c.minBond = 25e6;
         c.rulesHash = keccak256("rules");
         c.rulesURI = "ipfs://arcsignal/oracle/settlement-v2.1";
+        c.eventRulesHash = keccak256("event rules");
+        c.eventRulesURI = "ipfs://arcsignal/oracle/event-v1";
+    }
+
+    // X Intents spec section 7: policy 2 v1 for event markets next to policy 1, same oracle and adapter.
+    function testRegistersCryptoAndEventOraclePolicies() public {
+        DeployArcSignalV2_1.Deployed memory d = script.deploy(_config(operator, arbiter, false));
+        OraclePolicyRegistryV2_1 policies = OraclePolicyRegistryV2_1(d.policies);
+        assertTrue(policies.isActive(1, 1));
+        assertTrue(policies.isActive(2, 1));
+
+        OraclePolicyVersionData memory crypto = policies.getVersion(1, 1);
+        assertEq(crypto.minLiveness, 2 hours);
+        assertEq(crypto.maxLiveness, 7 days);
+        assertEq(uint256(crypto.minBond), 25e6);
+
+        OraclePolicyVersionData memory eventPolicy = policies.getVersion(2, 1);
+        assertEq(eventPolicy.oracle, d.oracle);
+        assertEq(eventPolicy.adapter, d.oracle);
+        assertEq(eventPolicy.bondCurrency, address(usdc));
+        assertEq(eventPolicy.identifier, crypto.identifier);
+        assertEq(eventPolicy.minLiveness, 24 hours);
+        assertEq(eventPolicy.maxLiveness, crypto.maxLiveness);
+        assertEq(uint256(eventPolicy.minBond), 50e6);
+        assertEq(eventPolicy.rulesHash, keccak256("event rules"));
+        assertEq(eventPolicy.rulesURI, "ipfs://arcsignal/oracle/event-v1");
+    }
+
+    function testRefusesMaxLivenessBelowTheEventPolicy() public {
+        DeployArcSignalV2_1.DeploymentConfig memory c = _config(operator, arbiter, false);
+        c.maxLiveness = 12 hours;
+        vm.expectRevert(bytes("max liveness must allow the 24 hour event policy"));
+        script.deploy(c);
+    }
+
+    function _eventParams(bytes32 id, uint64 close, uint64 liveness, uint128 bond)
+        internal
+        pure
+        returns (MarketCreationParams memory)
+    {
+        // Same numbers as v2_1Timing kind 'event' in src/lib/contracts-v2_1.ts: cutoff 1 h, voidAfter =
+        // close + 7 d proposal window + liveness + 48 h arbitration + 2 h grace.
+        return MarketCreationParams({
+            marketId: id, metadataSchemaVersion: 1, categoryId: 3, categoryVersion: 1,
+            oraclePolicyId: 2, oraclePolicyVersion: 1, closeTime: close, liveness: liveness,
+            voidAfter: close + 7 days + liveness + 48 hours + 2 hours, proposerBond: bond, oracleReward: 0,
+            termsHash: keccak256("terms"), resolutionSourceHash: keccak256("src"),
+            ancillaryData: abi.encode("Will the named source report the event by the deadline?"), metadataURI: "ipfs://m",
+            thesisPredictsYes: true, initialLiquidity: 100e6, tradingCutoff: 1 hours
+        });
+    }
+
+    function testEventMarketCreatesOnPolicy2WithEventTiming() public {
+        DeployArcSignalV2_1.Deployed memory d = script.deploy(_config(operator, arbiter, false));
+        ArcSignalFactoryV2_1 factory = ArcSignalFactoryV2_1(d.factory);
+        usdc.mint(operator, 1_000e6);
+        uint64 close = uint64(block.timestamp + 3 days);
+        vm.startPrank(operator);
+        usdc.approve(d.factory, type(uint256).max);
+        (address m,) = factory.createMarket(_eventParams(keccak256("event-ok"), close, 24 hours, 50e6));
+        assertTrue(factory.isRegisteredMarket(m));
+
+        // Policy 2 refuses the crypto liveness (2 h) and a bond under 50 USDC.
+        vm.expectRevert(ArcSignalFactoryV2_1.UnsupportedPolicy.selector);
+        factory.createMarket(_eventParams(keccak256("event-short"), close, 2 hours, 50e6));
+        vm.expectRevert(ArcSignalFactoryV2_1.UnsupportedPolicy.selector);
+        factory.createMarket(_eventParams(keccak256("event-low-bond"), close, 24 hours, 25e6));
+        vm.stopPrank();
     }
 
     function testFreshDeployWiresOracleFactoryRouterAndStartsTwoStepHandoffs() public {

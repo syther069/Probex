@@ -8,6 +8,7 @@
 import { decideCryptoResolution, type CryptoOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
 import { ORACLE_NO_PRICE, ORACLE_UNDETERMINED_PRICE, ORACLE_YES_PRICE } from '@/lib/settlement-oracle-abi';
 import { crossCheckOutcome, type CrossCheckObservation } from '@/lib/price-cross-check';
+import type { IntentKind } from '@/lib/x-intents-types';
 
 export type ProposalDecision =
   | { action: 'propose'; questionResult: 'YES' | 'NO' | 'UNDETERMINED'; price: bigint; reason: string }
@@ -118,4 +119,40 @@ export function isMirroredAnalysis(analysisJson: string): boolean {
   } catch {
     return false;
   }
+}
+
+const X_INTENT_KINDS = new Set<IntentKind>(['price', 'event', 'word_watch']);
+
+function parseXIntent(analysisJson: string): { kind?: unknown; sourceName?: unknown } | null {
+  try {
+    const a = JSON.parse(analysisJson) as { source?: unknown; xIntent?: unknown } | null;
+    if (!a || typeof a !== 'object' || a.source !== 'x-intent') return null;
+    return a.xIntent && typeof a.xIntent === 'object' ? a.xIntent as { kind?: unknown; sourceName?: unknown } : {};
+  } catch {
+    return null;
+  }
+}
+
+/** A market published from an X Intent (docs/superpowers/specs/2026-12-05-x-intents-design.md): `source: 'x-intent'`. */
+export function isXIntentAnalysis(analysisJson: string): boolean {
+  return parseXIntent(analysisJson) !== null;
+}
+
+/** The X Intent kind, or null when the market is not an X Intent or the kind is missing or unknown. */
+export function xIntentKind(analysisJson: string): IntentKind | null {
+  const kind = parseXIntent(analysisJson)?.kind;
+  return typeof kind === 'string' && X_INTENT_KINDS.has(kind as IntentKind) ? kind as IntentKind : null;
+}
+
+/**
+ * X Intents spec §7: the keeper never proposes an event or word_watch intent; the operator checks the named source and
+ * proposes by hand. Price intents return null and keep the crypto path. Fails closed: an X Intent with a missing or
+ * unknown kind also goes to manual review. Null for markets that are not X Intents.
+ */
+export function decideXIntentProposal(analysisJson: string): ProposalDecision | null {
+  const xIntent = parseXIntent(analysisJson);
+  if (!xIntent) return null;
+  if (xIntentKind(analysisJson) === 'price') return null;
+  const sourceName = typeof xIntent.sourceName === 'string' && xIntent.sourceName.trim() ? xIntent.sourceName.trim() : 'the named source';
+  return { action: 'manual-review', reason: `X Intent event: the operator proposes from ${sourceName}` };
 }

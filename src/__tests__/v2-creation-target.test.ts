@@ -36,4 +36,23 @@ describe('creationTarget: which factory new markets go to', () => {
     });
     expect(t.timing(1_000_000n, 'mirrored').extraParams).toEqual({ tradingCutoff: 3_600n });
   });
+
+  it('V2.1 event markets (X Intents): 24 h liveness by default, 60 min cutoff, 7-day proposal window', async () => {
+    env(true);
+    const { creationTarget } = await import('@/lib/v2-creation-target');
+    const t = creationTarget()!;
+    expect(t.timing(1_000_000n, 'event')).toEqual({
+      liveness: 86_400n, voidAfter: 1_000_000n + 604_800n + 86_400n + 172_800n + 7_200n, extraParams: { tradingCutoff: 3_600n },
+    });
+  });
+
+  it('a liveness override reaches both liveness and voidAfter', async () => {
+    env(true);
+    const { creationTarget } = await import('@/lib/v2-creation-target');
+    const t = creationTarget()!;
+    expect(t.timing(1_000_000n, 'event', { liveness: 172_800n })).toEqual({
+      liveness: 172_800n, voidAfter: 1_000_000n + 604_800n + 172_800n + 172_800n + 7_200n, extraParams: { tradingCutoff: 3_600n },
+    });
+    expect(t.timing(1_000_000n, 'crypto', { liveness: 10_800n }).voidAfter).toBe(1_000_000n + 21_600n + 10_800n + 172_800n + 7_200n);
+  });
 });

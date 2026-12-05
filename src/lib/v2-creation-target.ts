@@ -1,6 +1,9 @@
 import type { Address } from 'viem';
 import { ARCSIGNAL_FACTORY_V2_ABI, ARCSIGNAL_V2_ENABLED, ARCSIGNAL_V2_FACTORY_ADDRESS } from '@/lib/contracts-v2';
-import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_V2_1_ENABLED, ARCSIGNAL_V2_1_FACTORY_ADDRESS, v2_1Timing } from '@/lib/contracts-v2_1';
+import {
+  ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_V2_1_ENABLED, ARCSIGNAL_V2_1_FACTORY_ADDRESS, V2_1_EVENT_LIVENESS_SECONDS, v2_1Timing,
+  type V2_1MarketKind,
+} from '@/lib/contracts-v2_1';
 
 /**
  * Where new markets are created (generate, promote-live-markets). V2.1 when NEXT_PUBLIC_ENABLE_V2_1 and its
@@ -12,7 +15,11 @@ export type CreationTarget = {
   /** Typed as the V2 ABI for viem; at runtime it is the generation's own ABI (V2.1 adds tradingCutoff). */
   abi: typeof ARCSIGNAL_FACTORY_V2_ABI;
   createdEvent: 'MarketCreatedV2' | 'MarketCreatedV2_1';
-  timing: (closeTime: bigint, kind: 'crypto' | 'mirrored') => {
+  /**
+   * `kind: 'event'` is for X Intent markets (V2.1 only; oracle policy 2). `options.liveness` overrides the default
+   * liveness for the kind (V2.1: 2 h crypto and mirrored, 24 h event); it must stay inside the oracle policy's bounds.
+   */
+  timing: (closeTime: bigint, kind: V2_1MarketKind, options?: { liveness?: bigint }) => {
     liveness: bigint;
     voidAfter: bigint;
     extraParams: { tradingCutoff?: bigint };
@@ -31,9 +38,10 @@ export function creationTarget(): CreationTarget | null {
       address: ARCSIGNAL_V2_1_FACTORY_ADDRESS,
       abi: ARCSIGNAL_FACTORY_V2_1_ABI as unknown as typeof ARCSIGNAL_FACTORY_V2_ABI,
       createdEvent: 'MarketCreatedV2_1',
-      timing: (closeTime, kind) => {
-        const t = v2_1Timing({ closeTime, liveness: V2_1_LIVENESS_SECONDS, kind });
-        return { liveness: V2_1_LIVENESS_SECONDS, voidAfter: t.voidAfter, extraParams: { tradingCutoff: t.tradingCutoff } };
+      timing: (closeTime, kind, options) => {
+        const liveness = options?.liveness ?? (kind === 'event' ? V2_1_EVENT_LIVENESS_SECONDS : V2_1_LIVENESS_SECONDS);
+        const t = v2_1Timing({ closeTime, liveness, kind });
+        return { liveness, voidAfter: t.voidAfter, extraParams: { tradingCutoff: t.tradingCutoff } };
       },
     };
   }

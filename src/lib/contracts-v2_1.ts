@@ -26,18 +26,34 @@ export function isV2_1Market(market: { tradingCutoff?: number | null }): boolean
   return typeof market.tradingCutoff === 'number' && market.tradingCutoff > 0;
 }
 
-/** Trading stops this long before close: crypto price markets 15 min, mirrored venue markets 60 min. */
-export const V2_1_TRADING_CUTOFF_SECONDS = { crypto: 900n, mirrored: 3_600n } as const;
+/**
+ * Trading stops this long before close: crypto price markets 15 min, mirrored venue markets 60 min, X Intent event
+ * markets 60 min. Must stay inside ArcSignalFactoryV2_1 MIN_TRADING_CUTOFF (5 min) .. MAX_TRADING_CUTOFF (24 h).
+ */
+export const V2_1_TRADING_CUTOFF_SECONDS = { crypto: 900n, mirrored: 3_600n, event: 3_600n } as const;
 /** Must match ArcSignalFactoryV2_1.ARBITRATION_WINDOW. */
 export const V2_1_ARBITRATION_WINDOW_SECONDS = 172_800n;
 export const V2_1_VOID_GRACE_SECONDS = 7_200n;
 /**
  * How long after close a result can still be proposed (review I2: a proposal must leave liveness + 48 h before
  * voidAfter). Crypto: the keeper proposes minutes after close. Mirrored: the venue may take days to resolve.
+ * Event (X Intents): the named official source may publish late, so 7 days.
  */
-export const V2_1_PROPOSAL_WINDOW_SECONDS = { crypto: 21_600n, mirrored: 1_209_600n } as const;
+export const V2_1_PROPOSAL_WINDOW_SECONDS = { crypto: 21_600n, mirrored: 1_209_600n, event: 604_800n } as const;
+/** X Intent event markets: 24 h liveness, the minimum of oracle policy 2 (script/DeployArcSignalV2_1.s.sol). */
+export const V2_1_EVENT_LIVENESS_SECONDS = 86_400n;
+/**
+ * Oracle policies registered by script/DeployArcSignalV2_1.s.sol: 1 for crypto and mirrored markets, 2 for X Intent
+ * event markets (24 h minimum liveness, 50 USDC minimum proposer bond, same settlement oracle).
+ */
+export const V2_1_ORACLE_POLICY = {
+  crypto: { id: 1, version: 1 },
+  event: { id: 2, version: 1, minBond: 50_000_000n },
+} as const;
 
-export function v2_1Timing(input: { closeTime: bigint; liveness: bigint; kind: keyof typeof V2_1_TRADING_CUTOFF_SECONDS }) {
+export type V2_1MarketKind = keyof typeof V2_1_TRADING_CUTOFF_SECONDS;
+
+export function v2_1Timing(input: { closeTime: bigint; liveness: bigint; kind: V2_1MarketKind }) {
   return {
     tradingCutoff: V2_1_TRADING_CUTOFF_SECONDS[input.kind],
     voidAfter: input.closeTime + V2_1_PROPOSAL_WINDOW_SECONDS[input.kind] + input.liveness

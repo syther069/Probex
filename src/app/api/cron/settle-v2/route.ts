@@ -9,7 +9,8 @@ import { fetchFixtureById } from '@/lib/apifootball';
 import { parseCryptoOracleSpec, parseFootballOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
 import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI } from '@/lib/settlement-oracle-abi';
 import {
-  acceptObservation, decideCryptoProposal, decideExternalProposal, decideFootballProposal, isMirroredAnalysis, needsObservation,
+  acceptObservation, decideCryptoProposal, decideExternalProposal, decideFootballProposal, decideXIntentProposal, isMirroredAnalysis,
+  needsObservation,
   type ProposalDecision,
 } from '@/lib/v2-settlement-keeper';
 import {
@@ -77,6 +78,10 @@ function mirroredOptions(now: number) {
 }
 
 async function decide(market: V2SettlementMarket, now: number): Promise<{ decision: ProposalDecision; observation: CryptoPriceObservation | null }> {
+  // X Intents: event and word_watch markets always go to the operator, who proposes from the named source (spec §7).
+  // Checked first, so an event market never reaches the crypto parser. Price intents fall through to the crypto path.
+  const xIntentDecision = decideXIntentProposal(market.analysisJson);
+  if (xIntentDecision) return { decision: xIntentDecision, observation: null };
   // Mirrored venue markets: propose the result the venue recorded (rebuild plan Phase 4).
   if (isMirroredAnalysis(market.analysisJson)) {
     const settlement = await getExternalSettlementState(arcChain.id, market.marketId);
@@ -123,7 +128,8 @@ async function run(request: Request) {
     const results: { marketId: string; status: string; reason: string; txHash?: Hash }[] = [];
 
     // 1. Observe at close (crypto only), soonest close first.
-    for (const market of markets.filter((m) => m.category !== 'FOOTBALL' && !isMirroredAnalysis(m.analysisJson))) {
+    for (const market of markets.filter((m) => m.category !== 'FOOTBALL' && !isMirroredAnalysis(m.analysisJson)
+      && !decideXIntentProposal(m.analysisJson))) {
       const now = Math.floor(Date.now() / 1000);
       let spec;
       try { spec = parseCryptoOracleSpec(market.analysisJson, market.closeTime); } catch { continue; }

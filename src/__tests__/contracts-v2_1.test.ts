@@ -50,4 +50,13 @@ describe('V2.1 config', () => {
     expect(v2_1Timing({ closeTime: 1_000_000n, liveness: 7_200n, kind: 'mirrored' }).voidAfter).toBe(1_000_000n + 1_209_600n + 7_200n + 172_800n + 7_200n);
     expect(v2_1Timing({ closeTime: 1_000_000n, liveness: 7_200n, kind: 'mirrored' }).tradingCutoff).toBe(3_600n);
   });
+
+  it('times X Intent event markets: cutoff 60 min, 7-day proposal window, 24 h liveness on oracle policy 2', async () => {
+    const { v2_1Timing, V2_1_EVENT_LIVENESS_SECONDS, V2_1_ORACLE_POLICY } = await load();
+    expect(V2_1_EVENT_LIVENESS_SECONDS).toBe(86_400n);
+    expect(V2_1_ORACLE_POLICY).toEqual({ crypto: { id: 1, version: 1 }, event: { id: 2, version: 1, minBond: 50_000_000n } });
+    expect(v2_1Timing({ closeTime: 1_000_000n, liveness: 86_400n, kind: 'event' })).toEqual({
+      tradingCutoff: 3_600n, voidAfter: 1_000_000n + 604_800n + 86_400n + 172_800n + 7_200n,
+    });
+  });
 });

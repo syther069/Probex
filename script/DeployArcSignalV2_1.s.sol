@@ -29,6 +29,10 @@ import {OraclePolicyVersionData} from "../src/contracts/v2_1/ArcSignalTypesV2_1.
 contract DeployArcSignalV2_1 is Script {
     uint256 internal constant ARC_MAINNET = 5042;
     uint64 internal constant MAINNET_MIN_LIVENESS = 2 hours;
+    /// X Intents event markets (spec section 7): oracle policy 2 v1, 24 h minimum liveness, 50 USDC minimum bond.
+    uint32 internal constant EVENT_POLICY_ID = 2;
+    uint64 internal constant EVENT_MIN_LIVENESS = 24 hours;
+    uint128 internal constant EVENT_MIN_BOND = 50e6;
 
     struct DeploymentConfig {
         address deployer;
@@ -53,6 +57,8 @@ contract DeployArcSignalV2_1 is Script {
         uint128 minBond;
         bytes32 rulesHash;
         string rulesURI;
+        bytes32 eventRulesHash;
+        string eventRulesURI;
     }
 
     struct Deployed {
@@ -105,6 +111,7 @@ contract DeployArcSignalV2_1 is Script {
         _registerCategories(CategoryRegistryV2_1(d.categories), config.categoryBaseURI);
         ProtocolFeeControllerV2_1(d.fees).registerFeeVersion(config.protocolFeeBps, config.lpFeeBps);
         _registerPolicy(config, d);
+        _registerEventPolicy(config, d);
         _handoff(config, d);
         vm.stopBroadcast();
     }
@@ -135,8 +142,30 @@ contract DeployArcSignalV2_1 is Script {
         );
     }
 
+    /// Policy 2 v1 for X Intent event markets: same oracle and adapter as policy 1, its own rules, 24 h liveness and a
+    /// 50 USDC minimum bond. Registered while the deployer still holds the policy admin role (before the handoff).
+    function _registerEventPolicy(DeploymentConfig memory config, Deployed memory d) internal {
+        OraclePolicyRegistryV2_1(d.policies).registerVersion(
+            EVENT_POLICY_ID,
+            1,
+            OraclePolicyVersionData({
+                adapter: d.oracle,
+                oracle: d.oracle,
+                bondCurrency: config.usdc,
+                identifier: config.oracleIdentifier,
+                minLiveness: EVENT_MIN_LIVENESS,
+                maxLiveness: config.maxLiveness,
+                minBond: EVENT_MIN_BOND,
+                rulesHash: config.eventRulesHash,
+                rulesURI: config.eventRulesURI,
+                activeForNewMarkets: true
+            })
+        );
+    }
+
     function _checkConfig(DeploymentConfig memory c) internal view {
         require(!_isCompromised(c.deployer), "deployer wallet is compromised");
+        require(c.maxLiveness >= EVENT_MIN_LIVENESS, "max liveness must allow the 24 hour event policy");
         require(!_isCompromised(c.protocolAdmin), "protocol admin wallet is compromised");
         require(!_isCompromised(c.marketCreator), "market creator wallet is compromised");
         require(!_isCompromised(c.resolutionOperator), "resolution operator wallet is compromised");
@@ -186,6 +215,17 @@ contract DeployArcSignalV2_1 is Script {
         config.minBond = uint128(vm.envUint("ORACLE_MIN_BOND"));
         config.rulesHash = vm.envBytes32("ORACLE_RULES_HASH");
         config.rulesURI = vm.envString("ORACLE_RULES_URI");
+        _loadEventPolicyConfig(config);
+    }
+
+    /// EVENT_ORACLE_RULES_HASH / EVENT_ORACLE_RULES_URI are optional; unset or empty uses the defaults below.
+    function _loadEventPolicyConfig(DeploymentConfig memory config) private view {
+        string memory hashValue = vm.envOr("EVENT_ORACLE_RULES_HASH", string(""));
+        config.eventRulesHash = bytes(hashValue).length == 0
+            ? keccak256("ArcSignal X Intents event oracle rules v1")
+            : vm.parseBytes32(hashValue);
+        string memory uri = vm.envOr("EVENT_ORACLE_RULES_URI", string(""));
+        config.eventRulesURI = bytes(uri).length == 0 ? "ipfs://arcsignal/oracle/event-settlement-v1" : uri;
     }
 
     function _registerCategories(CategoryRegistryV2_1 registry, string memory baseURI) private {
