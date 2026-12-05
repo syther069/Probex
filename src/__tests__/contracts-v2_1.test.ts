@@ -42,9 +42,12 @@ describe('V2.1 config', () => {
     expect(isV2_1Market({})).toBe(false);
   });
 
-  it('times V2.1 markets: cutoff 15 min (crypto) or 60 min (mirrored); void after liveness + 48 h + grace', async () => {
+  it('times V2.1 markets: cutoff 15 min (crypto) or 60 min (mirrored); void after the proposal window + liveness + 48 h + grace', async () => {
     const { v2_1Timing } = await load();
-    expect(v2_1Timing({ closeTime: 1_000_000n, liveness: 7_200n, kind: 'crypto' })).toEqual({ tradingCutoff: 900n, voidAfter: 1_000_000n + 7_200n + 172_800n + 7_200n });
+    // voidAfter = close + proposal window + liveness + arbitration window + grace, so a proposal can be made for the
+    // whole proposal window (crypto 6 h, mirrored 14 days) and still leave its dispute and arbitration time.
+    expect(v2_1Timing({ closeTime: 1_000_000n, liveness: 7_200n, kind: 'crypto' })).toEqual({ tradingCutoff: 900n, voidAfter: 1_000_000n + 21_600n + 7_200n + 172_800n + 7_200n });
+    expect(v2_1Timing({ closeTime: 1_000_000n, liveness: 7_200n, kind: 'mirrored' }).voidAfter).toBe(1_000_000n + 1_209_600n + 7_200n + 172_800n + 7_200n);
     expect(v2_1Timing({ closeTime: 1_000_000n, liveness: 7_200n, kind: 'mirrored' }).tradingCutoff).toBe(3_600n);
   });
 });

@@ -39,6 +39,12 @@ describe('planMaintenance: settle before void (review I1)', () => {
     expect(plan.settle).toEqual([r.marketAddress]);
     expect(plan.void).toEqual([]);
   });
+  it('V2.1: never requests a result that could no longer be proposed with its arbitration window (review I2)', () => {
+    const closed = { marketState: 'CLOSED' as const, closeTime: NOW - 10n, liveness: 7_200n };
+    expect(planMaintenance([row({ ...closed, voidAfter: NOW + 7_200n + 172_800n })], NOW, new Set()).request).toHaveLength(1);
+    expect(planMaintenance([row({ ...closed, voidAfter: NOW + 7_200n + 172_799n })], NOW, new Set()).request).toHaveLength(0);
+    expect(planMaintenance([row({ ...closed, isV2_1: false, voidAfter: NOW + 7_200n })], NOW, new Set()).request).toHaveLength(1);
+  });
   it('a disputed market past voidAfter still voids (the arbiter had its window)', () => {
     const r = row({ marketState: 'CLOSED', oracleState: 'DISPUTED', closeTime: NOW - 300_000n, voidAfter: NOW - 1n, resolutionRequestedAt: NOW - 100_000n });
     expect(planMaintenance([r], NOW, new Set()).void).toEqual([r.marketAddress]);

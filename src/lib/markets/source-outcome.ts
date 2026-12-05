@@ -109,18 +109,21 @@ export function inferManifoldOutcome(payload: Record<string, unknown>): OutcomeS
 }
 
 
-/** At or beyond this distance from 0 or 1 the venue answer is effectively known (review I3). */
-const EXTREME_PRICE = 0.03;
+/**
+ * At or beyond this distance from 0 or 1 the venue answer is effectively known (review I3). Kept outside the
+ * promotion band (3% to 97%), so a newly promoted mirror does not halt at once.
+ */
+const EXTREME_PRICE = 0.02;
 const KALSHI_TRADING_STATUSES = ['active', 'open', 'initialized', 'unopened'];
 
 function extremeReason(price: number | undefined): string | null {
   if (price === undefined) return null;
-  return price >= 1 - EXTREME_PRICE || price <= EXTREME_PRICE ? `the venue YES price is ${price}` : null;
+  return price >= 1 - EXTREME_PRICE - 1e-9 || price <= EXTREME_PRICE + 1e-9 ? `the venue YES price is ${price}` : null;
 }
 
 /**
  * Why a mirrored market must stop trading before its venue settles, or null (review I3): the venue stopped trading,
- * or its YES price is at or beyond 97/3. Otherwise informed traders could drain the mirror's AMM at stale prices.
+ * or its YES price is at or beyond 98/2. Otherwise informed traders could drain the mirror's AMM at stale prices.
  * maintain-v2 closes such a V2.1 market early; settlement still waits for the venue's final result.
  */
 export function venueTradingHalt(source: string, payload: Record<string, unknown>, nowMs = Date.now()): string | null {

@@ -116,7 +116,8 @@ async function settleExternalMarkets(request: Request) {
       const record = await updateExternalSettlementOutcome({
         liveMarketId: candidate.liveMarketId,
         status: 'SOURCE_PENDING',
-        evidence: tradingHalt ? { ...payload, _tradingHalt: tradingHalt } : outcome.evidence,
+        evidence: outcome.evidence,
+        tradingHalt,
       });
       results.push({ liveMarketId: candidate.liveMarketId, status: 'SOURCE_PENDING', tradingHalt, arcMarketId: record?.arcMarketId });
     }

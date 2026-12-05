@@ -1,5 +1,8 @@
 import type { Address } from 'viem';
 
+/** Must match ArcSignalSettlementOracleV2_1.ARBITRATION_WINDOW. */
+const V2_1_ARBITRATION_WINDOW = 172_800n;
+
 /**
  * Which maintenance call each V2 / V2.1 market needs (maintain-v2). Pure, so it is tested without a chain.
  * Rebuild plan Phase 4 adds: close a V2.1 mirrored market early once its venue has settled, and request the result
@@ -35,7 +38,8 @@ export function planMaintenance(rows: MaintenanceRow[], now: bigint, venueSettle
       plan.settle.push(row.marketAddress);
     } else if (row.voidAfter <= now) {
       if (row.oracleState !== 'PROPOSED') plan.void.push(row.marketAddress);
-    } else if (row.oracleState === 'NONE' && closed && now + row.liveness <= row.voidAfter) {
+    } else if (row.oracleState === 'NONE' && closed && now + row.liveness + (row.isV2_1 ? V2_1_ARBITRATION_WINDOW : 0n) <= row.voidAfter) {
+      // V2.1 proposals must also leave the arbitration window (review I2); requesting later only wastes gas.
       plan.request.push(row.marketAddress);
     }
   }

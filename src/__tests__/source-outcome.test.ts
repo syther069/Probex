@@ -65,10 +65,15 @@ describe('venueTradingHalt: when a mirrored market must stop trading before the 
     expect(venueTradingHalt('kalshi', { market: { status: 'closed', last_price_dollars: '0.5' } })).toMatch(/stopped/);
     expect(venueTradingHalt('manifold', { isResolved: true, probability: 0.5 })).toMatch(/stopped/);
   });
-  it('a venue price at or beyond 97/3 halts the mirror (the answer is effectively known)', () => {
-    expect(venueTradingHalt('polymarket', { closed: false, outcomes: '["Yes","No"]', outcomePrices: '["0.975","0.025"]' })).toMatch(/price/);
+  it('a venue price at or beyond 98/2 halts the mirror (the answer is effectively known)', () => {
+    expect(venueTradingHalt('polymarket', { closed: false, outcomes: '["Yes","No"]', outcomePrices: '["0.985","0.015"]' })).toMatch(/price/);
     expect(venueTradingHalt('polymarket', { closed: false, outcomes: '["Yes","No"]', outcomePrices: '["0.02","0.98"]' })).toMatch(/price/);
     expect(venueTradingHalt('kalshi', { market: { status: 'active', yes_bid_dollars: '0.9700', yes_ask_dollars: '0.9900' } })).toMatch(/price/);
     expect(venueTradingHalt('manifold', { isResolved: false, probability: 0.01 })).toMatch(/price/);
+  });
+  it('prices inside the promotion band (3% to 97%) never halt, so a new mirror does not close at once', () => {
+    expect(venueTradingHalt('polymarket', { closed: false, outcomes: '["Yes","No"]', outcomePrices: '["0.97","0.03"]' })).toBeNull();
+    const kalshiOpen = (kalshiEvents as { events: { markets: Record<string, unknown>[] }[] }).events[0].markets[0];
+    expect(venueTradingHalt('kalshi', { market: kalshiOpen })).toBeNull();
   });
 });

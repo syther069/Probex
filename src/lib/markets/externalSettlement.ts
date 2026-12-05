@@ -344,7 +344,11 @@ export async function updateExternalSettlementOutcome(input: {
   sourceOutcome?: 'YES' | 'NO' | 'UNDETERMINED';
   evidence?: unknown;
   errorMessage?: string;
+  /** Review I3: why the venue stopped trading; `_tradingHaltSince` keeps the first time it was seen. */
+  tradingHalt?: string | null;
 }) {
+  const evidence = input.evidence ? JSON.stringify(input.evidence) : null;
+  const halt = input.tradingHalt ?? null;
   const rows = await getSql()`
     update external_market_settlements set
       status = ${input.status},
@@ -354,7 +358,11 @@ export async function updateExternalSettlementOutcome(input: {
         when status = ${input.status} and source_outcome is not distinct from ${input.sourceOutcome ?? null}
           and source_outcome_observed_at is not null then source_outcome_observed_at
         else ${input.sourceOutcome ? new Date().toISOString() : null}::timestamptz end,
-      source_outcome_evidence = ${input.evidence ? JSON.stringify(input.evidence) : null}::jsonb,
+      source_outcome_evidence = case
+        when ${halt}::text is null then ${evidence}::jsonb
+        else coalesce(${evidence}::jsonb, '{}'::jsonb) || jsonb_build_object('_tradingHalt', ${halt}::text,
+          '_tradingHaltSince', coalesce(source_outcome_evidence -> '_tradingHaltSince', to_jsonb(now())))
+        end,
       last_checked_at = now(),
       error_message = ${input.errorMessage ?? null},
       updated_at = now()

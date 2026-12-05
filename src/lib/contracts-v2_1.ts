@@ -31,10 +31,16 @@ export const V2_1_TRADING_CUTOFF_SECONDS = { crypto: 900n, mirrored: 3_600n } as
 /** Must match ArcSignalFactoryV2_1.ARBITRATION_WINDOW. */
 export const V2_1_ARBITRATION_WINDOW_SECONDS = 172_800n;
 export const V2_1_VOID_GRACE_SECONDS = 7_200n;
+/**
+ * How long after close a result can still be proposed (review I2: a proposal must leave liveness + 48 h before
+ * voidAfter). Crypto: the keeper proposes minutes after close. Mirrored: the venue may take days to resolve.
+ */
+export const V2_1_PROPOSAL_WINDOW_SECONDS = { crypto: 21_600n, mirrored: 1_209_600n } as const;
 
 export function v2_1Timing(input: { closeTime: bigint; liveness: bigint; kind: keyof typeof V2_1_TRADING_CUTOFF_SECONDS }) {
   return {
     tradingCutoff: V2_1_TRADING_CUTOFF_SECONDS[input.kind],
-    voidAfter: input.closeTime + input.liveness + V2_1_ARBITRATION_WINDOW_SECONDS + V2_1_VOID_GRACE_SECONDS,
+    voidAfter: input.closeTime + V2_1_PROPOSAL_WINDOW_SECONDS[input.kind] + input.liveness
+      + V2_1_ARBITRATION_WINDOW_SECONDS + V2_1_VOID_GRACE_SECONDS,
   };
 }

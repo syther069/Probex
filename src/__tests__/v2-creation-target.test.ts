@@ -31,7 +31,8 @@ describe('creationTarget: which factory new markets go to', () => {
     expect(t.address).toBe(V21);
     expect(t.createdEvent).toBe('MarketCreatedV2_1');
     expect(t.timing(1_000_000n, 'crypto')).toEqual({
-      liveness: 7_200n, voidAfter: 1_000_000n + 7_200n + 172_800n + 7_200n, extraParams: { tradingCutoff: 900n },
+      // close + 6 h proposal window + liveness + 48 h arbitration + 2 h grace (review I2)
+      liveness: 7_200n, voidAfter: 1_000_000n + 21_600n + 7_200n + 172_800n + 7_200n, extraParams: { tradingCutoff: 900n },
     });
     expect(t.timing(1_000_000n, 'mirrored').extraParams).toEqual({ tradingCutoff: 3_600n });
   });

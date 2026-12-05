@@ -41,4 +41,11 @@ describe('V2 and V2.1 indexers share the tables, with one cursor each', () => {
     expect(store).not.toContain("(m.analysis_json ->> 'source') is not null");
     expect(store).toContain("(m.analysis_json ->> 'source') in ('polymarket', 'kalshi', 'manifold')");
   });
+
+  it('a venue trading halt must hold for an hour before maintain-v2 closes a mirror early (review I3)', () => {
+    const maintain = route('maintain-v2');
+    expect(maintain).toContain("(source_outcome_evidence ->> '_tradingHaltSince')::timestamptz <= now() - interval '1 hour'");
+    const store = readFileSync(join(process.cwd(), 'src', 'lib', 'markets', 'externalSettlement.ts'), 'utf8');
+    expect(store).toContain("coalesce(source_outcome_evidence -> '_tradingHaltSince', to_jsonb(now()))");
+  });
 });

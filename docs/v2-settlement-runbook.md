@@ -81,6 +81,16 @@ Expect `"verdict": "READY…"`. That requires all of these:
 6. A winning holder redeems 1 USDC per token from the claim section.
 7. Anything logged as `V2_MANUAL_REVIEW` needs a person. The arbiter cannot act on a request with no proposal, so either propose by hand with the proposer key or let the market void at `voidAfter` (holders redeem their collateral).
 
+## 4b. Mirrored venue markets on V2.1 (manual proposal)
+`ENABLE_MIRRORED_AUTO_PROPOSAL` is off by default, so `settle-v2` logs every final venue result as `V2_MANUAL_REVIEW`. An ambiguous venue state always goes there too. To propose by hand:
+1. Check the venue page and `external_market_settlements` (status, `source_outcome`, `source_outcome_evidence`).
+2. Read the request key: `cast call <market> "oracleRequestKey()(bytes32)" --rpc-url <rpc>`.
+3. Propose with the proposer keystore (never a raw key). The price is `1e18` for YES, `0` for NO, or `5e17` for UNDETERMINED (void and refund):
+   ```
+   cast send <oracle> "proposeOutcome(bytes32,int256)" <requestKey> <price> --account <proposer-keystore> --rpc-url <rpc>
+   ```
+4. Proposals are accepted until `voidAfter - liveness - 48 h`, about 14 days after close for mirrored markets and 6 hours for crypto markets. After that the oracle reverts with `TooLateToPropose`, and the market voids at `voidAfter`.
+
 ## 5. Rollback
 
 All new V2 markets stop immediately if you do one of these:
