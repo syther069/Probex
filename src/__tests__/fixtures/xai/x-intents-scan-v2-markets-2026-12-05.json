@@ -1,0 +1,489 @@
+{
+  "recordedAt": "2026-12-05T10:11:09.175Z",
+  "group": "markets",
+  "model": "grok-4.7",
+  "seconds": 135,
+  "text": "{\"topics\":[{\"topic\":\"Fed December hike\",\"whyTrending\":\"Dec 9 FOMC is priced near a 25bp hike after a weak jobs print and a tech selloff.\",\"question\":\"Will the FOMC raise the federal funds target range on December 9, 2026?\",\"kind\":\"event\",\"deadline\":\"2026-12-09\",\"deadlineTime\":null,\"rule\":\"YES if the FOMC statement for the December 8-9, 2026 meeting, as posted on federalreserve.gov, sets a target range for the federal funds rate whose lower bound is greater than 3.75 percent. NO if that statement sets a lower bound of 3.75 percent or less.\",\"ifUnclear\":\"UNDETERMINED, void and refund, if no statement is posted by 2026-12-10 00:00 UTC or posted statements contradict.\",\"sourceName\":\"Federal Reserve FOMC statement\",\"sourceUrl\":\"https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm\",\"xLean\":0.9,\"heatInputs\":{\"approxPosts\":3200,\"uniqueAuthors\":12,\"sampleSize\":14,\"top10AuthorShare\":0.71,\"newAccountShare\":0,\"sustained\":true},\"symbol\":null,\"threshold\":null,\"watchWord\":null,\"citations\":[\"https://x.com/Jawadabsar/status/2129155091630629350\",\"https://x.com/marketsday/status/2129153812208263298\",\"https://x.com/GlobalMktObserv/status/2129151162238582824\",\"https://x.com/TickCadence/status/2129154414837473708\"]},{\"topic\":\"Bitcoin $50k\",\"whyTrending\":\"BTC broke under $50k and traders are split on a bounce versus a deeper slide.\",\"question\":\"Will Bitcoin be at or above $50,000 at 00:00 UTC on December 12, 2026?\",\"kind\":\"price\",\"deadline\":\"2026-12-12\",\"deadlineTime\":\"2026-12-12T00:00:00Z\",\"rule\":\"YES if the BTC-USD last price on Coinbase's Bitcoin price page at 2026-12-12 00:00:00 UTC is greater than or equal to 50000. NO if that last price is below 50000.\",\"ifUnclear\":\"UNDETERMINED, void and refund, if the page shows no last price at that time or Coinbase official prices contradict.\",\"sourceName\":\"Coinbase Bitcoin price page\",\"sourceUrl\":\"https://www.coinbase.com/price/bitcoin\",\"xLean\":0.34,\"heatInputs\":{\"approxPosts\":4800,\"uniqueAuthors\":11,\"sampleSize\":12,\"top10AuthorShare\":0.83,\"newAccountShare\":0,\"sustained\":true},\"symbol\":\"BTC\",\"threshold\":50000,\"watchWord\":null,\"citations\":[\"https://x.com/fcastillomarco/status/2129156536555499953\",\"https://x.com/HenrikZeberg/status/2129156538921300137\",\"https://x.com/kazutrade6/status/2129149387880444289\",\"https://x.com/GlobalMktObserv/status/2129151162238582824\"]},{\"topic\":\"Nvidia 10-Q filing\",\"whyTrending\":\"Nvidia filed an NT 10-Q citing control weaknesses and said the 10-Q is due by December 9.\",\"question\":\"Will NVIDIA file its October 25, 2026 Form 10-Q on EDGAR by December 9, 2026?\",\"kind\":\"event\",\"deadline\":\"2026-12-09\",\"deadlineTime\":null,\"rule\":\"YES if the SEC EDGAR filings list for NVIDIA CORP, CIK 0001045810, shows a Form 10-Q with period of report 2026-10-25 and a filing date on or before 2026-12-09. NO if that list is readable by 2026-12-10 18:00 UTC and shows no such Form 10-Q.\",\"ifUnclear\":\"UNDETERMINED, void and refund, if EDGAR is unreachable or filing entries contradict.\",\"sourceName\":\"SEC EDGAR NVIDIA filings\",\"sourceUrl\":\"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0001045810&type=10-Q&owner=exclude&count=10\",\"xLean\":0.64,\"heatInputs\":{\"approxPosts\":1600,\"uniqueAuthors\":8,\"sampleSize\":9,\"top10AuthorShare\":1,\"newAccountShare\":0,\"sustained\":true},\"symbol\":null,\"threshold\":null,\"watchWord\":null,\"citations\":[\"https://x.com/NextWaveLive/status/2129155779861033281\",\"https://x.com/siamblockchain/status/2129156428363714989\",\"https://x.com/mardybummer_/status/2129156135127056795\",\"https://x.com/fcastillomarco/status/2129156536555499953\"]},{\"topic\":\"November CPI print\",\"whyTrending\":\"Traders are watching Thursday's CPI to see if soft jobs change the inflation path into the Fed.\",\"question\":\"Will November 2026 all-items CPI rise month to month?\",\"kind\":\"event\",\"deadline\":\"2026-12-10\",\"deadlineTime\":null,\"rule\":\"YES if the BLS Consumer Price Index news release for November 2026 reports the seasonally adjusted percent change in the all-items CPI from October 2026 to November 2026 as 0.0 or a positive number. NO if that release reports a negative number.\",\"ifUnclear\":\"UNDETERMINED, void and refund, if the release is absent by 2026-12-11 00:00 UTC, omits that figure, or contradicts itself.\",\"sourceName\":\"BLS CPI news release\",\"sourceUrl\":\"https://www.bls.gov/news.release/cpi.nr0.htm\",\"xLean\":0.4,\"heatInputs\":{\"approxPosts\":1100,\"uniqueAuthors\":6,\"sampleSize\":7,\"top10AuthorShare\":1,\"newAccountShare\":0,\"sustained\":true},\"symbol\":null,\"threshold\":null,\"watchWord\":null,\"citations\":[\"https://x.com/marketsday/status/2129153812208263298\",\"https://x.com/alphystnotebook/status/2129154030882734270\",\"https://x.com/Mochatradeapp/status/2129152840136364234\"]},{\"topic\":\"2027 Fed dots\",\"whyTrending\":\"With a December hike priced, posts argue the dot plot, not the hike, is the market mover.\",\"question\":\"Will the December 2026 SEP median funds rate for 2027 be at least 4.4 percent?\",\"kind\":\"event\",\"deadline\":\"2026-12-09\",\"deadlineTime\":null,\"rule\":\"YES if Table 1 of the Summary of Economic Projections released for the December 8-9, 2026 meeting prints a median federal funds rate for 2027 of 4.4 or higher. NO if that cell is printed and is below 4.4.\",\"ifUnclear\":\"UNDETERMINED, void and refund, if the SEP is not posted by 2026-12-10 00:00 UTC, the cell is missing, or documents contradict.\",\"sourceName\":\"Federal Reserve Summary of Economic Projections\",\"sourceUrl\":\"https://www.federalreserve.gov/monetarypolicy/materials/\",\"xLean\":0.57,\"heatInputs\":{\"approxPosts\":900,\"uniqueAuthors\":7,\"sampleSize\":8,\"top10AuthorShare\":1,\"newAccountShare\":0,\"sustained\":true},\"symbol\":null,\"threshold\":null,\"watchWord\":null,\"citations\":[\"https://x.com/Jawadabsar/status/2129155091630629350\",\"https://x.com/alphystnotebook/status/2129154030882734270\",\"https://x.com/Web3insightsio/status/2128912227751113157\"]},{\"topic\":\"Nvidia share price\",\"whyTrending\":\"NVDA fell about 8% Friday on the late filing and AI-profitability doubts, with dip-buyers arguing.\",\"question\":\"Will NVDA be at or above $140 at the December 11, 2026 Nasdaq close?\",\"kind\":\"price\",\"deadline\":\"2026-12-11\",\"deadlineTime\":\"2026-12-11T21:00:00Z\",\"rule\":\"YES if the official Nasdaq closing price for NVDA for the December 11, 2026 regular session is greater than or equal to 140.00 USD. NO if that official close is below 140.00 USD.\",\"ifUnclear\":\"UNDETERMINED, void and refund, if Nasdaq publishes no official close for that session by 2026-12-12 00:00 UTC or official closes contradict.\",\"sourceName\":\"Nasdaq NVDA market page\",\"sourceUrl\":\"https://www.nasdaq.com/market-activity/stocks/nvda\",\"xLean\":0.46,\"heatInputs\":{\"approxPosts\":1400,\"uniqueAuthors\":8,\"sampleSize\":9,\"top10AuthorShare\":1,\"newAccountShare\":0,\"sustained\":true},\"symbol\":\"NVDA\",\"threshold\":140,\"watchWord\":null,\"citations\":[\"https://x.com/fcastillomarco/status/2129156536555499953\",\"https://x.com/GlobalMktObserv/status/2129151162238582824\",\"https://x.com/FinancePotentia/status/2129149531715420391\",\"https://x.com/NextWaveLive/status/2129155779861033281\"]}]}",
+  "citations": [
+    {
+      "url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/minu_2026",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://useconomicdata.com/calendar/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2128831240086454285",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129156428363714989",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://jmmresearch.com/events/consumer-price-index-2026-12-10-e87694/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&filenum=000-23985&owner=exclude&count=40",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129156556197359791",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.bing.com/alink/link?url=https%3A%2F%2Fwww.federalreserve.gov%2F&source=serp-rr&h=nmBNtCwI2H5XFYkUx9cqKbSKL9sFhgv93mi366JUve8%3D&p=kcoffcialwebsite&toWww=1&redig=4ED44F5E04364681BDEB7A69298F5380",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.ninepoint.com/unboxed-ideas/commentaries/2026/09/crypto-and-ai-leaders-etf/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129149531715420391",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://gloom.sh/tools/cpi-release-dates",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129154675446300820",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129149387880444289",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://pro.edgex.exchange/en-US/news/article/bitcoin-price-falls-below-60000-fed-hike-bets",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.talkesport.com/business/nvidia-late-10-q-material-weakness-taiwan-shipments/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129156495409553818",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129156473947308134",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129156135127056795",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.marketwatch.com/story/nvidias-stock-slides-as-report-says-the-company-may-miss-its-10-q-filing-deadline-2075860f",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://thebrn.co/p/bitcoin-enters-december-in-a-hawkish-vice-as-a-priced-in-fed-hike-meets-forced-selling",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129134056847868333",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://mgiedit.org/economic-calendar-december-2026/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://kabufacts.com/ja/calendar/boj/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.federalreserve.gov/monetarypolicy/files/fomcminutes20261028.pdf",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.reuters.com/markets/us/boj-will-make-appropriate-rate-decision-including-next-meeting-ueda-says-2026-11-30/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129156562920886398",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/0001045810-25-000209.txt",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000115/0001045810-25-000115.txt",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://fundstratdirect.com/crypto-research/crypto-comments/2026/11/24/crypto-rebound-still-in-play-but-credit-and-rates-have-yet-to-confirm/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129154183542522299",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129156235752882497",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.bls.gov/schedule/2026/12_sched_list.htm",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://vandergrid.com/research/2027-outlook/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases.htm?period=2023-02",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.federalreserve.gov/monetarypolicy.htm",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129156481807155578",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://finimize.com/content/nvidia-missed-its-10-q-deadline-and-flagged-control-weaknesses",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.useconomybrief.com/economic-release-calendar-december-2026/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/0001045810-25-000230-index.htm",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0001045810&type(s)=10-K%7C10-Q%20&dateb=20241220%20&owner%20%20=exclude&count=40",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/nvda-20260426.htm",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.federalreserve.gov/newsevents/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000230/R1.htm",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2128701755542114373",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.federalreserve.gov/monetarypolicy/materials/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129154184322711941",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.tokenpost.com/news/insights/68607",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://bit.ly/32bpX9u",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.ainvest.com/news/fed-cut-times-bitcoin-fell-53-crypto-bull-market-2612/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129151162238582824",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129156536555499953",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/2025-press-fomc.htm",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129153812208263298",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.google.com/share.google?q=669oZIERB6kv0DH4U",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://superintelligencenews.com/companies/nvidia-10-q-delay-control-export-control-questions/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://casrai.org/news/nvidia-12b-25-late-10-q-material-weaknesses-huang-probe-taiwan-shipments-2026",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.morningstar.com/news/marketwatch/20261204488/nvidias-stock-falls-further-as-10-q-filing-is-delayed-due-to-material-weaknesses-in-its-protocols",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://investember.com/calendar/us/cpi",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129152840136364234",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2128912227751113157",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://fxmacrodata.com/central-bank-decisions/boj",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.yxinsights.com/p/boj-december-2026",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129151051744018446",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129156531258036344",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129155091630629350",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129153884983816383",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129154248030261334",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129155779861033281",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.federalreserve.gov/monetarypolicy/files/fomcminutes20251210.pdf",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.federalreserve.gov/monetarypolicy/files/fomcprojtabl20251210.pdf",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.nypresswire.com/calendar/cpi-release-schedule-2026",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://trendandticker.com/news/markets/semiconductors/2026-12-04/nvidia-nvda-late-10-q-notice-material-weaknesses-huang-probe",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129155997037969896",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://stoplinetrademanager.com/tools/red-folder-calendar/us-cpi-release-dates/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/m_ref/mref250731a.pdf",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.investing.com/analysis/fed-rate-hike-december-2026-what-it-means-for-stocks-ai-and-bitcoin-into-2027-200692511",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129154030882734270",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2128603441953972469",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2128833981672243669",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://federalreserve.gov/newsevents/pressreleases/monetary20260617a.htm",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129156538921300137",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129150436515144011",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.fool.com/investing/2026/12/04/nvidia-just-admitted-its-financial-controls-failed-and-delayed-its-10-q-here-s-what-investors-should-do/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129039640388649179",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://www.yxinsights.com/p/boj-meeting-schedule",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.gate.com/blog/fed-december-rate-hike-and-etf-redemption-wave-how-long-until-the-crypto-rebound",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129156567945925113",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129156325431291987",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://financefeeds.com/nvidia-nvda-stock-138-saturday-after-late-10-q-filing-material-weakness-bull-151-bear-125/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.neoteo.com/en/nvidias-delayed-10-q-filing-and-control-weaknesses",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2128354607147491688",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://macroresearchtechnologies.co.uk/learn/central-banks/boj",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://www.gate.com/post/status/25901768",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://cpichart.com/cpi-release-calendar/",
+      "title": null,
+      "kind": "web"
+    },
+    {
+      "url": "https://x.com/i/status/2129155666388410623",
+      "title": null,
+      "kind": "x"
+    },
+    {
+      "url": "https://x.com/i/status/2129154414837473708",
+      "title": null,
+      "kind": "x"
+    }
+  ]
+}

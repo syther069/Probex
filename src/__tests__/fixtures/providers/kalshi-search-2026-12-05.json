@@ -1,0 +1,1810 @@
+{
+ "recordedAt": "2026-12-05T10:11:56.652Z",
+ "note": "Live public search responses for venueQueries() of four candidates from x-intents-scan-2026-12-05.json; trimmed to 4 events x 5 markets and the fields the parser reads.",
+ "responses": {
+  "federal reserve raise funds": {
+   "current_page": [
+    {
+     "series_ticker": "KXFEDDECISION",
+     "event_ticker": "KXFEDDECISION-26DEC",
+     "event_title": "Fed decision in December?",
+     "event_subtitle": "On Dec 9, 2026",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFEDDECISION-26DEC-H25",
+       "title": "Will the Federal Reserve Hike rates by 25bps at their December 2026 meeting?",
+       "yes_subtitle": "Hike 25bps",
+       "yes_bid": 96,
+       "yes_ask": 97,
+       "last_price": 96,
+       "yes_bid_dollars": "0.9600",
+       "yes_ask_dollars": "0.9700",
+       "last_price_dollars": "0.9600",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-H0",
+       "title": "Will the Federal Reserve Hike rates by 0bps at their December 2026 meeting?",
+       "yes_subtitle": "Fed maintains rate",
+       "yes_bid": 2,
+       "yes_ask": 3,
+       "last_price": 3,
+       "yes_bid_dollars": "0.0200",
+       "yes_ask_dollars": "0.0300",
+       "last_price_dollars": "0.0300",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-H26",
+       "title": "Will the Federal Reserve Hike rates by >25bps at their December 2026 meeting?",
+       "yes_subtitle": "Hike >25bps",
+       "yes_bid": 1,
+       "yes_ask": 2,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0100",
+       "yes_ask_dollars": "0.0200",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-C25",
+       "title": "Will the Federal Reserve Cut rates by 25bps at their December 2026 meeting?",
+       "yes_subtitle": "Cut 25bps",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-C26",
+       "title": "Will the Federal Reserve Cut rates by >25bps at their December 2026 meeting?",
+       "yes_subtitle": "Cut >25bps",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXFED",
+     "event_ticker": "KXFED-26DEC",
+     "event_title": "Fed funds rate after December meeting?",
+     "event_subtitle": "On Dec 9, 2026",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFED-26DEC-T4.00",
+       "title": "Will the upper bound of the federal funds rate be above 4.00% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.00%",
+       "yes_bid": 97,
+       "yes_ask": 98,
+       "last_price": 97,
+       "yes_bid_dollars": "0.9700",
+       "yes_ask_dollars": "0.9800",
+       "last_price_dollars": "0.9700",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T4.25",
+       "title": "Will the upper bound of the federal funds rate be above 4.25% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.25%",
+       "yes_bid": 1,
+       "yes_ask": 2,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0100",
+       "yes_ask_dollars": "0.0200",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T4.50",
+       "title": "Will the upper bound of the federal funds rate be above 4.50% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.50%",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T4.75",
+       "title": "Will the upper bound of the federal funds rate be above 4.75% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.75%",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T5.00",
+       "title": "Will the upper bound of the federal funds rate be above 5.00% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 5.00%",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXFOMCDISSENTCOUNT",
+     "event_ticker": "KXFOMCDISSENTCOUNT-26DEC",
+     "event_title": "How many dissenting votes at the December Fed meeting?",
+     "event_subtitle": "December 2026",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-0",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "0",
+       "yes_bid": 65,
+       "yes_ask": 67,
+       "last_price": 64,
+       "yes_bid_dollars": "0.6500",
+       "yes_ask_dollars": "0.6700",
+       "last_price_dollars": "0.6400",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-1",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "1",
+       "yes_bid": 18,
+       "yes_ask": 21,
+       "last_price": 19,
+       "yes_bid_dollars": "0.1800",
+       "yes_ask_dollars": "0.2100",
+       "last_price_dollars": "0.1900",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-3",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "3",
+       "yes_bid": 6,
+       "yes_ask": 10,
+       "last_price": 9,
+       "yes_bid_dollars": "0.0600",
+       "yes_ask_dollars": "0.1000",
+       "last_price_dollars": "0.0900",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-2",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "2",
+       "yes_bid": 5,
+       "yes_ask": 10,
+       "last_price": 5,
+       "yes_bid_dollars": "0.0500",
+       "yes_ask_dollars": "0.1000",
+       "last_price_dollars": "0.0500",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-5",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "5",
+       "yes_bid": 0,
+       "yes_ask": 4,
+       "last_price": 4,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0400",
+       "last_price_dollars": "0.0400",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXFEDDISSENT",
+     "event_ticker": "KXFEDDISSENT-26DEC",
+     "event_title": "Who will dissent at the December Fed meeting?",
+     "event_subtitle": "December 2026 FOMC",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFEDDISSENT-26DEC-CHRI",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Christopher Waller",
+       "yes_bid": 22,
+       "yes_ask": 31,
+       "last_price": 31,
+       "yes_bid_dollars": "0.2200",
+       "yes_ask_dollars": "0.3100",
+       "last_price_dollars": "0.3100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-LORI",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Lorie Logan",
+       "yes_bid": 9,
+       "yes_ask": 14,
+       "last_price": 8,
+       "yes_bid_dollars": "0.0900",
+       "yes_ask_dollars": "0.1400",
+       "last_price_dollars": "0.0800",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-MICH",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Michelle Bowman",
+       "yes_bid": 8,
+       "yes_ask": 17,
+       "last_price": 14,
+       "yes_bid_dollars": "0.0800",
+       "yes_ask_dollars": "0.1700",
+       "last_price_dollars": "0.1400",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-LISA",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Lisa Cook",
+       "yes_bid": 7,
+       "yes_ask": 16,
+       "last_price": 16,
+       "yes_bid_dollars": "0.0700",
+       "yes_ask_dollars": "0.1600",
+       "last_price_dollars": "0.1600",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-JOHN",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "John Williams",
+       "yes_bid": 2,
+       "yes_ask": 7,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0200",
+       "yes_ask_dollars": "0.0700",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      }
+     ]
+    }
+   ]
+  },
+  "federal reserve rate decision": {
+   "current_page": [
+    {
+     "series_ticker": "KXFEDDECISION",
+     "event_ticker": "KXFEDDECISION-26DEC",
+     "event_title": "Fed decision in December?",
+     "event_subtitle": "On Dec 9, 2026",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFEDDECISION-26DEC-H25",
+       "title": "Will the Federal Reserve Hike rates by 25bps at their December 2026 meeting?",
+       "yes_subtitle": "Hike 25bps",
+       "yes_bid": 96,
+       "yes_ask": 97,
+       "last_price": 96,
+       "yes_bid_dollars": "0.9600",
+       "yes_ask_dollars": "0.9700",
+       "last_price_dollars": "0.9600",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-H0",
+       "title": "Will the Federal Reserve Hike rates by 0bps at their December 2026 meeting?",
+       "yes_subtitle": "Fed maintains rate",
+       "yes_bid": 2,
+       "yes_ask": 3,
+       "last_price": 3,
+       "yes_bid_dollars": "0.0200",
+       "yes_ask_dollars": "0.0300",
+       "last_price_dollars": "0.0300",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-H26",
+       "title": "Will the Federal Reserve Hike rates by >25bps at their December 2026 meeting?",
+       "yes_subtitle": "Hike >25bps",
+       "yes_bid": 1,
+       "yes_ask": 2,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0100",
+       "yes_ask_dollars": "0.0200",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-C25",
+       "title": "Will the Federal Reserve Cut rates by 25bps at their December 2026 meeting?",
+       "yes_subtitle": "Cut 25bps",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDECISION-26DEC-C26",
+       "title": "Will the Federal Reserve Cut rates by >25bps at their December 2026 meeting?",
+       "yes_subtitle": "Cut >25bps",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXFED",
+     "event_ticker": "KXFED-26DEC",
+     "event_title": "Fed funds rate after December meeting?",
+     "event_subtitle": "On Dec 9, 2026",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFED-26DEC-T4.00",
+       "title": "Will the upper bound of the federal funds rate be above 4.00% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.00%",
+       "yes_bid": 97,
+       "yes_ask": 98,
+       "last_price": 97,
+       "yes_bid_dollars": "0.9700",
+       "yes_ask_dollars": "0.9800",
+       "last_price_dollars": "0.9700",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T4.25",
+       "title": "Will the upper bound of the federal funds rate be above 4.25% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.25%",
+       "yes_bid": 1,
+       "yes_ask": 2,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0100",
+       "yes_ask_dollars": "0.0200",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T4.50",
+       "title": "Will the upper bound of the federal funds rate be above 4.50% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.50%",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T4.75",
+       "title": "Will the upper bound of the federal funds rate be above 4.75% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 4.75%",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFED-26DEC-T5.00",
+       "title": "Will the upper bound of the federal funds rate be above 5.00% following the Fed's Dec 9, 2026 meeting?",
+       "yes_subtitle": "Above 5.00%",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:05:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXFOMCDISSENTCOUNT",
+     "event_ticker": "KXFOMCDISSENTCOUNT-26DEC",
+     "event_title": "How many dissenting votes at the December Fed meeting?",
+     "event_subtitle": "December 2026",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-0",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "0",
+       "yes_bid": 65,
+       "yes_ask": 67,
+       "last_price": 64,
+       "yes_bid_dollars": "0.6500",
+       "yes_ask_dollars": "0.6700",
+       "last_price_dollars": "0.6400",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-1",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "1",
+       "yes_bid": 18,
+       "yes_ask": 21,
+       "last_price": 19,
+       "yes_bid_dollars": "0.1800",
+       "yes_ask_dollars": "0.2100",
+       "last_price_dollars": "0.1900",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-3",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "3",
+       "yes_bid": 6,
+       "yes_ask": 10,
+       "last_price": 9,
+       "yes_bid_dollars": "0.0600",
+       "yes_ask_dollars": "0.1000",
+       "last_price_dollars": "0.0900",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-2",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "2",
+       "yes_bid": 5,
+       "yes_ask": 10,
+       "last_price": 5,
+       "yes_bid_dollars": "0.0500",
+       "yes_ask_dollars": "0.1000",
+       "last_price_dollars": "0.0500",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFOMCDISSENTCOUNT-26DEC-5",
+       "title": "How many dissenting votes at the next Fed meeting?",
+       "yes_subtitle": "5",
+       "yes_bid": 0,
+       "yes_ask": 4,
+       "last_price": 4,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0400",
+       "last_price_dollars": "0.0400",
+       "close_ts": "2026-12-09T18:59:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXFEDDISSENT",
+     "event_ticker": "KXFEDDISSENT-26DEC",
+     "event_title": "Who will dissent at the December Fed meeting?",
+     "event_subtitle": "December 2026 FOMC",
+     "category": "Economics",
+     "markets": [
+      {
+       "ticker": "KXFEDDISSENT-26DEC-CHRI",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Christopher Waller",
+       "yes_bid": 22,
+       "yes_ask": 31,
+       "last_price": 31,
+       "yes_bid_dollars": "0.2200",
+       "yes_ask_dollars": "0.3100",
+       "last_price_dollars": "0.3100",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-LORI",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Lorie Logan",
+       "yes_bid": 9,
+       "yes_ask": 14,
+       "last_price": 8,
+       "yes_bid_dollars": "0.0900",
+       "yes_ask_dollars": "0.1400",
+       "last_price_dollars": "0.0800",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-MICH",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Michelle Bowman",
+       "yes_bid": 8,
+       "yes_ask": 17,
+       "last_price": 14,
+       "yes_bid_dollars": "0.0800",
+       "yes_ask_dollars": "0.1700",
+       "last_price_dollars": "0.1400",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-LISA",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "Lisa Cook",
+       "yes_bid": 7,
+       "yes_ask": 16,
+       "last_price": 16,
+       "yes_bid_dollars": "0.0700",
+       "yes_ask_dollars": "0.1600",
+       "last_price_dollars": "0.1600",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXFEDDISSENT-26DEC-JOHN",
+       "title": "Who will dissent at the December 2026 FOMC meeting?",
+       "yes_subtitle": "John Williams",
+       "yes_bid": 2,
+       "yes_ask": 7,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0200",
+       "yes_ask_dollars": "0.0700",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2026-12-09T18:55:00Z",
+       "expected_expiration_ts": "2026-12-09T19:00:00Z",
+       "result": ""
+      }
+     ]
+    }
+   ]
+  },
+  "bitcoin above binance btcusdt": {
+   "current_page": [
+    {
+     "series_ticker": "KXBTC2026250",
+     "event_ticker": "KXBTC2026250-27JAN01",
+     "event_title": "Will Bitcoin be above $250k by next year?",
+     "event_subtitle": "Before 2027",
+     "category": "Crypto",
+     "markets": [
+      {
+       "ticker": "KXBTC2026250-27JAN01-250000",
+       "title": "Will Bitcoin be above $250000 by Jan 1, 2027 at 12:00AM ET?",
+       "yes_subtitle": "Above $250000",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2027-01-01T05:00:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXBTC2026200",
+     "event_ticker": "KXBTC2026200-27JAN01",
+     "event_title": "Will Bitcoin be above $200k by next year?",
+     "event_subtitle": "Before 2027",
+     "category": "Crypto",
+     "markets": [
+      {
+       "ticker": "KXBTC2026200-27JAN01-200000",
+       "title": "Will Bitcoin be above $200000 by Jan 1, 2027 at 11:59PM ET?",
+       "yes_subtitle": "Above $200000",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2027-01-01T05:00:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXBTCMAX100",
+     "event_ticker": "KXBTCMAX100-26",
+     "event_title": "When will Bitcoin cross $100k again?",
+     "event_subtitle": "2026",
+     "category": "Crypto",
+     "markets": [
+      {
+       "ticker": "KXBTCMAX100-26-DEC",
+       "title": "Will Bitcoin be above $100000.00 by Jan 1, 2027 at 12:00AM ET?",
+       "yes_subtitle": "Before January 2027",
+       "yes_bid": 0,
+       "yes_ask": 2,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0200",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2027-01-01T05:00:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXBTCMAX100-26-JUNE",
+       "title": "Will Bitcoin be above $100000 by July 1, 2026 at 12:00AM ET?",
+       "yes_subtitle": "Before July 2026",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-07-01T15:46:37Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": "no"
+      },
+      {
+       "ticker": "KXBTCMAX100-26-SEP",
+       "title": "Will Bitcoin be above $100000 by October 1, 2026 at 12:00AM ET?",
+       "yes_subtitle": "Before October 2026",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-10-01T04:00:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": "no"
+      },
+      {
+       "ticker": "KXBTCMAX100-26-MAY",
+       "title": "Will Bitcoin be above $100000 by June 1, 2026 at 12:00AM ET?",
+       "yes_subtitle": "Before June 2026",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-06-01T11:42:14Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": "no"
+      },
+      {
+       "ticker": "KXBTCMAX100-26-APR",
+       "title": "Will Bitcoin be above $100000 by May 1, 2026 at 12:00AM ET?",
+       "yes_subtitle": "Before May 2026",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-05-02T19:18:20Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": "no"
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXBTCHITBY",
+     "event_ticker": "KXBTCHITBY-01JAN270000-10500000",
+     "event_title": "Will Bitcoin exceed $105,000 before 2027?",
+     "event_subtitle": "After listing · before Jan 1, 2027 at 12:00 AM EST",
+     "category": "Crypto",
+     "markets": [
+      {
+       "ticker": "KXBTCHITBY-01JAN270000-10500000-YES",
+       "title": "Will Bitcoin exceed $105,000 before Jan 1, 2027?",
+       "yes_subtitle": "Above $105,000",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 0,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0000",
+       "close_ts": "2027-01-01T05:00:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      }
+     ]
+    }
+   ]
+  },
+  "bitcoin crash quantum ai": {
+   "current_page": [
+    {
+     "series_ticker": "KXQUANTUM",
+     "event_ticker": "KXQUANTUM",
+     "event_title": "When will the first useful quantum computer be developed?",
+     "event_subtitle": "Quantum computer",
+     "category": "Science and Technology",
+     "markets": [
+      {
+       "ticker": "KXQUANTUM-35",
+       "title": "When will the first useful quantum computer be developed?",
+       "yes_subtitle": "Before 2035",
+       "yes_bid": 57,
+       "yes_ask": 59,
+       "last_price": 59,
+       "yes_bid_dollars": "0.5700",
+       "yes_ask_dollars": "0.5900",
+       "last_price_dollars": "0.5990",
+       "close_ts": "2035-01-01T04:59:00Z",
+       "expected_expiration_ts": "2040-01-08T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXQUANTUM-40",
+       "title": "When will the first useful quantum computer be developed?",
+       "yes_subtitle": "Before 2040",
+       "yes_bid": 60,
+       "yes_ask": 64,
+       "last_price": 64,
+       "yes_bid_dollars": "0.6000",
+       "yes_ask_dollars": "0.6400",
+       "last_price_dollars": "0.6480",
+       "close_ts": "2040-01-01T04:59:00Z",
+       "expected_expiration_ts": "2040-01-08T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXQUANTUM-30",
+       "title": "When will the first useful quantum computer be developed?",
+       "yes_subtitle": "Before 2030",
+       "yes_bid": 35,
+       "yes_ask": 41,
+       "last_price": 32,
+       "yes_bid_dollars": "0.3500",
+       "yes_ask_dollars": "0.4100",
+       "last_price_dollars": "0.3220",
+       "close_ts": "2030-01-01T04:59:00Z",
+       "expected_expiration_ts": "2040-01-08T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXQUANTUM-27",
+       "title": "When will the first useful quantum computer be developed?",
+       "yes_subtitle": "Before 2027",
+       "yes_bid": 0,
+       "yes_ask": 1,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0100",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2040-01-08T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXUSPQCDEADLINE",
+     "event_ticker": "KXUSPQCDEADLINE-27JUL01",
+     "event_title": "Will the US move up its quantum-safe deadline before July 2027?",
+     "event_subtitle": "Before Jul 1, 2027",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXUSPQCDEADLINE-27JUL01",
+       "title": "Will the US move up its quantum-safe deadline before July 2027?",
+       "yes_subtitle": "Yes",
+       "yes_bid": 45,
+       "yes_ask": 46,
+       "last_price": 46,
+       "yes_bid_dollars": "0.4500",
+       "yes_ask_dollars": "0.4600",
+       "last_price_dollars": "0.4600",
+       "close_ts": "2027-07-01T03:59:00Z",
+       "expected_expiration_ts": "2027-07-01T14:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXSATOSHIBTCYEAR",
+     "event_ticker": "KXSATOSHIBTCYEAR-27",
+     "event_title": "Will Satoshi move any Bitcoin before 2027?",
+     "event_subtitle": "Before 2027",
+     "category": "Crypto",
+     "markets": [
+      {
+       "ticker": "KXSATOSHIBTCYEAR-27",
+       "title": "Will Satoshi move any Bitcoin by 2027?",
+       "yes_subtitle": "Before 2027",
+       "yes_bid": 3,
+       "yes_ask": 4,
+       "last_price": 4,
+       "yes_bid_dollars": "0.0300",
+       "yes_ask_dollars": "0.0400",
+       "last_price_dollars": "0.0400",
+       "close_ts": "2027-01-01T05:00:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXBTCHALF",
+     "event_ticker": "KXBTCHALF",
+     "event_title": "When will Bitcoin have its next halving?",
+     "event_subtitle": "Next halving",
+     "category": "Crypto",
+     "markets": [
+      {
+       "ticker": "KXBTCHALF-28APR",
+       "title": "When will Bitcoin have its next halving?",
+       "yes_subtitle": "Before Apr 2028",
+       "yes_bid": 27,
+       "yes_ask": 34,
+       "last_price": 34,
+       "yes_bid_dollars": "0.2700",
+       "yes_ask_dollars": "0.3400",
+       "last_price_dollars": "0.3400",
+       "close_ts": "2028-04-01T14:00:00Z",
+       "expected_expiration_ts": "2028-06-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXBTCHALF-28MAY",
+       "title": "When will Bitcoin have its next halving?",
+       "yes_subtitle": "Before May 2028",
+       "yes_bid": 86,
+       "yes_ask": 89,
+       "last_price": 89,
+       "yes_bid_dollars": "0.8600",
+       "yes_ask_dollars": "0.8900",
+       "last_price_dollars": "0.8900",
+       "close_ts": "2028-05-01T14:00:00Z",
+       "expected_expiration_ts": "2028-06-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXBTCHALF-28JUN",
+       "title": "When will Bitcoin have its next halving?",
+       "yes_subtitle": "Before Jun 2028",
+       "yes_bid": 94,
+       "yes_ask": 98,
+       "last_price": 94,
+       "yes_bid_dollars": "0.9400",
+       "yes_ask_dollars": "0.9800",
+       "last_price_dollars": "0.9410",
+       "close_ts": "2028-06-01T14:00:00Z",
+       "expected_expiration_ts": "2028-06-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXBTCHALF-28MAR",
+       "title": "When will Bitcoin have its next halving?",
+       "yes_subtitle": "Before Mar 2028",
+       "yes_bid": 0,
+       "yes_ask": 7,
+       "last_price": 7,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0700",
+       "last_price_dollars": "0.0700",
+       "close_ts": "2028-03-01T15:00:00Z",
+       "expected_expiration_ts": "2028-06-01T14:00:00Z",
+       "result": ""
+      }
+     ]
+    }
+   ]
+  },
+  "office personnel management federal": {
+   "current_page": [
+    {
+     "series_ticker": "KXFEDXMASEVE",
+     "event_ticker": "KXFEDXMASEVE-26DEC24",
+     "event_title": "Will Trump give federal workers Christmas Eve off?",
+     "event_subtitle": "Dec 24, 2026",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXFEDXMASEVE-26DEC24-DEC25",
+       "title": "Will Trump give federal workers Christmas Eve off?",
+       "yes_subtitle": "Yes",
+       "yes_bid": 98,
+       "yes_ask": 99,
+       "last_price": 99,
+       "yes_bid_dollars": "0.9800",
+       "yes_ask_dollars": "0.9900",
+       "last_price_dollars": "0.9900",
+       "close_ts": "2026-12-25T04:59:00Z",
+       "expected_expiration_ts": "2026-12-25T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXGOVTSHUTDAYS",
+     "event_ticker": "KXGOVTSHUTDAYS-27DEC31",
+     "event_title": "How many days will the government be shut down before 2028?",
+     "event_subtitle": "Before 2028",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXGOVTSHUTDAYS-27DEC31-AL10",
+       "title": "Will the number of days the US federal government is at least partially shut down due to a lapse of appropriations be at least 10 after Issuance and before Jan 1, 2028 (ET)?",
+       "yes_subtitle": "At least 10",
+       "yes_bid": 47,
+       "yes_ask": 56,
+       "last_price": 0,
+       "yes_bid_dollars": "0.4700",
+       "yes_ask_dollars": "0.5600",
+       "last_price_dollars": "0.0000",
+       "close_ts": "2027-12-31T14:59:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTSHUTDAYS-27DEC31-AL20",
+       "title": "Will the number of days the US federal government is at least partially shut down due to a lapse of appropriations be at least 20 after Issuance and before Jan 1, 2028 (ET)?",
+       "yes_subtitle": "At least 20",
+       "yes_bid": 36,
+       "yes_ask": 45,
+       "last_price": 0,
+       "yes_bid_dollars": "0.3600",
+       "yes_ask_dollars": "0.4500",
+       "last_price_dollars": "0.0000",
+       "close_ts": "2027-12-31T14:59:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTSHUTDAYS-27DEC31-AL5",
+       "title": "Will the number of days the US federal government is at least partially shut down due to a lapse of appropriations be at least 5 after Issuance and before Jan 1, 2028 (ET)?",
+       "yes_subtitle": "At least 5",
+       "yes_bid": 57,
+       "yes_ask": 66,
+       "last_price": 0,
+       "yes_bid_dollars": "0.5700",
+       "yes_ask_dollars": "0.6600",
+       "last_price_dollars": "0.0000",
+       "close_ts": "2027-12-31T14:59:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTSHUTDAYS-27DEC31-AL30",
+       "title": "Will the number of days the US federal government is at least partially shut down due to a lapse of appropriations be at least 30 after Issuance and before Jan 1, 2028 (ET)?",
+       "yes_subtitle": "At least 30",
+       "yes_bid": 28,
+       "yes_ask": 37,
+       "last_price": 0,
+       "yes_bid_dollars": "0.2800",
+       "yes_ask_dollars": "0.3700",
+       "last_price_dollars": "0.0000",
+       "close_ts": "2027-12-31T14:59:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTSHUTDAYS-27DEC31-AL1",
+       "title": "Will the number of days the US federal government is at least partially shut down due to a lapse of appropriations be at least 1 after Issuance and before Jan 1, 2028 (ET)?",
+       "yes_subtitle": "At least 1",
+       "yes_bid": 70,
+       "yes_ask": 78,
+       "last_price": 0,
+       "yes_bid_dollars": "0.7000",
+       "yes_ask_dollars": "0.7800",
+       "last_price_dollars": "0.0000",
+       "close_ts": "2027-12-31T14:59:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXGOVSHUT",
+     "event_ticker": "KXGOVSHUT-26JAN31",
+     "event_title": "Government shutdown on Jan 31, 2026?",
+     "event_subtitle": "On Jan 31, 2026",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXGOVSHUT-26JAN31",
+       "title": "Will the government be shut down on January 31?",
+       "yes_subtitle": "Yes",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 99,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.9900",
+       "close_ts": "2026-01-31T16:00:00Z",
+       "expected_expiration_ts": "2026-01-31T15:00:00Z",
+       "result": "yes"
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXGOVSHUTLENGTH",
+     "event_ticker": "KXGOVSHUTLENGTH-26FEB28",
+     "event_title": "How long will the government shutdown last?",
+     "event_subtitle": "Jan 25, 2026 to Feb 28, 2026",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXGOVSHUTLENGTH-26FEB28-3D",
+       "title": "Will the federal government shut down for more than 3 days?",
+       "yes_subtitle": "More than 3 days",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 99,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.9900",
+       "close_ts": "2026-02-03T15:00:00Z",
+       "expected_expiration_ts": "2026-03-01T15:00:00Z",
+       "result": "yes"
+      },
+      {
+       "ticker": "KXGOVSHUTLENGTH-26FEB28-2D",
+       "title": "Will the federal government shut down for more than 2 days?",
+       "yes_subtitle": "More than 2 days",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 99,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.9900",
+       "close_ts": "2026-02-02T05:00:00Z",
+       "expected_expiration_ts": "2026-03-01T15:00:00Z",
+       "result": "yes"
+      },
+      {
+       "ticker": "KXGOVSHUTLENGTH-26FEB28-1D",
+       "title": "Will the federal government shut down for more than 1 day?",
+       "yes_subtitle": "More than 1 day",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 99,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.9900",
+       "close_ts": "2026-02-01T05:00:00Z",
+       "expected_expiration_ts": "2026-03-01T15:00:00Z",
+       "result": "yes"
+      },
+      {
+       "ticker": "KXGOVSHUTLENGTH-26FEB28-4D",
+       "title": "Will the federal government shut down for more than 4 days?",
+       "yes_subtitle": "More than 4 days",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-02-04T15:00:00Z",
+       "expected_expiration_ts": "2026-03-01T15:00:00Z",
+       "result": "no"
+      },
+      {
+       "ticker": "KXGOVSHUTLENGTH-26FEB28-5D",
+       "title": "Will the federal government shut down for more than 5 days?",
+       "yes_subtitle": "More than 5 days",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-02-04T15:00:00Z",
+       "expected_expiration_ts": "2026-03-01T15:00:00Z",
+       "result": "no"
+      }
+     ]
+    }
+   ]
+  },
+  "us funding deadline iran-war": {
+   "current_page": [
+    {
+     "series_ticker": "KXGOVTSHUTDOWN",
+     "event_ticker": "KXGOVTSHUTDOWN-26DEC12",
+     "event_title": "Government shutdown on Dec 12, 2026?",
+     "event_subtitle": "Dec 12, 2026",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXGOVTSHUTDOWN-26DEC12",
+       "title": "Will the US government be shut down on Dec 12, 2026?",
+       "yes_subtitle": "Yes",
+       "yes_bid": 20,
+       "yes_ask": 21,
+       "last_price": 21,
+       "yes_bid_dollars": "0.2000",
+       "yes_ask_dollars": "0.2100",
+       "last_price_dollars": "0.2100",
+       "close_ts": "2026-12-12T15:00:00Z",
+       "expected_expiration_ts": "2026-12-13T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXUSIRANMEETING",
+     "event_ticker": "KXUSIRANMEETING-27",
+     "event_title": "When will the U.S. and Iran hold a diplomatic meeting?",
+     "event_subtitle": "U.S.-Iran senior-level meeting",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXUSIRANMEETING-27-27APR01",
+       "title": "Will the U.S. and Iran hold a senior-level meeting before Apr 1, 2027?",
+       "yes_subtitle": "Before Apr 1, 2027",
+       "yes_bid": 27,
+       "yes_ask": 33,
+       "last_price": 31,
+       "yes_bid_dollars": "0.2700",
+       "yes_ask_dollars": "0.3300",
+       "last_price_dollars": "0.3100",
+       "close_ts": "2027-04-01T03:59:00Z",
+       "expected_expiration_ts": "2027-04-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXUSIRANMEETING-27-27MAR01",
+       "title": "Will the U.S. and Iran hold a senior-level meeting before Mar 1, 2027?",
+       "yes_subtitle": "Before Mar 1, 2027",
+       "yes_bid": 19,
+       "yes_ask": 24,
+       "last_price": 18,
+       "yes_bid_dollars": "0.1900",
+       "yes_ask_dollars": "0.2400",
+       "last_price_dollars": "0.1800",
+       "close_ts": "2027-03-01T04:59:00Z",
+       "expected_expiration_ts": "2027-03-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXUSIRANMEETING-27-27FEB01",
+       "title": "Will the U.S. and Iran hold a senior-level meeting before Feb 1, 2027?",
+       "yes_subtitle": "Before Feb 1, 2027",
+       "yes_bid": 11,
+       "yes_ask": 14,
+       "last_price": 15,
+       "yes_bid_dollars": "0.1100",
+       "yes_ask_dollars": "0.1400",
+       "last_price_dollars": "0.1500",
+       "close_ts": "2027-02-01T04:59:00Z",
+       "expected_expiration_ts": "2027-02-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXUSIRANMEETING-27-27JAN01",
+       "title": "Will the U.S. and Iran hold a senior-level meeting before Jan 1, 2027?",
+       "yes_subtitle": "Before Jan 1, 2027",
+       "yes_bid": 7,
+       "yes_ask": 9,
+       "last_price": 8,
+       "yes_bid_dollars": "0.0700",
+       "yes_ask_dollars": "0.0900",
+       "last_price_dollars": "0.0800",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXUSIRANMEETING-27-26DEC01",
+       "title": "Will the U.S. and Iran hold a senior-level meeting before Dec 1, 2026?",
+       "yes_subtitle": "Before Dec 1, 2026",
+       "yes_bid": 0,
+       "yes_ask": 100,
+       "last_price": 1,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "1.0000",
+       "last_price_dollars": "0.0100",
+       "close_ts": "2026-12-01T04:59:00Z",
+       "expected_expiration_ts": "2026-12-01T15:00:00Z",
+       "result": "no"
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXGOVTFULLFUND",
+     "event_ticker": "KXGOVTFULLFUND-26DEC",
+     "event_title": "When will the next government funding bill become law?",
+     "event_subtitle": "the next government funding bill",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXGOVTFULLFUND-26DEC-26DEC12",
+       "title": "Will the next government funding bill become law before Dec 12, 2026?",
+       "yes_subtitle": "Before Dec 12, 2026",
+       "yes_bid": 61,
+       "yes_ask": 66,
+       "last_price": 65,
+       "yes_bid_dollars": "0.6100",
+       "yes_ask_dollars": "0.6600",
+       "last_price_dollars": "0.6500",
+       "close_ts": "2026-12-12T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTFULLFUND-26DEC-26DEC15",
+       "title": "Will the next government funding bill become law before Dec 15, 2026?",
+       "yes_subtitle": "Before Dec 15, 2026",
+       "yes_bid": 73,
+       "yes_ask": 75,
+       "last_price": 75,
+       "yes_bid_dollars": "0.7300",
+       "yes_ask_dollars": "0.7500",
+       "last_price_dollars": "0.7500",
+       "close_ts": "2026-12-15T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTFULLFUND-26DEC-26DEC11",
+       "title": "Will the next government funding bill become law before Dec 11, 2026?",
+       "yes_subtitle": "Before Dec 11, 2026",
+       "yes_bid": 19,
+       "yes_ask": 26,
+       "last_price": 19,
+       "yes_bid_dollars": "0.1900",
+       "yes_ask_dollars": "0.2600",
+       "last_price_dollars": "0.1900",
+       "close_ts": "2026-12-11T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTFULLFUND-26DEC-27JAN01",
+       "title": "Will the next government funding bill become law before Jan 1, 2027?",
+       "yes_subtitle": "Before Jan 1, 2027",
+       "yes_bid": 85,
+       "yes_ask": 90,
+       "last_price": 85,
+       "yes_bid_dollars": "0.8500",
+       "yes_ask_dollars": "0.9000",
+       "last_price_dollars": "0.8500",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXGOVTFULLFUND-26DEC-26DEC10",
+       "title": "Will the next government funding bill become law before Dec 10, 2026?",
+       "yes_subtitle": "Before Dec 10, 2026",
+       "yes_bid": 8,
+       "yes_ask": 9,
+       "last_price": 12,
+       "yes_bid_dollars": "0.0800",
+       "yes_ask_dollars": "0.0900",
+       "last_price_dollars": "0.1200",
+       "close_ts": "2026-12-10T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T05:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXUSIRANCHINAMEET",
+     "event_ticker": "KXUSIRANCHINAMEET-27",
+     "event_title": "Will the U.S. and Iran hold a China-mediated meeting before Feb 1, 2027?",
+     "event_subtitle": "China-mediated U.S.-Iran senior-level meeting",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXUSIRANCHINAMEET-27-27FEB01",
+       "title": "Will the U.S. and Iran hold a China-mediated meeting before Feb 1, 2027?",
+       "yes_subtitle": "Before Feb 1, 2027",
+       "yes_bid": 7,
+       "yes_ask": 11,
+       "last_price": 7,
+       "yes_bid_dollars": "0.0700",
+       "yes_ask_dollars": "0.1100",
+       "last_price_dollars": "0.0700",
+       "close_ts": "2027-02-01T04:59:00Z",
+       "expected_expiration_ts": "2027-02-01T15:00:00Z",
+       "result": ""
+      }
+     ]
+    }
+   ]
+  },
+  "tesla cybertruck non-refundable order": {
+   "current_page": [
+    {
+     "series_ticker": "KXCOMPANYACTIONMERGER",
+     "event_ticker": "KXCOMPANYACTIONMERGER-27",
+     "event_title": "When will Tesla and SpaceX merge?",
+     "event_subtitle": "Corporate announcement",
+     "category": "Financials",
+     "markets": [
+      {
+       "ticker": "KXCOMPANYACTIONMERGER-27-27JAN01",
+       "title": "Will Tesla or SpaceX announce a definitive, binding agreement for Tesla to acquire SpaceX, SpaceX to acquire Tesla, or the two entities to merge or combine in any structure that results in a transfer of controlling interest or consolidation of the two entities under common corporate ownership before Jan 1, 2027?",
+       "yes_subtitle": "Before Jan 1, 2027",
+       "yes_bid": 43,
+       "yes_ask": 45,
+       "last_price": 44,
+       "yes_bid_dollars": "0.4300",
+       "yes_ask_dollars": "0.4500",
+       "last_price_dollars": "0.4400",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-06-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXCOMPANYACTIONMERGER-27-26DEC25",
+       "title": "Will Tesla or SpaceX announce a definitive, binding agreement for Tesla to acquire SpaceX, SpaceX to acquire Tesla, or the two entities to merge or combine in any structure that results in a transfer of controlling interest or consolidation of the two entities under common corporate ownership before Dec 25, 2026?",
+       "yes_subtitle": "Before Dec 25, 2026",
+       "yes_bid": 35,
+       "yes_ask": 37,
+       "last_price": 35,
+       "yes_bid_dollars": "0.3500",
+       "yes_ask_dollars": "0.3700",
+       "last_price_dollars": "0.3500",
+       "close_ts": "2026-12-25T04:59:00Z",
+       "expected_expiration_ts": "2027-06-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXCOMPANYACTIONMERGER-27-27JAN16",
+       "title": "Will Tesla or SpaceX announce a definitive, binding agreement for Tesla to acquire SpaceX, SpaceX to acquire Tesla, or the two entities to merge or combine in any structure that results in a transfer of controlling interest or consolidation of the two entities under common corporate ownership before Jan 16, 2027?",
+       "yes_subtitle": "Before Jan 16, 2027",
+       "yes_bid": 63,
+       "yes_ask": 67,
+       "last_price": 63,
+       "yes_bid_dollars": "0.6300",
+       "yes_ask_dollars": "0.6700",
+       "last_price_dollars": "0.6300",
+       "close_ts": "2027-01-16T04:59:00Z",
+       "expected_expiration_ts": "2027-06-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXCOMPANYACTIONMERGER-27-27FEB01",
+       "title": "Will Tesla or SpaceX announce a definitive, binding agreement for Tesla to acquire SpaceX, SpaceX to acquire Tesla, or the two entities to merge or combine in any structure that results in a transfer of controlling interest or consolidation of the two entities under common corporate ownership before Feb 1, 2027?",
+       "yes_subtitle": "Before Feb 1, 2027",
+       "yes_bid": 73,
+       "yes_ask": 75,
+       "last_price": 74,
+       "yes_bid_dollars": "0.7300",
+       "yes_ask_dollars": "0.7500",
+       "last_price_dollars": "0.7400",
+       "close_ts": "2027-02-01T04:59:00Z",
+       "expected_expiration_ts": "2027-06-01T14:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXCOMPANYACTIONMERGER-27-27MAR01",
+       "title": "Will Tesla or SpaceX announce a definitive, binding agreement for Tesla to acquire SpaceX, SpaceX to acquire Tesla, or the two entities to merge or combine in any structure that results in a transfer of controlling interest or consolidation of the two entities under common corporate ownership before Mar 1, 2027?",
+       "yes_subtitle": "Before Mar 1, 2027",
+       "yes_bid": 88,
+       "yes_ask": 89,
+       "last_price": 88,
+       "yes_bid_dollars": "0.8800",
+       "yes_ask_dollars": "0.8900",
+       "last_price_dollars": "0.8800",
+       "close_ts": "2027-03-01T04:59:00Z",
+       "expected_expiration_ts": "2027-06-01T14:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXTSLAA",
+     "event_ticker": "KXTSLAA-28JANHEAD",
+     "event_title": "Tesla headcount this year",
+     "event_subtitle": "in 2026",
+     "category": "Financials",
+     "markets": [
+      {
+       "ticker": "KXTSLAA-28JANHEAD-140000",
+       "title": "Will Tesla, Inc. report above 140000 total employee headcount worldwide in 2026?",
+       "yes_subtitle": "Above 140000",
+       "yes_bid": 39,
+       "yes_ask": 48,
+       "last_price": 43,
+       "yes_bid_dollars": "0.3900",
+       "yes_ask_dollars": "0.4800",
+       "last_price_dollars": "0.4300",
+       "close_ts": "2028-03-31T15:00:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANHEAD-135000",
+       "title": "Will Tesla, Inc. report above 135000 total employee headcount worldwide in 2026?",
+       "yes_subtitle": "Above 135000",
+       "yes_bid": 69,
+       "yes_ask": 78,
+       "last_price": 69,
+       "yes_bid_dollars": "0.6900",
+       "yes_ask_dollars": "0.7800",
+       "last_price_dollars": "0.6900",
+       "close_ts": "2028-03-31T15:00:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANHEAD-145000",
+       "title": "Will Tesla, Inc. report above 145000 total employee headcount worldwide in 2026?",
+       "yes_subtitle": "Above 145000",
+       "yes_bid": 9,
+       "yes_ask": 18,
+       "last_price": 10,
+       "yes_bid_dollars": "0.0900",
+       "yes_ask_dollars": "0.1800",
+       "last_price_dollars": "0.1000",
+       "close_ts": "2028-03-31T15:00:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANHEAD-130000",
+       "title": "Will Tesla, Inc. report above 130000 total employee headcount worldwide in 2026?",
+       "yes_subtitle": "Above 130000",
+       "yes_bid": 86,
+       "yes_ask": 94,
+       "last_price": 94,
+       "yes_bid_dollars": "0.8600",
+       "yes_ask_dollars": "0.9400",
+       "last_price_dollars": "0.9400",
+       "close_ts": "2028-03-31T15:00:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANHEAD-125000",
+       "title": "Will Tesla, Inc. report above 125000 total employee headcount worldwide in 2026?",
+       "yes_subtitle": "Above 125000",
+       "yes_bid": 91,
+       "yes_ask": 99,
+       "last_price": 89,
+       "yes_bid_dollars": "0.9100",
+       "yes_ask_dollars": "0.9900",
+       "last_price_dollars": "0.8900",
+       "close_ts": "2028-03-31T15:00:00Z",
+       "expected_expiration_ts": "2028-01-01T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXTESLAROADSTER",
+     "event_ticker": "KXTESLAROADSTER-27",
+     "event_title": "Tesla Roadster delivery",
+     "event_subtitle": "In 2026",
+     "category": "Financials",
+     "markets": [
+      {
+       "ticker": "KXTESLAROADSTER-29",
+       "title": "Tesla Roadsters delivered before 2026?",
+       "yes_subtitle": "Before 2029",
+       "yes_bid": 41,
+       "yes_ask": 49,
+       "last_price": 48,
+       "yes_bid_dollars": "0.4100",
+       "yes_ask_dollars": "0.4900",
+       "last_price_dollars": "0.4800",
+       "close_ts": "2029-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTESLAROADSTER-28J",
+       "title": "Tesla Roadsters delivered before 2026?",
+       "yes_subtitle": "Before July, 2028",
+       "yes_bid": 20,
+       "yes_ask": 28,
+       "last_price": 38,
+       "yes_bid_dollars": "0.2000",
+       "yes_ask_dollars": "0.2800",
+       "last_price_dollars": "0.3800",
+       "close_ts": "2028-07-01T03:59:00Z",
+       "expected_expiration_ts": "2027-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTESLAROADSTER-28",
+       "title": "Tesla Roadsters delivered before 2026?",
+       "yes_subtitle": "Before 2028",
+       "yes_bid": 9,
+       "yes_ask": 16,
+       "last_price": 11,
+       "yes_bid_dollars": "0.0900",
+       "yes_ask_dollars": "0.1600",
+       "last_price_dollars": "0.1100",
+       "close_ts": "2028-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTESLAROADSTER-27J",
+       "title": "Tesla Roadsters delivered before 2026?",
+       "yes_subtitle": "Before July, 2027",
+       "yes_bid": 1,
+       "yes_ask": 2,
+       "last_price": 4,
+       "yes_bid_dollars": "0.0100",
+       "yes_ask_dollars": "0.0200",
+       "last_price_dollars": "0.0400",
+       "close_ts": "2027-07-01T03:59:00Z",
+       "expected_expiration_ts": "2027-01-01T15:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTESLAROADSTER-27",
+       "title": "Tesla Roadsters delivered before 2026?",
+       "yes_subtitle": "Before 2027",
+       "yes_bid": 0,
+       "yes_ask": 2,
+       "last_price": 2,
+       "yes_bid_dollars": "0.0000",
+       "yes_ask_dollars": "0.0200",
+       "last_price_dollars": "0.0200",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXTSLAA",
+     "event_ticker": "KXTSLAA-28JANPROD",
+     "event_title": "Tesla total production this year",
+     "event_subtitle": "in 2026",
+     "category": "Financials",
+     "markets": [
+      {
+       "ticker": "KXTSLAA-28JANPROD-1800000.0",
+       "title": "Will Tesla Inc. report Above 1.8 million total production in 2026?",
+       "yes_subtitle": "Above 1.8 million",
+       "yes_bid": 74,
+       "yes_ask": 76,
+       "last_price": 76,
+       "yes_bid_dollars": "0.7400",
+       "yes_ask_dollars": "0.7600",
+       "last_price_dollars": "0.7600",
+       "close_ts": "2028-03-31T05:00:00Z",
+       "expected_expiration_ts": "2028-01-31T21:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANPROD-1900000.0",
+       "title": "Will Tesla Inc. report Above 1.9 million total production in 2026?",
+       "yes_subtitle": "Above 1.9 million",
+       "yes_bid": 8,
+       "yes_ask": 10,
+       "last_price": 9,
+       "yes_bid_dollars": "0.0800",
+       "yes_ask_dollars": "0.1000",
+       "last_price_dollars": "0.0900",
+       "close_ts": "2028-03-31T05:00:00Z",
+       "expected_expiration_ts": "2028-01-31T21:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANPROD-1750000.0",
+       "title": "Will Tesla Inc. report Above 1.75 million total production in 2026?",
+       "yes_subtitle": "Above 1.75 million",
+       "yes_bid": 90,
+       "yes_ask": 92,
+       "last_price": 91,
+       "yes_bid_dollars": "0.9000",
+       "yes_ask_dollars": "0.9200",
+       "last_price_dollars": "0.9100",
+       "close_ts": "2028-03-31T05:00:00Z",
+       "expected_expiration_ts": "2028-01-31T21:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANPROD-1650000.0",
+       "title": "Will Tesla Inc. report Above 1.65 million total production in 2026?",
+       "yes_subtitle": "Above 1.65 million",
+       "yes_bid": 92,
+       "yes_ask": 93,
+       "last_price": 93,
+       "yes_bid_dollars": "0.9200",
+       "yes_ask_dollars": "0.9300",
+       "last_price_dollars": "0.9300",
+       "close_ts": "2028-03-31T05:00:00Z",
+       "expected_expiration_ts": "2028-01-31T21:00:00Z",
+       "result": ""
+      },
+      {
+       "ticker": "KXTSLAA-28JANPROD-1850000.0",
+       "title": "Will Tesla Inc. report Above 1.85 million total production in 2026?",
+       "yes_subtitle": "Above 1.85 million",
+       "yes_bid": 6,
+       "yes_ask": 15,
+       "last_price": 12,
+       "yes_bid_dollars": "0.0600",
+       "yes_ask_dollars": "0.1500",
+       "last_price_dollars": "0.1200",
+       "close_ts": "2028-03-31T05:00:00Z",
+       "expected_expiration_ts": "2028-01-31T21:00:00Z",
+       "result": ""
+      }
+     ]
+    }
+   ]
+  },
+  "tesla cybertruck order fee": {
+   "current_page": [
+    {
+     "series_ticker": "KXDHS100KOPT",
+     "event_ticker": "KXDHS100KOPT-26JUL",
+     "event_title": "Will DHS adopt a $100k OPT fee this year?",
+     "event_subtitle": "Before Jan 1, 2027",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXDHS100KOPT-26JUL-27JAN01",
+       "title": "Department of Homeland Security",
+       "yes_subtitle": "Yes",
+       "yes_bid": 3,
+       "yes_ask": 10,
+       "last_price": 3,
+       "yes_bid_dollars": "0.0300",
+       "yes_ask_dollars": "0.1000",
+       "last_price_dollars": "0.0300",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-01T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXTESLAOPTIMUS",
+     "event_ticker": "TESLAOPTIMUS-26DEC31",
+     "event_title": "Tesla Optimus released this year?",
+     "event_subtitle": "Before 2027",
+     "category": "Science and Technology",
+     "markets": [
+      {
+       "ticker": "TESLAOPTIMUS-26DEC31",
+       "title": "Tesla Optimus on sale before 2027?",
+       "yes_subtitle": "Before 2027",
+       "yes_bid": 2,
+       "yes_ask": 3,
+       "last_price": 3,
+       "yes_bid_dollars": "0.0200",
+       "yes_ask_dollars": "0.0300",
+       "last_price_dollars": "0.0300",
+       "close_ts": "2026-12-31T04:59:00Z",
+       "expected_expiration_ts": "2026-12-31T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXBBCFEEONLINE",
+     "event_ticker": "KXBBCFEEONLINE-26OCT",
+     "event_title": "Will the UK propose extending the BBC licence fee to online video this year?",
+     "event_subtitle": "Before Jan 1, 2027",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXBBCFEEONLINE-26OCT-27JAN01",
+       "title": "Will the UK propose extending the BBC licence fee to online video in 2026?",
+       "yes_subtitle": "Yes",
+       "yes_bid": 45,
+       "yes_ask": 51,
+       "last_price": 47,
+       "yes_bid_dollars": "0.4500",
+       "yes_ask_dollars": "0.5100",
+       "last_price_dollars": "0.4700",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-08T15:00:00Z",
+       "result": ""
+      }
+     ]
+    },
+    {
+     "series_ticker": "KXOPTFEEOIRA",
+     "event_ticker": "KXOPTFEEOIRA-26OCT",
+     "event_title": "Will DHS submit a final OPT fee rule to OIRA this year?",
+     "event_subtitle": "Before Jan 1, 2027",
+     "category": "Politics",
+     "markets": [
+      {
+       "ticker": "KXOPTFEEOIRA-26OCT-27JAN01",
+       "title": "Will DHS submit a final OPT fee rule to OIRA this year?",
+       "yes_subtitle": "Yes",
+       "yes_bid": 8,
+       "yes_ask": 17,
+       "last_price": 9,
+       "yes_bid_dollars": "0.0800",
+       "yes_ask_dollars": "0.1700",
+       "last_price_dollars": "0.0900",
+       "close_ts": "2027-01-01T04:59:00Z",
+       "expected_expiration_ts": "2027-01-08T15:00:00Z",
+       "result": ""
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,1528 @@
+{
+ "recordedAt": "2026-12-05T10:11:56.652Z",
+ "note": "Live public search responses for venueQueries() of four candidates from x-intents-scan-2026-12-05.json; trimmed to 4 events x 5 markets and the fields the parser reads.",
+ "responses": {
+  "federal reserve raise funds": {
+   "events": [
+    {
+     "id": "626860",
+     "slug": "how-many-fed-rate-hikes-in-2026-20260623190717369",
+     "title": "How many Fed rate hikes in 2026?",
+     "endDate": "2027-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "2657588",
+       "question": "Will no Fed rate hikes happen in 2026?",
+       "slug": "will-no-fed-rate-hikes-happen-in-2026-20260623190852889",
+       "endDate": "2026-12-31T23:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "2657589",
+       "question": "Will 1 Fed rate hike happen in 2026?",
+       "slug": "will-1-fed-rate-hike-happen-in-2026-20260623190852890",
+       "endDate": "2026-12-31T23:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0185\", \"0.9815\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2657590",
+       "question": "Will 2 Fed rate hikes happen in 2026?",
+       "slug": "will-2-fed-rate-hikes-happen-in-2026-20260623190852891",
+       "endDate": "2026-12-31T23:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.963\", \"0.037\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2657591",
+       "question": "Will 3 Fed rate hikes happen in 2026?",
+       "slug": "will-3-fed-rate-hikes-happen-in-2026-20260623190852892",
+       "endDate": "2026-12-31T23:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.016\", \"0.984\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2657592",
+       "question": "Will 4 Fed rate hikes happen in 2026?",
+       "slug": "will-4-fed-rate-hikes-happen-in-2026-20260623190852893",
+       "endDate": "2026-12-31T23:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0005\", \"0.9995\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "770454",
+     "slug": "how-many-dissent-at-the-december-fed-meeting-20260730000304473",
+     "title": "How many dissent at the December Fed meeting?",
+     "endDate": "2026-12-10T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "3215054",
+       "question": "Will no one dissent the December Fed decision?",
+       "slug": "will-no-one-dissent-the-december-fed-decision-20260730000304474",
+       "endDate": "2026-12-10T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.68\", \"0.32\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215055",
+       "question": "Will one person dissent the December Fed decision?",
+       "slug": "will-one-person-dissent-the-december-fed-decision-20260730000304475",
+       "endDate": "2026-12-10T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.1815\", \"0.8185\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215056",
+       "question": "Will two people dissent the December Fed decision?",
+       "slug": "will-two-people-dissent-the-december-fed-decision-20260730000304476",
+       "endDate": "2026-12-09T15:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.068\", \"0.932\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215057",
+       "question": "Will three people dissent the December Fed decision?",
+       "slug": "will-three-people-dissent-the-december-fed-decision-20260730000304477",
+       "endDate": "2026-12-09T15:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0535\", \"0.9465\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215058",
+       "question": "Will four or more people dissent the December Fed decision?",
+       "slug": "will-four-or-more-people-dissent-the-december-fed-decision-20260730000304478",
+       "endDate": "2026-12-09T15:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.015\", \"0.985\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "778684",
+     "slug": "how-many-dissent-at-the-january-fed-meeting-20260730001232359",
+     "title": "How many dissent at the January Fed meeting?",
+     "endDate": "2027-01-28T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "3247712",
+       "question": "Will no one dissent the January Fed decision?",
+       "slug": "will-no-one-dissent-the-january-fed-decision-20260730001232360",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.48\", \"0.52\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247713",
+       "question": "Will one person dissent the January Fed decision?",
+       "slug": "will-one-person-dissent-the-january-fed-decision-20260730001232361",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.155\", \"0.845\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247714",
+       "question": "Will two people dissent the January Fed decision?",
+       "slug": "will-two-people-dissent-the-january-fed-decision-20260730001232362",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.23\", \"0.77\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247715",
+       "question": "Will three people dissent the January Fed decision?",
+       "slug": "will-three-people-dissent-the-january-fed-decision-20260730001232363",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.058\", \"0.942\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247716",
+       "question": "Will four or more people dissent the January Fed decision?",
+       "slug": "will-four-or-more-people-dissent-the-january-fed-decision-20260730001232364",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.121\", \"0.879\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "385797",
+     "slug": "will-trump-try-to-fire-powell-as-fed-board-member-by",
+     "title": "Will Trump try to fire Powell as Fed Board Member by...?",
+     "endDate": "2027-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "2000296",
+       "question": "Will Trump try to fire Powell as Fed Board Member by December 31, 2026?",
+       "slug": "will-trump-try-to-fire-powell-as-fed-board-member-by-december-31-2026-239",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0235\", \"0.9765\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2000297",
+       "question": "Will Trump try to fire Powell as Fed Board Member by June 30, 2026?",
+       "slug": "will-trump-try-to-fire-powell-as-fed-board-member-by-june-30-2026",
+       "endDate": "2026-07-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "2696749",
+       "question": "Will Trump try to fire Powell as Fed Board Member by July 31, 2026?",
+       "slug": "will-trump-try-to-fire-powell-as-fed-board-member-by-july-31-2026-20260626181928589",
+       "endDate": "2026-08-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "3247947",
+       "question": "Will Trump try to fire Powell as Fed Board Member by August 31, 2026?",
+       "slug": "will-trump-try-to-fire-powell-as-fed-board-member-by-august-31-2026",
+       "endDate": "2026-09-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "3247948",
+       "question": "Will Trump try to fire Powell as Fed Board Member by September 30, 2026?",
+       "slug": "will-trump-try-to-fire-powell-as-fed-board-member-by-september-30-2026",
+       "endDate": "2026-10-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      }
+     ]
+    }
+   ]
+  },
+  "federal reserve rate decision": {
+   "events": [
+    {
+     "id": "770454",
+     "slug": "how-many-dissent-at-the-december-fed-meeting-20260730000304473",
+     "title": "How many dissent at the December Fed meeting?",
+     "endDate": "2026-12-10T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "3215054",
+       "question": "Will no one dissent the December Fed decision?",
+       "slug": "will-no-one-dissent-the-december-fed-decision-20260730000304474",
+       "endDate": "2026-12-10T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.68\", \"0.32\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215055",
+       "question": "Will one person dissent the December Fed decision?",
+       "slug": "will-one-person-dissent-the-december-fed-decision-20260730000304475",
+       "endDate": "2026-12-10T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.1815\", \"0.8185\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215056",
+       "question": "Will two people dissent the December Fed decision?",
+       "slug": "will-two-people-dissent-the-december-fed-decision-20260730000304476",
+       "endDate": "2026-12-09T15:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.068\", \"0.932\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215057",
+       "question": "Will three people dissent the December Fed decision?",
+       "slug": "will-three-people-dissent-the-december-fed-decision-20260730000304477",
+       "endDate": "2026-12-09T15:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0535\", \"0.9465\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3215058",
+       "question": "Will four or more people dissent the December Fed decision?",
+       "slug": "will-four-or-more-people-dissent-the-december-fed-decision-20260730000304478",
+       "endDate": "2026-12-09T15:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.015\", \"0.985\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "778684",
+     "slug": "how-many-dissent-at-the-january-fed-meeting-20260730001232359",
+     "title": "How many dissent at the January Fed meeting?",
+     "endDate": "2027-01-28T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "3247712",
+       "question": "Will no one dissent the January Fed decision?",
+       "slug": "will-no-one-dissent-the-january-fed-decision-20260730001232360",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.48\", \"0.52\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247713",
+       "question": "Will one person dissent the January Fed decision?",
+       "slug": "will-one-person-dissent-the-january-fed-decision-20260730001232361",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.155\", \"0.845\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247714",
+       "question": "Will two people dissent the January Fed decision?",
+       "slug": "will-two-people-dissent-the-january-fed-decision-20260730001232362",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.23\", \"0.77\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247715",
+       "question": "Will three people dissent the January Fed decision?",
+       "slug": "will-three-people-dissent-the-january-fed-decision-20260730001232363",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.058\", \"0.942\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3247716",
+       "question": "Will four or more people dissent the January Fed decision?",
+       "slug": "will-four-or-more-people-dissent-the-january-fed-decision-20260730001232364",
+       "endDate": "2027-01-28T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.121\", \"0.879\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    }
+   ]
+  },
+  "bitcoin above binance btcusdt": {
+   "events": [
+    {
+     "id": "1473863",
+     "slug": "bitcoin-above-on-december-5-2026",
+     "title": "Bitcoin above ___ on December 5?",
+     "endDate": "2026-12-05T17:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7425143",
+       "question": "Will the price of Bitcoin be above $50,000 on December 5?",
+       "slug": "bitcoin-above-50k-on-december-5-2026",
+       "endDate": "2026-12-05T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.013\", \"0.987\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7425145",
+       "question": "Will the price of Bitcoin be above $52,000 on December 5?",
+       "slug": "bitcoin-above-52k-on-december-5-2026",
+       "endDate": "2026-12-05T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0045\", \"0.9955\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7425147",
+       "question": "Will the price of Bitcoin be above $54,000 on December 5?",
+       "slug": "bitcoin-above-54k-on-december-5-2026",
+       "endDate": "2026-12-05T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0015\", \"0.9985\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7425149",
+       "question": "Will the price of Bitcoin be above $56,000 on December 5?",
+       "slug": "bitcoin-above-56k-on-december-5-2026",
+       "endDate": "2026-12-05T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0005\", \"0.9995\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7425151",
+       "question": "Will the price of Bitcoin be above $58,000 on December 5?",
+       "slug": "bitcoin-above-58k-on-december-5-2026",
+       "endDate": "2026-12-05T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0005\", \"0.9995\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1479394",
+     "slug": "bitcoin-above-on-december-6-2026",
+     "title": "Bitcoin above ___ on December 6?",
+     "endDate": "2026-12-06T17:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7454226",
+       "question": "Will the price of Bitcoin be above $50,000 on December 6?",
+       "slug": "bitcoin-above-50k-on-december-6-2026",
+       "endDate": "2026-12-06T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0405\", \"0.9595\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7454228",
+       "question": "Will the price of Bitcoin be above $52,000 on December 6?",
+       "slug": "bitcoin-above-52k-on-december-6-2026",
+       "endDate": "2026-12-06T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0165\", \"0.9835\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7454230",
+       "question": "Will the price of Bitcoin be above $54,000 on December 6?",
+       "slug": "bitcoin-above-54k-on-december-6-2026",
+       "endDate": "2026-12-06T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.007\", \"0.993\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7454232",
+       "question": "Will the price of Bitcoin be above $56,000 on December 6?",
+       "slug": "bitcoin-above-56k-on-december-6-2026",
+       "endDate": "2026-12-06T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0045\", \"0.9955\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7454235",
+       "question": "Will the price of Bitcoin be above $58,000 on December 6?",
+       "slug": "bitcoin-above-58k-on-december-6-2026",
+       "endDate": "2026-12-06T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0035\", \"0.9965\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1484734",
+     "slug": "bitcoin-above-on-december-7-2026",
+     "title": "Bitcoin above ___ on December 7?",
+     "endDate": "2026-12-07T17:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7477753",
+       "question": "Will the price of Bitcoin be above $48,000 on December 7?",
+       "slug": "bitcoin-above-48k-on-december-7-2026",
+       "endDate": "2026-12-07T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.2035\", \"0.7965\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7477754",
+       "question": "Will the price of Bitcoin be above $50,000 on December 7?",
+       "slug": "bitcoin-above-50k-on-december-7-2026",
+       "endDate": "2026-12-07T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.1005\", \"0.8995\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7477757",
+       "question": "Will the price of Bitcoin be above $52,000 on December 7?",
+       "slug": "bitcoin-above-52k-on-december-7-2026",
+       "endDate": "2026-12-07T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0465\", \"0.9535\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7477759",
+       "question": "Will the price of Bitcoin be above $54,000 on December 7?",
+       "slug": "bitcoin-above-54k-on-december-7-2026",
+       "endDate": "2026-12-07T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0205\", \"0.9795\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7477760",
+       "question": "Will the price of Bitcoin be above $56,000 on December 7?",
+       "slug": "bitcoin-above-56k-on-december-7-2026",
+       "endDate": "2026-12-07T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.01\", \"0.99\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1490573",
+     "slug": "bitcoin-above-on-december-8-2026",
+     "title": "Bitcoin above ___ on December 8?",
+     "endDate": "2026-12-08T17:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7505509",
+       "question": "Will the price of Bitcoin be above $50,000 on December 8?",
+       "slug": "bitcoin-above-50k-on-december-8-2026",
+       "endDate": "2026-12-08T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.126\", \"0.874\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7505512",
+       "question": "Will the price of Bitcoin be above $52,000 on December 8?",
+       "slug": "bitcoin-above-52k-on-december-8-2026",
+       "endDate": "2026-12-08T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0845\", \"0.9155\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7505516",
+       "question": "Will the price of Bitcoin be above $54,000 on December 8?",
+       "slug": "bitcoin-above-54k-on-december-8-2026",
+       "endDate": "2026-12-08T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.048\", \"0.952\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7505519",
+       "question": "Will the price of Bitcoin be above $56,000 on December 8?",
+       "slug": "bitcoin-above-56k-on-december-8-2026",
+       "endDate": "2026-12-08T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0195\", \"0.9805\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7505524",
+       "question": "Will the price of Bitcoin be above $58,000 on December 8?",
+       "slug": "bitcoin-above-58k-on-december-8-2026",
+       "endDate": "2026-12-08T17:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0205\", \"0.9795\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    }
+   ]
+  },
+  "bitcoin crash quantum ai": {
+   "events": [
+    {
+     "id": "333814",
+     "slug": "bitcoin-quantum-resistant-upgrade-implemented-in-2026",
+     "title": "Bitcoin quantum-resistant upgrade implemented by...?",
+     "endDate": "2029-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7560555",
+       "question": "Bitcoin quantum-resistant upgrade activated by March 31, 2027?",
+       "slug": "bitcoin-quantum-resistant-upgrade-activated-by-march-31-2027",
+       "endDate": "2027-04-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.165\", \"0.835\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560556",
+       "question": "Bitcoin quantum-resistant upgrade activated by December 31, 2028?",
+       "slug": "bitcoin-quantum-resistant-upgrade-activated-by-december-31-2028",
+       "endDate": "2029-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.625\", \"0.375\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560557",
+       "question": "Bitcoin quantum-resistant upgrade activated by December 31, 2027?",
+       "slug": "bitcoin-quantum-resistant-upgrade-activated-by-december-31-2027",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.33\", \"0.67\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560559",
+       "question": "Bitcoin quantum-resistant upgrade activated by June 30, 2027?",
+       "slug": "bitcoin-quantum-resistant-upgrade-activated-by-june-30-2027",
+       "endDate": "2027-07-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.195\", \"0.805\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "1821265",
+       "question": "Bitcoin quantum-resistant upgrade implemented in 2026?",
+       "slug": "bitcoin-quantum-resistant-upgrade-implemented-in-2026",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.03\", \"0.97\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "355171",
+     "slug": "quantum-breaks-bitcoin-by",
+     "title": "Quantum breaks Bitcoin by ___?",
+     "endDate": "2028-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7560428",
+       "question": "Quantum breaks Bitcoin by March 31, 2027?",
+       "slug": "quantum-breaks-bitcoin-by-march-31-2027",
+       "endDate": "2027-04-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0435\", \"0.9565\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "1912458",
+       "question": "Quantum breaks Bitcoin by December 31, 2026?",
+       "slug": "quantum-breaks-bitcoin-by-december-31-2026",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0115\", \"0.9885\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "1912459",
+       "question": "Quantum breaks Bitcoin by December 31, 2027?",
+       "slug": "quantum-breaks-bitcoin-by-december-31-2027",
+       "endDate": "2028-01-01T05:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.075\", \"0.925\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "90601",
+     "slug": "will-bitcoin-replace-sha-256-before-2027",
+     "title": "Will Bitcoin replace SHA-256 by...?",
+     "endDate": "2031-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "704784",
+       "question": "Will Bitcoin replace SHA-256 before 2027?",
+       "slug": "will-bitcoin-replace-sha-256-before-2027",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0105\", \"0.9895\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560579",
+       "question": "Will Bitcoin replace SHA-256 by December 31, 2030?",
+       "slug": "will-bitcoin-replace-sha-256-by-december-31-2030",
+       "endDate": "2031-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.325\", \"0.675\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560580",
+       "question": "Will Bitcoin replace SHA-256 by December 31, 2028?",
+       "slug": "will-bitcoin-replace-sha-256-by-december-31-2028",
+       "endDate": "2029-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.185\", \"0.815\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560581",
+       "question": "Will Bitcoin replace SHA-256 by December 31, 2027?",
+       "slug": "will-bitcoin-replace-sha-256-by-december-31-2027",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.115\", \"0.885\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1501224",
+     "slug": "bip-360-merged-into-bitcoin-core-by",
+     "title": "BIP-360 merged into Bitcoin Core by...?",
+     "endDate": "2029-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7560969",
+       "question": "BIP-360 merged into Bitcoin Core by June 30, 2027?",
+       "slug": "bip-360-merged-into-bitcoin-core-by-june-30-2027",
+       "endDate": "2027-07-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.075\", \"0.925\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560970",
+       "question": "BIP-360 merged into Bitcoin Core by December 31, 2027?",
+       "slug": "bip-360-merged-into-bitcoin-core-by-december-31-2027",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.17\", \"0.83\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7560971",
+       "question": "BIP-360 merged into Bitcoin Core by December 31, 2028?",
+       "slug": "bip-360-merged-into-bitcoin-core-by-december-31-2028",
+       "endDate": "2029-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.36\", \"0.64\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    }
+   ]
+  },
+  "office personnel management federal": {
+   "events": [
+    {
+     "id": "1285841",
+     "slug": "avengers-doomsday-opening-weekend-box-office",
+     "title": "\"Avengers: Doomsday\" Opening Weekend Box Office",
+     "endDate": "2026-12-20T12:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "6439059",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be less than 260m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-less-than-260m",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0015\", \"0.9985\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "6439060",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 260m and 300m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-260m-and-300m",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0015\", \"0.9985\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "6439061",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 300m and 340m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-300m-and-340m",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.013\", \"0.987\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "6439062",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 340m and 360m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-340m-and-360m",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.024\", \"0.976\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "6439063",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 360m and 400m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-360m-and-400m",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.11\", \"0.89\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1453297",
+     "slug": "violent-night-2-opening-weekend-box-office-20261123",
+     "title": "\"Violent Night 2\" Opening Weekend Box Office",
+     "endDate": "2026-12-06T12:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7311888",
+       "question": "Will \"Violent Night 2\" Opening Weekend Box Office be less than 6m?",
+       "slug": "will-violent-night-2-opening-weekend-box-office-be-less-than-6m-20261123",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0105\", \"0.9895\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7311889",
+       "question": "Will \"Violent Night 2\" Opening Weekend Box Office be between 6m and 8m?",
+       "slug": "will-violent-night-2-opening-weekend-box-office-be-between-6m-and-8m-20261123",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.61\", \"0.39\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7311890",
+       "question": "Will \"Violent Night 2\" Opening Weekend Box Office be between 8m and 10m?",
+       "slug": "will-violent-night-2-opening-weekend-box-office-be-between-8m-and-10m-20261123",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.38\", \"0.62\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7311891",
+       "question": "Will \"Violent Night 2\" Opening Weekend Box Office be between 10m and 12m?",
+       "slug": "will-violent-night-2-opening-weekend-box-office-be-between-10m-and-12m-20261123",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.004\", \"0.996\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7311892",
+       "question": "Will \"Violent Night 2\" Opening Weekend Box Office be between 12m and 14m?",
+       "slug": "will-violent-night-2-opening-weekend-box-office-be-between-12m-and-14m-20261123",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.003\", \"0.997\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1487210",
+     "slug": "the-hunger-games-sunrise-on-the-reaping-3rd-weekend-box-office",
+     "title": "\"The Hunger Games: Sunrise on the Reaping\" 3rd Weekend Box Office",
+     "endDate": "2026-12-06T12:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7491730",
+       "question": "Will \"The Hunger Games: Sunrise on the Reaping\" 3rd Weekend Box Office be less than 20m?",
+       "slug": "will-the-hunger-games-sunrise-on-the-reaping-3rd-weekend-box-office-be-less-than-20m",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.048\", \"0.952\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491731",
+       "question": "Will \"The Hunger Games: Sunrise on the Reaping\" 3rd Weekend Box Office be between 20m and 22.5m?",
+       "slug": "will-the-hunger-games-sunrise-on-the-reaping-3rd-weekend-box-office-be-between-20m-and-22pt5m",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.72\", \"0.28\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491732",
+       "question": "Will \"The Hunger Games: Sunrise on the Reaping\" 3rd Weekend Box Office be between 22.5m and 25m?",
+       "slug": "will-the-hunger-games-sunrise-on-the-reaping-3rd-weekend-box-office-be-between-22pt5m-and-25m",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.185\", \"0.815\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491733",
+       "question": "Will \"The Hunger Games: Sunrise on the Reaping\" 3rd Weekend Box Office be between 25m and 27.5m?",
+       "slug": "will-the-hunger-games-sunrise-on-the-reaping-3rd-weekend-box-office-be-between-25m-and-27pt5m",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0405\", \"0.9595\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491734",
+       "question": "Will \"The Hunger Games: Sunrise on the Reaping\" 3rd Weekend Box Office be between 27.5m and 30m?",
+       "slug": "will-the-hunger-games-sunrise-on-the-reaping-3rd-weekend-box-office-be-between-27pt5m-and-30m",
+       "endDate": "2026-12-06T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.002\", \"0.998\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1487211",
+     "slug": "avengers-doomsday-opening-weekend-box-office-higher-brackets",
+     "title": "\"Avengers: Doomsday\" Opening Weekend Box Office (Higher Brackets)",
+     "endDate": "2026-12-20T12:00:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7491736",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be less than 400m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-less-than-400m-higher-brackets",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.14\", \"0.86\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491737",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 400m and 415m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-400m-and-415m-higher-brackets",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.115\", \"0.885\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491738",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 415m and 430m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-415m-and-430m-higher-brackets",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.23\", \"0.77\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491739",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 430m and 445m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-430m-and-445m-higher-brackets",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.19\", \"0.81\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7491740",
+       "question": "Will \"Avengers: Doomsday\" Opening Weekend Box Office be between 445m and 460m?",
+       "slug": "will-avengers-doomsday-opening-weekend-box-office-be-between-445m-and-460m-higher-brackets",
+       "endDate": "2026-12-20T12:00:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.105\", \"0.895\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    }
+   ]
+  },
+  "us funding deadline iran-war": {
+   "events": [
+    {
+     "id": "629791",
+     "slug": "what-will-be-in-a-us-iran-deal-in-2026-20260624150226501",
+     "title": "What will be in a US-Iran deal in 2026?",
+     "endDate": "2027-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "2663602",
+       "question": "Will a 1+ Year Enrichment Moratorium be in a US-Iran deal in 2026?",
+       "slug": "will-a-1-year-enrichment-moratorium-be-in-a-us-iran-deal-in-2026-20260623023201635",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.027\", \"0.973\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2663603",
+       "question": "Will any Uranium Enrichment % Cap (1+ Year) be in a US-Iran deal in 2026?",
+       "slug": "will-any-uranium-enrichment-cap-1-year-be-in-a-us-iran-deal-in-2026-20260623023201636",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.017\", \"0.983\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2668004",
+       "question": "Will a ≤5% Uranium Enrichment Cap (1+ Year) be in a US-Iran deal in 2026?",
+       "slug": "will-a-5-uranium-enrichment-cap-1-year-be-in-a-us-iran-deal-in-2026-20260623023201637",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.022\", \"0.978\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2668005",
+       "question": "Will Iran Reconstruction Funding be in a US-Iran deal in 2026?",
+       "slug": "will-iran-reconstruction-funding-be-in-a-us-iran-deal-in-2026-20260623023201638",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.027\", \"0.973\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2668006",
+       "question": "Will Dilution of Iranian Uranium be in a US-Iran deal in 2026?",
+       "slug": "will-dilution-of-iranian-uranium-be-in-a-us-iran-deal-in-2026-20260623023201639",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0285\", \"0.9715\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1475477",
+     "slug": "what-will-be-in-a-us-iran-deal-before-2028",
+     "title": "What will be in a US-Iran deal before 2028?",
+     "endDate": "2028-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "7433950",
+       "question": "Will a 1+ Year Enrichment Moratorium be in a US-Iran deal before 2028?",
+       "slug": "will-a-1-year-enrichment-moratorium-be-in-a-us-iran-deal-before-2028",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.27\", \"0.73\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7433951",
+       "question": "Will any Uranium Enrichment % Cap (1+ Year) be in a US-Iran deal before 2028?",
+       "slug": "will-any-uranium-enrichment-cap-1-year-be-in-a-us-iran-deal-before-2028",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.355\", \"0.645\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7433952",
+       "question": "Will a ≤5% Uranium Enrichment Cap (1+ Year) be in a US-Iran deal before 2028?",
+       "slug": "will-a-5-uranium-enrichment-cap-1-year-be-in-a-us-iran-deal-before-2028",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.265\", \"0.735\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7433953",
+       "question": "Will Iran Reconstruction Funding be in a US-Iran deal before 2028?",
+       "slug": "will-iran-reconstruction-funding-be-in-a-us-iran-deal-before-2028",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.285\", \"0.715\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "7433954",
+       "question": "Will Dilution of Iranian Uranium be in a US-Iran deal before 2028?",
+       "slug": "will-dilution-of-iranian-uranium-be-in-a-us-iran-deal-before-2028",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.365\", \"0.635\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    }
+   ]
+  },
+  "tesla cybertruck non-refundable order": {
+   "events": [
+    {
+     "id": "192962",
+     "slug": "tesla-and-spacex-merger-officially-announced-by-june-30",
+     "title": "Tesla and SpaceX merger officially announced by...?",
+     "endDate": "2028-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "2252540",
+       "question": "Tesla and SpaceX merger officially announced by December 31?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-december-31",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.4\", \"0.6\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2479348",
+       "question": "Tesla and SpaceX merger officially announced by September 30?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-september-30",
+       "endDate": "2026-10-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "3585429",
+       "question": "Tesla and SpaceX merger officially announced by January 31, 2027?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-january-31-2027",
+       "endDate": "2027-02-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.725\", \"0.275\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3585430",
+       "question": "Tesla and SpaceX merger officially announced by December 31, 2027?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-december-31-2027",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.925\", \"0.075\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3585431",
+       "question": "Tesla and SpaceX merger officially announced by February 28, 2027?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-february-28-2027",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.885\", \"0.115\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "49286",
+     "slug": "will-tesla-release-optimus-by-june-30-2026",
+     "title": "Will Tesla release Optimus by...?",
+     "endDate": "2027-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "611054",
+       "question": "Will Tesla release Optimus by June 30, 2026?",
+       "slug": "will-tesla-release-optimus-by-june-30-2026",
+       "endDate": "2026-07-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "1243588",
+       "question": "Will Tesla release Optimus by December 31, 2026?",
+       "slug": "will-tesla-release-optimus-by-december-31-2026",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.026\", \"0.974\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "96053",
+     "slug": "will-tesla-open-orders-for-the-robovan-before-2027",
+     "title": "Will Tesla open orders for the Robovan before 2027?",
+     "endDate": "2027-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "801932",
+       "question": "Will Tesla open orders for the Robovan before 2027?",
+       "slug": "will-tesla-open-orders-for-the-robovan-before-2027",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0345\", \"0.9655\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1226870",
+     "slug": "how-many-tesla-deliveries-in-q4-2026",
+     "title": "How many Tesla deliveries in Q4 2026?",
+     "endDate": "2027-03-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "5999357",
+       "question": "Will Tesla deliver less than 400000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-less-than-400k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.109\", \"0.891\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999358",
+       "question": "Will Tesla deliver between 400000 and 425000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-400k-to-425k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.107\", \"0.893\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999359",
+       "question": "Will Tesla deliver between 425000 and 450000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-425k-to-450k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.1415\", \"0.8585\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999360",
+       "question": "Will Tesla deliver between 450000 and 475000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-450k-to-475k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.265\", \"0.735\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999361",
+       "question": "Will Tesla deliver between 475000 and 500000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-475k-to-500k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.355\", \"0.645\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    }
+   ]
+  },
+  "tesla cybertruck order fee": {
+   "events": [
+    {
+     "id": "192962",
+     "slug": "tesla-and-spacex-merger-officially-announced-by-june-30",
+     "title": "Tesla and SpaceX merger officially announced by...?",
+     "endDate": "2028-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "2252540",
+       "question": "Tesla and SpaceX merger officially announced by December 31?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-december-31",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.4\", \"0.6\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "2479348",
+       "question": "Tesla and SpaceX merger officially announced by September 30?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-september-30",
+       "endDate": "2026-10-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "3585429",
+       "question": "Tesla and SpaceX merger officially announced by January 31, 2027?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-january-31-2027",
+       "endDate": "2027-02-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.725\", \"0.275\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3585430",
+       "question": "Tesla and SpaceX merger officially announced by December 31, 2027?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-december-31-2027",
+       "endDate": "2028-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.925\", \"0.075\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "3585431",
+       "question": "Tesla and SpaceX merger officially announced by February 28, 2027?",
+       "slug": "tesla-and-spacex-merger-officially-announced-by-february-28-2027",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.885\", \"0.115\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "49286",
+     "slug": "will-tesla-release-optimus-by-june-30-2026",
+     "title": "Will Tesla release Optimus by...?",
+     "endDate": "2027-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "611054",
+       "question": "Will Tesla release Optimus by June 30, 2026?",
+       "slug": "will-tesla-release-optimus-by-june-30-2026",
+       "endDate": "2026-07-01T03:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0\", \"1\"]",
+       "active": true,
+       "closed": true
+      },
+      {
+       "id": "1243588",
+       "question": "Will Tesla release Optimus by December 31, 2026?",
+       "slug": "will-tesla-release-optimus-by-december-31-2026",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.026\", \"0.974\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "96053",
+     "slug": "will-tesla-open-orders-for-the-robovan-before-2027",
+     "title": "Will Tesla open orders for the Robovan before 2027?",
+     "endDate": "2027-01-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "801932",
+       "question": "Will Tesla open orders for the Robovan before 2027?",
+       "slug": "will-tesla-open-orders-for-the-robovan-before-2027",
+       "endDate": "2027-01-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.0345\", \"0.9655\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    },
+    {
+     "id": "1226870",
+     "slug": "how-many-tesla-deliveries-in-q4-2026",
+     "title": "How many Tesla deliveries in Q4 2026?",
+     "endDate": "2027-03-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "markets": [
+      {
+       "id": "5999357",
+       "question": "Will Tesla deliver less than 400000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-less-than-400k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.109\", \"0.891\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999358",
+       "question": "Will Tesla deliver between 400000 and 425000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-400k-to-425k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.107\", \"0.893\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999359",
+       "question": "Will Tesla deliver between 425000 and 450000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-425k-to-450k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.1415\", \"0.8585\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999360",
+       "question": "Will Tesla deliver between 450000 and 475000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-450k-to-475k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.265\", \"0.735\"]",
+       "active": true,
+       "closed": false
+      },
+      {
+       "id": "5999361",
+       "question": "Will Tesla deliver between 475000 and 500000 vehicles in Q4 2026",
+       "slug": "how-many-tesla-deliveries-in-q4-2026-475k-to-500k",
+       "endDate": "2027-03-01T04:59:00Z",
+       "outcomes": "[\"Yes\", \"No\"]",
+       "outcomePrices": "[\"0.355\", \"0.645\"]",
+       "active": true,
+       "closed": false
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
