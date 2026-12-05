@@ -4301,6 +4301,19 @@ export const SETTLEMENT_ORACLE_V2_1_ABI = [
   },
   {
     "type": "function",
+    "name": "ARBITRATION_WINDOW",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "NO_PRICE",
     "inputs": [],
     "outputs": [
