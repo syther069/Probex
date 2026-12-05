@@ -1,0 +1,87 @@
+/**
+ * Pure helpers for the X Intents review page and its API: request validation, deadline handling, and grouping the
+ * list into the sections the operator sees. Safe on client and server.
+ */
+import { isDraftExpired } from '@/lib/x-intents-rules';
+import type { IntentKind, XIntent } from '@/lib/x-intents-types';
+
+export type IntentDecision = 'approved' | 'rejected';
+export type IntentEditInput = { question?: string; rule?: string; ifUnclear?: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isIntentId = (id: string): boolean => UUID.test(id);
+
+/** Longest accepted text per editable field. */
+export const EDIT_LIMITS: Record<keyof IntentEditInput, number> = { question: 300, rule: 1000, ifUnclear: 1000 };
+
+export type ParsedDecision = { ok: true; decision: IntentDecision; edits: IntentEditInput } | { ok: false; error: string };
+
+/** `{ decision, edits? }` from the review page. Edits are only kept on an approval. */
+export function parseDecideBody(body: unknown): ParsedDecision {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Body must be a JSON object' };
+  const { decision, edits } = body as { decision?: unknown; edits?: unknown };
+  if (decision !== 'approved' && decision !== 'rejected') return { ok: false, error: 'decision must be "approved" or "rejected"' };
+  if (edits === undefined || edits === null) return { ok: true, decision, edits: {} };
+  if (typeof edits !== 'object' || Array.isArray(edits)) return { ok: false, error: 'edits must be an object' };
+  const out: IntentEditInput = {};
+  for (const [key, value] of Object.entries(edits as Record<string, unknown>)) {
+    if (!(key in EDIT_LIMITS)) return { ok: false, error: `${key} cannot be edited` };
+    const field = key as keyof IntentEditInput;
+    if (typeof value !== 'string') return { ok: false, error: `${key} must be text` };
+    const text = value.trim();
+    if (!text) return { ok: false, error: `${key} cannot be empty` };
+    if (text.length > EDIT_LIMITS[field]) return { ok: false, error: `${key} is longer than ${EDIT_LIMITS[field]} characters` };
+    out[field] = text;
+  }
+  return { ok: true, decision, edits: decision === 'approved' ? out : {} };
+}
+
+/** The deadline in ms: the exact UTC time when set, else the end of the UTC day. */
+export function deadlineAt(i: Pick<XIntent, 'deadline' | 'deadlineTime'>): number {
+  return i.deadlineTime ? Date.parse(i.deadlineTime) : Date.parse(`${i.deadline}T23:59:59Z`);
+}
+
+/** One card: a single intent, or every step of a ladder. */
+export type IntentCardGroup = { key: string; ladderId: string | null; steps: XIntent[] };
+
+function groupByLadder(list: XIntent[]): IntentCardGroup[] {
+  const groups: IntentCardGroup[] = [];
+  const byLadder = new Map<string, IntentCardGroup>();
+  for (const i of list) {
+    if (!i.ladderId) { groups.push({ key: i.id, ladderId: null, steps: [i] }); continue; }
+    const existing = byLadder.get(i.ladderId);
+    if (existing) { existing.steps.push(i); continue; }
+    const g: IntentCardGroup = { key: `ladder:${i.ladderId}`, ladderId: i.ladderId, steps: [i] };
+    byLadder.set(i.ladderId, g);
+    groups.push(g);
+  }
+  for (const g of groups) g.steps.sort((a, b) => (a.ladderStep ?? 0) - (b.ladderStep ?? 0));
+  return groups;
+}
+
+const maxHeat = (g: IntentCardGroup) => Math.max(...g.steps.map((s) => s.heat));
+
+export type OrganizedIntents = {
+  waiting: IntentCardGroup[];
+  approved: IntentCardGroup[];
+  published: IntentCardGroup[];
+  /** Rejected, expired (including drafts past 12 h the job has not marked yet) and failed. */
+  closed: XIntent[];
+};
+
+export function organizeIntents(list: XIntent[], now: Date = new Date()): OrganizedIntents {
+  const fresh = (i: XIntent) => i.status === 'draft' && !isDraftExpired(i.createdAt, now);
+  return {
+    waiting: groupByLadder(list.filter(fresh)).sort((a, b) => maxHeat(b) - maxHeat(a)),
+    approved: groupByLadder(list.filter((i) => i.status === 'approved')),
+    published: groupByLadder(list.filter((i) => i.status === 'published')),
+    closed: list.filter((i) => (i.status === 'draft' && !fresh(i)) || ['rejected', 'expired', 'failed'].includes(i.status)),
+  };
+}
+
+const MANUAL_KINDS: readonly IntentKind[] = ['event', 'word_watch'];
+
+/** Published event and word_watch intents past their deadline: the operator checks the source and proposes by hand. */
+export function awaitingProposal(list: XIntent[], now: Date = new Date()): XIntent[] {
+  return list.filter((i) => i.status === 'published' && MANUAL_KINDS.includes(i.kind) && deadlineAt(i) < now.getTime());
+}

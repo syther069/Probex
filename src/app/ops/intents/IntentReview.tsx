@@ -1,0 +1,148 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { XIntent } from '@/lib/x-intents-types';
+import { IntentCard } from './IntentCard';
+import { awaitingProposal, EDIT_LIMITS, organizeIntents, type IntentCardGroup, type IntentEditInput } from './intent-view';
+
+const KEY = 'arcsignal.opsSecret';
+const readSecret = () => { try { return sessionStorage.getItem(KEY) ?? ''; } catch { return ''; } };
+const saveSecret = (v: string) => { try { sessionStorage.setItem(KEY, v); } catch { /* private mode */ } };
+
+const PROPOSE_COMMAND = 'cast send <oracle> "proposeOutcome(bytes32,int256)" <requestKey> <price> --account <proposer-keystore> --rpc-url <rpc>';
+
+type Loaded = { intents: XIntent[]; testnet: boolean };
+
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return <section className="space-y-3">
+    <div>
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {note ? <p className="mt-1 text-sm text-[#b0abb5]">{note}</p> : null}
+    </div>
+    {children}
+  </section>;
+}
+
+function EditFields({ intent, value, onChange }: { intent: XIntent; value: IntentEditInput; onChange: (v: IntentEditInput) => void }) {
+  const field = (key: keyof IntentEditInput, label: string, rows: number) => <label className="block">
+    <span className="text-xs text-[#b0abb5]">{label}</span>
+    <textarea rows={rows} maxLength={EDIT_LIMITS[key]} value={value[key] ?? intent[key]}
+      onChange={(e) => onChange({ ...value, [key]: e.target.value })}
+      className="mt-1 w-full rounded-lg border border-[#403947] bg-[#252229] px-3 py-2 text-sm outline-none focus:border-[#ddb7ff]" />
+  </label>;
+  return <div className="mt-3 space-y-2">
+    {field('question', 'Question', 2)}
+    {field('rule', 'Rule', 3)}
+    {field('ifUnclear', 'If unclear', 2)}
+  </div>;
+}
+
+/** Only fields that differ from the stored wording are sent. */
+function changedEdits(intent: XIntent, edits: IntentEditInput | undefined): IntentEditInput {
+  const out: IntentEditInput = {};
+  for (const key of ['question', 'rule', 'ifUnclear'] as const) {
+    const v = edits?.[key]?.trim();
+    if (v && v !== intent[key]) out[key] = v;
+  }
+  return out;
+}
+
+export default function IntentReview() {
+  const [secret, setSecret] = useState('');
+  const [data, setData] = useState<Loaded | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [edits, setEdits] = useState<Record<string, IntentEditInput>>({});
+
+  const call = useCallback(async (path: string, init?: RequestInit) => {
+    const response = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}`, ...(init?.headers ?? {}) } });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
+    return body;
+  }, [secret]);
+
+  const load = useCallback(async () => {
+    if (!secret) return;
+    try {
+      const body = await call('/api/ops/intents');
+      setData({ intents: body.intents, testnet: Boolean(body.testnet) });
+    } catch (e) { setData(null); setMessage(e instanceof Error ? e.message : 'Failed'); }
+  }, [call, secret]);
+
+  useEffect(() => { setSecret(readSecret()); }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const view = useMemo(() => (data ? organizeIntents(data.intents) : null), [data]);
+  const proposals = useMemo(() => (data ? awaitingProposal(data.intents) : []), [data]);
+
+  async function decide(group: IntentCardGroup, decision: 'approved' | 'rejected') {
+    const lead = group.steps[0];
+    const body = { decision, edits: group.ladderId ? {} : changedEdits(lead, edits[lead.id]) };
+    setBusy(true);
+    try {
+      const r = await call(`/api/ops/intents/${lead.id}`, { method: 'POST', body: JSON.stringify(body) });
+      const count = `${r.changed} intent${r.changed === 1 ? '' : 's'}`;
+      setMessage(decision === 'approved'
+        ? `Approved ${count}. ${data?.testnet ? 'The publish job puts it on testnet within the hour.' : 'Mainnet: publishing is off, so it stays approved.'}`
+        : `Rejected ${count}.`);
+      await load();
+    } catch (e) { setMessage(e instanceof Error ? e.message : 'Failed'); } finally { setBusy(false); }
+  }
+
+  const ladderNote = (g: IntentCardGroup) => (g.ladderId ? ` all ${g.steps.length} steps` : '');
+
+  const renderGroup = (g: IntentCardGroup, actions: boolean) => <div key={g.key} className={g.ladderId ? 'space-y-2 rounded-2xl border border-[#ddb7ff]/25 p-3' : ''}>
+    {g.ladderId ? <p className="text-xs uppercase tracking-wider text-[#ddb7ff]">Ladder of {g.steps.length} steps: decided as one unit</p> : null}
+    {g.steps.map((i) => <IntentCard key={i.id} intent={i}>
+      {actions && !g.ladderId ? <EditFields intent={i} value={edits[i.id] ?? {}} onChange={(v) => setEdits((all) => ({ ...all, [i.id]: v }))} /> : null}
+    </IntentCard>)}
+    {actions ? <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={busy} onClick={() => void decide(g, 'approved')}
+        className="rounded-lg bg-[#4fdbc8] px-3 py-1.5 text-xs font-bold text-[#131313] disabled:opacity-40">Approve{ladderNote(g)}</button>
+      <button type="button" disabled={busy} onClick={() => void decide(g, 'rejected')}
+        className="rounded-lg border border-[#403947] px-3 py-1.5 text-xs font-bold text-[#b0abb5] disabled:opacity-45">Reject{ladderNote(g)}</button>
+      {g.ladderId ? <p className="self-center text-xs text-[#b0abb5]">Ladder wording cannot be edited here; reject it if a step is wrong.</p> : null}
+    </div> : null}
+  </div>;
+
+  return <div className="space-y-6">
+    <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); saveSecret(secret); void load(); }}>
+      <label htmlFor="ops-secret" className="sr-only">Operator secret</label>
+      <input id="ops-secret" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Operator secret"
+        className="min-w-0 flex-1 rounded-xl border border-[#403947] bg-[#252229] px-3 py-2 text-sm outline-none focus:border-[#ddb7ff]" />
+      <button type="submit" className="rounded-xl border border-[#ddb7ff]/40 px-4 py-2 text-sm font-bold text-[#ddb7ff]">Load</button>
+    </form>
+    {data && !data.testnet ? <p role="note" className="rounded-xl border border-[#f2c66d]/40 bg-[#f2c66d]/10 px-4 py-3 text-sm text-[#f2c66d]">
+      Mainnet: drafts only. Publishing is off until the V2.1 audit.
+    </p> : null}
+    {message ? <p role="status" className="text-sm text-[#b0abb5]">{message}</p> : null}
+    {view ? <>
+      <Section title="Waiting for review" note="Drafts expire 12 hours after Grok writes them.">
+        {view.waiting.length ? view.waiting.map((g) => renderGroup(g, true)) : <p className="text-sm text-[#b0abb5]">Nothing waiting.</p>}
+      </Section>
+      {proposals.length ? <Section title="Waiting for your proposal"
+        note="These markets settle by hand. Check the named source, then propose with the proposer keystore (docs/v2-settlement-runbook.md, section 4b). Nothing is sent from this page.">
+        {proposals.map((i) => <div key={i.id} className="rounded-xl border border-[#f2c66d]/30 bg-[#1c1b1b] p-4 text-sm">
+          <p className="font-semibold">{i.question}</p>
+          <p className="mt-1 text-[#b0abb5]">Deadline {i.deadline}{i.deadlineTime ? ` ${i.deadlineTime.slice(11, 16)} UTC` : ''} · Source{' '}
+            <a href={i.sourceUrl} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">{i.sourceName}</a>
+            {i.publishedMarketId ? <> · <a href={`/market/${i.publishedMarketId}`} className="text-[#ddb7ff] underline">Market</a></> : null}
+          </p>
+          <p className="mt-1 text-xs text-[#b0abb5]">Rule: {i.rule} If unclear: {i.ifUnclear}</p>
+          <pre className="mt-2 overflow-x-auto rounded-lg bg-[#252229] p-2 text-xs text-[#f1eef4]">{PROPOSE_COMMAND}</pre>
+          <p className="mt-1 text-xs text-[#b0abb5]">Price 1e18 for YES, 0 for NO, 5e17 for UNDETERMINED (void and refund).</p>
+        </div>)}
+      </Section> : null}
+      <Section title="Approved" note="Queued for the publish job.">
+        {view.approved.length ? view.approved.map((g) => renderGroup(g, false)) : <p className="text-sm text-[#b0abb5]">None.</p>}
+      </Section>
+      <Section title="Published">
+        {view.published.length ? view.published.map((g) => renderGroup(g, false)) : <p className="text-sm text-[#b0abb5]">None.</p>}
+      </Section>
+      <details className="space-y-3">
+        <summary className="cursor-pointer text-lg font-semibold">Rejected, expired and failed ({view.closed.length})</summary>
+        <div className="mt-3 space-y-3">{view.closed.map((i) => <IntentCard key={i.id} intent={i} />)}</div>
+      </details>
+    </> : null}
+  </div>;
+}
