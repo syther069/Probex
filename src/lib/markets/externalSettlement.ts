@@ -349,7 +349,11 @@ export async function updateExternalSettlementOutcome(input: {
     update external_market_settlements set
       status = ${input.status},
       source_outcome = ${input.sourceOutcome ?? null},
-      source_outcome_observed_at = ${input.sourceOutcome ? new Date().toISOString() : null},
+      -- Keep the first time this exact result was seen, so the keeper can require it to hold (review C1).
+      source_outcome_observed_at = case
+        when status = ${input.status} and source_outcome is not distinct from ${input.sourceOutcome ?? null}
+          and source_outcome_observed_at is not null then source_outcome_observed_at
+        else ${input.sourceOutcome ? new Date().toISOString() : null}::timestamptz end,
       source_outcome_evidence = ${input.evidence ? JSON.stringify(input.evidence) : null}::jsonb,
       last_checked_at = now(),
       error_message = ${input.errorMessage ?? null},
@@ -360,3 +364,11 @@ export async function updateExternalSettlementOutcome(input: {
   return rows[0] ? mapRow(rows[0] as SettlementRow) : null;
 }
 
+
+/** A failed fetch changes nothing but the check time and the error (review C1: an outage is not a venue result). */
+export async function markExternalSettlementUnavailable(liveMarketId: string, errorMessage: string) {
+  await getSql()`
+    update external_market_settlements set last_checked_at = now(), error_message = ${errorMessage}, updated_at = now()
+    where chain_id = ${BigInt(arcChain.id)} and live_market_id = ${liveMarketId}
+  `;
+}

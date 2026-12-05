@@ -70,15 +70,19 @@ export function inferPolymarketOutcome(payload: Record<string, unknown>): Outcom
   const closed = asBoolean(payload.closed) ?? asBoolean(payload.resolved) ?? false;
   const generic = inferGenericOutcome(payload);
   if (generic) return { status: 'resolved', outcome: generic, evidence: payload };
+  // "closed" only means trading stopped. The result is final once UMA resolved it (review C1): before that a
+  // proposed or disputed result can still change, so the market stays pending even at an extreme price.
+  const umaResolved = asString(payload.umaResolutionStatus)?.toLowerCase() === 'resolved';
+  if (!closed || !umaResolved) return { status: 'pending', evidence: payload };
   const outcomes = parseJsonArray(payload.outcomes).map((outcome) => String(outcome).toUpperCase());
   const prices = parseJsonArray(payload.outcomePrices).map(asNumber);
-  if (closed && outcomes.length >= 2 && prices.length >= 2) {
+  if (outcomes.length >= 2 && prices.length >= 2) {
     const max = Math.max(...prices.filter((price): price is number => price !== undefined));
     const index = prices.findIndex((price) => price === max);
     const label = terminalLabel(outcomes[index]);
     if (label && max >= 0.99) return { status: 'resolved', outcome: label, evidence: payload };
   }
-  return closed ? { status: 'ambiguous', evidence: payload, message: 'Polymarket market is closed but no binary final outcome was exposed by Gamma.' } : { status: 'pending', evidence: payload };
+  return { status: 'ambiguous', evidence: payload, message: 'Polymarket market is resolved but no binary final outcome was exposed by Gamma.' };
 }
 
 export function inferKalshiOutcome(payload: Record<string, unknown>): OutcomeState {

@@ -67,10 +67,20 @@ async function observeSecondary(symbol: string, closeTime: number, maxDelay: num
   return readChainlinkOnArc(symbol, arcChain.id, readContract, Math.floor(Date.now() / 1000)).catch(() => null);
 }
 
+/**
+ * ENABLE_MIRRORED_AUTO_PROPOSAL (default off): propose a final venue result automatically; otherwise the operator does.
+ * MIRRORED_MIN_RESULT_AGE_SECONDS (default 3600): how long the venue result must hold first (review C1).
+ */
+function mirroredOptions(now: number) {
+  const age = Number(process.env.MIRRORED_MIN_RESULT_AGE_SECONDS ?? 3_600);
+  return { now, minAgeSeconds: Number.isFinite(age) && age >= 0 ? age : 3_600, autoPropose: process.env.ENABLE_MIRRORED_AUTO_PROPOSAL === 'true' };
+}
+
 async function decide(market: V2SettlementMarket, now: number): Promise<{ decision: ProposalDecision; observation: CryptoPriceObservation | null }> {
   // Mirrored venue markets: propose the result the venue recorded (rebuild plan Phase 4).
   if (isMirroredAnalysis(market.analysisJson)) {
-    return { decision: decideExternalProposal(await getExternalSettlementState(arcChain.id, market.marketId)), observation: null };
+    const settlement = await getExternalSettlementState(arcChain.id, market.marketId);
+    return { decision: decideExternalProposal(settlement, mirroredOptions(now)), observation: null };
   }
   if (market.category === 'FOOTBALL') {
     const spec = parseFootballOracleSpec(market.analysisJson, market.closeTime);

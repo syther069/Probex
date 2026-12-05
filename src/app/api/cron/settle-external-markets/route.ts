@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import {
   listExternalSettlementsForReconciliation,
+  markExternalSettlementUnavailable,
   updateExternalSettlementOutcome,
 } from '@/lib/markets/externalSettlement';
 import type { LiveMarketSource } from '@/lib/markets/liveMarketTypes';
@@ -59,7 +60,9 @@ function inferOutcome(source: LiveMarketSource, payload: Record<string, unknown>
   return { status: 'ambiguous', evidence: payload, message: 'Unsupported external source.' };
 }
 
-async function readSourceOutcome(source: LiveMarketSource, externalMarketId: string): Promise<OutcomeState> {
+type SourceRead = OutcomeState | { status: 'unavailable'; message: string };
+
+async function readSourceOutcome(source: LiveMarketSource, externalMarketId: string): Promise<SourceRead> {
   const errors: string[] = [];
   for (const url of sourceUrls(source, externalMarketId)) {
     try {
@@ -69,7 +72,7 @@ async function readSourceOutcome(source: LiveMarketSource, externalMarketId: str
       errors.push(`${url}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  return { status: 'ambiguous', evidence: { errors }, message: 'Unable to fetch the committed external source.' };
+  return { status: 'unavailable', message: `Unable to fetch the committed external source: ${errors.join('; ')}`.slice(0, 1000) };
 }
 
 async function settleExternalMarkets(request: Request) {
@@ -86,7 +89,11 @@ async function settleExternalMarkets(request: Request) {
 
   for (const candidate of candidates) {
     const outcome = await readSourceOutcome(candidate.source, candidate.externalMarketId);
-    if (outcome.status === 'resolved') {
+    if (outcome.status === 'unavailable') {
+      // Keep the last venue state: an outage must not void or settle a market (review C1).
+      await markExternalSettlementUnavailable(candidate.liveMarketId, outcome.message);
+      results.push({ liveMarketId: candidate.liveMarketId, status: 'UNAVAILABLE', message: outcome.message });
+    } else if (outcome.status === 'resolved') {
       const record = await updateExternalSettlementOutcome({
         liveMarketId: candidate.liveMarketId,
         status: 'SOURCE_RESOLVED',

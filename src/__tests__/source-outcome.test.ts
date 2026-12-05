@@ -34,6 +34,18 @@ describe('source outcome parsers on recorded responses', () => {
     expect(outcome(inferPolymarketOutcome((polymarketOpen as Record<string, unknown>[])[0]))).toBe('pending');
   });
 
+  it('Polymarket: closed but not yet resolved by UMA stays pending, even at an extreme price (review C1)', () => {
+    const base = { closed: true, outcomes: '["Yes","No"]', outcomePrices: '["0.995","0.005"]' };
+    expect(outcome(inferPolymarketOutcome({ ...base, umaResolutionStatus: 'proposed' }))).toBe('pending');
+    expect(outcome(inferPolymarketOutcome({ ...base, umaResolutionStatus: 'disputed' }))).toBe('pending');
+    expect(outcome(inferPolymarketOutcome(base))).toBe('pending');
+    expect(outcome(inferPolymarketOutcome({ ...base, umaResolutionStatus: 'resolved' }))).toBe('YES');
+  });
+
+  it('Polymarket: resolved by UMA with no clear winner is ambiguous (operator review, never an automatic void)', () => {
+    expect(outcome(inferPolymarketOutcome({ closed: true, umaResolutionStatus: 'resolved', outcomes: '["Yes","No"]', outcomePrices: '["0.6","0.4"]' }))).toBe('ambiguous');
+  });
+
   it('Manifold: a resolved NO market resolves NO; an open market is pending', () => {
     expect(outcome(inferManifoldOutcome(manifoldResolved as never))).toBe('NO');
     expect(outcome(inferManifoldOutcome((manifoldOpen as Record<string, unknown>[])[0]))).toBe('pending');

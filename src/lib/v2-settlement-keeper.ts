@@ -77,25 +77,35 @@ export function acceptObservation(observedAt: number, closeTime: number, maxDela
 export type ExternalSettlementState = {
   status: string;
   sourceOutcome: 'YES' | 'NO' | 'UNDETERMINED' | null;
+  /** Unix seconds when the current status and outcome were first seen (kept while they stay the same). */
+  observedAt: number | null;
 } | null;
 
+export type ExternalProposalOptions = {
+  now: number;
+  /** How long a final venue result must hold before it is proposed (a temporary state must not settle a market). */
+  minAgeSeconds: number;
+  /** ENABLE_MIRRORED_AUTO_PROPOSAL: off sends every final venue result to the operator. */
+  autoPropose: boolean;
+};
+
 /**
- * Mirrored venue markets (rebuild plan Phase 4): propose the result the venue recorded (settle-external-markets keeps
- * the evidence). An undetermined or ambiguous venue result is proposed as UNDETERMINED, which voids the market and
- * refunds both sides. The dispute window and the arbiter apply as for crypto markets.
+ * Mirrored venue markets (rebuild plan Phase 4, review C1): propose the result the venue recorded once it has held for
+ * `minAgeSeconds`. A venue that resolved to void is proposed as UNDETERMINED (refund both sides). An ambiguous venue
+ * state is never voided automatically: it goes to the operator. The dispute window and the arbiter apply as usual.
  */
-export function decideExternalProposal(settlement: ExternalSettlementState): ProposalDecision {
+export function decideExternalProposal(settlement: ExternalSettlementState, options: ExternalProposalOptions): ProposalDecision {
   if (!settlement) return { action: 'manual-review', reason: 'no venue settlement record for this market' };
-  if (settlement.status === 'SOURCE_RESOLVED' && settlement.sourceOutcome === 'YES') {
-    return { action: 'propose', questionResult: 'YES', price: ORACLE_YES_PRICE, reason: 'the venue resolved YES' };
+  if (settlement.status === 'SOURCE_AMBIGUOUS') return { action: 'manual-review', reason: 'the venue state is ambiguous: operator review' };
+  if (settlement.status !== 'SOURCE_RESOLVED' || !settlement.sourceOutcome) {
+    return { action: 'wait', reason: `venue settlement is ${settlement.status}` };
   }
-  if (settlement.status === 'SOURCE_RESOLVED' && settlement.sourceOutcome === 'NO') {
-    return { action: 'propose', questionResult: 'NO', price: ORACLE_NO_PRICE, reason: 'the venue resolved NO' };
-  }
-  if (settlement.status === 'SOURCE_AMBIGUOUS' || (settlement.status === 'SOURCE_RESOLVED' && settlement.sourceOutcome === 'UNDETERMINED')) {
-    return { action: 'propose', questionResult: 'UNDETERMINED', price: ORACLE_UNDETERMINED_PRICE, reason: 'the venue result is undetermined: void and refund' };
-  }
-  return { action: 'wait', reason: `venue settlement is ${settlement.status}` };
+  const age = settlement.observedAt === null ? -1 : options.now - settlement.observedAt;
+  if (age < options.minAgeSeconds) return { action: 'wait', reason: `the venue result must hold for ${options.minAgeSeconds}s` };
+  if (!options.autoPropose) return { action: 'manual-review', reason: `the venue resolved ${settlement.sourceOutcome}; mirrored auto-proposal is off` };
+  if (settlement.sourceOutcome === 'YES') return { action: 'propose', questionResult: 'YES', price: ORACLE_YES_PRICE, reason: 'the venue resolved YES' };
+  if (settlement.sourceOutcome === 'NO') return { action: 'propose', questionResult: 'NO', price: ORACLE_NO_PRICE, reason: 'the venue resolved NO' };
+  return { action: 'propose', questionResult: 'UNDETERMINED', price: ORACLE_UNDETERMINED_PRICE, reason: 'the venue resolved void: refund both sides' };
 }
 
 const VENUES = new Set(['polymarket', 'kalshi', 'manifold']);

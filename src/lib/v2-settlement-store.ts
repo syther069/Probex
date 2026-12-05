@@ -75,7 +75,13 @@ export async function storeCrossCheck(marketId: string, closeTime: number, o: Cr
 
 /** The venue result recorded by settle-external-markets for a mirrored Arc market, or null. */
 export async function getExternalSettlementState(chainId: number, marketId: string) {
-  const [r] = await getSql()`select status, source_outcome from external_market_settlements
+  const [r] = await getSql()`select status, source_outcome, source_outcome_observed_at from external_market_settlements
     where chain_id = ${chainId} and lower(arc_market_id) = lower(${marketId}) limit 1`;
-  return r ? { status: String(r.status), sourceOutcome: (r.source_outcome ?? null) as 'YES' | 'NO' | 'UNDETERMINED' | null } : null;
+  if (!r) return null;
+  const seen = r.source_outcome_observed_at ? Math.floor(new Date(r.source_outcome_observed_at as string).getTime() / 1000) : NaN;
+  return {
+    status: String(r.status),
+    sourceOutcome: (r.source_outcome ?? null) as 'YES' | 'NO' | 'UNDETERMINED' | null,
+    observedAt: Number.isFinite(seen) ? seen : null,
+  };
 }

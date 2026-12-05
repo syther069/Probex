@@ -33,17 +33,30 @@ describe('planMaintenance', () => {
 });
 
 describe('decideExternalProposal: the venue result, proposed through the same oracle', () => {
-  it('YES and NO are proposed as such', () => {
-    expect(decideExternalProposal({ status: 'SOURCE_RESOLVED', sourceOutcome: 'YES' })).toMatchObject({ action: 'propose', price: ORACLE_YES_PRICE });
-    expect(decideExternalProposal({ status: 'SOURCE_RESOLVED', sourceOutcome: 'NO' })).toMatchObject({ action: 'propose', price: ORACLE_NO_PRICE });
+  const now = 1_800_000_000;
+  const on = { now, minAgeSeconds: 3_600, autoPropose: true };
+  const seen = (status: string, sourceOutcome: 'YES' | 'NO' | 'UNDETERMINED' | null, age = 7_200) => ({ status, sourceOutcome, observedAt: now - age });
+
+  it('YES and NO are proposed once the venue result has held for the minimum age', () => {
+    expect(decideExternalProposal(seen('SOURCE_RESOLVED', 'YES'), on)).toMatchObject({ action: 'propose', price: ORACLE_YES_PRICE });
+    expect(decideExternalProposal(seen('SOURCE_RESOLVED', 'NO'), on)).toMatchObject({ action: 'propose', price: ORACLE_NO_PRICE });
   });
-  it('an undetermined or ambiguous venue result is proposed as UNDETERMINED (void, refund)', () => {
-    expect(decideExternalProposal({ status: 'SOURCE_RESOLVED', sourceOutcome: 'UNDETERMINED' })).toMatchObject({ action: 'propose', price: 500_000_000_000_000_000n });
-    expect(decideExternalProposal({ status: 'SOURCE_AMBIGUOUS', sourceOutcome: null })).toMatchObject({ action: 'propose', price: 500_000_000_000_000_000n });
+  it('a venue result seen too recently waits (review C1: a flicker must not settle a market)', () => {
+    expect(decideExternalProposal(seen('SOURCE_RESOLVED', 'YES', 60), on)).toMatchObject({ action: 'wait' });
+    expect(decideExternalProposal({ status: 'SOURCE_RESOLVED', sourceOutcome: 'YES', observedAt: null }, on)).toMatchObject({ action: 'wait' });
+  });
+  it('a venue that resolved to void is proposed as UNDETERMINED (refund) after the minimum age', () => {
+    expect(decideExternalProposal(seen('SOURCE_RESOLVED', 'UNDETERMINED'), on)).toMatchObject({ action: 'propose', price: 500_000_000_000_000_000n });
+  });
+  it('an ambiguous venue state goes to the operator, never to an automatic void (review C1)', () => {
+    expect(decideExternalProposal(seen('SOURCE_AMBIGUOUS', null), on)).toMatchObject({ action: 'manual-review' });
+  });
+  it('with auto-proposal off, a final venue result goes to the operator', () => {
+    expect(decideExternalProposal(seen('SOURCE_RESOLVED', 'YES'), { ...on, autoPropose: false })).toMatchObject({ action: 'manual-review' });
   });
   it('waits while the venue has not settled; no record is manual review', () => {
-    expect(decideExternalProposal({ status: 'SOURCE_PENDING', sourceOutcome: null })).toMatchObject({ action: 'wait' });
-    expect(decideExternalProposal(null)).toMatchObject({ action: 'manual-review' });
+    expect(decideExternalProposal(seen('SOURCE_PENDING', null), on)).toMatchObject({ action: 'wait' });
+    expect(decideExternalProposal(null, on)).toMatchObject({ action: 'manual-review' });
   });
 });
 
