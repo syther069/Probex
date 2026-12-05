@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inferKalshiOutcome, inferManifoldOutcome, inferPolymarketOutcome } from '@/lib/markets/source-outcome';
+import { inferKalshiOutcome, inferManifoldOutcome, inferPolymarketOutcome, venueTradingHalt } from '@/lib/markets/source-outcome';
 import kalshiSettled from './fixtures/providers/kalshi-market-settled.json';
 import kalshiEvents from './fixtures/providers/kalshi-events.json';
 import polymarketClosed from './fixtures/providers/polymarket-market-closed.json';
@@ -49,5 +49,26 @@ describe('source outcome parsers on recorded responses', () => {
   it('Manifold: a resolved NO market resolves NO; an open market is pending', () => {
     expect(outcome(inferManifoldOutcome(manifoldResolved as never))).toBe('NO');
     expect(outcome(inferManifoldOutcome((manifoldOpen as Record<string, unknown>[])[0]))).toBe('pending');
+  });
+});
+
+describe('venueTradingHalt: when a mirrored market must stop trading before the venue settles (review I3)', () => {
+  it('open venue markets at normal prices keep trading', () => {
+    expect(venueTradingHalt('polymarket', (polymarketOpen as Record<string, unknown>[])[0])).toBeNull();
+    const kalshiOpen = (kalshiEvents as { events: { markets: Record<string, unknown>[] }[] }).events[0].markets[0];
+    expect(venueTradingHalt('kalshi', { market: { ...kalshiOpen, last_price_dollars: '0.5000', yes_bid_dollars: '0.4900', yes_ask_dollars: '0.5100' } })).toBeNull();
+    expect(venueTradingHalt('manifold', (manifoldOpen as Record<string, unknown>[])[0])).toBeNull();
+  });
+  it('a venue that stopped trading halts the mirror', () => {
+    expect(venueTradingHalt('polymarket', { closed: true, outcomes: '["Yes","No"]', outcomePrices: '["0.5","0.5"]' })).toMatch(/stopped/);
+    expect(venueTradingHalt('polymarket', { closed: false, acceptingOrders: false, outcomes: '["Yes","No"]', outcomePrices: '["0.5","0.5"]' })).toMatch(/stopped/);
+    expect(venueTradingHalt('kalshi', { market: { status: 'closed', last_price_dollars: '0.5' } })).toMatch(/stopped/);
+    expect(venueTradingHalt('manifold', { isResolved: true, probability: 0.5 })).toMatch(/stopped/);
+  });
+  it('a venue price at or beyond 97/3 halts the mirror (the answer is effectively known)', () => {
+    expect(venueTradingHalt('polymarket', { closed: false, outcomes: '["Yes","No"]', outcomePrices: '["0.975","0.025"]' })).toMatch(/price/);
+    expect(venueTradingHalt('polymarket', { closed: false, outcomes: '["Yes","No"]', outcomePrices: '["0.02","0.98"]' })).toMatch(/price/);
+    expect(venueTradingHalt('kalshi', { market: { status: 'active', yes_bid_dollars: '0.9700', yes_ask_dollars: '0.9900' } })).toMatch(/price/);
+    expect(venueTradingHalt('manifold', { isResolved: false, probability: 0.01 })).toMatch(/price/);
   });
 });

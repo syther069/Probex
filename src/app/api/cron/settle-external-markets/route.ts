@@ -6,7 +6,7 @@ import {
   updateExternalSettlementOutcome,
 } from '@/lib/markets/externalSettlement';
 import type { LiveMarketSource } from '@/lib/markets/liveMarketTypes';
-import { inferKalshiOutcome, inferManifoldOutcome, inferPolymarketOutcome, type OutcomeState } from '@/lib/markets/source-outcome';
+import { inferKalshiOutcome, inferManifoldOutcome, inferPolymarketOutcome, venueTradingHalt, type OutcomeState } from '@/lib/markets/source-outcome';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -110,12 +110,15 @@ async function settleExternalMarkets(request: Request) {
       });
       results.push({ liveMarketId: candidate.liveMarketId, status: 'SOURCE_AMBIGUOUS', message: outcome.message, arcMarketId: record?.arcMarketId });
     } else {
+      // Review I3: mark a venue that stopped trading or sits at an extreme price; maintain-v2 closes the mirror early.
+      const payload = (outcome.evidence && typeof outcome.evidence === 'object' ? outcome.evidence : {}) as Record<string, unknown>;
+      const tradingHalt = venueTradingHalt(candidate.source, payload);
       const record = await updateExternalSettlementOutcome({
         liveMarketId: candidate.liveMarketId,
         status: 'SOURCE_PENDING',
-        evidence: outcome.evidence,
+        evidence: tradingHalt ? { ...payload, _tradingHalt: tradingHalt } : outcome.evidence,
       });
-      results.push({ liveMarketId: candidate.liveMarketId, status: 'SOURCE_PENDING', arcMarketId: record?.arcMarketId });
+      results.push({ liveMarketId: candidate.liveMarketId, status: 'SOURCE_PENDING', tradingHalt, arcMarketId: record?.arcMarketId });
     }
   }
 

@@ -20,7 +20,7 @@ export type MaintenanceRow = {
 
 export type MaintenancePlan = { close: Address[]; closeEarly: Address[]; request: Address[]; settle: Address[]; void: Address[] };
 
-/** `venueSettled`: market ids (lowercase) whose external venue recorded a final or ambiguous result. */
+/** `venueSettled`: market ids (lowercase) whose venue has a final result, stopped trading or sits at an extreme price. */
 export function planMaintenance(rows: MaintenanceRow[], now: bigint, venueSettled: Set<string>): MaintenancePlan {
   const plan: MaintenancePlan = { close: [], closeEarly: [], request: [], settle: [], void: [] };
   for (const row of rows) {

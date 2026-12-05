@@ -91,10 +91,12 @@ async function maintainV2(request: Request) {
       where chain_id = ${BigInt(arcChain.id)} and market_state in ('OPEN', 'CLOSED')
       order by close_time asc limit 240
     ` as MaintenanceMarket[];
-    // Mirrored markets whose venue has a final result can close early (V2.1 only). Ambiguous goes to the operator (C1).
+    // Mirrored markets close early (V2.1 only) once the venue has a final result, stopped trading or sits at an
+    // extreme price (review I3). Ambiguous goes to the operator (review C1).
     const venueSettled = new Set<string>((await sql`
       select lower(arc_market_id) as id from external_market_settlements
-      where chain_id = ${BigInt(arcChain.id)} and status = 'SOURCE_RESOLVED'
+      where chain_id = ${BigInt(arcChain.id)}
+        and (status = 'SOURCE_RESOLVED' or (status = 'SOURCE_PENDING' and (source_outcome_evidence ->> '_tradingHalt') is not null))
     `.catch(() => [])).map((r) => String(r.id)));
     const now = BigInt(Math.floor(Date.now() / 1000));
     const toRow = (row: MaintenanceMarket): MaintenanceRow => ({

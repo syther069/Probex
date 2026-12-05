@@ -108,3 +108,44 @@ export function inferManifoldOutcome(payload: Record<string, unknown>): OutcomeS
   return { status: 'pending', evidence: payload };
 }
 
+
+/** At or beyond this distance from 0 or 1 the venue answer is effectively known (review I3). */
+const EXTREME_PRICE = 0.03;
+const KALSHI_TRADING_STATUSES = ['active', 'open', 'initialized', 'unopened'];
+
+function extremeReason(price: number | undefined): string | null {
+  if (price === undefined) return null;
+  return price >= 1 - EXTREME_PRICE || price <= EXTREME_PRICE ? `the venue YES price is ${price}` : null;
+}
+
+/**
+ * Why a mirrored market must stop trading before its venue settles, or null (review I3): the venue stopped trading,
+ * or its YES price is at or beyond 97/3. Otherwise informed traders could drain the mirror's AMM at stale prices.
+ * maintain-v2 closes such a V2.1 market early; settlement still waits for the venue's final result.
+ */
+export function venueTradingHalt(source: string, payload: Record<string, unknown>, nowMs = Date.now()): string | null {
+  if (source === 'polymarket') {
+    if (asBoolean(payload.closed) === true || asBoolean(payload.acceptingOrders) === false || asBoolean(payload.active) === false) {
+      return 'the venue stopped trading';
+    }
+    const outcomes = parseJsonArray(payload.outcomes).map((o) => String(o).toUpperCase());
+    const prices = parseJsonArray(payload.outcomePrices).map(asNumber);
+    const yes = outcomes.indexOf('YES');
+    return extremeReason(yes >= 0 ? prices[yes] : undefined);
+  }
+  if (source === 'kalshi') {
+    const market = (payload.market && typeof payload.market === 'object' ? payload.market : payload) as Record<string, unknown>;
+    const status = asString(market.status)?.toLowerCase();
+    if (status && !KALSHI_TRADING_STATUSES.includes(status)) return 'the venue stopped trading';
+    const bid = asNumber(market.yes_bid_dollars);
+    const ask = asNumber(market.yes_ask_dollars);
+    const price = bid !== undefined && ask !== undefined && ask > 0 ? (bid + ask) / 2 : asNumber(market.last_price_dollars);
+    return extremeReason(price);
+  }
+  if (source === 'manifold') {
+    const closeTime = asNumber(payload.closeTime);
+    if (asBoolean(payload.isResolved) === true || (closeTime !== undefined && closeTime <= nowMs)) return 'the venue stopped trading';
+    return extremeReason(asNumber(payload.probability));
+  }
+  return null;
+}
