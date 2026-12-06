@@ -1,0 +1,36 @@
+{
+  "name": "ArcSignal event market settlement rules",
+  "version": 1,
+  "oraclePolicy": { "policyId": 2, "version": 1 },
+  "appliesTo": "YES/NO event and Word Watch markets (X Intents) created under oracle policy 2 version 1.",
+  "terms": {
+    "summary": "Each market names one official settlement source, one exact rule, a deadline and what happens if the source is unclear. These terms are hashed into the market's termsHash when it is created and cannot change afterwards.",
+    "fields": ["question", "rule", "sourceName", "sourceUrl", "deadline", "ifUnclear"]
+  },
+  "source": [
+    "The settlement source is the one official page named in the market: a government body, central bank, regulator, court, international organisation, league or the company itself.",
+    "Posts on X or any other social network, news articles, blogs, forums and prediction-market venues are never a settlement source.",
+    "Prices and odds from other venues are shown for information only and never settle a market."
+  ],
+  "resolution": [
+    "YES if the named source shows the event described by the rule happened on or before the deadline. NO if the deadline passes and the source does not show it.",
+    "The rule's exact wording decides. Words that need judgment (such as significant or major) are not allowed in a rule.",
+    "Times are UTC unless the rule says otherwise."
+  ],
+  "wordWatch": [
+    "A Word Watch market settles on an exact, case-insensitive match of the named word in the named document published by an institution (statement, communique, filing or official transcript).",
+    "The rule names the document and, where there are several, which version counts. A word in a person's own social media post never counts."
+  ],
+  "unclear": "If the source is silent, contradictory, removed or changed in a way that makes the rule impossible to apply, the result is UNDETERMINED unless the market's ifUnclear says otherwise. UNDETERMINED voids the market and returns collateral.",
+  "earlyClose": "When the source reports the outcome before the deadline, the operator may close trading early and then propose the result, so no one can trade on a known answer.",
+  "process": {
+    "tradingCutoff": "60 minutes before the deadline",
+    "proposalWindow": "7 days after the deadline, so a source can publish late",
+    "proposer": "The settlement proposer checks the named source and proposes the result by hand. Event results are not proposed automatically.",
+    "liveness": "24 hours. Anyone may dispute a proposed result during this time by posting the bond.",
+    "minimumDisputeBond": "50 USDC",
+    "disputes": "A disputed result is decided by the settlement arbiter by applying these rules to the named source.",
+    "voidAfter": "If no result is final by deadline + 7 days + liveness + 48 hours + 2 hours, the market can be voided and collateral returned."
+  },
+  "network": "Arc testnet only. These rules do not apply to any mainnet market."
+}
