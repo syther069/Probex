@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hexToString } from 'viem';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
-  buildIntentMarket, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, PublishPendingError,
+  buildIntentMarket, creationParams, intentFundingPlan, intentInitialLiquidity, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, PublishPendingError,
   selectPublishUnits, shouldStartUnit, type IntentMarket, type PublishTarget,
 } from '@/lib/x-intents-publish';
 import { isMirroredAnalysis, isXIntentAnalysis, xIntentKind, decideXIntentProposal } from '@/lib/v2-settlement-keeper';
@@ -362,5 +362,113 @@ describe('shouldStartUnit: stop starting units with under 35 s of the function l
     expect(shouldStartUnit(0, 25_000, 60)).toBe(true);
     expect(shouldStartUnit(0, 25_001, 60)).toBe(false);
     expect(shouldStartUnit(1_000, 40_000, 60)).toBe(false);
+  });
+});
+
+describe('intentInitialLiquidity: X_INTENTS_INITIAL_LIQUIDITY_USDC', () => {
+  const parse = (v: string | undefined) => intentInitialLiquidity({ X_INTENTS_INITIAL_LIQUIDITY_USDC: v } as unknown as NodeJS.ProcessEnv);
+
+  it('unset, empty and 0 mean no liquidity', () => {
+    expect(parse(undefined)).toEqual({ ok: true, amount: 0n });
+    expect(parse('')).toEqual({ ok: true, amount: 0n });
+    expect(parse('  ')).toEqual({ ok: true, amount: 0n });
+    expect(parse('0')).toEqual({ ok: true, amount: 0n });
+    expect(parse('0.000000')).toEqual({ ok: true, amount: 0n });
+  });
+
+  it('parses decimal USDC into 6-decimal units', () => {
+    expect(parse('5')).toEqual({ ok: true, amount: 5_000_000n });
+    expect(parse('0.5')).toEqual({ ok: true, amount: 500_000n });
+    expect(parse('12.345678')).toEqual({ ok: true, amount: 12_345_678n });
+    expect(parse(' 5 ')).toEqual({ ok: true, amount: 5_000_000n });
+    expect(parse('0.001001')).toEqual({ ok: true, amount: 1_001n });
+    expect(parse('1000')).toEqual({ ok: true, amount: 1_000_000_000n });
+  });
+
+  it('rejects anything that is not a plain non-negative decimal', () => {
+    for (const bad of ['abc', '-1', '+5', '1e3', '0x10', '1,5', '5 USDC', '.', '5.']) {
+      const r = parse(bad);
+      expect(r.ok, bad).toBe(false);
+    }
+  });
+
+  it('rejects more than 6 decimals', () => {
+    expect(parse('1.0000001').ok).toBe(false);
+  });
+
+  it('rejects amounts the factory reverts on: 0 < amount <= 1000 units (0.001 USDC)', () => {
+    expect(parse('0.000001').ok).toBe(false);
+    expect(parse('0.001').ok).toBe(false);
+    expect(parse('0.001001').ok).toBe(true);
+  });
+
+  it('rejects more than 1000 USDC and says why', () => {
+    const r = parse('1000.000001');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/1000/);
+    expect(parse('5000').ok).toBe(false);
+  });
+
+  it('reads process.env by default', () => {
+    const previous = process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC;
+    try {
+      process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC = '2';
+      expect(intentInitialLiquidity()).toEqual({ ok: true, amount: 2_000_000n });
+    } finally {
+      if (previous === undefined) delete process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC;
+      else process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC = previous;
+    }
+  });
+});
+
+describe('initial liquidity in the market params', () => {
+  it('defaults to 0 and carries the configured amount into createMarkets params', () => {
+    expect(creationParams(build(intent())).initialLiquidity).toBe(0n);
+    const r = buildIntentMarket(intent(), NOW, { target, disputeBond: 25_000_000n, initialLiquidity: 5_000_000n });
+    if (!r.ok) throw new Error(r.error);
+    expect(creationParams(r.market).initialLiquidity).toBe(5_000_000n);
+  });
+
+  it('with no option, reads the env and fails closed on an invalid setting (never 0 silently)', () => {
+    const previous = process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC;
+    try {
+      process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC = '3';
+      const ok = buildIntentMarket(intent(), NOW, { target, disputeBond: 25_000_000n });
+      expect(ok.ok && ok.market.initialLiquidity).toBe(3_000_000n);
+      process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC = 'lots';
+      const bad = buildIntentMarket(intent(), NOW, { target, disputeBond: 25_000_000n });
+      expect(bad.ok).toBe(false);
+      if (!bad.ok) expect(bad.error).toMatch(/X_INTENTS_INITIAL_LIQUIDITY_USDC/);
+    } finally {
+      if (previous === undefined) delete process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC;
+      else process.env.X_INTENTS_INITIAL_LIQUIDITY_USDC = previous;
+    }
+  });
+});
+
+describe('intentFundingPlan: operator USDC for a unit', () => {
+  it('needs nothing when no liquidity is configured', () => {
+    expect(intentFundingPlan({ amount: 0n, marketCount: 3, balance: 0n, allowance: 0n })).toEqual({ ok: true, total: 0n, needsApprove: false });
+  });
+
+  it('total is amount times markets; enough balance and allowance means no approve', () => {
+    expect(intentFundingPlan({ amount: 5_000_000n, marketCount: 3, balance: 15_050_000n, allowance: 15_000_000n }))
+      .toEqual({ ok: true, total: 15_000_000n, needsApprove: false });
+  });
+
+  it('skips the unit when the balance is below the total', () => {
+    const r = intentFundingPlan({ amount: 5_000_000n, marketCount: 3, balance: 14_999_999n, allowance: 99_000_000n });
+    expect(r).toEqual({ ok: false, reason: 'operator USDC below liquidity for this unit' });
+  });
+
+  it('keeps 0.05 USDC for gas: Arc pays gas from the same USDC balance (review)', () => {
+    expect(intentFundingPlan({ amount: 5_000_000n, marketCount: 3, balance: 15_000_000n, allowance: 15_000_000n }).ok).toBe(false);
+    expect(intentFundingPlan({ amount: 5_000_000n, marketCount: 3, balance: 15_049_999n, allowance: 15_000_000n }).ok).toBe(false);
+    expect(intentFundingPlan({ amount: 5_000_000n, marketCount: 3, balance: 15_050_000n, allowance: 15_000_000n }).ok).toBe(true);
+  });
+
+  it('asks for an approve of the total when the allowance is short', () => {
+    expect(intentFundingPlan({ amount: 5_000_000n, marketCount: 2, balance: 50_000_000n, allowance: 9_999_999n }))
+      .toEqual({ ok: true, total: 10_000_000n, needsApprove: true });
   });
 });

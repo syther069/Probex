@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
-import { createPublicClient, createWalletClient, decodeEventLog, http, type Address, type Hash } from 'viem';
+import { createPublicClient, createWalletClient, decodeEventLog, erc20Abi, http, type Address, type Hash } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
 import { ARCSIGNAL_FACTORY_V2_1_ABI, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
+import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { creationTarget } from '@/lib/v2-creation-target';
 import { checkV2SettlementReady, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
@@ -12,7 +13,7 @@ import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
 import { approvedIntentsToPublish, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
 import {
-  buildIntentMarket, creationParams, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
+  buildIntentMarket, creationParams, intentFundingPlan, intentInitialLiquidity, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
   X_INTENTS_PUBLISH_PAGE,
   X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
 } from '@/lib/x-intents-publish';
@@ -47,6 +48,11 @@ async function run(request: Request) {
   if (target?.generation !== 'v2.1') {
     return NextResponse.json({ skipped: true, reason: 'V2.1 is not the creation target (NEXT_PUBLIC_ENABLE_V2_1 and its addresses)' });
   }
+
+  // Fail closed: a bad liquidity setting refuses publishing, it never falls back to 0.
+  const liquidity = intentInitialLiquidity();
+  if (!liquidity.ok) return NextResponse.json({ error: liquidity.error }, { status: 503 });
+  const initialLiquidity = liquidity.amount;
 
   const privateKey = process.env.RESOLVER_PRIVATE_KEY;
   if (!privateKey || !/^0x[a-fA-F0-9]{64}$/.test(privateKey)) {
@@ -119,8 +125,26 @@ async function run(request: Request) {
       // Not ready is not the intent's fault: it stays approved and is tried again next run.
       if (notReady) { results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: notReady }); continue; }
 
+      // The factory pulls oracleReward + initialLiquidity per market from the operator with transferFrom.
+      if (initialLiquidity > 0n) {
+        const [balance, allowance] = await Promise.all([
+          publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] }),
+          publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'allowance', args: [account.address, target.address] }),
+        ]);
+        const funding = intentFundingPlan({ amount: initialLiquidity, marketCount: unit.intents.length, balance, allowance });
+        // Short on USDC is not the intent's fault: it stays approved and is tried again next run.
+        if (!funding.ok) { results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: funding.reason }); continue; }
+        if (funding.needsApprove) {
+          const approveHash = await walletClient.writeContract({
+            address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, funding.total],
+          });
+          const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: 25_000 });
+          if (approval.status !== 'success') throw new Error(`USDC approve reverted: ${approveHash}`);
+        }
+      }
+
       results.push(await publishUnit(unit, {
-        build: (intent) => buildIntentMarket(intent, now, { target }),
+        build: (intent) => buildIntentMarket(intent, now, { target, initialLiquidity }),
         createMarkets,
         indexMarket: (market, created) => upsertGeneratedMarketIndex({
           marketId: market.marketId, category: market.category, question: market.question, analysisJson: market.analysisJson,

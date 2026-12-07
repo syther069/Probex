@@ -34,7 +34,12 @@ const PRICE_OBSERVATION_DELAY_SECONDS = 300;
 const METADATA_SCHEMA_VERSION = 1;
 const CATEGORY_VERSION = 1;
 const ORACLE_REWARD = 0n;
-const INITIAL_LIQUIDITY = 0n;
+/** Factory MIN_INITIAL_LIQUIDITY: the factory reverts when 0 < initialLiquidity <= this (6-decimal units). */
+const MIN_INITIAL_LIQUIDITY_UNITS = 1_000n;
+/** Testnet factory maxInitialLiquidity (1000 USDC). */
+const MAX_INITIAL_LIQUIDITY_UNITS = 1_000_000_000n;
+/** Arc pays gas from the same USDC balance, so the operator keeps this much (0.05 USDC) on top of the liquidity. */
+const GAS_RESERVE_UNITS = 50_000n;
 const MAX_ANCILLARY_BYTES = 4096;
 
 export type PublishTarget = Pick<CreationTarget, 'generation' | 'timing'>;
@@ -62,9 +67,44 @@ export type IntentMarket = {
   ancillaryData: `0x${string}`;
   metadataURI: string;
   thesisPredictsYes: boolean;
+  /** USDC (6 decimals) the operator seeds into the AMM when the market is created; 0n means none. */
+  initialLiquidity: bigint;
 };
 
 export type BuildResult = { ok: true; market: IntentMarket } | { ok: false; error: string };
+
+/**
+ * X_INTENTS_INITIAL_LIQUIDITY_USDC (decimal USDC per published market) in 6-decimal units. Unset, empty or 0 is 0n.
+ * Invalid values are errors, never 0: publishing must refuse rather than quietly create markets nobody can trade.
+ */
+export function intentInitialLiquidity(
+  env: NodeJS.ProcessEnv = process.env,
+): { ok: true; amount: bigint } | { ok: false; error: string } {
+  const name = 'X_INTENTS_INITIAL_LIQUIDITY_USDC';
+  const raw = (env[name] ?? '').trim();
+  if (!raw) return { ok: true, amount: 0n };
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(raw);
+  if (!match) return { ok: false, error: `${name} must be a plain decimal USDC amount such as 5 or 0.5` };
+  const fraction = match[2] ?? '';
+  if (fraction.length > 6) return { ok: false, error: `${name} has more than 6 decimals` };
+  const amount = BigInt(match[1]) * 1_000_000n + BigInt(fraction.padEnd(6, '0') || '0');
+  if (amount === 0n) return { ok: true, amount: 0n };
+  if (amount <= MIN_INITIAL_LIQUIDITY_UNITS) return { ok: false, error: `${name} must be above 0.001 USDC (the factory minimum), or 0 for none` };
+  if (amount > MAX_INITIAL_LIQUIDITY_UNITS) return { ok: false, error: `${name} must be at most 1000 USDC (the factory maximum)` };
+  return { ok: true, amount };
+}
+
+/**
+ * Whether the operator can fund a unit's liquidity: the factory pulls amount x markets from the operator with
+ * transferFrom, and gas comes out of the same USDC balance. Short balance (below total + gas reserve) skips the unit (not the intent's fault); short allowance needs an approve first.
+ */
+export function intentFundingPlan(input: { amount: bigint; marketCount: number; balance: bigint; allowance: bigint }):
+  { ok: true; total: bigint; needsApprove: boolean } | { ok: false; reason: string } {
+  const total = input.amount * BigInt(input.marketCount);
+  if (total === 0n) return { ok: true, total, needsApprove: false };
+  if (input.balance < total + GAS_RESERVE_UNITS) return { ok: false, reason: 'operator USDC below liquidity for this unit' };
+  return { ok: true, total, needsApprove: input.allowance < total };
+}
 
 // Same canonical JSON and hashes as the market job (generate/route.ts), so commitments are built one way.
 function stableJson(value: unknown): string {
@@ -121,11 +161,17 @@ function intentAnalysis(intent: XIntent, closeTime: number): Record<string, unkn
 export function buildIntentMarket(
   intent: XIntent,
   now: Date,
-  options: { target: PublishTarget | null; disputeBond?: bigint; cryptoPolicyVersion?: number } = { target: creationTarget() },
+  options: { target: PublishTarget | null; disputeBond?: bigint; cryptoPolicyVersion?: number; initialLiquidity?: bigint } = { target: creationTarget() },
 ): BuildResult {
   try {
     const target = options.target;
     if (!target || target.generation !== 'v2.1') return { ok: false, error: 'X Intents publish only on V2.1' };
+    let initialLiquidity = options.initialLiquidity;
+    if (initialLiquidity === undefined) {
+      const configured = intentInitialLiquidity();
+      if (!configured.ok) return { ok: false, error: configured.error };
+      initialLiquidity = configured.amount;
+    }
     const close = intentCloseTime(intent);
     if (close === null) return { ok: false, error: `invalid deadline for a ${intent.kind} intent` };
     const categoryId = INTENT_CATEGORY_IDS[intent.category];
@@ -181,6 +227,7 @@ export function buildIntentMarket(
         metadataURI: `arcsignal://v2/markets/${legacyMarketId}`,
         // No AI thesis for X Intents: the flag records which way X leaned when it was published.
         thesisPredictsYes: intent.xLean > 0.5,
+        initialLiquidity,
       },
     };
   } catch (error) {
@@ -196,7 +243,7 @@ export function creationParams(m: IntentMarket) {
     closeTime: m.closeTime, liveness: m.liveness, voidAfter: m.voidAfter, proposerBond: m.proposerBond,
     oracleReward: ORACLE_REWARD, termsHash: m.termsHash, resolutionSourceHash: m.resolutionSourceHash,
     ancillaryData: m.ancillaryData, metadataURI: m.metadataURI, thesisPredictsYes: m.thesisPredictsYes,
-    initialLiquidity: INITIAL_LIQUIDITY, tradingCutoff: m.tradingCutoff,
+    initialLiquidity: m.initialLiquidity, tradingCutoff: m.tradingCutoff,
   };
 }
 
