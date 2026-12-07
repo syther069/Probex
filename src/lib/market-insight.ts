@@ -134,13 +134,15 @@ export function summarizeResolution(input: {
   livenessSeconds?: number | null;
   voidAfterSeconds?: number | null;
   externalSource?: string | null;
+  /** The named settlement source of an event or word_watch X Intent; wins over the category default. */
+  intentSource?: string | null;
   /** False when V2 results cannot be settled on this network yet (no working oracle). */
   settlementLive?: boolean;
   /** True when one operator wallet both proposes results and decides disputes. */
   singleOperator?: boolean;
 }): ResolutionSummary {
   const defaultSource = input.category.toLowerCase() === 'football' ? 'API-Football' : 'CoinGecko / Binance prices';
-  const source = readableSource(
+  const source = input.intentSource?.trim() || readableSource(
     input.resolutionSource,
     input.externalSource ? `${input.externalSource} market result` : defaultSource,
   );

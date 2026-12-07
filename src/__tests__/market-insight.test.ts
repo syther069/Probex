@@ -161,3 +161,15 @@ describe('questionOutcome (which token winners claim)', () => {
     expect(questionOutcome(0, false)).toBe(0);
   });
 });
+
+describe('summarizeResolution: X Intent named source', () => {
+  it('shows the intent source instead of the crypto price copy', () => {
+    const s = summarizeResolution({ isV2: true, category: 'politics', resolutionSource: '0x' + 'ab'.repeat(32), intentSource: 'G20 host site' });
+    expect(s.source).toBe('G20 host site');
+    expect(s.source).not.toMatch(/CoinGecko/);
+  });
+
+  it('keeps the price feed copy without an intent source', () => {
+    expect(summarizeResolution({ isV2: true, category: 'crypto' }).source).toBe('CoinGecko / Binance prices');
+  });
+});

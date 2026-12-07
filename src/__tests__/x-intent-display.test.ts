@@ -7,6 +7,7 @@ import {
   parseXIntentDisplay,
   safeHttpUrl,
   xIntentBadges,
+  xIntentOwnSource,
   type XIntentDisplay,
   type XIntentLive,
 } from '@/lib/x-intent-display';
@@ -214,5 +215,31 @@ describe('XIntentPanelView', () => {
     const out = render();
     expect(out.toLowerCase()).not.toContain('mainnet');
     expect(out).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+});
+
+describe('xIntentOwnSource: the named settlement source of event and word_watch intents', () => {
+  const analysis = (kind: string, extra: Record<string, unknown> = {}) => ({
+    source: 'x-intent', xIntent: { kind, sourceName: 'G20 host site', sourceUrl: 'https://g20.org', ...extra },
+  });
+
+  it('returns the named source for event and word_watch intents', () => {
+    expect(xIntentOwnSource(parseXIntentDisplay(analysis('event')))).toEqual({ name: 'G20 host site', url: 'https://g20.org' });
+    expect(xIntentOwnSource(parseXIntentDisplay(analysis('word_watch')))).toEqual({ name: 'G20 host site', url: 'https://g20.org' });
+  });
+
+  it('drops an unsafe link but keeps the name', () => {
+    expect(xIntentOwnSource(parseXIntentDisplay(analysis('event', { sourceUrl: 'javascript:alert(1)' })))).toEqual({ name: 'G20 host site', url: null });
+  });
+
+  it('is null for price intents, non-intents and intents with no source name', () => {
+    expect(xIntentOwnSource(parseXIntentDisplay(analysis('price')))).toBeNull();
+    expect(xIntentOwnSource(null)).toBeNull();
+    expect(xIntentOwnSource(parseXIntentDisplay(analysis('event', { sourceName: '  ' })))).toBeNull();
+  });
+
+  it('drops a source URL that is not http(s), so it is never used as a link (review)', () => {
+    const bad = { source: 'x-intent', xIntent: { kind: 'event', sourceName: 'X', sourceUrl: 'javascript:alert(1)' } };
+    expect(xIntentOwnSource(parseXIntentDisplay(bad))).toEqual({ name: 'X', url: null });
   });
 });

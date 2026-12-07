@@ -12,6 +12,8 @@ type Props = {
   livenessSeconds?: number | null;
   voidAfterSeconds?: number | null;
   externalSource?: string | null;
+  intentSource?: string | null;
+  intentSourceUrl?: string | null;
 };
 
 /** "How this market ends" in plain language, shown before the user trades. */
@@ -34,7 +36,11 @@ export function ResolutionCard(props: Props) {
         {rows.map(([label, value]) => (
           <div key={label} className={label === 'The question' ? 'sm:col-span-2' : ''}>
             <dt className="text-xs uppercase tracking-wider text-[#B0ABB5]">{label}</dt>
-            <dd className="mt-0.5 text-[#F1EEF4] break-words">{value}</dd>
+            <dd className="mt-0.5 text-[#F1EEF4] break-words">
+              {label === 'Where the answer comes from' && props.intentSource && props.intentSourceUrl
+                ? <a href={props.intentSourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-[#403947] underline-offset-2 hover:text-[#DDB7FF]">{value}</a>
+                : value}
+            </dd>
           </div>
         ))}
       </dl>

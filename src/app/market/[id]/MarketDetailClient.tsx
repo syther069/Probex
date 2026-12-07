@@ -68,7 +68,7 @@ import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
 import { ResolutionCard } from '@/components/markets/ResolutionCard';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
 import XIntentPanel from '@/components/markets/XIntentPanel';
-import type { XIntentDisplay } from '@/lib/x-intent-display';
+import { xIntentOwnSource, type XIntentDisplay } from '@/lib/x-intent-display';
 import type { ResolutionEvidence } from '@/lib/oracle-evidence';
 import { tradingDesign } from '@/components/layout/TradingDesign';
 import {
@@ -125,6 +125,7 @@ function safeAddress(value: string | undefined): `0x${string}` | undefined {
 }
 
 export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [], xIntent = null }: MarketDetailClientProps) {
+  const intentSource = xIntentOwnSource(xIntent);
   const [stakeModalSide, setStakeModalSide] = useState<StakeSide | null>(null);
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
   const [quickBetLimit, setQuickBetLimit] = useState<number | null>(null);
@@ -648,6 +649,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 livenessSeconds={market.proof?.liveness}
                 voidAfterSeconds={market.proof?.voidAfter ? market.proof.voidAfter - market.resolutionTime : null}
                 externalSource={market.proof?.externalSettlement?.source}
+                intentSource={intentSource?.name}
+                intentSourceUrl={intentSource?.url}
               />
               <SignalIntelligence
                 marketId={market.marketId}
@@ -767,7 +770,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                           ))
                         ) : (
                           <span className="px-3 py-1.5 rounded-lg bg-[#252229] border border-[#403947] text-xs text-[#F1EEF4]">
-                            {market.category === 'football' ? 'API-Football Live Oracle' : 'CoinGecko Live Price Feed'}
+                            {intentSource ? intentSource.name : market.category === 'football' ? 'API-Football Live Oracle' : 'CoinGecko Live Price Feed'}
                           </span>
                         )}
                       </div>
@@ -793,7 +796,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                             : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
                         </p>
                         <p className="text-xs text-[#B0ABB5] border-t border-[#403947]/60 pt-2 font-mono">
-                          Expected Oracle Source: <strong className="text-[#F1EEF4] font-sans">{market.resolution_source || (market.category === 'football' ? 'API-Football' : 'CoinGecko / Binance')}</strong>
+                          Expected Oracle Source: <strong className="text-[#F1EEF4] font-sans">{intentSource?.name || market.resolution_source || (market.category === 'football' ? 'API-Football' : 'CoinGecko / Binance')}</strong>
                         </p>
                       </div>
                     </div>

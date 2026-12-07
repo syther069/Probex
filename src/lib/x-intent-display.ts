@@ -101,6 +101,15 @@ export function parseXIntentDisplay(analysis: unknown): XIntentDisplay | null {
   };
 }
 
+/**
+ * The source an event or word_watch intent settles from, as named on the intent. Price intents keep the price feed
+ * copy, so they return null (as does anything without a source name).
+ */
+export function xIntentOwnSource(intent: XIntentDisplay | null): { name: string; url: string | null } | null {
+  if (!intent || !intent.sourceName || (intent.kind !== 'event' && intent.kind !== 'word_watch')) return null;
+  return { name: intent.sourceName, url: intent.sourceUrl };
+}
+
 /** Idea 2: the Gap badge text, naming the two sides that differ most. All values are 0..1 or null. */
 export function gapSummary(v: { x: number | null; market: number | null; ai: number | null }): { gap: boolean; text: string | null } {
   const clean = (p: number | null) => (p !== null && isProbability(p) ? p : null);

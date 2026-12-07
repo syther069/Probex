@@ -1,5 +1,6 @@
 import { arcChain } from './contracts';
 import { ARCSIGNAL_V2_ENABLED, ARCSIGNAL_V2_FACTORY_ADDRESS } from './contracts-v2';
+import { ARCSIGNAL_V2_1_ENABLED, ARCSIGNAL_V2_1_FACTORY_ADDRESS } from './contracts-v2_1';
 import { getSql } from './db';
 
 export type V2MarketRecord = {
@@ -87,11 +88,12 @@ function mapMarket(row: MarketRow): V2MarketRecord {
   };
 }
 
+/** markets_v2 holds V2 and V2.1 rows, so the read path is on when either generation is configured. */
 export function v2Availability() {
   return {
-    enabled: ARCSIGNAL_V2_ENABLED,
+    enabled: ARCSIGNAL_V2_ENABLED || ARCSIGNAL_V2_1_ENABLED,
     chainId: arcChain.id,
-    factoryAddress: ARCSIGNAL_V2_FACTORY_ADDRESS,
+    factoryAddress: ARCSIGNAL_V2_FACTORY_ADDRESS ?? (ARCSIGNAL_V2_1_ENABLED ? ARCSIGNAL_V2_1_FACTORY_ADDRESS : null),
   };
 }
 
