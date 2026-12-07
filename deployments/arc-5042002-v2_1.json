@@ -1,0 +1,53 @@
+{
+  "protocolVersion": 2,
+  "chainId": 5042002,
+  "gitCommit": "8fd759cb58eef2105f2f30f10053f39f979e1c08",
+  "solcVersion": "0.8.35",
+  "deploymentBlock": "76089062",
+  "deploymentTransactionHash": "0xd7a24ab4e6aa5c32aa764c502abab625d166b399583321c26ee93cd96943064c",
+  "contracts": {
+    "factory": "0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2",
+    "marketDeployer": "0xAd3954114552a584839FD0397765E430DFc9Bd4b",
+    "ammDeployer": "0x1D55F3edA31E8853572E41852F00182eC045e1ef",
+    "categoryRegistry": "0xf555b4787a6e46a0884664cbe079C7947fA840a6",
+    "oraclePolicyRegistry": "0x3Cebd30365cA522ee74961Fb7838451Fd1405c02",
+    "feeController": "0x40966ba84C684cf3C36cD48c8613472c42f13423",
+    "oracleAdapter": "0xF3c02435b3d643CcEeBE29AF45A8E4679E92CE10",
+    "usdc": "0x3600000000000000000000000000000000000000",
+    "optimisticOracle": "0xF3c02435b3d643CcEeBE29AF45A8E4679E92CE10",
+    "settlementOracle": "0xF3c02435b3d643CcEeBE29AF45A8E4679E92CE10",
+    "router": "0xBb8422502bE9160C77AfD72a865C4790A0C1EB44"
+  },
+  "roles": {
+    "protocolAdmin": "0xB54F8B18c26807411B064Ea336393EdF96013cCc",
+    "marketCreator": "0x4c38dC03c3A7cc731e45F3d1AE52FA78095541fb",
+    "resolutionOperator": "0x4c38dC03c3A7cc731e45F3d1AE52FA78095541fb",
+    "pauseGuardian": "0x6a9daC65A1F05B766D448360EaE885F76391FC8c",
+    "treasury": "0x6a9daC65A1F05B766D448360EaE885F76391FC8c",
+    "settlementProposer": "0x4c38dC03c3A7cc731e45F3d1AE52FA78095541fb",
+    "settlementArbiter": "0x6a9daC65A1F05B766D448360EaE885F76391FC8c"
+  },
+  "limits": {
+    "maxMarketCollateral": "10000000000",
+    "maxProtocolCollateral": "100000000000",
+    "maxInitialLiquidity": "1000000000"
+  },
+  "policyVersions": {
+    "categories": 1,
+    "oraclePolicy": 1,
+    "fees": 1
+  },
+  "bytecodeHashes": {
+    "factory": "0xf37b7c85d3a5861c8224219b408ce9b308448c7fa9c06fb6be0c222f424c2374",
+    "marketDeployer": "0x340fcb2500b520b4c86907e29252c7822498dcf99c93e0ff96f913d3771f6166",
+    "ammDeployer": "0x64e74ff73152d507ab982626314d0d02852d86dae58240b451421a5284e7f859",
+    "categoryRegistry": "0xb06f87da20f8a61cd7b962adbdf26ea3858e112111ce27212e4bb1f9de519539",
+    "oraclePolicyRegistry": "0x96f7f1a81ceb8523b9dc4d0e4616aaa8b383ce47b60dff657bfc2e17004b14a4",
+    "feeController": "0x5fab946bec2348238801263ed37ec4f29d5dfc23afc4b6593b334afc251bc8d0",
+    "oracleAdapter": "0x5ec434e408c81a59d2ab0ecbb838e0890b6458e2c285c786b220f57fa177c2d8",
+    "usdc": "0xc9987bd3af6b26a030951faa7eacc017b68343aeedf3ce5fe68f821c4b93939d",
+    "optimisticOracle": "0x5ec434e408c81a59d2ab0ecbb838e0890b6458e2c285c786b220f57fa177c2d8",
+    "settlementOracle": "0x5ec434e408c81a59d2ab0ecbb838e0890b6458e2c285c786b220f57fa177c2d8",
+    "router": "0xfce64283a94acfe77d9ce6ea0dc059480a2d20c249b3a0a3e9b35a57978bab02"
+  }
+}
