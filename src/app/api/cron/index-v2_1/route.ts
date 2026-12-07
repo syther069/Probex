@@ -27,6 +27,7 @@ import {
 } from '@/lib/contracts-v2_1';
 import { v2IndexSyncIds } from '@/lib/v2-indexer-helpers';
 import { getSql } from '@/lib/db';
+import { eventForecastsEnabled } from '@/lib/signal-intelligence/flags';
 import {
   serializeV2EventArgs,
   v2ChunkEnd,
@@ -445,6 +446,20 @@ async function syncV2(request: Request) {
           collateral_liability = excluded.collateral_liability,
           updated_block = excluded.updated_block, updated_at = now()
       `);
+      // Event forecasts: queue an AI forecast job for an open market. The job table references the markets_index display
+      // row, so enqueue only when that row exists (operations.ts backfills the rest). Mirrored venue markets are skipped.
+      if (eventForecastsEnabled() && market.marketState === 'OPEN') {
+        queries.push(sql`
+          insert into signal_generation_jobs (market_id, status)
+          select ${market.marketId}, 'scheduled'
+          where exists (
+            select 1 from markets_index m
+            where m.market_id = ${market.marketId} and m.chain_id = ${arcChain.id} and not m.resolved and m.status = 'OPEN'
+              and m.analysis_json::text not like '%"thesisSide"%'
+          )
+          on conflict (market_id) do nothing
+        `);
+      }
       const surplus = market.collateralBalance - market.collateralLiability;
       queries.push(sql`
         insert into market_reconciliation_v2 (

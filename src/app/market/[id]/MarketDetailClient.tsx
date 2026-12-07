@@ -62,6 +62,7 @@ import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
 import { aiPicksYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
 import { aiPickLabel, priceDisplay, sideForToken, tradeButton, type Token } from '@/lib/market-display';
+import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
 import { detailPriceModel, PayoutCards, PriceBar, TradingWindowNote } from '@/components/markets/DetailTradeSummary';
 import { tradingStatus } from '@/lib/v2_1-trade';
 import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
@@ -551,6 +552,12 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   <Sparkles size={18} className="shrink-0" />
                   <span>{aiPick ?? 'No forecast'}</span>
                 </p>
+                {aiPick && market.agreement ? (
+                  <p className="font-sans text-xs text-[#B0ABB5]">
+                    {agreementLabel(market.agreement)}
+                    {familyLabel(market.agreement) ? ` · ${familyLabel(market.agreement)}` : ''}
+                  </p>
+                ) : null}
               </div>
 
               {/* AI forecast (the model's YES probability) */}

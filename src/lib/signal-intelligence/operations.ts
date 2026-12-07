@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { generateMarketSignals } from './generation';
 import { arcChain } from '@/lib/contracts';
+import { eventForecastsEnabled } from './flags';
 
 const MAX_ERROR_LENGTH = 240;
 function safeError(error: unknown): string {
@@ -9,9 +10,26 @@ function safeError(error: unknown): string {
   return message.replace(/(bearer|key|token|secret)\s+[^\s]+/gi, '$1 [redacted]').slice(0, MAX_ERROR_LENGTH);
 }
 
+/**
+ * Safety net for the indexers: open V2 and V2.1 markets that have a display row (markets_index, which the signal tables
+ * reference) but no job yet. The indexer can see a market before the publisher writes that row, so it may have enqueued
+ * nothing. Mirrored venue markets carry no ArcSignal forecast and are left out. Insert on conflict do nothing.
+ */
+export async function enqueueEventForecastJobs() {
+  await getSql()`
+    insert into signal_generation_jobs (market_id, status)
+    select v.market_id, 'scheduled'
+    from markets_v2 v join markets_index m on m.market_id = v.market_id and m.chain_id = ${arcChain.id}
+    where v.chain_id = ${arcChain.id} and v.market_state = 'OPEN'
+      and coalesce((to_jsonb(v.*) ->> 'trading_cutoff')::numeric, v.close_time::numeric) > extract(epoch from now())
+      and not m.resolved and m.status = 'OPEN' and m.analysis_json::text not like '%"thesisSide"%'
+    on conflict (market_id) do nothing`;
+}
+
 export async function generateScheduledSignals(options: { maxMarkets?: number; deadline?: number } = {}) {
   const maxMarkets = Math.max(1, Math.min(3, Math.floor(options.maxMarkets ?? 1)));
   const deadline = options.deadline ?? Date.now() + 240_000;
+  if (eventForecastsEnabled()) await enqueueEventForecastJobs().catch((error) => console.warn('event forecast job backfill failed:', error));
   const leaseToken = randomUUID();
   const claimed = await getSql()`
     update signal_generation_jobs j set status = 'running', attempt_count = attempt_count + 1,
@@ -20,8 +38,11 @@ export async function generateScheduledSignals(options: { maxMarkets?: number; d
       -- Only jobs whose market is on the active chain. A job for another chain's market can never succeed here,
       -- and unscoped it would be re-claimed first forever (maxMarkets is 1), starving every other job.
       select sj.market_id from signal_generation_jobs sj
-      join markets_index m on m.market_id = sj.market_id and m.chain_id = ${arcChain.id}
-      where sj.next_attempt_at <= now()
+      left join markets_index m on m.market_id = sj.market_id and m.chain_id = ${arcChain.id}
+      -- V2 and V2.1 markets are claimed too: their market lives in markets_v2 on the active chain.
+      left join markets_v2 mv on mv.market_id = sj.market_id and mv.chain_id = ${arcChain.id}
+      where (m.market_id is not null or mv.market_id is not null)
+        and sj.next_attempt_at <= now()
         and (sj.status in ('scheduled', 'retrying') or (sj.status = 'running' and sj.lease_expires_at < now()))
       order by sj.next_attempt_at, sj.created_at
       for update of sj skip locked limit ${maxMarkets}
@@ -45,7 +66,11 @@ export async function generateScheduledSignals(options: { maxMarkets?: number; d
     } catch (error) {
       const message = safeError(error);
       const rows = await getSql()`update signal_generation_jobs j set
-        status = case when m.resolved or m.status <> 'OPEN' or m.resolution_time <= extract(epoch from now()) then 'skipped' else 'retrying' end,
+        status = case when m.resolved or m.status <> 'OPEN' or m.resolution_time <= extract(epoch from now())
+          -- A V2 or V2.1 market that closed (or passed its trading cutoff) can never be forecast either.
+          or exists (select 1 from markets_v2 mv where mv.market_id = j.market_id and mv.chain_id = ${arcChain.id}
+            and (mv.market_state <> 'OPEN' or coalesce((to_jsonb(mv.*) ->> 'trading_cutoff')::numeric, mv.close_time::numeric) <= extract(epoch from now())))
+          then 'skipped' else 'retrying' end,
         last_error = ${message}, next_attempt_at = now() + make_interval(secs => least(3600, 30 * power(2, least(j.attempt_count, 7)))::int),
         lease_token = null, lease_expires_at = null, updated_at = now()
         from markets_index m where j.market_id = ${marketId} and j.lease_token = ${leaseToken} and m.market_id = j.market_id and m.chain_id = ${arcChain.id}

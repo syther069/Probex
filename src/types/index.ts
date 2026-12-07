@@ -59,6 +59,8 @@ export interface Market {
    * carry a pick/confidence that is not AI output; agentPick then only names the V1 follow side.
    */
   hasForecast?: boolean;
+  /** Agents on the AI pick's side out of all agents; family is set when every agent is one model family. */
+  agreement?: { agree: number; total: number; family: string | null };
   summary?: string;
   bull_case?: string;
   bear_case?: string;

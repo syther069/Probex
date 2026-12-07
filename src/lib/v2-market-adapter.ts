@@ -5,6 +5,9 @@ import { aiPicksYes } from './market-insight';
 import { followSideOf } from './market-display';
 import { getExternalSettlementsByArcMarketIds } from './markets/externalSettlement';
 import { arcChain } from '@/lib/contracts';
+import { eventForecastsEnabled } from '@/lib/signal-intelligence/flags';
+import { getEventForecastSummaries } from '@/lib/signal-intelligence/event-forecast-store';
+import type { ForecastSummary } from '@/lib/signal-intelligence/forecast-summary';
 
 const CATEGORY_BY_ID: Record<number, MarketCategory> = {
   1: 'CRYPTO',
@@ -60,14 +63,30 @@ async function getV2DisplayRows(marketIds: string[]) {
   ]));
 }
 
+/**
+ * ENABLE_EVENT_FORECASTS: gives a market its stored AI forecast (median probability, pick, confidence, agreement).
+ * Mirrored venue markets keep their venue price and get no ArcSignal forecast. The pick is also the follow side, so
+ * the outcome label is computed from this same analysis.
+ */
+export function withEventForecast(analysis: Market['analysis'], summary: ForecastSummary | undefined): Market['analysis'] {
+  if (!summary || (analysis as { source?: unknown } | undefined)?.source) return analysis;
+  return {
+    summary: '', bullCase: '', bearCase: '', keyFactors: [], sources: [], generatedAt: new Date().toISOString(),
+    ...analysis,
+    prediction: summary.prediction, probability: summary.probability, confidence: summary.confidence, agreement: summary.agreement,
+  };
+}
+
 export async function toSerializableV2Markets(records: V2MarketRecord[]): Promise<SerializableMarket[]> {
   const recordIds = records.map((record) => record.marketId);
-  const [displayRows, externalSettlements] = await Promise.all([
+  const [displayRows, externalSettlements, forecasts] = await Promise.all([
     getV2DisplayRows(recordIds),
     getExternalSettlementsByArcMarketIds(recordIds).catch(() => new Map()),
+    eventForecastsEnabled() ? getEventForecastSummaries(recordIds).catch(() => new Map<string, ForecastSummary>()) : Promise.resolve(new Map<string, ForecastSummary>()),
   ]);
   return records.map((record) => {
     const display = displayRows.get(record.marketId);
+    const analysis = withEventForecast(display?.analysis, forecasts.get(record.marketId));
     const externalSettlement = externalSettlements.get(record.marketId.toLowerCase());
     const category = display?.category
       ? (display.category.toUpperCase() as MarketCategory)
@@ -85,12 +104,12 @@ export async function toSerializableV2Markets(records: V2MarketRecord[]): Promis
       followPool: record.collateralLiability,
       fadePool: '0',
       resolved: record.marketState === 'RESOLVED' || record.marketState === 'VOIDED',
-      outcome: outcomeFromV2(record.outcome, followSideOf(display?.analysis)),
+      outcome: outcomeFromV2(record.outcome, followSideOf(analysis)),
       status: statusFromV2(record.marketState),
       resolvedAt: record.marketState === 'RESOLVED' || record.marketState === 'VOIDED'
         ? record.resolutionRequestedAt ?? undefined
         : undefined,
-      analysis: display?.analysis,
+      analysis,
       resolutionReason: record.marketState === 'RESOLVED'
         ? `Resolved through V2 oracle policy ${record.oraclePolicyId}.${record.oraclePolicyVersion}.`
         : record.marketState === 'VOIDED'

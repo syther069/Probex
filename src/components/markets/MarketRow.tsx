@@ -11,6 +11,7 @@ import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { CountdownTimer } from './CountdownTimer';
 import { aiForecastYes, aiPickLabel, followSideOf, hasArcSignalForecast, priceDisplay, sideForToken, tradeButton, winningToken } from '@/lib/market-display';
 import { aiPicksYes } from '@/lib/market-insight';
+import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
 
 export interface MarketRowProps {
   market: SerializableMarket;
@@ -183,6 +184,11 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
                 <>
                   <span className="font-bold text-[#f1eef4] uppercase tracking-tight">AI: {aiPick}</span>
                   {forecastDisplay && <span className="text-[#b0abb5] tabular-nums">· {forecastDisplay.label} {forecastDisplay.text}</span>}
+                  {market.analysis?.agreement && (
+                    <span className="text-[#b0abb5]" title={familyLabel(market.analysis.agreement) ?? undefined}>
+                      · {agreementLabel(market.analysis.agreement)}{market.analysis.agreement.family ? ` (${market.analysis.agreement.family} only)` : ''}
+                    </span>
+                  )}
                 </>
               ) : (
                 <span className="text-[#b0abb5]">No ArcSignal forecast</span>

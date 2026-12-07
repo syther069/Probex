@@ -24,6 +24,17 @@ describe('analysis provider transport metadata', () => {
   });
 });
 describe('xAI (Grok) provider', () => {
+  it('search: false sends no tools and stores no citations, so event agents reason from the brief alone', async () => {
+    vi.stubEnv('XAI_API_KEY', 'test-only'); vi.stubEnv('XAI_MODEL', '');
+    const body = { id: 'r', model: 'grok-test', output: [{ type: 'message', content: [{ type: 'output_text', text: analysis, annotations: [{ type: 'url_citation', url: 'https://x.com/i/status/9', title: '1' }] }] }] };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body)));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await generateAnalysis('test prompt', true, 'xai', { search: false });
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(sent.tools).toBeUndefined();
+    expect(result.citations).toBeUndefined();
+    expect(result.provenance).toMatchObject({ provider: 'xAI', model: 'grok-test' });
+  });
   it('records xAI provenance and the live X/web sources Grok cited', async () => {
     vi.stubEnv('XAI_API_KEY', 'test-only'); vi.stubEnv('XAI_MODEL', '');
     const body = { id: 'xai-response', model: 'grok-test', output: [

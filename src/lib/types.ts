@@ -11,6 +11,8 @@ export interface AIAnalysis {
   probability: number;
   confidence: number;
   prediction: 'YES' | 'NO';
+  /** Event markets (ENABLE_EVENT_FORECASTS): how many agents sit on the pick's side, and the model family if only one. */
+  agreement?: { agree: number; total: number; family: string | null };
   /** Mirrored venue markets only: the venue, its YES price (0–1) and the on-chain thesis side. Not AI output. */
   source?: string;
   venuePrice?: number | null;

@@ -7,7 +7,7 @@ vi.mock('@/lib/gemini', () => ({ generateAnalysis: mocks.generateAnalysis }));
 vi.mock('@/lib/apifootball', () => ({ fetchFixtureById: vi.fn() }));
 import { generateMarketSignals, timeHorizon } from '@/lib/signal-intelligence/generation';
 import { validateAnalysis } from '@/lib/signal-intelligence/audit';
-beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('XAI_API_KEY', ''); });
+beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('XAI_API_KEY', ''); vi.stubEnv('GROQ_API_KEY', 'test-groq'); vi.stubEnv('GEMINI_API_KEY', ''); vi.stubEnv('ENABLE_EVENT_FORECASTS', ''); });
 describe('signal generation preconditions', () => {
   it('persists all three real provider identities with hashed snapshots and factors', async () => {
     const now = Math.floor(Date.now() / 1000);
