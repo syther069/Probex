@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import type { AskContext } from '@/lib/ask-grok-shared';
-import { arcChain } from '@/lib/contracts';
+import { loadMarketContext } from '@/lib/market-context';
 
 const PER_IP_PER_HOUR = 10;
 
@@ -43,16 +43,10 @@ export async function consumeAskQuota(ip: string): Promise<string | null> {
 }
 
 export async function loadAskContext(marketId: string): Promise<AskContext | null> {
-  const rows = await getSql()`select question, category, resolution_time, analysis_json from markets_index where market_id = ${marketId} and chain_id = ${arcChain.id}`;
-  const r = rows[0];
-  if (!r) return null;
-  const analysis = (r.analysis_json ?? {}) as Record<string, unknown>;
-  const rules = typeof analysis.resolutionCriteria === 'string' ? analysis.resolutionCriteria : null;
-  const [median] = await getSql()`
-    select percentile_cont(0.5) within group (order by (analysis->>'probability')::double precision) as m
-    from ai_signals where market_id = ${marketId} and agent_id not like 'baseline-%'`;
+  const ctx = await loadMarketContext(marketId);
+  if (!ctx) return null;
   return {
-    question: String(r.question), category: String(r.category), closesAt: Number(r.resolution_time), rules,
-    aiMedian: median?.m === null || median?.m === undefined ? null : Number(median.m),
+    question: ctx.question, category: ctx.category, closesAt: ctx.closesAt, rules: ctx.rules,
+    aiMedian: ctx.aiMedian, sourceName: ctx.sourceName, sourceUrl: ctx.sourceUrl,
   };
 }
