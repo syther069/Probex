@@ -1,11 +1,11 @@
 /**
  * Maintenance mode: every page request gets one standalone notice page (no app shell, no wallet code).
  * API routes, Next.js assets and public files are left alone so scheduled jobs and the logo keep working.
- * On with MAINTENANCE_MODE=true. Pure functions, used by src/proxy.ts.
+ * Live-site branch: ON by default while ArcSignal is rebuilt; MAINTENANCE_MODE=false turns it off. Pure functions, used by src/proxy.ts.
  */
 
 export function maintenanceEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env.MAINTENANCE_MODE?.trim().toLowerCase() === 'true';
+  return env.MAINTENANCE_MODE?.trim().toLowerCase() !== 'false';
 }
 
 /** True for requests that should get the notice: pages only. */

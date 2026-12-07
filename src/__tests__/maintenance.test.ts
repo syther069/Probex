@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { MAINTENANCE_HTML, isMaintenancePath, maintenanceEnabled } from '@/lib/maintenance';
 
 describe('maintenance mode', () => {
-  it('is off unless MAINTENANCE_MODE is exactly true', () => {
-    expect(maintenanceEnabled({})).toBe(false);
-    expect(maintenanceEnabled({ MAINTENANCE_MODE: 'false' })).toBe(false);
-    expect(maintenanceEnabled({ MAINTENANCE_MODE: '1' })).toBe(false);
+  it('is on unless MAINTENANCE_MODE is false (live-site branch)', () => {
+    expect(maintenanceEnabled({})).toBe(true);
     expect(maintenanceEnabled({ MAINTENANCE_MODE: 'true' })).toBe(true);
-    expect(maintenanceEnabled({ MAINTENANCE_MODE: ' TRUE ' })).toBe(true);
+    expect(maintenanceEnabled({ MAINTENANCE_MODE: 'false' })).toBe(false);
+    expect(maintenanceEnabled({ MAINTENANCE_MODE: ' FALSE ' })).toBe(false);
   });
 
   it('covers every page', () => {
