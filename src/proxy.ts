@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { MAINTENANCE_HTML, isMaintenancePath, maintenanceEnabled } from '@/lib/maintenance';
 
-/** Maintenance mode (on unless MAINTENANCE_MODE=false): pages get the notice, with 503 so search engines keep the old index. */
+/** Maintenance mode only (MAINTENANCE_MODE=true): pages get the notice, with 503 so search engines keep the old index. */
 export function proxy(request: NextRequest) {
   if (!maintenanceEnabled() || !isMaintenancePath(request.nextUrl.pathname)) return NextResponse.next();
   return new NextResponse(MAINTENANCE_HTML, {
