@@ -10,6 +10,8 @@
  * let it affect settlement.
  */
 
+import { createSseParser, type SseFrame } from '@/lib/sse';
+
 export const DEFAULT_XAI_MODEL = 'grok-4.7';
 const BASE_URL = 'https://api.x.ai/v1';
 const RETRY_DELAYS = [1000, 2000, 4000];
@@ -130,11 +132,7 @@ function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-/**
- * Ask Grok with live X and/or web search. `lookbackDays` bounds X search to recent posts.
- * `maxTurns` caps how many search rounds the model may run, which caps cost.
- */
-export async function grokSearch(input: {
+type GrokSearchInput = {
   prompt: string;
   sources?: ('x' | 'web')[];
   lookbackDays?: number;
@@ -142,7 +140,9 @@ export async function grokSearch(input: {
   now?: Date;
   signal?: AbortSignal;
   onAttempt?: () => void;
-}): Promise<GrokSearchResult> {
+};
+
+function searchRequestBody(input: GrokSearchInput): Record<string, unknown> {
   const sources = input.sources ?? ['x', 'web'];
   const now = input.now ?? new Date();
   const from = new Date(now.getTime() - (input.lookbackDays ?? 3) * 86_400_000);
@@ -150,15 +150,113 @@ export async function grokSearch(input: {
   const tools: Record<string, unknown>[] = [];
   if (sources.includes('x')) tools.push({ type: 'x_search', from_date: isoDay(from), to_date: isoDay(tomorrow) });
   if (sources.includes('web')) tools.push({ type: 'web_search' });
-  const json = await xaiPost('/responses', {
+  return {
     model: xaiModel(),
     input: [{ role: 'user', content: input.prompt }],
     tools,
     max_turns: input.maxTurns ?? 3,
-  }, RETRY_DELAYS.length, { signal: input.signal, onAttempt: input.onAttempt });
+  };
+}
+
+/**
+ * Ask Grok with live X and/or web search. `lookbackDays` bounds X search to recent posts.
+ * `maxTurns` caps how many search rounds the model may run, which caps cost.
+ */
+export async function grokSearch(input: GrokSearchInput): Promise<GrokSearchResult> {
+  const json = await xaiPost('/responses', searchRequestBody(input), RETRY_DELAYS.length, { signal: input.signal, onAttempt: input.onAttempt });
   const { text, citations } = parseResponsesOutput(json);
   if (!text) throw new XaiError('Grok returned no answer text');
   return { text, citations, model: String(json?.model ?? xaiModel()), responseId: json?.id ? String(json.id) : null, usage: json?.usage ?? null };
+}
+
+export type GrokStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'done'; text: string; citations: GrokCitation[]; model: string };
+
+type ResponsesEvent =
+  | { kind: 'delta'; text: string }
+  | { kind: 'completed'; response: any }
+  | { kind: 'error'; message: string };
+
+/**
+ * Reads one Responses API stream frame (https://docs.x.ai "Streaming"): `response.output_text.delta` carries answer
+ * text, `response.completed` carries the whole response (message text and url_citation annotations, parsed by
+ * `parseResponsesOutput`), `response.failed` / `error` end the stream with a message. Reasoning, search-call and
+ * content-part events are ignored. There is no `[DONE]` sentinel.
+ */
+export function interpretResponsesFrame(frame: SseFrame): ResponsesEvent | null {
+  let data: any;
+  try { data = JSON.parse(frame.data); } catch { return null; }
+  const type = typeof data?.type === 'string' ? data.type : frame.event;
+  if (type === 'response.output_text.delta') {
+    return typeof data.delta === 'string' && data.delta ? { kind: 'delta', text: data.delta } : null;
+  }
+  if (type === 'response.completed' || type === 'response.incomplete') return { kind: 'completed', response: data.response ?? {} };
+  if (type === 'response.failed' || type === 'error') {
+    const message = data?.response?.error?.message ?? data?.error?.message ?? data?.message;
+    return { kind: 'error', message: typeof message === 'string' && message ? message.slice(0, 300) : 'stream failed' };
+  }
+  return null;
+}
+
+/**
+ * Streaming variant of `grokSearch` (Responses API with `stream: true`). Yields `delta` events as text arrives and
+ * one final `done` event with the full text and citations. One attempt, no retries: callers fall back to
+ * `grokSearch` when this throws before any delta. Aborting `signal` cancels the upstream request.
+ */
+export async function* grokSearchStream(input: GrokSearchInput): AsyncGenerator<GrokStreamEvent> {
+  const key = process.env.XAI_API_KEY;
+  if (!key) throw new XaiError('XAI_API_KEY is not configured');
+  input.onAttempt?.();
+  const response = await fetch(`${BASE_URL}/responses`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ ...searchRequestBody(input), stream: true }),
+    signal: input.signal,
+  });
+  if (!response.ok) throw new XaiError(`API error ${response.status}: ${(await response.text()).slice(0, 300)}`, response.status);
+  if (!response.body) throw new XaiError('Grok returned an empty stream');
+
+  const parser = createSseParser();
+  const decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  let streamed = '';
+  const handle = function* (frames: SseFrame[]): Generator<GrokStreamEvent | 'end'> {
+    for (const frame of frames) {
+      const event = interpretResponsesFrame(frame);
+      if (!event) continue;
+      if (event.kind === 'delta') {
+        streamed += event.text;
+        yield { type: 'delta', text: event.text };
+      } else if (event.kind === 'error') {
+        throw new XaiError(event.message);
+      } else {
+        const parsed = parseResponsesOutput(event.response);
+        const text = parsed.text || streamed.trim();
+        if (!text) throw new XaiError('Grok returned no answer text');
+        yield { type: 'done', text, citations: parsed.citations, model: String(event.response?.model ?? xaiModel()) };
+        yield 'end';
+        return;
+      }
+    }
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      const frames = done ? [...parser.push(decoder.decode()), ...parser.flush()] : parser.push(decoder.decode(value, { stream: true }));
+      for (const out of handle(frames)) {
+        if (out === 'end') return;
+        yield out;
+      }
+      if (done) break;
+    }
+  } finally {
+    // Stops the upstream request when the consumer quits early (client disconnect) or after an error.
+    await reader.cancel().catch(() => undefined);
+  }
+  // The stream ended without response.completed: keep what arrived rather than losing it.
+  if (!streamed.trim()) throw new XaiError('Grok stream ended without an answer');
+  yield { type: 'done', text: streamed.trim(), citations: [], model: xaiModel() };
 }
 
 /** Pulls the first JSON object out of a model reply (handles ```json fences and citation markers). */

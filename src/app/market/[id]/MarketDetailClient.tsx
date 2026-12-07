@@ -665,7 +665,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 initialCoverage={signalCoverage}
                 marketYesProbability={v2YesProb}
               />
-              {process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true' ? <AskGrok marketId={market.marketId} /> : null}
+              {process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true' ? <AskGrok marketId={market.marketId} yesPrice={v2YesProb} /> : null}
               <section className="rounded-2xl border border-[#403947] bg-[#1C1B1B] p-5 lg:p-6 space-y-5 shadow-sm">
 
                 {/* Navigation Tabs */}

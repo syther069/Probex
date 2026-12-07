@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { grokSearch, xaiConfigured } from '@/lib/xai';
-import { buildAskPrompt, cleanAnswer, validateQuestion } from '@/lib/ask-grok-shared';
+import { buildAskPrompt, cleanAnswer, validateHistory, validateQuestion, validateYesPrice } from '@/lib/ask-grok-shared';
+import { askEventStream, MAX_CITATIONS } from '@/lib/ask-grok-stream';
 import { clientIp, consumeAskQuota, loadAskContext } from '@/lib/ask-grok';
 
 export const dynamic = 'force-dynamic';
@@ -15,9 +16,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!id || id.length > 200) return NextResponse.json({ error: 'Invalid market ID' }, { status: 400 });
 
   let question: string;
+  let history: ReturnType<typeof validateHistory>;
+  let yesPrice: number | null;
   try {
-    const body = await request.json().catch(() => ({}));
-    question = validateQuestion((body as { question?: unknown }).question);
+    const body = (await request.json().catch(() => ({}))) as { question?: unknown; history?: unknown; yesPrice?: unknown };
+    question = validateQuestion(body.question);
+    history = validateHistory(body.history);
+    yesPrice = validateYesPrice(body.yesPrice);
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid question' }, { status: 400 });
   }
@@ -27,9 +32,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!context) return NextResponse.json({ error: 'Market not found' }, { status: 404 });
     const limited = await consumeAskQuota(clientIp(request));
     if (limited) return NextResponse.json({ error: limited }, { status: 429 });
-    // Questions are never stored; only aggregate usage counts are kept.
-    const result = await grokSearch({ prompt: buildAskPrompt(context, question), sources: ['x', 'web'], lookbackDays: 7, maxTurns: 3 });
-    return NextResponse.json({ answer: cleanAnswer(result.text), citations: result.citations.slice(0, 6), model: result.model });
+    // Questions and conversations are never stored; only aggregate usage counts are kept.
+    const prompt = buildAskPrompt(context, question, { history, yesPrice });
+    if (request.headers.get('accept')?.includes('text/event-stream')) {
+      return new Response(askEventStream({ prompt, signal: request.signal }), {
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' },
+      });
+    }
+    const result = await grokSearch({ prompt, sources: ['x', 'web'], lookbackDays: 7, maxTurns: 3, signal: request.signal });
+    return NextResponse.json({ answer: cleanAnswer(result.text), citations: result.citations.slice(0, MAX_CITATIONS), model: result.model });
   } catch (error) {
     console.error('Ask Grok failed:', error instanceof Error ? error.message : error);
     return NextResponse.json({ error: 'Grok could not answer right now. Please try again in a moment.' }, { status: 502 });

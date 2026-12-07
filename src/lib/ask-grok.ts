@@ -48,5 +48,6 @@ export async function loadAskContext(marketId: string): Promise<AskContext | nul
   return {
     question: ctx.question, category: ctx.category, closesAt: ctx.closesAt, rules: ctx.rules,
     aiMedian: ctx.aiMedian, sourceName: ctx.sourceName, sourceUrl: ctx.sourceUrl,
+    tradingCutoff: ctx.tradingCutoff, ifUnclear: ctx.ifUnclear,
   };
 }
