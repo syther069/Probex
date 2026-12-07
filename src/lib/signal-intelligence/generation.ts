@@ -10,6 +10,7 @@ import type { AIAgent, SignalAnalysis, SignalSource, TimeHorizon } from './types
 
 import { activeAgentStyles, type AgentStyle } from './agents';
 import { arcChain } from '@/lib/contracts';
+import { isMirroredVenueAnalysis, type AnalysisLike } from '@/lib/market-display';
 import { loadMarketContext, type MarketContext } from '@/lib/market-context';
 import { eventForecastsEnabled } from './flags';
 import { fetchEvidenceBrief, isEvidenceSnapshot, type EvidenceSnapshot } from './event-evidence';
@@ -70,7 +71,7 @@ export async function generateMarketSignals(marketId: string) {
   if (eventMode && (!ctx || !ctx.isOpen)) throw new Error('An open, indexed market before its cutoff is required');
   if (eventMode && ctx && ctx.generation !== 'v1') {
     const stored = asRecord(market.analysis_json);
-    if (stored.source || stored.thesisSide) throw new Error('Mirrored venue markets carry a venue price, not an ArcSignal forecast');
+    if (isMirroredVenueAnalysis(stored as AnalysisLike)) throw new Error('Mirrored venue markets carry a venue price, not an ArcSignal forecast');
   }
   let snapshot: unknown;
   let snapshotAt: string;

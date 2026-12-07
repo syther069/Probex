@@ -89,9 +89,19 @@ const HEURISTIC_MODEL = 'deterministic-live-market-signal';
  * True only for a real ArcSignal forecast. Mirrored external markets (old rows carry the keyword-heuristic marker,
  * new rows carry `source`) and analyses without a pick are not AI output and must show "No ArcSignal forecast".
  */
+/** Markets published from an X Intent store `source: 'x-intent'`; they are ArcSignal's own markets, not venue mirrors. */
+export const X_INTENT_SOURCE = 'x-intent';
+
+/** A market mirrored from an outside venue (Polymarket, Kalshi, ...): it carries a venue source or a thesis side. */
+export function isMirroredVenueAnalysis(analysis: (AnalysisLike & { thesisSide?: string | null }) | null | undefined): boolean {
+  if (!analysis) return false;
+  if (analysis.thesisSide) return true;
+  return Boolean(analysis.source) && analysis.source !== X_INTENT_SOURCE;
+}
+
 export function hasArcSignalForecast(analysis: AnalysisLike): boolean {
   if (!analysis) return false;
-  if (analysis.source) return false;
+  if (isMirroredVenueAnalysis(analysis)) return false;
   if (analysis.provenance?.model === HEURISTIC_MODEL) return false;
   return aiPickLabel(analysis.prediction) !== null;
 }

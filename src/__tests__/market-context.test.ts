@@ -54,7 +54,8 @@ describe('loadMarketContext', () => {
   });
 
   it('builds a V2.1 X Intents context from the intent row', async () => {
-    v2Record = { marketId: ID, closeTime: NOW + 86400, tradingCutoff: NOW + 80000, marketState: 'OPEN', categoryId: 5 };
+    // On chain and in markets_v2, tradingCutoff is a duration: trading stops that many seconds before closeTime.
+    v2Record = { marketId: ID, closeTime: NOW + 86400, tradingCutoff: 3600, closedEarlyAt: null, marketState: 'OPEN', categoryId: 5 };
     results.markets_index = [{ question: 'Placeholder', category: 'ECONOMICS', analysis_json: null }];
     results.x_intents = [{
       question: 'Will the FOMC cut rates on Dec 10?', rule: 'Fed statement shows a cut.', if_unclear: 'Resolves NO.',
@@ -65,10 +66,20 @@ describe('loadMarketContext', () => {
     const ctx = await loadMarketContext(ID);
     expect(ctx).toMatchObject({
       generation: 'v2_1', question: 'Will the FOMC cut rates on Dec 10?', category: 'ECONOMICS',
-      closesAt: NOW + 86400, tradingCutoff: NOW + 80000, isOpen: true, rules: 'Fed statement shows a cut.',
+      closesAt: NOW + 86400, tradingCutoff: NOW + 86400 - 3600, isOpen: true, rules: 'Fed statement shows a cut.',
       sourceName: 'Federal Reserve', sourceUrl: 'https://www.federalreserve.gov/', ifUnclear: 'Resolves NO.', aiMedian: null,
     });
     expect(calls.find((c) => c.text.includes('x_intents'))?.values).toContain(5042002);
+  });
+
+  it('is closed inside the trading cutoff window and after an early close', async () => {
+    results.markets_index = [{ question: 'Q?', category: 'ECONOMICS', analysis_json: null }];
+    results.x_intents = [];
+    results.ai_signals = [{ m: null }];
+    v2Record = { marketId: ID, closeTime: NOW + 1800, tradingCutoff: 3600, closedEarlyAt: null, marketState: 'OPEN', categoryId: 5 };
+    expect((await loadMarketContext(ID))?.isOpen).toBe(false);
+    v2Record = { marketId: ID, closeTime: NOW + 86400, tradingCutoff: 3600, closedEarlyAt: NOW - 60, marketState: 'OPEN', categoryId: 5 };
+    expect((await loadMarketContext(ID))?.isOpen).toBe(false);
   });
 
   it('drops a source URL that is not http(s)', async () => {

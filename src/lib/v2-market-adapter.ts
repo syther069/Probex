@@ -2,7 +2,7 @@ import type { Market, MarketCategory, MarketOutcome, MarketStatus, SerializableM
 import type { V2MarketRecord } from './v2-repository';
 import { getSql } from './db';
 import { aiPicksYes } from './market-insight';
-import { followSideOf } from './market-display';
+import { followSideOf, isMirroredVenueAnalysis, type AnalysisLike } from './market-display';
 import { getExternalSettlementsByArcMarketIds } from './markets/externalSettlement';
 import { arcChain } from '@/lib/contracts';
 import { eventForecastsEnabled } from '@/lib/signal-intelligence/flags';
@@ -69,7 +69,7 @@ async function getV2DisplayRows(marketIds: string[]) {
  * the outcome label is computed from this same analysis.
  */
 export function withEventForecast(analysis: Market['analysis'], summary: ForecastSummary | undefined): Market['analysis'] {
-  if (!summary || (analysis as { source?: unknown } | undefined)?.source) return analysis;
+  if (!summary || isMirroredVenueAnalysis(analysis as AnalysisLike)) return analysis;
   return {
     summary: '', bullCase: '', bearCase: '', keyFactors: [], sources: [], generatedAt: new Date().toISOString(),
     ...analysis,

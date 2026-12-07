@@ -28,7 +28,7 @@ export type MarketContext = {
   category: string;
   /** Unix seconds when the market closes. */
   closesAt: number;
-  /** Unix seconds after which trading stops (V2.1 only), else null. */
+  /** Unix seconds when trading stops (V2.1 only: closeTime minus the on-chain cutoff duration), else null. */
   tradingCutoff: number | null;
   /** Not closed, not resolved, and before closesAt. */
   isOpen: boolean;
@@ -109,7 +109,8 @@ export async function loadMarketContext(marketId: string): Promise<MarketContext
     };
   }
 
-  const tradingCutoff = v2.tradingCutoff ?? null;
+  // markets_v2.trading_cutoff is a duration in seconds before closeTime (see tradingStatus in v2_1-trade.ts).
+  const tradingCutoff = v2.tradingCutoff === null || v2.tradingCutoff === undefined ? null : v2.closeTime - v2.tradingCutoff;
   return {
     marketId: id,
     generation: tradingCutoff !== null ? 'v2_1' : 'v2',
@@ -117,7 +118,7 @@ export async function loadMarketContext(marketId: string): Promise<MarketContext
     category: (text(intent?.category) ?? text(index?.category) ?? CATEGORY_BY_ID[v2.categoryId] ?? 'CRYPTO').toUpperCase(),
     closesAt: v2.closeTime,
     tradingCutoff,
-    isOpen: v2.marketState === 'OPEN' && now < (tradingCutoff ?? v2.closeTime),
+    isOpen: v2.marketState === 'OPEN' && !v2.closedEarlyAt && now < (tradingCutoff ?? v2.closeTime),
     rules: text(intent?.rule) ?? display?.rule ?? text(analysis.resolutionCriteria),
     sourceName: text(intent?.source_name) ?? display?.sourceName ?? null,
     sourceUrl: safeHttpUrl(intent?.source_url) ?? display?.sourceUrl ?? null,

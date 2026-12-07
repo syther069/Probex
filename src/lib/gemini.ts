@@ -176,7 +176,8 @@ export async function generateAnalysis(prompt: string, audited = false, provider
           model: selectedModel,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.4,
-          max_tokens: 1000,
+          // Event prompts ask for the case for NO and YES in full; 1000 tokens cut the JSON off mid-document.
+          max_tokens: 2000,
           response_format: { type: 'json_object' },
         });
 
