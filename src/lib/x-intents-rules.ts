@@ -103,8 +103,11 @@ function deadlineMs(c: Pick<RawIntentCandidate, 'deadline' | 'deadlineTime'>): n
   return /^\d{4}-\d{2}-\d{2}$/.test(c.deadline) ? Date.parse(`${c.deadline}T23:59:59Z`) : Number.NaN;
 }
 
-/** The NO branch of a rule ("NO if it is below 80,000") may use the other direction; only the YES side is checked. */
-const NO_BRANCH = /\bNO\b[^.;]*/g;
+/**
+ * The NO branch of a rule ("NO if it is below 80,000", "NO otherwise ...") may use the other direction; only the YES side
+ * is checked. Only an explicit branch counts, and only in the rule: a bare "NO drop below" is still an inverted condition.
+ */
+const NO_BRANCH = /\bNO\s+(?:if|when|otherwise)\b[^.;]*/g;
 const INVERTING = /\b(below|under|fall|falls|fell|falling|drop|drops|dropped|dropping|less than|lower than)\b/i;
 const AT_OR_ABOVE = /at or above\s+(?:us)?\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m|b)?\b/gi;
 
@@ -123,7 +126,8 @@ function namesThreshold(text: string, threshold: number): boolean {
  */
 export function priceWordingOk(c: { question: string; rule: string; threshold?: number | null }): boolean {
   if (!(typeof c.threshold === 'number' && c.threshold > 0)) return false;
-  return [c.question, c.rule].every((t) => !INVERTING.test(t.replace(NO_BRANCH, '')) && namesThreshold(t, c.threshold as number));
+  const yesSide = [c.question, c.rule.replace(NO_BRANCH, '')];
+  return yesSide.every((t) => !INVERTING.test(t)) && [c.question, c.rule].every((t) => namesThreshold(t, c.threshold as number));
 }
 
 export type ValidateOptions = {

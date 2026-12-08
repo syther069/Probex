@@ -256,6 +256,10 @@ describe('review fix pass', () => {
     expect(priceWordingOk(price({ rule: 'YES if the price is at or above $80,000 or fell below $70,000 earlier. NO otherwise.' }))).toBe(false);
     expect(priceWordingOk(price({ rule: 'YES if the price is below $80,000; NO if it is at or above $80,000.' }))).toBe(false);
     expect(priceWordingOk(price({ question: 'Will BTC drop to $80,000 or at or above it on Dec 31?' }))).toBe(false);
+    // Only a real NO branch ("NO if/when/otherwise ...") in the rule is skipped; a bare "NO" or the question is not.
+    expect(priceWordingOk(price({ question: 'Will BTC stay at or above $80,000 with NO drop below $70,000 on Dec 31, 2026?' }))).toBe(false);
+    expect(priceWordingOk(price({ rule: 'YES if the price is at or above $80,000 and NO drop below $70,000 happened.' }))).toBe(false);
+    expect(priceWordingOk(price({ rule: 'YES if the price is at or above $80,000. NO otherwise, including when it is below $80,000.' }))).toBe(true);
     expect(reasons(price({ question: 'Will BTC be under $80,000 on Dec 31, 2026?' }))).toContainEqual(expect.stringMatching(/at or above/));
   });
 
