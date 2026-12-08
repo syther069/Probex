@@ -9,6 +9,7 @@ import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, arcChain } from '@/lib/contracts';
 import type { Market } from '@/lib/types';
 import { positionLabel } from '@/lib/market-display';
+import { archivedMarketNote, ARCHIVED_NOTE_V1 } from '@/lib/public-markets';
 import { decodeEventLog, formatUnits } from 'viem';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
@@ -387,6 +388,21 @@ export default function PortfolioClient() {
     return positions;
   }, [positions, activeTab]);
 
+  const archivedDisplayed = useMemo(() => displayed.filter((pos) => archivedMarketNote(pos.market) !== null), [displayed]);
+
+  const renderGroups = (list: Position[]) => (['action', 'open', 'history'] as const).map((group) => {
+    const groupPositions = list.filter((pos) => group === 'action'
+      ? pos.isResolved && pos.userWon === true && !pos.claimed
+      : group === 'open' ? !pos.isResolved
+      : pos.isResolved && !(pos.userWon === true && !pos.claimed));
+    if (groupPositions.length === 0) return null;
+    const title = group === 'action' ? 'Needs action' : group === 'open' ? 'Awaiting resolution' : 'Settlement history';
+    return <section key={group} className="space-y-3">
+      <div className="flex items-center gap-3"><h3 className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-[0.18em] text-[#b0abb5]">{title}</h3><span className="text-[13px] text-[#b0abb5]">{groupPositions.length}</span></div>
+      {groupPositions.map(pos => <PositionCard key={`${pos.market.marketId}-${pos.side}`} pos={pos} onClaim={handleClaim} claiming={!!claiming[pos.market.marketId]} claimTxHash={claimTxHashes[pos.market.marketId]} />)}
+    </section>;
+  });
+
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className={`${tradingDesign} flex min-h-screen bg-[#131313] text-[#f1eef4]`}>
@@ -489,19 +505,19 @@ export default function PortfolioClient() {
             {displayed.length === 0 ? (
               <EmptyState tab={activeTab} onRetry={fetchPortfolio} />
             ) : (
-              <div className="flex flex-col gap-6">
-                {(['action', 'open', 'history'] as const).map((group) => {
-                  const groupPositions = displayed.filter((pos) => group === 'action'
-                    ? pos.isResolved && pos.userWon === true && !pos.claimed
-                    : group === 'open' ? !pos.isResolved
-                    : pos.isResolved && !(pos.userWon === true && !pos.claimed));
-                  if (groupPositions.length === 0) return null;
-                  const title = group === 'action' ? 'Needs action' : group === 'open' ? 'Awaiting resolution' : 'Settlement history';
-                  return <section key={group} className="space-y-3">
-                    <div className="flex items-center gap-3"><h2 className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-[0.18em] text-[#b0abb5]">{title}</h2><span className="text-[13px] text-[#b0abb5]">{groupPositions.length}</span></div>
-                    {groupPositions.map(pos => <PositionCard key={`${pos.market.marketId}-${pos.side}`} pos={pos} onClaim={handleClaim} claiming={!!claiming[pos.market.marketId]} claimTxHash={claimTxHashes[pos.market.marketId]} />)}
-                  </section>;
-                })}
+              <div className="flex flex-col gap-8">
+                {renderGroups(displayed.filter((pos) => archivedMarketNote(pos.market) === null))}
+                {archivedDisplayed.length > 0 && (
+                  <section className="space-y-4" aria-labelledby="archived-positions-heading">
+                    <div className="rounded-xl border border-[#f3a6c8]/30 bg-[#f3a6c8]/10 px-4 py-3">
+                      <h2 id="archived-positions-heading" className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-[0.18em] text-[#f3a6c8]">Archived ArcSignal markets</h2>
+                      <p className="mt-1 text-sm text-[#f3a6c8]">
+                        {ARCHIVED_NOTE_V1} Your positions are listed here so you can still see and claim your funds.
+                      </p>
+                    </div>
+                    {renderGroups(archivedDisplayed)}
+                  </section>
+                )}
               </div>
             )}
           </>

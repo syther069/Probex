@@ -118,6 +118,27 @@ export async function getV2Markets(limit: number, offset: number) {
   return uniqueRows.map(mapMarket);
 }
 
+/** V2.1 markets only (non-null trading cutoff), newest first. The public lists read this, never the V1 or old V2 rows. */
+export async function getV2_1Markets(limit: number, offset = 0) {
+  const sql = getSql();
+  const rows = await sql`
+    select * from markets_v2
+    where chain_id = ${BigInt(arcChain.id)} and trading_cutoff is not null
+    order by created_block desc, market_id asc
+    limit ${limit} offset ${offset}
+  `;
+  const seen = new Set<string>();
+  const unique: MarketRow[] = [];
+  for (const row of rows as MarketRow[]) {
+    const id = String(row.market_id).toLowerCase();
+    if (!seen.has(id)) {
+      seen.add(id);
+      unique.push(row);
+    }
+  }
+  return unique.map(mapMarket);
+}
+
 export async function getV2Market(marketId: string) {
   const sql = getSql();
   const rows = await sql`

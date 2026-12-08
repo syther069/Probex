@@ -316,8 +316,8 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
       };
     }
     return {
-      title: 'No markets available',
-      message: 'AI agents are generating markets. Check back shortly.',
+      title: 'No open markets right now',
+      message: 'New Probex markets are added regularly. Check back soon, or see the external market intelligence below.',
     };
   }, [debouncedSearchQuery, selectedTimeframe, selectedCategory, selectedView]);
 
@@ -618,6 +618,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                 <p className="font-sans text-xs text-[#94a3b8] max-w-md leading-relaxed">
                   {emptyStateContent.message}
                 </p>
+                {(debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'All Markets' || selectedView !== 'live') && (
                 <div className="pt-2">
                   <button
                     onClick={handleResetFilters}
@@ -626,9 +627,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                     Clear All Filters
                   </button>
                 </div>
-                <p className="font-sans text-[10px] text-[#64748b] pt-2">
-                  Markets are generated from configured AI and data providers, then created by the owner account.
-                </p>
+                )}
               </div>
             )}
           </section>

@@ -1,14 +1,12 @@
 import DashboardClient from './DashboardClient';
 import DataUnavailable from '@/components/DataUnavailable';
-import { serializeMarket } from '@/lib/markets';
-import { getMarketSnapshot } from '@/lib/market-source';
+import { getPublicMarkets } from '@/lib/public-market-source';
 
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
   const aiAccuracy: never[] = [];
-  const markets = await getMarketSnapshot(160, 0)
-    .then((snapshot) => snapshot.markets.map(serializeMarket))
+  const markets = await getPublicMarkets()
     .catch((error) => {
       console.error('Dashboard market index unavailable:', error);
       return null;

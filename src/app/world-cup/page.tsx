@@ -1,6 +1,5 @@
 import { Market } from '@/types';
-import { serializeMarket } from '@/lib/markets';
-import { getMarketSnapshot } from '@/lib/market-source';
+import { getPublicMarkets } from '@/lib/public-market-source';
 import { toUiMarket } from '@/lib/ui-market';
 import { fetchUpcomingFixtures, fetchLiveMatches } from '@/lib/apifootball';
 import WorldCupClient from './WorldCupClient';
@@ -13,14 +12,13 @@ export default async function WorldCupPage() {
   let footballMarkets: Market[] = [];
 
   const [marketsResult, fixturesResult, liveMatchesResult] = await Promise.allSettled([
-    getMarketSnapshot(160, 0),
+    getPublicMarkets(),
     process.env.API_FOOTBALL_KEY ? fetchUpcomingFixtures() : Promise.resolve([]),
     process.env.API_FOOTBALL_KEY ? fetchLiveMatches() : Promise.resolve([]),
   ]);
 
   if (marketsResult.status === 'fulfilled') {
-    footballMarkets = marketsResult.value.markets
-      .map(serializeMarket)
+    footballMarkets = marketsResult.value
       .filter((market) => market.category === 'FOOTBALL')
       .map(toUiMarket);
   } else {

@@ -116,6 +116,8 @@ interface MarketDetailClientProps {
   oddsVenues?: { source: import('@/lib/markets/liveMarketTypes').LiveMarketSource; price: number }[];
   /** Set when the market was published from an X Intent (parsed from its analysis). */
   xIntent?: XIntentDisplay | null;
+  /** Set for archived ArcSignal markets (V1 and old V2): a plain note shown above the market. */
+  archivedNote?: string | null;
 }
 
 function getTimeframe(marketId: string) {
@@ -126,7 +128,7 @@ function safeAddress(value: string | undefined): `0x${string}` | undefined {
   return value && /^0x[a-fA-F0-9]{40}$/.test(value) ? value as `0x${string}` : undefined;
 }
 
-export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [], xIntent = null }: MarketDetailClientProps) {
+export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [], xIntent = null, archivedNote = null }: MarketDetailClientProps) {
   const intentSource = xIntentOwnSource(xIntent);
   const [stakeModalSide, setStakeModalSide] = useState<StakeSide | null>(null);
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
@@ -472,6 +474,12 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
               {market.title}
             </span>
           </nav>
+
+          {archivedNote ? (
+            <div role="note" className="rounded-xl border border-[#f3a6c8]/30 bg-[#f3a6c8]/10 px-4 py-3 text-sm text-[#f3a6c8]">
+              {archivedNote}
+            </div>
+          ) : null}
 
           {/* ── 2. STATUS ALERT BANNER (If Pending / Resolved / Cancelled) ── */}
           {statusAlertMessage && (

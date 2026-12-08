@@ -1,28 +1,27 @@
 import FeedClient from './FeedClient';
 import DataUnavailable from '@/components/DataUnavailable';
 import { Stake } from '@/types';
-import { serializeMarket } from '@/lib/markets';
-import { getMarketSnapshot } from '@/lib/market-source';
+import { getPublicMarkets } from '@/lib/public-market-source';
 
 export const dynamic = 'force-dynamic';
 
 export default async function FeedPage() {
   const initialStakes: Stake[] = [];
-  const snapshot = await getMarketSnapshot(160, 0)
+  const markets = await getPublicMarkets()
     .catch((error) => {
       console.error('Feed market data unavailable:', error);
       return null;
     });
 
-  if (!snapshot) {
+  if (!markets) {
     return <DataUnavailable />;
   }
 
   return (
     <FeedClient
       initialStakes={initialStakes}
-      markets={snapshot.markets.map(serializeMarket)}
-      historyUnavailable={snapshot.source === 'arc-chain'}
+      markets={markets}
+      historyUnavailable={false}
     />
   );
 }
