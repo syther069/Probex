@@ -10,6 +10,11 @@ describe('maintenance mode', () => {
     expect(maintenanceEnabled({ MAINTENANCE_MODE: ' TRUE ' })).toBe(true);
   });
 
+  it('defaults to off when the variable is unset, so a fresh deploy shows the site', () => {
+    expect(maintenanceEnabled({ MAINTENANCE_MODE: undefined })).toBe(false);
+    expect(maintenanceEnabled({ MAINTENANCE_MODE: '' })).toBe(false);
+  });
+
   it('covers every page', () => {
     for (const p of ['/', '/markets', '/market/0xabc', '/portfolio', '/ops/intents', '/docs/guide']) expect(isMaintenancePath(p)).toBe(true);
   });

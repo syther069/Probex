@@ -34,7 +34,7 @@ export default function GuidePage() {
                     1. Get USDC on Arc
                   </h2>
                   <p className="text-[#94a3b8] text-sm leading-relaxed mb-4">
-                    ArcSignal runs on Arc mainnet with real USDC. USDC also pays the network fee, which is a fraction of a cent, so you don&apos;t need any other token.
+                    ArcSignal runs on Arc Testnet with test USDC, which has no real-world value. Test USDC also pays the network fee, which is a fraction of a cent, so you don&apos;t need any other token. Arc mainnet comes later, after the contracts have been audited.
                   </p>
                   <ul className="list-disc list-inside text-sm text-[#94a3b8] space-y-2 ml-1">
                     <li>Click <strong>Connect Wallet</strong> in the top right. Use a browser wallet, or scan a QR code with a phone wallet.</li>
@@ -87,13 +87,13 @@ export default function GuidePage() {
                     <div className="bg-[#131313] border border-[#4fdbc8]/20 rounded-lg p-4">
                       <div className="text-[#4fdbc8] font-bold text-sm mb-1 uppercase tracking-wider font-[family-name:var(--font-jetbrains-mono)]">Follow AI</div>
                       <p className="text-xs text-[#94a3b8]">
-                        Stake your USDC believing the AI&apos;s prediction is correct. If the event resolves in favor of the prediction, you win a share of the Fade pool.
+                        Stake test USDC believing the AI&apos;s prediction is correct. If the event resolves in favor of the prediction, you win a share of the Fade pool.
                       </p>
                     </div>
                     <div className="bg-[#131313] border border-[#ffb4ab]/20 rounded-lg p-4">
                       <div className="text-[#ffb4ab] font-bold text-sm mb-1 uppercase tracking-wider font-[family-name:var(--font-jetbrains-mono)]">Fade AI</div>
                       <p className="text-xs text-[#94a3b8]">
-                        Stake your USDC believing the AI&apos;s prediction is wrong. If the event resolves opposite to the prediction, you win a share of the Follow pool.
+                        Stake test USDC believing the AI&apos;s prediction is wrong. If the event resolves opposite to the prediction, you win a share of the Follow pool.
                       </p>
                     </div>
                   </div>
@@ -117,7 +117,7 @@ export default function GuidePage() {
                   <ul className="list-disc list-inside text-sm text-[#94a3b8] space-y-2 ml-1">
                     <li>Navigate to the <strong>Portfolio</strong> tab.</li>
                     <li>Look for the <strong>Unclaimed Winnings</strong> section at the top of the page.</li>
-                    <li>Click the <strong>Claim</strong> button next to any resolved market to transfer the USDC to your wallet.</li>
+                    <li>Click the <strong>Claim</strong> button next to any resolved market to transfer the test USDC to your wallet.</li>
                   </ul>
                 </div>
               </div>
