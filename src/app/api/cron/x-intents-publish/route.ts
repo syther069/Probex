@@ -13,14 +13,15 @@ import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
 import { approvedIntentsToPublish, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
 import {
-  buildIntentMarket, creationParams, intentFundingPlan, intentInitialLiquidity, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
+  buildIntentMarket, checkLiquidityBounds, creationParams, intentFundingPlan, intentInitialLiquidity, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
   X_INTENTS_PUBLISH_PAGE,
-  X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
+  RECEIPT_TIMEOUT_MS, X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
 } from '@/lib/x-intents-publish';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+// 120 s so a unit that needs approve then createMarkets (two 25 s receipt waits, 60 s with overhead) can start.
+export const maxDuration = 120;
 
 /**
  * X Intents publish (plan T7): approved intents become V2.1 markets on Arc testnet, up to 3 per run. A ladder is
@@ -66,6 +67,16 @@ async function run(request: Request) {
       address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'hasRole', args: [creatorRole, account.address],
     });
     if (!canCreate) return NextResponse.json({ error: 'The creator wallet does not have the V2.1 market creator role' }, { status: 503 });
+    // The factory's own limits are the authority; the static constants are only sanity bounds. A refusal leaves every
+    // approved intent untouched for the next run.
+    if (initialLiquidity > 0n) {
+      const [min, max] = await Promise.all([
+        publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'MIN_INITIAL_LIQUIDITY' }),
+        publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'maxInitialLiquidity' }),
+      ]);
+      const bounds = checkLiquidityBounds(initialLiquidity, { min: min as bigint, max: max as bigint });
+      if (!bounds.ok) return NextResponse.json({ error: bounds.error, refused: 'initial liquidity', units: 0 }, { status: 503 });
+    }
     const walletClient = createWalletClient({ chain: arcChain, transport, account });
 
     const rows = await approvedIntentsToPublish(arcChain.id, X_INTENTS_PUBLISH_PAGE);
@@ -93,7 +104,7 @@ async function run(request: Request) {
       });
       const hash = await walletClient.writeContract(simulated);
       // After sending, a failed wait is "unknown", not failed: the next run's marketById check settles it.
-      const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 })
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS })
         .catch((error) => { throw new PublishPendingError(hash, error instanceof Error ? error.message : String(error)); });
       if (receipt.status !== 'success') throw new Error(`createMarkets transaction reverted: ${hash}`);
       const addresses = new Map<string, Address>();
@@ -111,7 +122,7 @@ async function run(request: Request) {
     const now = new Date();
     const results: (UnitResult | { status: 'skipped'; intentIds: string[]; reason: string })[] = [];
     for (const unit of units) {
-      // Review A: stop starting units with under 35 s of maxDuration left.
+      // Review A: stop starting units while maxDuration cannot cover one (re-checked below when approve is needed).
       if (!shouldStartUnit(startedAt, Date.now(), maxDuration)) {
         results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: 'time budget: next run' });
         continue;
@@ -134,11 +145,17 @@ async function run(request: Request) {
         const funding = intentFundingPlan({ amount: initialLiquidity, marketCount: unit.intents.length, balance, allowance });
         // Short on USDC is not the intent's fault: it stays approved and is tried again next run.
         if (!funding.ok) { results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: funding.reason }); continue; }
+        // approve + createMarkets wait for two receipts; never start the pair unless both fit, so a unit is not cut off
+        // between them. The unit stays approved and the next run retries it (publishUnit's marketById check).
+        if (funding.needsApprove && !shouldStartUnit(startedAt, Date.now(), maxDuration, true)) {
+          results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: 'time budget: next run' });
+          continue;
+        }
         if (funding.needsApprove) {
           const approveHash = await walletClient.writeContract({
             address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, funding.total],
           });
-          const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: 25_000 });
+          const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS });
           if (approval.status !== 'success') throw new Error(`USDC approve reverted: ${approveHash}`);
         }
       }

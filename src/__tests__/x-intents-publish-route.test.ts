@@ -1,0 +1,121 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The network is read at import time; the publish route only runs on testnet.
+vi.hoisted(() => { process.env.NEXT_PUBLIC_ARC_NETWORK = 'testnet'; });
+
+// Mocked viem clients: no chain access, no signing, no database.
+const reads = vi.hoisted(() => ({ handler: (_: { functionName: string; args?: unknown[] }) => 0n as unknown }));
+const publicClient = vi.hoisted(() => ({
+  getChainId: vi.fn(),
+  readContract: vi.fn((req: { functionName: string; args?: unknown[] }) => Promise.resolve(reads.handler(req))),
+  simulateContract: vi.fn(),
+  waitForTransactionReceipt: vi.fn(),
+}));
+const walletClient = vi.hoisted(() => ({ writeContract: vi.fn() }));
+const store = vi.hoisted(() => ({ approvedIntentsToPublish: vi.fn(), markIntentFailed: vi.fn(), markIntentPublished: vi.fn() }));
+
+vi.mock('viem', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createPublicClient: () => publicClient,
+  createWalletClient: () => walletClient,
+  http: () => ({}),
+}));
+vi.mock('viem/accounts', () => ({ privateKeyToAccount: () => ({ address: '0x00000000000000000000000000000000000000aa' }) }));
+vi.mock('@/lib/cron-auth', () => ({ authorizeCronRequest: () => ({ ok: true, secret: 's' }) }));
+vi.mock('@/lib/v2-creation-target', () => ({ creationTarget: () => ({ generation: 'v2.1', address: '0x00000000000000000000000000000000000000f1', timing: vi.fn() }) }));
+vi.mock('@/lib/v2-settlement-readiness', async (importOriginal) => ({
+  ...(await importOriginal<object>()), checkV2SettlementReady: async () => ({ ready: true }),
+}));
+vi.mock('@/lib/x-intents-store', () => store);
+vi.mock('@/lib/indexed-markets', () => ({ upsertGeneratedMarketIndex: vi.fn() }));
+vi.mock('@/lib/market-source', () => ({ clearChainMarketSnapshotCache: vi.fn() }));
+vi.mock('@/lib/markets', () => ({ clearMarketCache: vi.fn() }));
+
+import { GET, maxDuration } from '@/app/api/cron/x-intents-publish/route';
+import { arcChain } from '@/lib/contracts';
+
+const T0 = new Date('2026-12-08T12:00:00Z');
+const row = {
+  id: '11111111-2222-3333-4444-555555555555', ladderId: null, ladderStep: null, kind: 'event', status: 'approved',
+};
+const env = { ...process.env };
+
+
+function reads_(over: Partial<Record<string, unknown>>) {
+  const values: Record<string, unknown> = {
+    MARKET_CREATOR_ROLE: '0x' + '11'.repeat(32), hasRole: true,
+    MIN_INITIAL_LIQUIDITY: 1_000n, maxInitialLiquidity: 1_000_000_000n,
+    balanceOf: 100_000_000n, allowance: 0n, ...over,
+  };
+  reads.handler = ({ functionName }) => {
+    if (!(functionName in values)) throw new Error(`unexpected read ${functionName}`);
+    const v = values[functionName];
+    return typeof v === 'function' ? (v as () => unknown)() : v;
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+  Object.assign(process.env, {
+    ENABLE_X_INTENTS: 'true', RESOLVER_PRIVATE_KEY: '0x' + 'ab'.repeat(32), X_INTENTS_INITIAL_LIQUIDITY_USDC: '5',
+  });
+  publicClient.getChainId.mockResolvedValue(arcChain.id);
+  publicClient.readContract.mockClear();
+  publicClient.simulateContract.mockClear();
+  publicClient.waitForTransactionReceipt.mockClear();
+  walletClient.writeContract.mockReset();
+  store.approvedIntentsToPublish.mockReset();
+  store.markIntentFailed.mockReset();
+  store.markIntentPublished.mockReset();
+  store.approvedIntentsToPublish.mockResolvedValue([row]);
+});
+afterEach(() => { vi.useRealTimers(); process.env = { ...env }; });
+
+const call = () => GET(new Request('http://localhost/api/cron/x-intents-publish'));
+
+describe('x-intents publish route: liquidity limits come from the factory', () => {
+  it('refuses when the configured liquidity is above the on-chain max, and touches nothing', async () => {
+    reads_({ maxInitialLiquidity: 2_000_000n });
+    const res = await call();
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toContain('maxInitialLiquidity');
+    expect(store.approvedIntentsToPublish).not.toHaveBeenCalled();
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    expect(store.markIntentFailed).not.toHaveBeenCalled();
+  });
+
+  it('reads both limits exactly once per run', async () => {
+    reads_({ allowance: 100_000_000n, balanceOf: 0n });
+    await call();
+    const names = publicClient.readContract.mock.calls.map((c) => c[0].functionName);
+    expect(names.filter((n) => n === 'maxInitialLiquidity')).toHaveLength(1);
+    expect(names.filter((n) => n === 'MIN_INITIAL_LIQUIDITY')).toHaveLength(1);
+  });
+});
+
+describe('x-intents publish route: time budget around approve + create', () => {
+  it('runs on a 120 s budget so approve + create (60 s) can start', () => {
+    expect(maxDuration).toBe(120);
+  });
+
+  it('stops before approve when two receipt waits no longer fit, leaving the unit approved', async () => {
+    // The allowance is short and the funding read takes 70 s of the 120 s: 70 + 60 > 120, so no approve and no create.
+    reads_({ allowance: 0n, balanceOf: () => { vi.setSystemTime(new Date(T0.getTime() + 70_000)); return 100_000_000n; } });
+    const res = await call();
+    const body = await res.json();
+    expect(body.results).toEqual([{ status: 'skipped', intentIds: [row.id], reason: 'time budget: next run' }]);
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    expect(publicClient.waitForTransactionReceipt).not.toHaveBeenCalled();
+    expect(store.markIntentFailed).not.toHaveBeenCalled();
+    expect(store.markIntentPublished).not.toHaveBeenCalled();
+  });
+
+  it('does not start a unit at all once even create alone cannot fit', async () => {
+    reads_({ allowance: 100_000_000n, balanceOf: 100_000_000n });
+    store.approvedIntentsToPublish.mockImplementation(async () => { vi.setSystemTime(new Date(T0.getTime() + 90_000)); return [row]; });
+    const body = await (await call()).json();
+    expect(body.results[0]).toMatchObject({ status: 'skipped', reason: 'time budget: next run' });
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+  });
+});

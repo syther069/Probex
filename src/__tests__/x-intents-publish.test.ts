@@ -3,7 +3,7 @@ import { hexToString } from 'viem';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
   buildIntentMarket, creationParams, intentFundingPlan, intentInitialLiquidity, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, PublishPendingError,
-  selectPublishUnits, shouldStartUnit, type IntentMarket, type PublishTarget,
+  selectPublishUnits, shouldStartUnit, checkLiquidityBounds, unitTimeNeededMs, type IntentMarket, type PublishTarget,
 } from '@/lib/x-intents-publish';
 import { isMirroredAnalysis, isXIntentAnalysis, xIntentKind, decideXIntentProposal } from '@/lib/v2-settlement-keeper';
 import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
@@ -362,6 +362,36 @@ describe('shouldStartUnit: stop starting units with under 35 s of the function l
     expect(shouldStartUnit(0, 25_000, 60)).toBe(true);
     expect(shouldStartUnit(0, 25_001, 60)).toBe(false);
     expect(shouldStartUnit(1_000, 40_000, 60)).toBe(false);
+  });
+});
+
+describe('shouldStartUnit: a unit that needs approve then create needs two receipt waits', () => {
+  it('needs 35 s for create alone and 60 s with approve', () => {
+    expect(unitTimeNeededMs(false)).toBe(35_000);
+    expect(unitTimeNeededMs(true)).toBe(60_000);
+  });
+  it('refuses an approve unit that no longer fits, while a create-only unit still fits', () => {
+    expect(shouldStartUnit(0, 60_000, 120, true)).toBe(true);
+    expect(shouldStartUnit(0, 60_001, 120, true)).toBe(false);
+    expect(shouldStartUnit(0, 60_001, 120, false)).toBe(true);
+    expect(shouldStartUnit(0, 85_001, 120, false)).toBe(false);
+  });
+});
+
+describe('checkLiquidityBounds: limits read from the factory', () => {
+  const bounds = { min: 1_000n, max: 10_000_000n };
+  it('accepts 0 and amounts inside the on-chain limits', () => {
+    expect(checkLiquidityBounds(0n, bounds)).toEqual({ ok: true });
+    expect(checkLiquidityBounds(5_000_000n, bounds)).toEqual({ ok: true });
+    expect(checkLiquidityBounds(10_000_000n, bounds)).toEqual({ ok: true });
+  });
+  it('refuses an amount above the on-chain max even when it is under the static sanity bound', () => {
+    const r = checkLiquidityBounds(10_000_001n, bounds);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain('maxInitialLiquidity');
+  });
+  it('refuses an amount at or below the on-chain minimum', () => {
+    expect(checkLiquidityBounds(1_000n, bounds).ok).toBe(false);
   });
 });
 

@@ -34,9 +34,16 @@ const PRICE_OBSERVATION_DELAY_SECONDS = 300;
 const METADATA_SCHEMA_VERSION = 1;
 const CATEGORY_VERSION = 1;
 const ORACLE_REWARD = 0n;
-/** Factory MIN_INITIAL_LIQUIDITY: the factory reverts when 0 < initialLiquidity <= this (6-decimal units). */
+/**
+ * Static fallback for the factory's public constant MIN_INITIAL_LIQUIDITY (ArcSignalFactoryV2_1.sol:34): the factory
+ * reverts when 0 < initialLiquidity <= this (6-decimal units). The publish run reads the real value on chain
+ * (checkLiquidityBounds); this copy only keeps the env parser self-contained.
+ */
 const MIN_INITIAL_LIQUIDITY_UNITS = 1_000n;
-/** Testnet factory maxInitialLiquidity (1000 USDC). */
+/**
+ * Upper SANITY bound only (1000 USDC, the testnet deploy config). The authority is the factory's immutable
+ * maxInitialLiquidity (ArcSignalFactoryV2_1.sol:43), read on chain once per publish run (checkLiquidityBounds).
+ */
 const MAX_INITIAL_LIQUIDITY_UNITS = 1_000_000_000n;
 /** Arc pays gas from the same USDC balance, so the operator keeps this much (0.05 USDC) on top of the liquidity. */
 const GAS_RESERVE_UNITS = 50_000n;
@@ -311,9 +318,38 @@ export class PublishPendingError extends Error {
   }
 }
 
-/** Review A: start a unit only while at least 35 s of the function's maxDuration remain. */
-export function shouldStartUnit(startedAtMs: number, nowMs: number, maxDurationSeconds: number): boolean {
-  return nowMs - startedAtMs <= (maxDurationSeconds - 35) * 1000;
+/**
+ * Refuses a configured liquidity the deployed factory would revert on: above its maxInitialLiquidity, or not above its
+ * MIN_INITIAL_LIQUIDITY. Both limits are read from the factory by the route once per run. 0 (no liquidity) is always fine.
+ */
+export function checkLiquidityBounds(
+  amount: bigint, bounds: { min: bigint; max: bigint },
+): { ok: true } | { ok: false; error: string } {
+  if (amount === 0n) return { ok: true };
+  if (amount > bounds.max) return { ok: false, error: `X_INTENTS_INITIAL_LIQUIDITY_USDC is above the factory maxInitialLiquidity (${bounds.max} units on chain)` };
+  if (amount <= bounds.min) return { ok: false, error: `X_INTENTS_INITIAL_LIQUIDITY_USDC is not above the factory MIN_INITIAL_LIQUIDITY (${bounds.min} units on chain)` };
+  return { ok: true };
+}
+
+/** Timeout of each receipt wait in the route (approve and createMarkets). */
+export const RECEIPT_TIMEOUT_MS = 25_000;
+/** Reads, simulation, send, indexing and the response around the receipt waits. */
+const UNIT_OVERHEAD_MS = 10_000;
+
+/**
+ * Time one unit needs: a receipt wait for createMarkets, plus one for approve when the allowance is short, plus
+ * overhead. One wait is the original 35 s margin (review A).
+ */
+export function unitTimeNeededMs(needsApprove: boolean): number {
+  return (needsApprove ? 2 : 1) * RECEIPT_TIMEOUT_MS + UNIT_OVERHEAD_MS;
+}
+
+/**
+ * Start a unit only while the function's maxDuration still covers it, so a unit is never cut off between approve and
+ * create. A unit that is not started stays approved for the next run.
+ */
+export function shouldStartUnit(startedAtMs: number, nowMs: number, maxDurationSeconds: number, needsApprove = false): boolean {
+  return nowMs - startedAtMs + unitTimeNeededMs(needsApprove) <= maxDurationSeconds * 1000;
 }
 
 export type PublishDeps = {
