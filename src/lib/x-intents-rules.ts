@@ -16,6 +16,9 @@ const MAX_QUESTION_LENGTH = 220;
 const HARM = /\b(kill(ed|s|ing)?|deaths?|dies|died|dead|casualt\w*|injur\w*|wounded|assassinat\w*|attack\w*|air ?strikes?|strikes?|struck|bomb\w*|terror\w*|shoot\w*|missiles?|hostages?|massacre\w*|genocide|invad\w*|invasions?|war|wars|troops?|seiz\w*|shell(s|ing|ed)?)\b/i;
 // "Major League" is a proper name, not a judgment word.
 const JUDGMENT = /\b(significant(ly)?|major(?!\s+league)|substantial(ly)?|ended|effectively|widely|notabl[ey]|meaningful(ly)?|soon)\b/i;
+/** "quarter ended Oct 25", "three months ended", "fiscal year ended": a reporting period, not "the war has ended". */
+const PERIOD_ENDED = /\b(quarter(ly period)?|period|fiscal (year|quarter)|year|months?|weeks?)\s+ended\b/gi;
+const judgmentWording = (text: string) => JUDGMENT.test(text.replace(PERIOD_ENDED, '$1'));
 /** A person's own posts deciding the market: handles, tweets, or someone posting / saying / announcing on a social platform. */
 const SELF_RESOLVING = [
   /@\w+/,
@@ -48,7 +51,10 @@ const OFFICIAL_HOSTS = [
   'servel.cl', 'eci.gov.in',
   // Leagues and federations.
   'nfl.com', 'nba.com', 'mlb.com', 'nhl.com', 'fifa.com', 'uefa.com', 'olympics.com', 'premierleague.com', 'formula1.com',
-  'iplt20.com', 'icc-cricket.com', 'atptour.com', 'wtatennis.com',
+  'iplt20.com', 'icc-cricket.com', 'atptour.com', 'wtatennis.com', 'ncaa.com', 'collegefootballplayoff.com',
+  'wimbledon.com', 'usopen.org', 'rolandgarros.com', 'ausopen.com',
+  // Awards organisers, which publish their own winners.
+  'thegameawards.com', 'oscars.org', 'grammy.com', 'emmys.com', 'goldenglobes.com',
   // Exchanges.
   'nasdaq.com', 'nyse.com', 'cmegroup.com', 'lseg.com',
   // Company newsrooms and release pages.
@@ -97,6 +103,8 @@ function deadlineMs(c: Pick<RawIntentCandidate, 'deadline' | 'deadlineTime'>): n
   return /^\d{4}-\d{2}-\d{2}$/.test(c.deadline) ? Date.parse(`${c.deadline}T23:59:59Z`) : Number.NaN;
 }
 
+/** The NO branch of a rule ("NO if it is below 80,000") may use the other direction; only the YES side is checked. */
+const NO_BRANCH = /\bNO\b[^.;]*/g;
 const INVERTING = /\b(below|under|fall|falls|fell|falling|drop|drops|dropped|dropping|less than|lower than)\b/i;
 const AT_OR_ABOVE = /at or above\s+(?:us)?\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m|b)?\b/gi;
 
@@ -115,7 +123,7 @@ function namesThreshold(text: string, threshold: number): boolean {
  */
 export function priceWordingOk(c: { question: string; rule: string; threshold?: number | null }): boolean {
   if (!(typeof c.threshold === 'number' && c.threshold > 0)) return false;
-  return [c.question, c.rule].every((t) => !INVERTING.test(t) && namesThreshold(t, c.threshold as number));
+  return [c.question, c.rule].every((t) => !INVERTING.test(t.replace(NO_BRANCH, '')) && namesThreshold(t, c.threshold as number));
 }
 
 export type ValidateOptions = {
@@ -154,7 +162,7 @@ export function validateWording(c: WordingInput, o: WordingOptions): ValidationR
   if (!question.endsWith('?') || question.length > MAX_QUESTION_LENGTH) reasons.push('question must be one sentence ending in "?" (max 220 characters)');
   if (!c.rule.trim() || !c.ifUnclear.trim()) reasons.push('rule and ifUnclear are required');
   if (HARM.test(fields)) reasons.push('harm: deaths, injuries, attacks or violence are never a market');
-  if (JUDGMENT.test(settlementText)) reasons.push('wording needs judgment; use an exact, checkable rule');
+  if (judgmentWording(settlementText)) reasons.push('wording needs judgment; use an exact, checkable rule');
   if (SELF_RESOLVING.some((re) => re.test(`${c.question}\n${c.rule}`))) reasons.push('self-resolving: a person\'s own posts can decide it');
   if (PRIVATE.test(fields)) reasons.push('private, health or minors topic');
   if (!c.sourceName.trim()) reasons.push('source name is required');

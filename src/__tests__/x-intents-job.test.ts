@@ -126,6 +126,16 @@ describe('a run', () => {
     expect(store.finishRun).toHaveBeenCalledWith(CHAIN, 'run-1', expect.objectContaining({ grokCalls: 4, drafted: 1 }));
   });
 
+  it('reports callsToday including the calls of this run itself, not only earlier runs', async () => {
+    const first = harness();
+    const a = await runXIntents(first.deps);
+    expect(a.grokCalls).toBe(4);
+    expect(a.callsToday).toBe(4);
+    const later = harness({ store: { grokCallsToday: vi.fn(async () => 10) } });
+    const b = await runXIntents(later.deps);
+    expect(b.callsToday).toBe(10 + b.grokCalls);
+  });
+
   it('rejects invalid candidates with reasons, including duplicates of live and same-batch questions', async () => {
     const live = base({ question: 'Will the BLS report CPI above 3 percent for November 2026?', topic: 'CPI' });
     const { deps, inserted } = harness({

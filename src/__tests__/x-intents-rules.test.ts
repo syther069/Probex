@@ -192,6 +192,12 @@ describe('review fix pass', () => {
     expect(reasons(base({ kind: 'word_watch', watchWord: 'invasion', question: 'Will the communique contain the word "invasion"?' }))).toContainEqual(expect.stringMatching(/harm/));
     expect(reasons(base({ ifUnclear: 'UNDETERMINED unless a significant statement appears.' }))).toContainEqual(expect.stringMatching(/judgment/));
     expect(reasons(base({ sourceName: 'Patient health records of the minister' }))).toContainEqual(expect.stringMatching(/private/));
+    // A reporting period "ended" is a date, not a judgment; "the war ended" still is.
+    expect(reasons(base({ question: 'Will NVIDIA file its Form 10-Q for the quarter ended October 25, 2026 on EDGAR by Dec 9, 2026?' }))).toEqual([]);
+    expect(reasons(base({ rule: 'YES if EDGAR shows a 10-Q for the quarterly period ended 2026-10-25 and the fiscal year ended Jan 2026 10-K.' }))).toEqual([]);
+    expect(reasons(base({ question: 'Will the war have ended by Dec 9, 2026?' }))).toContainEqual(expect.stringMatching(/judgment/));
+    expect(reasons(base({ rule: 'YES if the quarter ended October 25 and the ceasefire ended.' }))).toContainEqual(expect.stringMatching(/judgment/));
+    expect(reasons(base({ question: 'Will NVIDIA report a significant quarter ended October 25, 2026 by Dec 9, 2026?' }))).toContainEqual(expect.stringMatching(/judgment/));
     // "Major League" is a name, not a judgment word.
     expect(reasons(base({ group: 'trending', sourceName: 'Major League Baseball', sourceUrl: 'https://www.mlb.com/news' }))).toEqual([]);
   });
@@ -199,11 +205,13 @@ describe('review fix pass', () => {
   it('2. event sources come from an allowlist: government TLDs, a curated list, and env extras', () => {
     for (const url of ['https://www.federalreserve.gov/x', 'https://www.gov.uk/x', 'https://www.mea.gov.in/x', 'https://www.nato.int/x',
       'https://www.ecb.europa.eu/x', 'https://www.defense.mil/x', 'https://www.bankofengland.co.uk/x', 'https://www.nfl.com/news',
-      'https://nvidianews.nvidia.com/news', 'https://www.rockstargames.com/newswire', 'https://www.nasdaq.com/x']) {
+      'https://nvidianews.nvidia.com/news', 'https://www.rockstargames.com/newswire', 'https://www.nasdaq.com/x',
+      'https://thegameawards.com/', 'https://www.collegefootballplayoff.com/rankings', 'https://www.ncaa.com/x', 'https://www.oscars.org/x']) {
       expect(sourceAllowed(url), url).toBe(true);
       expect(reasons(base({ sourceUrl: url })), url).toEqual([]);
     }
-    for (const url of ['https://www.coindesk.com/x', 'https://randomblog.io/post', 'https://gov.example.com/x', 'https://notfederalreserve.gov.evil.io/x']) {
+    for (const url of ['https://www.coindesk.com/x', 'https://randomblog.io/post', 'https://gov.example.com/x', 'https://notfederalreserve.gov.evil.io/x',
+      'https://evilthegameawards.com/', 'https://thegameawards.com.evil.io/', 'https://www.espn.com/college-football/', 'https://polymarket.com/event/x']) {
       expect(sourceAllowed(url), url).toBe(false);
       expect(reasons(base({ sourceUrl: url })), url).toContainEqual('source host is not on the official-source allowlist');
     }
@@ -242,7 +250,11 @@ describe('review fix pass', () => {
     expect(priceWordingOk(price({ question: 'Will BTC be above $80,000 on Dec 31, 2026?' }))).toBe(false);
     expect(priceWordingOk(price({ rule: 'YES if the price is at or above $75,000.' }))).toBe(false);
     expect(priceWordingOk(price({ question: 'Will BTC fall below $80,000 or stay at or above $80,000 on Dec 31, 2026?' }))).toBe(false);
-    expect(priceWordingOk(price({ rule: 'YES if the price is at or above $80,000; NO if it is lower than that.' }))).toBe(false);
+    // The NO branch may say the opposite direction; the YES side may not.
+    expect(priceWordingOk(price({ rule: 'YES if the price is at or above $80,000; NO if it is lower than that.' }))).toBe(true);
+    expect(priceWordingOk(price({ rule: 'YES if the price is at or above 80,000 USD. NO if it is below 80,000 USD.' }))).toBe(true);
+    expect(priceWordingOk(price({ rule: 'YES if the price is at or above $80,000 or fell below $70,000 earlier. NO otherwise.' }))).toBe(false);
+    expect(priceWordingOk(price({ rule: 'YES if the price is below $80,000; NO if it is at or above $80,000.' }))).toBe(false);
     expect(priceWordingOk(price({ question: 'Will BTC drop to $80,000 or at or above it on Dec 31?' }))).toBe(false);
     expect(reasons(price({ question: 'Will BTC be under $80,000 on Dec 31, 2026?' }))).toContainEqual(expect.stringMatching(/at or above/));
   });

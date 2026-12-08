@@ -97,6 +97,7 @@ export type XIntentsRunResult = {
   backfilled: number;
   /** Counter-cases not started because the run's time budget ran out. */
   skippedForTime: number;
+  /** Grok calls on this chain today (UTC), including this run's own once it has finished. */
   callsToday: number;
   expired: number;
   rescored: number;
@@ -227,9 +228,11 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   if (last && now.getTime() - Date.parse(last) < config.intervalHours * 3_600_000) {
     return { ...result, skipped: `A run started within the last ${config.intervalHours} hours (${last})` };
   }
-  result.callsToday = await store.grokCallsToday(chainId);
-  if (result.callsToday + SCAN_CALLS > config.dailyCallCap) {
-    return { ...result, skipped: `The daily Grok call cap (${config.dailyCallCap}) would be passed: ${result.callsToday} used today` };
+  // `callsBefore` is the count from earlier runs only; the cap maths use it. `callsToday` is what the run reports.
+  const callsBefore = await store.grokCallsToday(chainId);
+  result.callsToday = callsBefore;
+  if (callsBefore + SCAN_CALLS > config.dailyCallCap) {
+    return { ...result, skipped: `The daily Grok call cap (${config.dailyCallCap}) would be passed: ${callsBefore} used today` };
   }
   const runId = await store.startRun(chainId, config.intervalHours, SCAN_CALLS);
   if (!runId) return { ...result, skipped: 'another run started first' };
@@ -304,7 +307,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     // cap (a failed call still counts), and none starts once the time budget is spent. Drafts without one are stored
     // with counterCase null; a later run fills them (step 7).
     let perRunLeft = config.maxPerRun;
-    let capLeft = Math.max(0, config.dailyCallCap - result.callsToday - SCAN_CALLS);
+    let capLeft = Math.max(0, config.dailyCallCap - callsBefore - SCAN_CALLS);
     const outOfTime = () => deps.now().getTime() - started >= timeBudget;
     const takeCall = (): 'ok' | 'calls' | 'time' => {
       if (perRunLeft <= 0 || capLeft <= 0) return 'calls';
@@ -382,6 +385,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     } catch (error) {
       result.errors.push(`re-score: ${message(error)}`);
     }
+    result.callsToday = callsBefore + result.grokCalls;
     return result;
   } catch (error) {
     result.errors.push(`run failed: ${message(error)}`);
