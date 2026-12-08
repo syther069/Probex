@@ -13,7 +13,7 @@ const calloutStyles: Record<
     bgClass: 'bg-[#ddb7ff]/[0.04]',
     textClass: 'text-[#e5e2e1]',
     badgeClass: 'text-[#ddb7ff]',
-    defaultTitle: 'ARC Testnet Notice',
+    defaultTitle: 'Arc Testnet Notice',
   },
   important: {
     icon: CircleAlert,

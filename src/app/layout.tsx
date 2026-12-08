@@ -5,6 +5,8 @@ import Navbar from '@/components/layout/Navbar';
 import MobileBottomNav from '@/components/layout/MobileBottomNav';
 import { Web3Provider } from '@/components/layout/Web3Provider';
 import NetworkSwitcher from '@/components/wallet/NetworkSwitcher';
+import TestnetBanner from '@/components/layout/TestnetBanner';
+import { SITE_URL } from '@/lib/site-url';
 import './globals.css';
 
 const jetBrainsMono = JetBrains_Mono({
@@ -26,8 +28,10 @@ const hankenGrotesk = Hanken_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: 'ArcSignal',
-  description: 'AI-powered prediction markets on ARC Network',
+  metadataBase: new URL(SITE_URL),
+  title: 'Probex',
+  description: 'AI forecasts you can trade. Built on Arc.',
+  openGraph: { siteName: 'Probex', title: 'Probex', description: 'AI forecasts you can trade. Built on Arc.' },
 };
 
 export const viewport = {
@@ -54,6 +58,7 @@ export default function RootLayout({
       </head>
       <body>
         <Web3Provider>
+          <TestnetBanner />
           <Navbar />
           <NetworkSwitcher />
           {children}

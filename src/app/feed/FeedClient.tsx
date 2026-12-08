@@ -157,7 +157,7 @@ export default function FeedClient({
                         <td className="p-4 whitespace-nowrap">
                            {market ? (
                              <div className="flex flex-col gap-1">
-                               <span className="text-white">{ai?.pick ? `AI: ${ai.pick}` : 'No ArcSignal forecast'}</span>
+                               <span className="text-white">{ai?.pick ? `AI: ${ai.pick}` : 'No Probex forecast'}</span>
                                {ai?.forecast && <span className="text-[#34d399] text-[10px]">{ai.forecast}</span>}
                              </div>
                            ) : (

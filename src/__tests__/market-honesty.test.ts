@@ -34,7 +34,7 @@ describe('arbiter wording', () => {
     expect(arbiterMode({ singleOperator: false, multisig: 'yes' as unknown as boolean })).toBe('single-arbiter');
   });
   it('defaults to plain single-wallet wording', () => {
-    expect(arbiterSentence('single-arbiter')).toContain('one wallet operated by the ArcSignal team');
+    expect(arbiterSentence('single-arbiter')).toContain('one wallet operated by the Probex team');
     expect(arbiterSentence('single-arbiter')).not.toContain('multisig');
     expect(arbiterSentence('multisig')).toContain('multisig');
   });

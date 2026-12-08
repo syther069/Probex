@@ -42,9 +42,9 @@ export default function Footer() {
           {/* Brand */}
           <div className="col-span-2 space-y-5 sm:col-span-3 lg:col-span-1">
             <div className="flex flex-wrap items-center gap-3">
-              <Link href="/" aria-label="ArcSignal home" className="flex min-h-11 items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff]">
+              <Link href="/" aria-label="Probex home" className="flex min-h-11 items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff]">
                 <Logo width={30} height={30} />
-                <span className="text-xl font-bold tracking-tight font-[family-name:var(--font-hanken)]">ArcSignal</span>
+                <span className="text-xl font-bold tracking-tight font-[family-name:var(--font-hanken)]">Probex</span>
               </Link>
               <span className="text-[10px] font-semibold uppercase tracking-widest bg-[#ddb7ff]/10 border border-[#ddb7ff]/20 text-[#ddb7ff] px-2 py-1 rounded-md">
                 {arcChain.testnet ? 'TESTNET' : 'MAINNET'}
@@ -88,7 +88,10 @@ export default function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-9 flex flex-col items-start justify-between gap-3 border-t border-[#403947]/70 pt-5 text-xs text-[#b0abb5] sm:mt-10 sm:flex-row sm:items-center">
+        <p className="mt-9 max-w-3xl text-xs leading-5 text-[#b0abb5]">
+          Probex is built on Arc. It is not made or endorsed by Circle or Arc. Arc is a trademark of Circle Internet Group, Inc. and/or its affiliates. Not financial advice.
+        </p>
+        <div className="mt-5 flex flex-col items-start justify-between gap-3 border-t border-[#403947]/70 pt-5 text-xs text-[#b0abb5] sm:flex-row sm:items-center">
           <span>{arcChain.name} {arcChain.testnet ? 'Testnet' : 'Mainnet'}</span>
           <div className="flex items-center gap-6">
             <span className="font-[family-name:var(--font-jetbrains-mono)] tabular-nums">

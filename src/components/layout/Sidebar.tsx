@@ -33,16 +33,16 @@ export default function Sidebar() {
   ];
 
   return (
-    <aside className={`${tradingDesign} fixed left-0 top-16 h-[calc(100dvh-64px)] overflow-y-auto w-[264px] bg-[#1c1b1b] border-r border-[#403947] hidden lg:flex flex-col justify-between py-6 z-40 shadow-[4px_0_24px_rgba(0,0,0,0.2)]`}>
+    <aside className={`${tradingDesign} fixed left-0 top-[calc(4rem+var(--banner-offset,0px))] h-[calc(100dvh-64px-var(--banner-offset,0px))] overflow-y-auto w-[264px] bg-[#1c1b1b] border-r border-[#403947] hidden lg:flex flex-col justify-between py-6 z-40 shadow-[4px_0_24px_rgba(0,0,0,0.2)]`}>
       {/* Logo area */}
       <div>
         <div className="px-6 mb-7 flex items-center gap-3">
           <div className="w-10 h-10 flex items-center justify-center shrink-0 overflow-hidden rounded-lg">
-            <Image src="/logo.webp" alt="ArcSignal Logo" width={40} height={40} className="w-full h-full object-cover" />
+            <Image src="/logo.webp" alt="Probex Logo" width={40} height={40} className="w-full h-full object-cover" />
           </div>
           <div>
             <p className="font-[family-name:var(--font-hanken)] text-sm font-bold text-[#f1eef4] leading-none">
-              ArcSignal
+              Probex
             </p>
             <p className="text-[13px] text-[#b0abb5] mt-0.5 leading-none">
               AI-guided {arcChain.testnet ? 'Testnet' : 'Prediction'} Markets
@@ -87,7 +87,7 @@ export default function Sidebar() {
       <div className="px-4">
         <Link href="/guide" className="w-full flex items-center justify-center gap-2 bg-[#ddb7ff] hover:bg-[#ddb7ff]/90 text-[#240b35] py-3 px-4 rounded-lg text-sm font-[family-name:var(--font-inter)] font-semibold transition-colors mb-5 shadow-lg shadow-[#ddb7ff]/10">
           <BookOpen className="w-4 h-4" />
-          ArcSignal Guide
+          Probex Guide
         </Link>
 
         <div className="flex flex-col gap-3">
@@ -105,7 +105,7 @@ export default function Sidebar() {
               {arcChain.name}
             </span>
             <div className="flex items-center gap-3">
-              <a href="https://github.com/syther069/ArcSignal-" target="_blank" rel="noreferrer" aria-label="ArcSignal source code" className="hover:text-[#ddb7ff] transition-colors text-[#b0abb5]/60">
+              <a href="https://github.com/syther069/ArcSignal-" target="_blank" rel="noreferrer" aria-label="Probex source code" className="hover:text-[#ddb7ff] transition-colors text-[#b0abb5]/60">
                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22" />
                 </svg>

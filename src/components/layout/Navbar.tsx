@@ -55,14 +55,14 @@ export default function Navbar() {
     { name: 'Docs', href: '/docs' },
   ];
   return (
-    <header className={`${tradingDesign} fixed top-0 w-full z-50 bg-[#131313] border-b border-[#403947] shadow-2xl shadow-black/40`}>
+    <header className={`${tradingDesign} fixed top-[var(--banner-offset,0px)] w-full z-50 bg-[#131313] border-b border-[#403947] shadow-2xl shadow-black/40`}>
       <div className="flex justify-between items-center h-16 px-4 lg:px-8 w-full">
         {/* Left: Logo + Nav */}
         <div className="flex items-center gap-6">
           <Link href="/" className="flex items-center gap-2">
-            <Image src="/logo.webp" alt="ArcSignal Logo" width={32} height={32} className="w-8 h-8 object-contain" />
+            <Image src="/logo.webp" alt="Probex Logo" width={32} height={32} className="w-8 h-8 object-contain" />
             <span className="font-[family-name:var(--font-hanken)] text-xl font-bold tracking-tight text-[#f1eef4]">
-              ArcSignal
+              Probex
             </span>
           </Link>
 

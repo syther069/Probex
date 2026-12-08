@@ -1,7 +1,7 @@
 import type { LiveMarketSource } from '@/lib/markets/liveMarketTypes';
 import { oddsGap } from '@/lib/markets/venue-match';
 
-const VENUE_LABEL: Record<string, string> = { polymarket: 'Polymarket', kalshi: 'Kalshi', manifold: 'Manifold', internal: 'ArcSignal' };
+const VENUE_LABEL: Record<string, string> = { polymarket: 'Polymarket', kalshi: 'Kalshi', manifold: 'Manifold', internal: 'Probex' };
 export const venueLabel = (source: string) => VENUE_LABEL[source] ?? source;
 
 /**

@@ -36,7 +36,7 @@ async function fetchJson(url: string) {
   const timer = setTimeout(() => controller.abort(), 8_000);
   try {
     const response = await fetch(url, {
-      headers: { accept: 'application/json', 'user-agent': 'ArcSignal external-settlement/1.0' },
+      headers: { accept: 'application/json', 'user-agent': 'Probex external-settlement/1.0' },
       cache: 'no-store',
       signal: controller.signal,
     });

@@ -115,7 +115,7 @@ export function MarketProbabilityChart({
               </p>
             </>
           ) : (
-            <p className="font-mono text-sm text-[#B0ABB5] pt-1">No ArcSignal forecast</p>
+            <p className="font-mono text-sm text-[#B0ABB5] pt-1">No Probex forecast</p>
           )}
         </div>
 

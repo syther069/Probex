@@ -1,6 +1,6 @@
 import PromotionReview from './PromotionReview';
 
-export const metadata = { title: 'Market promotions | ArcSignal ops', robots: { index: false, follow: false } };
+export const metadata = { title: 'Market promotions | Probex ops', robots: { index: false, follow: false } };
 
 export const dynamic = 'force-dynamic';
 

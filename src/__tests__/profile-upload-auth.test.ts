@@ -4,7 +4,7 @@ import { profileUploadMessage, sha256Hex } from '@/lib/profile-upload-auth';
 describe('profile upload authorization', () => {
   it('binds the signature message to a normalized wallet, time, and file hash', () => {
     expect(profileUploadMessage('0xAbC', '1234', '0xdeadbeef')).toBe([
-      'ArcSignal profile image upload',
+      'Probex profile image upload',
       'Wallet: 0xabc',
       'Timestamp: 1234',
       'File-SHA256: 0xdeadbeef',

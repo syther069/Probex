@@ -9,7 +9,7 @@ export default function DataUnavailable() {
           Data temporarily unavailable
         </p>
         <h1 className="mt-3 text-2xl font-bold text-white">
-          ArcSignal could not load live market data
+          Probex could not load live market data
         </h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
           The data service is unavailable right now. No empty or zero values are being shown as live metrics.

@@ -373,7 +373,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
         toast.loading('Finalizing on Arc…', { id: toastId });
         const receipt = await publicClient.waitForTransactionReceipt({ hash });
         if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== v2MarketAddress.toLowerCase()) {
-          throw new Error('V2 redemption transaction was not finalized successfully on ArcSignal.');
+          throw new Error('V2 redemption transaction was not finalized successfully on Probex.');
         }
         toast.success(refundable ? 'V2 refund claimed!' : 'V2 winnings claimed!', { id: toastId });
         await Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()]);
@@ -391,7 +391,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
       toast.loading('Finalizing on Arc…', { id: toastId });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
-        throw new Error('Claim transaction was not finalized successfully on ArcSignal.');
+        throw new Error('Claim transaction was not finalized successfully on Probex.');
       }
       const hasMatchingClaimEvent = receipt.logs.some((log) => {
         if (log.address.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) return false;
@@ -407,7 +407,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
         }
       });
       if (!hasMatchingClaimEvent) {
-        throw new Error('The finalized transaction did not contain the expected ArcSignal claim event.');
+        throw new Error('The finalized transaction did not contain the expected Probex claim event.');
       }
       toast.success(refundable ? 'Stake refunded!' : 'Winnings claimed!', { id: toastId });
       await Promise.all([refetchMarket(), refetchFollow(), refetchFade(), refetchClaimed()]);

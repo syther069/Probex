@@ -3,7 +3,7 @@
 You need an EVM-compatible wallet and USDC on the Arc network this app is configured for. USDC pays both Arc network fees and ERC-20 staking transfers.
 
 :::definitions
-Default network | ARC Testnet (until `NEXT_PUBLIC_ARC_NETWORK=mainnet`)
+Default network | Arc Testnet (until `NEXT_PUBLIC_ARC_NETWORK=mainnet`)
 Testnet chain ID | 5042002
 Mainnet chain ID | 5042
 Native currency | USDC
@@ -19,9 +19,9 @@ On testnet, the application links to Circle's faucet. Faucet network support and
 
 ## Connect a wallet
 
-Open [ArcSignal markets](/markets) and choose **Connect wallet**. Connecting exposes your public address to the application but does not move assets or create a transaction.
+Open [Probex markets](/markets) and choose **Connect wallet**. Connecting exposes your public address to the application but does not move assets or create a transaction.
 
-If the wallet is on another chain, use the network switch prompt to select ARC Testnet. Always verify the chain ID in the wallet before approving or staking.
+If the wallet is on another chain, use the network switch prompt to select Arc Testnet. Always verify the chain ID in the wallet before approving or staking.
 
 ## Fund USDC
 

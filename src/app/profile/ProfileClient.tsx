@@ -348,7 +348,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
       const hash = await writeContractAsync(request);
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
-        throw new Error('Profile transaction was not finalized successfully on ArcSignal.');
+        throw new Error('Profile transaction was not finalized successfully on Probex.');
       }
       const hasMatchingProfileEvent = receipt.logs.some((log) => {
         if (log.address.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) return false;
@@ -370,7 +370,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
         }
       });
       if (!hasMatchingProfileEvent) {
-        throw new Error('The finalized transaction did not contain the expected ArcSignal profile event.');
+        throw new Error('The finalized transaction did not contain the expected Probex profile event.');
       }
 
       toast.success('Profile finalized on Arc.');
@@ -579,7 +579,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
               <div className="bg-[#4fdbc8]/20 text-[#4fdbc8] p-3 rounded-lg"><TrendingUp size={24} /></div>
               <div>
                 <p className="font-semibold text-sm text-[#f1eef4]">First Stake</p>
-                <p className="text-xs text-[#b0abb5]">Executed your first position on ArcSignal.</p>
+                <p className="text-xs text-[#b0abb5]">Executed your first position on Probex.</p>
               </div>
             </div>
             {stats.totalStaked >= 1000 && (

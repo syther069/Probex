@@ -86,7 +86,7 @@ export default function LeaderboardClient({
           {/* Header */}
           <div className="mb-10">
             <h1 className="font-headline-xl text-3xl font-bold text-on-surface mb-2 tracking-tight">Prediction Rankings</h1>
-            <p className="text-text-muted font-sans text-base">Transparent performance rankings for ArcSignal prediction traders.</p>
+            <p className="text-text-muted font-sans text-base">Transparent performance rankings for Probex prediction traders.</p>
           </div>
 
           {dataUnavailable && (
@@ -276,7 +276,7 @@ export default function LeaderboardClient({
             </div>
           </div>
 
-          {/* ARC Network Info */}
+          {/* Arc Network Info */}
           <div className="bg-surface-container-lowest border border-outline-variant p-5 rounded-xl relative overflow-hidden group border-[#4fdbc8]/30">
             <div className="relative z-10">
               <div className="flex items-center gap-2 mb-3">

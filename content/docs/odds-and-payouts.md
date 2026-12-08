@@ -1,6 +1,6 @@
 ## Pari-mutuel returns
 
-ArcSignal does not lock fixed odds when you stake. Winning participants recover their own stake and receive a pro-rata share of the losing pool.
+Probex does not lock fixed odds when you stake. Winning participants recover their own stake and receive a pro-rata share of the losing pool.
 
 ```text
 payout = user stake + (user stake × losing pool ÷ winning pool)

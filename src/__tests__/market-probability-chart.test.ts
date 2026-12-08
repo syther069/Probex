@@ -37,14 +37,14 @@ describe('MarketProbabilityChart: copy per number kind', () => {
     expect(out).toContain('Self-rated confidence');
   });
 
-  it('shows "No ArcSignal forecast" and no confidence when there is no real forecast', () => {
+  it('shows "No Probex forecast" and no confidence when there is no real forecast', () => {
     const out = render({ ...base, model: v2, aiPick: null, forecastYes: null, confidence: null });
-    expect(out).toContain('No ArcSignal forecast');
+    expect(out).toContain('No Probex forecast');
     expect(out).not.toContain('Self-rated confidence');
   });
 });
 
-describe('toUiMarket: marks whether the market has a real ArcSignal forecast', () => {
+describe('toUiMarket: marks whether the market has a real Probex forecast', () => {
   const m = (analysis: unknown) => ({
     marketId: 'M', category: 'CRYPTO', question: 'Q?', followPool: '0', fadePool: '0', resolutionTime: 1, resolved: false,
     outcome: 'PENDING', status: 'OPEN', analysis,

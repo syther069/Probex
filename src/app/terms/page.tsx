@@ -23,7 +23,7 @@ export default function TermsPage() {
       {/* Footer */}
       <footer className="w-full max-w-[1440px] border-t border-white/10 pt-8 pb-12 flex flex-col md:flex-row justify-between items-center gap-6 mt-16">
         <div className="text-sm text-on-surface-variant max-w-xs">
-          <p className="font-bold text-on-surface mb-2">ArcSignal</p>
+          <p className="font-bold text-on-surface mb-2">Probex</p>
           <p>Experimental AI-generated prediction markets on Arc Testnet.</p>
         </div>
         

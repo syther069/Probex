@@ -23,7 +23,7 @@ export const MAINTENANCE_HTML = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>ArcSignal is being upgraded</title>
+<title>Probex is being upgraded</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -44,16 +44,16 @@ export const MAINTENANCE_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <main>
-  <img src="/logo.webp" alt="ArcSignal logo">
+  <img src="/logo.webp" alt="Probex logo">
   <div class="tag">Upgrade in progress</div>
-  <h1>ArcSignal is being upgraded</h1>
+  <h1>Probex is being upgraded</h1>
   <p>We have taken the site offline while we rebuild it. It will come back with a new name and a new concept.</p>
   <p>Thank you for your patience. We will share the launch date when it is ready.</p>
   <div class="card">
-    <p>For updates, or questions about anything you used on ArcSignal, follow and message
+    <p>For updates, or questions about anything you used on Probex, follow and message
       <a href="https://x.com/ArcSignal_" rel="noopener noreferrer">@ArcSignal_ on X</a>.</p>
   </div>
-  <footer>ArcSignal is built on Arc and is not an official Arc or Circle product.</footer>
+  <footer>Probex is built on Arc and is not an official Arc or Circle product.</footer>
 </main>
 </body>
 </html>`;

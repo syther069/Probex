@@ -60,7 +60,7 @@ export default async function LandingPage() {
 
       {/* How it works Guide */}
       <div className="w-full max-w-5xl mb-32">
-        <h2 className="text-3xl font-bold text-center text-on-surface mb-10">How ArcSignal Works</h2>
+        <h2 className="text-3xl font-bold text-center text-on-surface mb-10">How Probex Works</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           <div className="bg-surface-container/50 border border-white/5 rounded-xl p-8 backdrop-blur-sm hover:border-primary/30 transition-colors">
             <div className="w-12 h-12 bg-primary/20 text-primary rounded-lg flex items-center justify-center mb-6">
@@ -88,7 +88,7 @@ export default async function LandingPage() {
             </div>
             <h3 className="text-xl font-bold text-on-surface mb-3">3. Transparent Resolution</h3>
             <p className="text-on-surface-variant leading-relaxed">
-              Every market lists its question, data source and dispute window up front. Today the ArcSignal operator submits results, so settlement is operator-run, and each market page says so.
+              Every market lists its question, data source and dispute window up front. Today the Probex operator submits results, so settlement is operator-run, and each market page says so.
             </p>
           </div>
 
@@ -108,7 +108,7 @@ export default async function LandingPage() {
       <div className="w-full max-w-5xl mb-32">
         <div className="text-center mb-12">
           <h2 className="text-3xl font-bold text-on-surface mb-4">Market Execution Protocol</h2>
-          <p className="text-on-surface-variant">Three phases of precision forecasting powered by the ArcSignal Engine.</p>
+          <p className="text-on-surface-variant">Three phases of precision forecasting powered by the Probex Engine.</p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -158,7 +158,7 @@ export default async function LandingPage() {
         <div>
           <h2 className="text-3xl font-bold text-on-surface mb-6">On-chain Testnet Analytics</h2>
           <p className="text-on-surface-variant mb-10 leading-relaxed">
-            These figures are calculated from the currently available ArcSignal market history. Accuracy is withheld when no resolved sample is available.
+            These figures are calculated from the currently available Probex market history. Accuracy is withheld when no resolved sample is available.
           </p>
           
           <div className="grid grid-cols-2 gap-y-10">

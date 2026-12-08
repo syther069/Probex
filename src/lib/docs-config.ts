@@ -27,7 +27,7 @@ export const docsArticles: DocsArticle[] = [
   {
     slug: '',
     title: 'Documentation',
-    description: 'Understand ArcSignal, place a testnet prediction, or inspect the contracts behind the protocol.',
+    description: 'Understand Probex, place a testnet prediction, or inspect the contracts behind the protocol.',
     section: 'start',
     order: 0,
     status: 'testnet',
@@ -35,7 +35,7 @@ export const docsArticles: DocsArticle[] = [
   },
   {
     slug: 'how-it-works',
-    title: 'How ArcSignal works',
+    title: 'How Probex works',
     description: 'A concise map of AI-generated signals, Follow and Fade pools, resolution, and claims.',
     section: 'start',
     order: 1,
@@ -45,11 +45,11 @@ export const docsArticles: DocsArticle[] = [
   {
     slug: 'getting-started',
     title: 'Getting started',
-    description: 'Connect an EVM wallet, switch to ARC Testnet, and obtain testnet USDC. Network fees are paid in USDC.',
+    description: 'Connect an EVM wallet, switch to Arc Testnet, and obtain testnet USDC. Network fees are paid in USDC.',
     section: 'start',
     order: 2,
     status: 'testnet',
-    keywords: ['wallet', 'ARC Testnet', 'USDC', 'faucet', 'chain 5042002'],
+    keywords: ['wallet', 'Arc Testnet', 'USDC', 'faucet', 'chain 5042002'],
   },
   {
     slug: 'first-prediction',
@@ -108,7 +108,7 @@ export const docsArticles: DocsArticle[] = [
   {
     slug: 'contracts',
     title: 'Contracts and addresses',
-    description: 'Current ARC Testnet addresses, public methods, events, and authority boundaries.',
+    description: 'Current Arc Testnet addresses, public methods, events, and authority boundaries.',
     section: 'developers',
     order: 9,
     status: 'testnet',
@@ -135,7 +135,7 @@ export const docsArticles: DocsArticle[] = [
   {
     slug: 'glossary',
     title: 'Glossary',
-    description: 'Canonical definitions for the terms used throughout ArcSignal.',
+    description: 'Canonical definitions for the terms used throughout Probex.',
     section: 'trust',
     order: 12,
     status: 'reference',

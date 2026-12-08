@@ -57,7 +57,7 @@ async function maintainV2(request: Request) {
   if (!authorization.ok) return authorization.response;
   const targets = factories();
   if (targets.length === 0) {
-    return NextResponse.json({ maintained: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' });
+    return NextResponse.json({ maintained: false, skipped: true, reason: 'Probex V2 is not deployed/configured' });
   }
   if (process.env.ENABLE_V2_MAINTENANCE !== 'true') {
     return NextResponse.json({ maintained: false, skipped: true, reason: 'ENABLE_V2_MAINTENANCE is not true' });

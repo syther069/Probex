@@ -1,12 +1,12 @@
 ## Current deployment
 
-ArcSignal now runs in migration mode on ARC Testnet. Existing V1 markets remain visible as legacy history. New generated markets are created through the V2 factory when `NEXT_PUBLIC_ARCSIGNAL_V2_FACTORY_ADDRESS` and `NEXT_PUBLIC_ARCSIGNAL_V2_DEPLOYMENT_BLOCK` are configured.
+Probex now runs in migration mode on Arc Testnet. Existing V1 markets remain visible as legacy history. New generated markets are created through the V2 factory when `NEXT_PUBLIC_ARCSIGNAL_V2_FACTORY_ADDRESS` and `NEXT_PUBLIC_ARCSIGNAL_V2_DEPLOYMENT_BLOCK` are configured.
 
 :::address V1 legacy ARCSignal contract
 0x4f33115a18fe6a181be98610ddde3fab71efabed
 :::
 
-:::address V2 ArcSignal factory
+:::address V2 Probex factory
 0x567DDE97645B1f1beBdF46F219730618aA8c025a
 :::
 
@@ -15,7 +15,7 @@ ArcSignal now runs in migration mode on ARC Testnet. Existing V1 markets remain 
 :::
 
 :::testnet Verify before use
-Addresses can change between test deployments. Compare this page with the live application configuration and ARC Testnet explorer before signing. Test assets have no monetary value.
+Addresses can change between test deployments. Compare this page with the live application configuration and Arc Testnet explorer before signing. Test assets have no monetary value.
 :::
 
 ## V2 factory write methods
@@ -60,6 +60,6 @@ V2 emits stronger index data through `MarketCreatedV2`, `MarketVersionBindings`,
 V2 uses role-based creation, resolution, pause, and admin controls. V1 inherits `Ownable`; market creation, resolution, and cancellation depend on that owner. Neither deployment is presented here as audited or trustless.
 
 :::security Contract review status
-No professional audit report is included in this repository. The V2 factory is deployed on ARC Testnet for product integration and soak testing. The legacy default deployment lacks cancellation refunds and uses direct ERC-20 transfers. Treat every version as experimental testnet software until its deployment, oracle path, operational runbook, and audit status are independently verified.
+No professional audit report is included in this repository. The V2 factory is deployed on Arc Testnet for product integration and soak testing. The legacy default deployment lacks cancellation refunds and uses direct ERC-20 transfers. Treat every version as experimental testnet software until its deployment, oracle path, operational runbook, and audit status are independently verified.
 :::
 

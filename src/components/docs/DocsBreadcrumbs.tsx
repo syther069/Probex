@@ -10,7 +10,7 @@ export default function DocsBreadcrumbs({ title, isOverview = false }: { title: 
             href="/"
             className="hover:text-[#ddb7ff] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ddb7ff] rounded"
           >
-            ArcSignal
+            Probex
           </Link>
         </li>
         <li aria-hidden="true">

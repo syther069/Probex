@@ -303,7 +303,7 @@ export default function PortfolioClient() {
       toast.loading('Finalizing on Arc…', { id: toastId });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
-        throw new Error('The claim transaction was not finalized successfully on ArcSignal. No funds were claimed.');
+        throw new Error('The claim transaction was not finalized successfully on Probex. No funds were claimed.');
       }
       const hasMatchingClaimEvent = receipt.logs.some((log) => {
         if (log.address.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) return false;
@@ -319,7 +319,7 @@ export default function PortfolioClient() {
         }
       });
       if (!hasMatchingClaimEvent) {
-        throw new Error('The finalized transaction did not contain the expected ArcSignal claim event.');
+        throw new Error('The finalized transaction did not contain the expected Probex claim event.');
       }
       setClaimTxHashes(prev => ({ ...prev, [marketId]: hash }));
 
@@ -510,7 +510,7 @@ export default function PortfolioClient() {
                 {archivedDisplayed.length > 0 && (
                   <section className="space-y-4" aria-labelledby="archived-positions-heading">
                     <div className="rounded-xl border border-[#f3a6c8]/30 bg-[#f3a6c8]/10 px-4 py-3">
-                      <h2 id="archived-positions-heading" className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-[0.18em] text-[#f3a6c8]">Archived ArcSignal markets</h2>
+                      <h2 id="archived-positions-heading" className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-[0.18em] text-[#f3a6c8]">Archived Probex markets</h2>
                       <p className="mt-1 text-sm text-[#f3a6c8]">
                         {ARCHIVED_NOTE_V1} Your positions are listed here so you can still see and claim your funds.
                       </p>

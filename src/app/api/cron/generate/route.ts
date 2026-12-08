@@ -158,7 +158,7 @@ export async function POST(req: Request) {
 
   if (!activeArcNetwork.testnet && !createOnV2 && (!CONTRACT_ADDRESS || CONTRACT_ADDRESS === '0x0000000000000000000000000000000000000000')) {
     return NextResponse.json({
-      error: 'ArcSignal contract address is missing on Arc Mainnet.',
+      error: 'Probex contract address is missing on Arc Mainnet.',
     }, { status: 400 });
   }
 
@@ -189,7 +189,7 @@ export async function POST(req: Request) {
       functionName: 'owner',
     });
     if (String(contractOwner).toLowerCase() !== account.address.toLowerCase()) {
-      return NextResponse.json({ error: 'Resolver wallet is not the ArcSignal owner' }, { status: 503 });
+      return NextResponse.json({ error: 'Resolver wallet is not the Probex owner' }, { status: 503 });
     }
   }
   // Starting liquidity for new crypto markets. Fail closed: a bad value, or a value the factory would revert on, refuses

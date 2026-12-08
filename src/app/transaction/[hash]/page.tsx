@@ -31,16 +31,16 @@ export default async function TransactionPage({
           <div className="mt-6 space-y-4">
             <div className={`rounded-xl border p-4 ${successful && isArcSignal ? 'border-emerald-400/30 bg-emerald-400/5 text-emerald-200' : 'border-red-400/30 bg-red-400/5 text-red-200'}`}>
               {successful && isArcSignal
-                ? 'Confirmed successfully on the ArcSignal contract'
+                ? 'Confirmed successfully on the Probex contract'
                 : successful
-                  ? 'Confirmed, but not sent to the ArcSignal contract'
+                  ? 'Confirmed, but not sent to the Probex contract'
                   : 'Transaction reverted on-chain'}
             </div>
             <dl className="grid gap-4 text-sm sm:grid-cols-2">
               <div><dt className="text-slate-400">Network</dt><dd className="mt-1 font-mono">{arcChain.name} · {arcChain.id}</dd></div>
               <div><dt className="text-slate-400">Block</dt><dd className="mt-1 font-mono">{receipt.blockNumber.toString()}</dd></div>
               <div><dt className="text-slate-400">Status</dt><dd className="mt-1 font-mono uppercase">{receipt.status}</dd></div>
-              <div><dt className="text-slate-400">Contract</dt><dd className="mt-1 font-mono">{isArcSignal ? 'ArcSignal verified' : 'Other address'}</dd></div>
+              <div><dt className="text-slate-400">Contract</dt><dd className="mt-1 font-mono">{isArcSignal ? 'Probex verified' : 'Other address'}</dd></div>
             </dl>
           </div>
         )}

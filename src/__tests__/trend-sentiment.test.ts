@@ -64,7 +64,7 @@ describe('Trending on X on published markets', () => {
   });
   it('renders the panel and the card chip', () => {
     const html = renderToStaticMarkup(createElement(TrendingBadge, { trend: trendInfo(analysis) }));
-    for (const t of ['Trending on X', 'surging', '45% YES', 'Traders debate the 60k floor.', 'Post 1 on X', 'approved by the ArcSignal operator']) expect(html).toContain(t);
+    for (const t of ['Trending on X', 'surging', '45% YES', 'Traders debate the 60k floor.', 'Post 1 on X', 'approved by the Probex operator']) expect(html).toContain(t);
     expect(renderToStaticMarkup(createElement(TrendingChip, { trend: trendInfo(analysis) }))).toContain('Trending on X');
     expect(renderToStaticMarkup(createElement(TrendingBadge, { trend: null }))).toBe('');
   });

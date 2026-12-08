@@ -5,7 +5,7 @@ export default function Logo({ className = '', width = 32, height = 32 }: { clas
   return (
     <Image 
       src="/logo.webp"
-      alt="ArcSignal Logo" 
+      alt="Probex Logo" 
       width={width} 
       height={height} 
       className={`object-contain ${className}`}

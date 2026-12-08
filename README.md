@@ -1,17 +1,19 @@
-# ArcSignal
+# Probex
 
-USDC prediction markets on ARC Testnet. Traders take a **Follow** or **Fade**
+Probex was previously called ArcSignal. The repository and some internal names keep the old name.
+
+USDC prediction markets on Arc Testnet. Traders take a **Follow** or **Fade**
 position, and resolved pools settle pari-mutually on-chain.
 
 - Production: [arc-signal.xyz](https://arc-signal.xyz)
-- Network: ARC Testnet (`5042002`); native currency is USDC
-- ArcSignal contract: `0x4f33115a18fe6a181be98610ddde3fab71efabed`
+- Network: Arc Testnet (`5042002`); native currency is USDC
+- Probex contract: `0x4f33115a18fe6a181be98610ddde3fab71efabed`
 - Testnet USDC: `0x3600000000000000000000000000000000000000`
 
 > Testnet software. The contracts are unaudited and must not be used with
 > real-value funds.
 
-![ArcSignal dashboard](public/screenshots/dashboard.png)
+![Probex dashboard](public/screenshots/dashboard.png)
 
 ## Documentation
 
@@ -27,12 +29,12 @@ position, and resolved pools settle pari-mutually on-chain.
 - On-chain Follow/Fade staking with USDC
 - Pool-derived payout estimates with no deployed-contract trading fee
 - On-chain user profiles and transaction verification
-- Indexed Neon data with a bounded 60-market ARC Multicall fallback
+- Indexed Neon data with a bounded 60-market Arc Multicall fallback
 - Authenticated generation, resolution, maintenance, and indexing routes
 - Responsive market, portfolio, leaderboard, feed, and analytics interfaces
 
 Market generation and resolution are currently owner-controlled testnet
-operations. Decentralized resolution and ARC Mainnet support are roadmap items,
+operations. Decentralized resolution and Arc Mainnet support are roadmap items,
 not current production claims.
 
 ## Repository layout
@@ -51,7 +53,7 @@ not current production claims.
 ├── src/
 │   ├── app/                 # Next.js pages and API routes
 │   ├── components/          # Shared React components
-│   ├── contracts/           # ArcSignal Solidity source
+│   ├── contracts/           # Probex Solidity source
 │   ├── hooks/               # Client hooks
 │   ├── lib/                 # Chain, data, and domain logic
 │   └── __tests__/           # Vitest regression tests
@@ -97,7 +99,7 @@ fail CI without misrepresenting existing advisories as resolved.
 
 ## Data and transaction integrity
 
-- ARC RPC receipts and matching ArcSignal events are authoritative for
+- Arc RPC receipts and matching Probex events are authoritative for
   transaction finality. Arc has deterministic finality; one confirmation is
   normally enough.
 - The indexer defaults to `INDEX_CONFIRMATIONS=1` (one block behind the latest
@@ -111,5 +113,5 @@ fail CI without misrepresenting existing advisories as resolved.
 
 ## License and ownership
 
-Copyright belongs to the ArcSignal project contributors. No open-source license
+Copyright belongs to the Probex project contributors. No open-source license
 is granted unless a license file is added explicitly.

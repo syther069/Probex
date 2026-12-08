@@ -1,6 +1,6 @@
 ## Testnet status
 
-ArcSignal is experimental software running on ARC Testnet. Test tokens have no monetary value, the chain or deployment can reset, and addresses or behavior may change between releases.
+Probex is experimental software running on Arc Testnet. Test tokens have no monetary value, the chain or deployment can reset, and addresses or behavior may change between releases.
 
 ## Smart contract risk
 
@@ -35,10 +35,10 @@ The interface uses indexed data for speed with chain fallbacks. A delayed index,
 Arc has deterministic sub-second finality, so the indexer normally waits for one confirmation (`INDEX_CONFIRMATIONS=1`) rather than an Ethereum-style confirmation window. Operators can raise that value if RPC lag, provider inconsistency, or production policy requires it. Receipt status, contract address, and expected events are still verified before crediting a stake, claim, or profile update.
 
 :::important Source of truth
-Use the wallet receipt and ARC Testnet explorer to confirm a transaction. Arc finality is typically sub-second. The contract state is authoritative; UI caches and indexed records are conveniences.
+Use the wallet receipt and Arc Testnet explorer to confirm a transaction. Arc finality is typically sub-second. The contract state is authoritative; UI caches and indexed records are conveniences.
 :::
 
 ## Before any mainnet consideration
 
-At minimum, ArcSignal would need an independent audit of the intended deployment, hardened ownership and resolver controls, documented incident procedures, source and bytecode verification, and a clear oracle security model. The checked-in cancellation tests are one part of that process.
+At minimum, Probex would need an independent audit of the intended deployment, hardened ownership and resolver controls, documented incident procedures, source and bytecode verification, and a clear oracle security model. The checked-in cancellation tests are one part of that process.
 

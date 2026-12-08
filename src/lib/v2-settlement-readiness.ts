@@ -50,7 +50,7 @@ export async function checkV2SettlementReady(input: {
 export function chainMismatch(rpcChainId: number | null, configuredChainId: number): string | null {
   if (rpcChainId === null) return 'Could not read the RPC chain id; refusing to index.';
   return rpcChainId === configuredChainId ? null
-    : `RPC is chain ${rpcChainId} but ArcSignal is configured for chain ${configuredChainId}; refusing to index.`;
+    : `RPC is chain ${rpcChainId} but Probex is configured for chain ${configuredChainId}; refusing to index.`;
 }
 
 /** Dispute bond for new V2 markets, from ARCSIGNAL_V2_DISPUTE_BOND_USDC (default 25 USDC), in 6-decimal units. */

@@ -76,7 +76,7 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
           </a>
 
           <p className="mt-2 max-w-4xl text-sm leading-6 text-[#b0abb5]">
-            Odds from {sourceLabel(market.source)}, shown as reported. ArcSignal has no forecast for this market.
+            Odds from {sourceLabel(market.source)}, shown as reported. Probex has no forecast for this market.
             {snapshot.mirroredOnArc ? ' A copy of this market is listed on Arc.' : ''}
           </p>
 
@@ -156,7 +156,7 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
                 <strong className={`font-[family-name:var(--font-hanken)] text-3xl font-bold tracking-tight ${leadingClass}`}>{leadingLabel}</strong>
                 <span className="text-xs text-[#b0abb5]">{sourceLabel(market.source)} price</span>
               </div>
-              <p className="mt-2 text-xs leading-5 text-[#b0abb5]">No ArcSignal forecast yet. This is the source market&apos;s own price, not advice.</p>
+              <p className="mt-2 text-xs leading-5 text-[#b0abb5]">No Probex forecast yet. This is the source market&apos;s own price, not advice.</p>
             </div>
 
             {snapshot.mirroredOnArc && market.arcSettlement && (

@@ -13,10 +13,10 @@ export default function GuidePage() {
               <BookOpen className="w-6 h-6" />
             </div>
             <h1 className="font-[family-name:var(--font-hanken)] text-4xl font-bold text-white tracking-tight mb-3">
-              How to Play ArcSignal
+              How to Play Probex
             </h1>
             <p className="text-[#94a3b8] text-lg leading-relaxed">
-              Welcome to ArcSignal, an experimental owner-operated AI prediction market on Arc Testnet.
+              Welcome to Probex, an experimental owner-operated AI prediction market on Arc Testnet.
               Learn how to connect, trade, and earn rewards by accurately forecasting market outcomes.
             </p>
           </header>
@@ -34,7 +34,7 @@ export default function GuidePage() {
                     1. Get USDC on Arc
                   </h2>
                   <p className="text-[#94a3b8] text-sm leading-relaxed mb-4">
-                    ArcSignal runs on Arc Testnet with test USDC, which has no real-world value. Test USDC also pays the network fee, which is a fraction of a cent, so you don&apos;t need any other token. Arc mainnet comes later, after the contracts have been audited.
+                    Probex runs on Arc Testnet with test USDC, which has no real-world value. Test USDC also pays the network fee, which is a fraction of a cent, so you don&apos;t need any other token. Arc mainnet comes later, after the contracts have been audited.
                   </p>
                   <ul className="list-disc list-inside text-sm text-[#94a3b8] space-y-2 ml-1">
                     <li>Click <strong>Connect Wallet</strong> in the top right. Use a browser wallet, or scan a QR code with a phone wallet.</li>

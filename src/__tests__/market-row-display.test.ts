@@ -72,12 +72,12 @@ describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
     expect(out).not.toContain('Market price');
   });
 
-  it('shows "No ArcSignal forecast" for a mirrored market carrying the old keyword heuristic', () => {
+  it('shows "No Probex forecast" for a mirrored market carrying the old keyword heuristic', () => {
     const out = html(market({
       protocolVersion: 2, followPool: '25000000', fadePool: '0',
       analysis: { prediction: 'YES', probability: 0, confidence: 72, provenance: { model: 'deterministic-live-market-signal' } },
     }));
-    expect(out).toContain('No ArcSignal forecast');
+    expect(out).toContain('No Probex forecast');
     expect(out).not.toContain('AI: YES');
     expect(out).not.toContain('72%');
   });

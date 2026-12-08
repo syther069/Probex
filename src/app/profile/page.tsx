@@ -1,7 +1,7 @@
 import ProfileClient from './ProfileClient';
 
 export const metadata = {
-  title: 'Profile | ArcSignal',
+  title: 'Profile | Probex',
 };
 
 export default function ProfilePage() {

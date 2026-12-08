@@ -91,7 +91,7 @@ export default function DashboardClient({ markets, aiAccuracy }: DashboardClient
                     </div>
 
                     <div className="flex items-baseline gap-3 mb-6">
-                      <span className="text-4xl font-bold text-on-surface">{ai.pick ? `AI: ${ai.pick}` : 'No ArcSignal forecast'}</span>
+                      <span className="text-4xl font-bold text-on-surface">{ai.pick ? `AI: ${ai.pick}` : 'No Probex forecast'}</span>
                       {ai.forecast && <span className="text-sm font-mono text-tertiary">{ai.forecast}</span>}
                     </div>
 

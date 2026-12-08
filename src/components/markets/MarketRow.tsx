@@ -192,7 +192,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
                   )}
                 </>
               ) : (
-                <span className="text-[#b0abb5]">No ArcSignal forecast</span>
+                <span className="text-[#b0abb5]">No Probex forecast</span>
               )}
             </span>
           </div>

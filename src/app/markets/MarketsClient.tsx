@@ -404,7 +404,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                             {m.yesShare !== null ? `Pool YES side ${Math.round(m.yesShare * 100)}%` : m.protocolVersion === 2 ? 'YES/NO shares' : 'No stakes yet'}
                           </div>
                           <div className="text-[10px] text-[#94a3b8] tracking-tight">
-                            {ai.pick ? <>AI: {ai.pick}{ai.forecast && <span className="tabular-nums"> · {ai.forecast}</span>}</> : 'No ArcSignal forecast'}
+                            {ai.pick ? <>AI: {ai.pick}{ai.forecast && <span className="tabular-nums"> · {ai.forecast}</span>}</> : 'No Probex forecast'}
                           </div>
                         </div>
                         <ArrowRight size={14} className="text-[#94a3b8] group-hover:text-[#ddb7ff] group-hover:translate-x-0.5 transition-all" />

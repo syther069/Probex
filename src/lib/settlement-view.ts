@@ -38,7 +38,7 @@ export function settlementView(req: { state: number; proposedAt: bigint; livenes
     };
   }
   if (stage === 'DISPUTED') {
-    return { stage: 'disputed', headline: `Disputed (proposed ${proposed})`, detail: singleOperator ? 'The ArcSignal operator will review the dispute and decide the final result. Claims wait until then.' : `${cap(arbiterSentence(arbiterMode({ multisig: arbiterMultisig })))} will decide the final result. Trading and claims wait until then.`, proposed, disputeUntil: until, canDispute: false, canFinalize: false };
+    return { stage: 'disputed', headline: `Disputed (proposed ${proposed})`, detail: singleOperator ? 'The Probex operator will review the dispute and decide the final result. Claims wait until then.' : `${cap(arbiterSentence(arbiterMode({ multisig: arbiterMultisig })))} will decide the final result. Trading and claims wait until then.`, proposed, disputeUntil: until, canDispute: false, canFinalize: false };
   }
   const final = priceLabel(req.settledPrice);
   return { stage: 'settled', headline: final === 'VOID' ? 'Settled as void' : `Final result: ${final}`, detail: final === 'VOID' ? 'Holders can redeem their collateral.' : `${final} holders can redeem 1 USDC per token.`, proposed, disputeUntil: until, canDispute: false, canFinalize: false };

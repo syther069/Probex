@@ -1,6 +1,6 @@
 import DraftReview from './DraftReview';
 
-export const metadata = { title: 'Market drafts | ArcSignal ops', robots: { index: false, follow: false } };
+export const metadata = { title: 'Market drafts | Probex ops', robots: { index: false, follow: false } };
 
 export default function DraftsPage() {
   return <main className="mx-auto max-w-4xl space-y-6 px-4 py-10 text-[#f1eef4]">

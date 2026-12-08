@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import PortfolioClient from './PortfolioClient';
 
 export const metadata: Metadata = {
-  title: 'Portfolio | ArcSignal',
+  title: 'Portfolio | Probex',
   description: 'Manage your AI prediction market stakes',
 };
 

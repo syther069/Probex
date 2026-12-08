@@ -52,7 +52,7 @@ describe('evidence pack', () => {
 describe('share to X', () => {
   it('builds a short factual post and an intent link', () => {
     const text = buildShareText({ question: 'Will BTC be at or above $100,000?', aiPick: 'YES', aiConfidence: 70, marketYes: 0.55 });
-    expect(text).toBe('Will BTC be at or above $100,000?\n\nArcSignal AI picks YES (70% confidence), market prices 55% YES.\n\nFollow or fade the AI on Arc:');
+    expect(text).toBe('Will BTC be at or above $100,000?\n\nProbex AI picks YES (70% confidence), market prices 55% YES.\n\nFollow or fade the AI on Arc:');
     expect(buildShareText({ question: 'Q?', aiPick: null, aiConfidence: null, marketYes: null })).toBe('Q?\n\nFollow or fade the AI on Arc:');
     expect(shareUrl('a b', 'https://x.test/m/1')).toBe('https://x.com/intent/post?text=a%20b&url=https%3A%2F%2Fx.test%2Fm%2F1');
   });

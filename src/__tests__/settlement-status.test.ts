@@ -39,7 +39,7 @@ describe('settlement panel', () => {
   });
   it('shows no buttons while disputed', () => {
     const html = renderToStaticMarkup(createElement(SettlementPanel, { view: settlementView(req(3), NOW), bond: 25_000_000n, now: NOW, busy: false, onDispute: () => {}, onFinalize: () => {} }));
-    expect(html).toContain('one wallet operated by the ArcSignal team');
+    expect(html).toContain('one wallet operated by the Probex team');
     expect(html).not.toContain('<button');
   });
 });
@@ -48,7 +48,7 @@ describe('live settlement wording', () => {
   it('explains disputes and the arbiter once settlement is live', () => {
     const s = summarizeResolution({ isV2: true, category: 'crypto', livenessSeconds: 3600, settlementLive: true });
     expect(s.disputeWindow).toContain('Anyone can dispute');
-    expect(s.trustNote).toContain('one wallet operated by the ArcSignal team');
+    expect(s.trustNote).toContain('one wallet operated by the Probex team');
     expect(summarizeResolution({ isV2: true, category: 'crypto', livenessSeconds: 3600, settlementLive: true, arbiterMultisig: true }).trustNote).toContain('multisig arbiter');
   });
 });
@@ -56,7 +56,7 @@ describe('live settlement wording', () => {
 describe('single-operator honesty', () => {
   it('says plainly that one operator decides results and disputes', () => {
     const s = summarizeResolution({ isV2: true, category: 'crypto', livenessSeconds: 3600, settlementLive: true, singleOperator: true });
-    expect(s.trustNote).toContain('one ArcSignal operator wallet both proposes results and decides disputes');
+    expect(s.trustNote).toContain('one Probex operator wallet both proposes results and decides disputes');
     expect(settlementView(req(3), NOW, true).detail).toContain('operator will review the dispute');
   });
 });

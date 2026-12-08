@@ -20,7 +20,7 @@ const AGENTS = {
   xCrowd: { id: 'baseline-x-crowd', name: 'X crowd (read by Grok)', description: 'Share of recent X posts expecting YES, frozen before close.',
     reasoningStyle: 'Not a model forecast: a measure of public mood on X.', modelProvider: 'xAI X search', modelName: 'x-pulse' },
   marketPrice: { id: 'baseline-market-price', name: 'Market price', description: 'The market\'s own implied YES price, frozen before close.',
-    reasoningStyle: 'Not a model forecast: what traders priced in.', modelProvider: 'ArcSignal AMM', modelName: 'constant-product price' },
+    reasoningStyle: 'Not a model forecast: what traders priced in.', modelProvider: 'Probex AMM', modelName: 'constant-product price' },
 } as const;
 
 type Market = { marketId: string; question: string; category: string; closesAt: number };
@@ -62,7 +62,7 @@ export async function freezeBaselines(market: Market, marketPYes: number | null,
     const now = new Date().toISOString();
     const { agent, signal } = buildBaselineSignal('marketPrice', market, marketPYes, {
       snapshotAt: now, summary: `Time-weighted AMM price ${Math.round(marketPYes * 100)}% YES over the 30 minutes before trading stopped.`,
-      sources: [{ name: 'ArcSignal AMM reserves on Arc', url: null, accessedAt: now }], snapshot: { pYes: marketPYes },
+      sources: [{ name: 'Probex AMM reserves on Arc', url: null, accessedAt: now }], snapshot: { pYes: marketPYes },
     });
     await storeSignal(agent, signal);
     stored.push(agent.id);

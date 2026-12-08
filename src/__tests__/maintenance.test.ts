@@ -26,7 +26,7 @@ describe('maintenance mode', () => {
   });
 
   it('says what is happening and loads nothing but the logo', () => {
-    expect(MAINTENANCE_HTML).toContain('ArcSignal is being upgraded');
+    expect(MAINTENANCE_HTML).toContain('Probex is being upgraded');
     expect(MAINTENANCE_HTML).toContain('new name and a new concept');
     expect(MAINTENANCE_HTML).not.toMatch(/<script/i);
   });

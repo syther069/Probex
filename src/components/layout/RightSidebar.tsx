@@ -53,7 +53,7 @@ export default function RightSidebar() {
 
 
   return (
-    <aside className="fixed right-0 top-16 h-[calc(100vh-64px)] w-[320px] bg-background border-l border-white/10 hidden xl:flex flex-col py-6 px-6 z-40 overflow-y-auto custom-scrollbar">
+    <aside className="fixed right-0 top-[calc(4rem+var(--banner-offset,0px))] h-[calc(100vh-64px-var(--banner-offset,0px))] w-[320px] bg-background border-l border-white/10 hidden xl:flex flex-col py-6 px-6 z-40 overflow-y-auto custom-scrollbar">
       {/* Market Pulse Section */}
       <div className="mb-10">
         <div className="flex justify-between items-center mb-6">

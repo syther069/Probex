@@ -68,7 +68,7 @@ export async function POST(
     }
 
     if (!receipt.to || receipt.to.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
-      return NextResponse.json({ success: false, error: 'Transaction recipient does not match ArcSignal contract' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'Transaction recipient does not match Probex contract' }, { status: 400 });
     }
 
     if (!receipt.logs || receipt.logs.length === 0) {

@@ -17,7 +17,7 @@ const statusBadgeStyles: Record<DocsArticle['status'], { label: string; classes:
     classes: 'border-[#3a3939] bg-[#1c1b1b] text-[#94a3b8]',
   },
   testnet: {
-    label: 'ARC Testnet Only',
+    label: 'Arc Testnet Only',
     classes: 'border-[#ddb7ff]/30 bg-[#ddb7ff]/10 text-[#ddb7ff]',
   },
   risk: {
@@ -34,8 +34,8 @@ const overviewPaths = [
   {
     href: '/docs/getting-started',
     eyebrow: 'I want to predict',
-    title: 'Start on ARC Testnet',
-    description: 'Set up MetaMask or Rabby, switch to ARC Testnet (5042002), obtain testnet USDC, and submit your first stake.',
+    title: 'Start on Arc Testnet',
+    description: 'Set up MetaMask or Rabby, switch to Arc Testnet (5042002), obtain testnet USDC, and submit your first stake.',
   },
   {
     href: '/docs/how-it-works',
@@ -104,7 +104,7 @@ export default function DocsArticlePage({
                 Choose your path
               </h2>
               <p className="mt-1 text-sm text-[#94a3b8] font-[family-name:var(--font-inter)]">
-                ArcSignal establishes distinct boundaries for market participants, researchers, and developers. Select your primary journey:
+                Probex establishes distinct boundaries for market participants, researchers, and developers. Select your primary journey:
               </p>
             </div>
             <div className="grid gap-3.5 sm:grid-cols-1">

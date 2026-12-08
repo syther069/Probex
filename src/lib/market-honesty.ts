@@ -33,6 +33,6 @@ export function arbiterMode(flags: { singleOperator?: boolean; multisig?: boolea
 
 export function arbiterSentence(mode: ArbiterMode): string {
   if (mode === 'multisig') return 'a multisig arbiter';
-  if (mode === 'operator') return 'the ArcSignal operator';
-  return 'the settlement arbiter (one wallet operated by the ArcSignal team)';
+  if (mode === 'operator') return 'the Probex operator';
+  return 'the settlement arbiter (one wallet operated by the Probex team)';
 }

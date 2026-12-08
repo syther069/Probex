@@ -31,6 +31,6 @@ Read [Resolution and claims](/docs/resolution-and-claims) before participating, 
 ## System boundaries
 
 :::technical Current components
-The repository contains a Next.js application, Solidity contracts, ARC Testnet wallet integration, off-chain market generation and resolution jobs, event indexing, and app-facing HTTP routes. It does not contain a permissionless market creator, node operator role, audited oracle network, or supported public developer platform.
+The repository contains a Next.js application, Solidity contracts, Arc Testnet wallet integration, off-chain market generation and resolution jobs, event indexing, and app-facing HTTP routes. It does not contain a permissionless market creator, node operator role, audited oracle network, or supported public developer platform.
 :::
 

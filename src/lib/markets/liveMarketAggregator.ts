@@ -432,7 +432,7 @@ async function fetchJson<T>(url: string, revalidate = 120): Promise<T> {
   const timer = setTimeout(() => controller.abort(), 8_000);
   try {
     const response = await fetch(url, {
-      headers: { accept: 'application/json', 'user-agent': 'ArcSignal live-market-intelligence/1.0' },
+      headers: { accept: 'application/json', 'user-agent': 'Probex live-market-intelligence/1.0' },
       next: { revalidate },
       signal: controller.signal,
     });

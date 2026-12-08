@@ -5,7 +5,7 @@ import { validMarketId } from '@/lib/v2-api';
 import { getV2Market, v2Availability } from '@/lib/v2-repository';
 import { toSerializableV2Markets } from '@/lib/v2-market-adapter';
 
-export const alt = 'ArcSignal market: AI forecast';
+export const alt = 'Probex market: AI forecast';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 // Share cards get hit by link-preview bots; rebuild each one at most every 5 minutes.
@@ -39,7 +39,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   return new ImageResponse(
     (
       <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', width: '100%', height: '100%', background: '#131313', color: '#F1EEF4', padding: 64 }}>
-        <div style={{ display: 'flex', fontSize: 30, color: '#DDB7FF', fontWeight: 700 }}>ArcSignal · Follow or Fade the AI</div>
+        <div style={{ display: 'flex', fontSize: 30, color: '#DDB7FF', fontWeight: 700 }}>Probex · Follow or Fade the AI</div>
         <div style={{ display: 'flex', fontSize: 58, lineHeight: 1.15, fontWeight: 700 }}>
           {(question ?? 'AI-forecast prediction market on Arc').slice(0, 140)}
         </div>

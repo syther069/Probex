@@ -62,7 +62,7 @@ export default function DocsMobileMenu() {
             <div>
               <div className="mb-6 flex items-center justify-between border-b border-[#1e293b] pb-4">
                 <span id="mobile-docs-title" className="font-[family-name:var(--font-hanken)] text-lg font-bold text-[#e5e2e1]">
-                  ArcSignal Docs
+                  Probex Docs
                 </span>
                 <button
                   ref={closeButtonRef}

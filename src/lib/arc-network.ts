@@ -9,7 +9,7 @@ export const ARC_NETWORKS = {
   testnet: {
     id: 'testnet' as const,
     chainId: 5042002,
-    name: 'ARC Testnet',
+    name: 'Arc Testnet',
     network: 'arc-testnet',
     rpcUrl: 'https://rpc.testnet.arc.io',
     explorer: 'https://explorer.testnet.arc.io',

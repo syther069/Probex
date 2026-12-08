@@ -8,7 +8,7 @@ import { openDocsSearch } from './DocsSearch';
 
 export default function DocsHeader() {
   return (
-    <header className="fixed inset-x-0 top-0 z-[60] h-16 border-b border-[#1e293b] bg-[#131313] shadow-2xl shadow-black/40">
+    <header className="fixed inset-x-0 top-[var(--banner-offset,0px)] z-[60] h-16 border-b border-[#1e293b] bg-[#131313] shadow-2xl shadow-black/40">
       <div className="flex h-full items-center justify-between px-4 sm:px-6 lg:px-8">
         {/* Left: Brand + Nav Links */}
         <div className="flex items-center gap-8">
@@ -18,14 +18,14 @@ export default function DocsHeader() {
           >
             <Image
               src="/logo.webp"
-              alt="ArcSignal Logo"
+              alt="Probex Logo"
               width={32}
               height={32}
               className="w-8 h-8 object-contain transition-transform group-hover:scale-105"
               priority
             />
             <span className="font-[family-name:var(--font-hanken)] text-xl font-bold tracking-tight text-[#e5e2e1]">
-              ArcSignal
+              Probex
             </span>
             <span className="ml-1 rounded-md bg-[#ddb7ff]/10 border border-[#ddb7ff]/20 px-2 py-0.5 font-[family-name:var(--font-jetbrains-mono)] text-[10px] font-semibold uppercase tracking-wider text-[#ddb7ff]">
               Docs

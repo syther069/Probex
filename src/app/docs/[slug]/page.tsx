@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import DocsArticlePage from '@/components/docs/DocsArticlePage';
 import { docsArticles } from '@/lib/docs-config';
+import { absoluteUrl } from '@/lib/site-url';
 import { getDocsArticle } from '@/lib/docs-content';
 
 type DocsPageProps = {
@@ -17,9 +18,9 @@ export async function generateMetadata({ params }: DocsPageProps): Promise<Metad
   const doc = getDocsArticle(slug);
   if (!doc) return {};
   return {
-    title: `${doc.article.title} · ArcSignal Docs`,
+    title: `${doc.article.title} · Probex Docs`,
     description: doc.article.description,
-    alternates: { canonical: `https://arc-signal.xyz/docs/${doc.article.slug}` },
+    alternates: { canonical: absoluteUrl(`/docs/${doc.article.slug}`) },
   };
 }
 

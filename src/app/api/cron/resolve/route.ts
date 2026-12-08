@@ -108,7 +108,7 @@ export async function POST(req: Request) {
       resolved: [],
       skipped: [],
       errors: [],
-      message: 'V1 resolution is disabled on Arc Mainnet. Mainnet uses ArcSignal V2 optimistic oracle resolution only.',
+      message: 'V1 resolution is disabled on Arc Mainnet. Mainnet uses Probex V2 optimistic oracle resolution only.',
       contractUsed: CONTRACT_ADDRESS,
     });
   }
@@ -143,7 +143,7 @@ export async function POST(req: Request) {
     functionName: 'owner',
   });
   if (String(contractOwner).toLowerCase() !== account.address.toLowerCase()) {
-    return NextResponse.json({ error: 'Resolver wallet is not the ArcSignal owner' }, { status: 503 });
+    return NextResponse.json({ error: 'Resolver wallet is not the Probex owner' }, { status: 503 });
   }
   const walletClient = createWalletClient({
     account,

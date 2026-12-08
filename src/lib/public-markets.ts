@@ -15,15 +15,15 @@ export interface PublicMarketLike {
 }
 
 export const ARCHIVED_NOTE_V1 =
-  'This is an archived ArcSignal market from the first version of the protocol. V1 is paused, so it cannot be traded.';
+  'This is an archived Probex market from the first version of the protocol. V1 is paused, so it cannot be traded.';
 export const ARCHIVED_NOTE_V2 =
-  'This is an archived ArcSignal market from an earlier version of the protocol. It is not part of the current Probex markets.';
+  'This is an archived Probex market from an earlier version of the protocol. It is not part of the current Probex markets.';
 
 /** The title was never filled in: empty, the generated placeholder, or just the market id. */
 export function hasRealQuestion(market: Pick<PublicMarketLike, 'marketId' | 'question'>): boolean {
   const question = (market.question ?? '').trim();
   if (!question) return false;
-  if (/^ArcSignal V2 market 0x/i.test(question)) return false;
+  if (/^(ArcSignal|Probex) V2 market 0x/i.test(question)) return false;
   return question.toLowerCase() !== market.marketId.toLowerCase();
 }
 

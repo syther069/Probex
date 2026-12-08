@@ -32,7 +32,7 @@ export function promotionAnalysis(market: ArcSignalLiveMarket, opts: { confirmed
     venuePrice: priced ? market.marketProbability : null,
     /** The side stored on chain as the thesis; the UI maps V2 follow/fade labels with it. Not an AI pick. */
     thesisSide,
-    summary: `ArcSignal mirrored this ${market.source} market into V2 with an on-chain source commitment.`,
+    summary: `Probex mirrored this ${market.source} market into V2 with an on-chain source commitment.`,
     keyFactors: [
       priced ? `${market.source} YES price ${Math.round(market.marketProbability * 100)}%` : `${market.source} price unavailable`,
       `Resolution source: ${market.resolutionSource ?? 'not reported by source API'}`,

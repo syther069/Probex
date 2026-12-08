@@ -22,6 +22,6 @@ export default function TrendingBadge({ trend }: { trend: TrendInfo | null | und
     {trend.posts.length ? <p className="mt-1 flex flex-wrap gap-3 text-xs">
       {trend.posts.map((url, i) => <a key={url} href={url} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">Post {i + 1} on X</a>)}
     </p> : null}
-    <p className="mt-1 text-xs text-[#b0abb5]">Drafted by Grok from X, approved by the ArcSignal operator. It settles on CoinGecko like any price market.</p>
+    <p className="mt-1 text-xs text-[#b0abb5]">Drafted by Grok from X, approved by the Probex operator. It settles on CoinGecko like any price market.</p>
   </div>;
 }

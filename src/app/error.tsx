@@ -23,7 +23,7 @@ export default function AppError({
           Unexpected error
         </p>
         <h1 className="mt-3 text-2xl font-bold text-white">
-          ArcSignal could not load this page
+          Probex could not load this page
         </h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
           Try the request again. If the problem continues, the service may still be recovering.

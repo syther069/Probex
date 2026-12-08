@@ -10,7 +10,7 @@ import { Share2 } from 'lucide-react';
 export function buildShareText(input: { question: string; aiPick: string | null; aiConfidence: number | null; marketYes: number | null }): string {
   const parts = [input.question];
   const facts: string[] = [];
-  if (input.aiPick) facts.push(`ArcSignal AI picks ${input.aiPick}${input.aiConfidence !== null ? ` (${Math.round(input.aiConfidence)}% confidence)` : ''}`);
+  if (input.aiPick) facts.push(`Probex AI picks ${input.aiPick}${input.aiConfidence !== null ? ` (${Math.round(input.aiConfidence)}% confidence)` : ''}`);
   if (input.marketYes !== null) facts.push(`market prices ${Math.round(input.marketYes * 100)}% YES`);
   if (facts.length) parts.push(`${facts.join(', ')}.`);
   parts.push('Follow or fade the AI on Arc:');

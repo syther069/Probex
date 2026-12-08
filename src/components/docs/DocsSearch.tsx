@@ -255,7 +255,7 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
               Select
             </span>
           </div>
-          <span className="text-[#94a3b8]/60">ArcSignal Docs</span>
+          <span className="text-[#94a3b8]/60">Probex Docs</span>
         </div>
       </div>
     </div>

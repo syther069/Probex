@@ -150,7 +150,7 @@ export function summarizeResolution(input: {
   );
   if (!input.isV2) {
     return {
-      who: 'The ArcSignal operator submits the result after the market closes.',
+      who: 'The Probex operator submits the result after the market closes.',
       source,
       disputeWindow: 'None — the result is final as soon as the operator posts it.',
       ifUnclear: 'The operator can cancel the market. Whether stakes are refundable depends on the deployed contract.',
@@ -170,7 +170,7 @@ export function summarizeResolution(input: {
   }
   if (input.settlementLive === true) {
     return {
-      who: 'The ArcSignal operator proposes the result from the stated source, checked right at close.',
+      who: 'The Probex operator proposes the result from the stated source, checked right at close.',
       source,
       disputeWindow: input.livenessSeconds
         ? `${formatDuration(input.livenessSeconds)} after the result is proposed. Anyone can dispute it in that time by posting a bond.`
@@ -179,14 +179,14 @@ export function summarizeResolution(input: {
         ? `If no result is settled within ${formatDuration(input.voidAfterSeconds)} of closing, the market is voided and you can redeem your collateral.`
         : 'If no result is settled in time, the market can be voided and collateral returned.',
       trustNote: input.singleOperator
-        ? 'Today one ArcSignal operator wallet both proposes results and decides disputes, so you are trusting that operator. Disputes are recorded on chain and the bond is returned if the operator agrees with you.'
+        ? 'Today one Probex operator wallet both proposes results and decides disputes, so you are trusting that operator. Disputes are recorded on chain and the bond is returned if the operator agrees with you.'
         : input.arbiterMultisig
           ? 'Disputed results are decided by a multisig arbiter, not by the operator alone. If the arbiter sides with the disputer, their bond is returned.'
-          : 'Disputed results are decided by the settlement arbiter, one wallet operated by the ArcSignal team, so you are trusting that team. If the arbiter sides with the disputer, their bond is returned.',
+          : 'Disputed results are decided by the settlement arbiter, one wallet operated by the Probex team, so you are trusting that team. If the arbiter sides with the disputer, their bond is returned.',
     };
   }
   return {
-    who: 'The ArcSignal operator proposes the result after the market closes.',
+    who: 'The Probex operator proposes the result after the market closes.',
     source,
     disputeWindow: input.livenessSeconds ? `${formatDuration(input.livenessSeconds)} after a result is proposed, before it is final.` : 'Set per market; not indexed yet.',
     ifUnclear: input.voidAfterSeconds && input.voidAfterSeconds > 0

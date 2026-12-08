@@ -232,7 +232,7 @@ async function syncV2(request: Request) {
   const authorization = authorizeCronRequest(request);
   if (!authorization.ok) return authorization.response;
   if (!ARCSIGNAL_V2_ENABLED || !ARCSIGNAL_V2_FACTORY_ADDRESS || ARCSIGNAL_V2_DEPLOYMENT_BLOCK === null) {
-    return NextResponse.json({ indexed: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' });
+    return NextResponse.json({ indexed: false, skipped: true, reason: 'Probex V2 is not deployed/configured' });
   }
 
   const chainId = BigInt(arcChain.id);

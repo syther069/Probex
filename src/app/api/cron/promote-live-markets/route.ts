@@ -75,7 +75,7 @@ async function promoteLiveMarkets(request: Request) {
   // V2 or V2.1 (NEXT_PUBLIC_ENABLE_V2_1): V2.1 mirrored markets stop trading 60 minutes before close.
   const target = creationTarget();
   if (!target) {
-    return NextResponse.json({ promoted: false, skipped: true, reason: 'ArcSignal V2 is not deployed/configured' }, { status: 503 });
+    return NextResponse.json({ promoted: false, skipped: true, reason: 'Probex V2 is not deployed/configured' }, { status: 503 });
   }
   if (process.env.ENABLE_LIVE_MARKET_PROMOTION !== 'true') {
     return NextResponse.json({ promoted: false, skipped: true, reason: 'ENABLE_LIVE_MARKET_PROMOTION is not true' });

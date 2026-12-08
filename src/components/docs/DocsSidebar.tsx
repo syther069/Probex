@@ -11,7 +11,7 @@ export default function DocsSidebar() {
 
   return (
     <aside className="hidden border-r border-[#1e293b] lg:block w-[280px] shrink-0 bg-[#131313]" aria-label="Documentation sidebar">
-      <div className="sticky top-16 h-[calc(100vh-64px)] overflow-y-auto px-5 py-6 custom-scrollbar flex flex-col gap-6">
+      <div className="sticky top-[calc(4rem+var(--banner-offset,0px))] h-[calc(100vh-64px-var(--banner-offset,0px))] overflow-y-auto px-5 py-6 custom-scrollbar flex flex-col gap-6">
         {/* Search trigger button inside sidebar */}
         <div>
           <button

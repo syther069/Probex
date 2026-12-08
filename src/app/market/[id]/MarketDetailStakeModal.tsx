@@ -357,7 +357,7 @@ export function MarketDetailStakeModal({
         const refreshed = await refetchWalletUsdc();
         const refreshedAllowance = refreshed.data ? BigInt(refreshed.data.allowanceRaw) : 0n;
         if (refreshedAllowance < amountBigInt) {
-          throw new Error('Approval was submitted, but ArcSignal could not verify the updated allowance yet. Check the transaction in your wallet and retry in a moment.', { cause: receiptError });
+          throw new Error('Approval was submitted, but Probex could not verify the updated allowance yet. Check the transaction in your wallet and retry in a moment.', { cause: receiptError });
         }
       }
       await refetchWalletUsdc();
@@ -391,7 +391,7 @@ export function MarketDetailStakeModal({
         throw new Error('USDC contract address is not configured. Check NEXT_PUBLIC_USDC_CONTRACT_ADDRESS.');
       }
       if (!ARCSIGNAL_ADDRESS || !/^0x[a-fA-F0-9]{40}$/.test(ARCSIGNAL_ADDRESS)) {
-        throw new Error('ArcSignal contract address is not configured.');
+        throw new Error('Probex contract address is not configured.');
       }
 
       const walletUsdc = await refetchWalletUsdc();
@@ -480,7 +480,7 @@ export function MarketDetailStakeModal({
         }
       });
       if (!hasMatchingStakeEvent) {
-        throw new Error('Confirmed transaction did not contain the expected ArcSignal stake event.');
+        throw new Error('Confirmed transaction did not contain the expected Probex stake event.');
       }
 
       const voteResponse = await fetch(`/api/markets/${market.marketId}/vote`, {

@@ -34,7 +34,7 @@ function getConnectors() {
         projectId: walletConnectProjectId,
         showQrModal: true,
         metadata: {
-          name: 'ArcSignal',
+          name: 'Probex',
           description: 'AI-assisted USDC prediction markets on Arc',
           url: typeof window !== 'undefined' ? window.location.origin : '',
           icons: [],

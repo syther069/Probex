@@ -1,5 +1,5 @@
 :::planned Public API status
-ArcSignal does not currently offer a versioned, supported public developer API. The routes below exist to support the application and may change without notice. Do not build a production integration against them.
+Probex does not currently offer a versioned, supported public developer API. The routes below exist to support the application and may change without notice. Do not build a production integration against them.
 :::
 
 ## Current app-facing reads
@@ -30,7 +30,7 @@ This route does not place the on-chain stake for the user. The wallet transactio
 
 Arc has deterministic sub-second finality and no reorganization risk after a block is committed. A single confirmation is sufficient for app-level indexing.
 
-The background indexer therefore defaults to `INDEX_CONFIRMATIONS=1`: it follows one block behind the latest observed head. Arc RPC receipts and matching ArcSignal events remain authoritative. Neon is a fast read model, not the source of truth.
+The background indexer therefore defaults to `INDEX_CONFIRMATIONS=1`: it follows one block behind the latest observed head. Arc RPC receipts and matching Probex events remain authoritative. Neon is a fast read model, not the source of truth.
 
 `INDEX_CONFIRMATIONS` is an operational safety knob. Operators may raise it if RPC lag, provider inconsistency, or production policy requires a more conservative lag.
 
@@ -44,5 +44,5 @@ Cron endpoints for generation, indexing, maintenance, and resolution are operati
 
 ## Planned public interface
 
-A supported API would need versioning, authentication rules, rate limits, a stability policy, schemas, error contracts, and an explicit distinction between indexed data and authoritative chain state. Until those exist, use the published Solidity interface and ARC Testnet RPC for experimental development.
+A supported API would need versioning, authentication rules, rate limits, a stability policy, schemas, error contracts, and an explicit distinction between indexed data and authoritative chain state. Until those exist, use the published Solidity interface and Arc Testnet RPC for experimental development.
 

@@ -1,10 +1,12 @@
 :::testnet Read this first
-ArcSignal is deployed on **ARC Testnet**. Its contracts are unaudited, test assets have no monetary value, and the deployment may change or reset. Do not treat testnet behavior as evidence that the system is ready for real funds.
+Probex is deployed on **Arc Testnet**. Its contracts are unaudited, test assets have no monetary value, and the deployment may change or reset. Do not treat testnet behavior as evidence that the system is ready for real funds.
 :::
 
-## What ArcSignal is
+## What Probex is
 
-ArcSignal is an AI-assisted, pari-mutuel prediction market. An off-chain analysis service produces a market thesis and an owner-controlled account creates the corresponding market on-chain. Participants stake testnet USDC by choosing **Follow** or **Fade**.
+Probex was previously called ArcSignal. Some contract names and on-chain labels still use the old name.
+
+Probex is an AI-assisted, pari-mutuel prediction market. An off-chain analysis service produces a market thesis and an owner-controlled account creates the corresponding market on-chain. Participants stake testnet USDC by choosing **Follow** or **Fade**.
 
 The contract escrows stakes, records each pool, stores the final outcome, and calculates a winning participant's pro-rata payout. The application makes those interactions easier to read and submit, but the contract is the source of truth for market and stake state.
 

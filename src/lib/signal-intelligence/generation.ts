@@ -87,7 +87,7 @@ export async function generateMarketSignals(marketId: string, options: { revisio
   if (eventMode && (!ctx || !ctx.isOpen)) throw new Error('An open, indexed market before its cutoff is required');
   if (eventMode && ctx && ctx.generation !== 'v1') {
     const stored = asRecord(market.analysis_json);
-    if (isMirroredVenueAnalysis(stored as AnalysisLike)) throw new Error('Mirrored venue markets carry a venue price, not an ArcSignal forecast');
+    if (isMirroredVenueAnalysis(stored as AnalysisLike)) throw new Error('Mirrored venue markets carry a venue price, not an Probex forecast');
   }
   let snapshot: unknown;
   let snapshotAt: string;

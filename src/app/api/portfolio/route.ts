@@ -88,7 +88,7 @@ function positionFromChain(
 async function readPositionFromTransaction(txHash: string, address: string) {
   const receipt = await publicClient.getTransactionReceipt({ hash: txHash as `0x${string}` });
   if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
-    throw new Error('The stake transaction was not finalized successfully on the ArcSignal contract.');
+    throw new Error('The stake transaction was not finalized successfully on the Probex contract.');
   }
 
   const stakedLog = receipt.logs.find((log) => {

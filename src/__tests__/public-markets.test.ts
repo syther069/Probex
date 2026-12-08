@@ -28,6 +28,7 @@ describe('isPublicMarket: only V2.1 (Probex) markets with a real question are pu
   });
   it('V2.1 market with a placeholder or empty question: hidden', () => {
     expect(isPublicMarket(m({ question: 'ArcSignal V2 market 0xd824c218...' }))).toBe(false);
+    expect(isPublicMarket(m({ question: 'Probex V2 market 0xd824c218...' }))).toBe(false);
     expect(isPublicMarket(m({ question: '   ' }))).toBe(false);
     expect(isPublicMarket(m({ question: undefined }))).toBe(false);
     expect(isPublicMarket(m({ question: base.marketId }))).toBe(false);
@@ -77,11 +78,11 @@ describe('archivedMarketNote: plain note for old market pages and Portfolio grou
     expect(archivedMarketNote(m({}))).toBeNull();
   });
   it('V1: says archived and that V1 is paused', () => {
-    expect(archivedMarketNote(m({ protocolVersion: 1, proof: undefined }))).toMatch(/archived ArcSignal market.*V1 is paused/i);
+    expect(archivedMarketNote(m({ protocolVersion: 1, proof: undefined }))).toMatch(/archived Probex market.*V1 is paused/i);
   });
   it('V2: says archived, no pause line', () => {
     const note = archivedMarketNote(m({ proof: { tradingCutoff: null } }));
-    expect(note).toMatch(/archived ArcSignal market/i);
+    expect(note).toMatch(/archived Probex market/i);
     expect(note).not.toMatch(/paused/i);
   });
 });
