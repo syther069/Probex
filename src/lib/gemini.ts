@@ -7,13 +7,15 @@ type MarketContext = Record<string, unknown>;
 export type AIProvider = 'gemini' | 'groq' | 'xai';
 
 export class AIAnalysisError extends Error {
-  constructor(message: string, public provider?: AIProvider) {
+  constructor(message: string, public provider?: AIProvider, public retryable = true) {
     super(provider ? `[AI Provider: ${provider}] ${message}` : message);
     this.name = 'AIAnalysisError';
   }
 }
 
 const retryDelays = [1000, 2000, 4000];
+// Stable Flash model per https://ai.google.dev/gemini-api/docs/models (redirects to aistudio.google.com/docs/models).
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
 
 export const DEPRECATED_GROQ_MODELS = new Set([
@@ -34,6 +36,19 @@ export function resolveGroqModel(envModel?: string): string {
     return DEFAULT_GROQ_MODEL;
   }
   return model;
+}
+
+export function resolveGeminiModel(envModel?: string): string {
+  return (envModel ?? process.env.GEMINI_MODEL)?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
+// Auth, bad-request and missing-model errors will not fix themselves: do not retry them.
+function isPermanentGeminiStatus(status: number) {
+  return status === 400 || status === 401 || status === 403 || status === 404;
+}
+
+function redact(text: string, secret: string) {
+  return secret ? text.split(secret).join('[redacted]') : text;
 }
 
 function delay(ms: number) {
@@ -77,10 +92,11 @@ function parseAnalysisJson(raw: string, provider?: AIProvider): AIAnalysis {
 }
 
 async function callGemini(apiKey: string, prompt: string) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+  const model = resolveGeminiModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
@@ -89,13 +105,13 @@ async function callGemini(apiKey: string, prompt: string) {
     }),
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new AIAnalysisError(`Gemini API error ${response.status}: ${errText}`, 'gemini');
+    const errText = redact((await response.text()).slice(0, 500), apiKey);
+    throw new AIAnalysisError(`Gemini API error ${response.status}: ${errText}`, 'gemini', !isPermanentGeminiStatus(response.status));
   }
   const data = await response.json();
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new AIAnalysisError('Gemini API returned empty text', 'gemini');
-  return { raw: text as string, identity: providerModelIdentity('gemini-1.5-flash', data) };
+  return { raw: text as string, identity: providerModelIdentity(model, data) };
 }
 
 export { DEFAULT_XAI_MODEL } from '@/lib/xai';
@@ -158,12 +174,13 @@ export async function generateAnalysis(prompt: string, audited = false, provider
           raw, generatedAt: new Date().toISOString() } } : {}) };
       } catch (error) {
         lastError = error;
+        if (error instanceof AIAnalysisError && !error.retryable) break;
         if (attempt < retryDelays.length - 1) {
           await delay(retryDelays[attempt]);
         }
       }
     }
-    console.warn(`[AI Provider] Gemini failed: ${lastError instanceof Error ? lastError.message : String(lastError)}. Falling back to Groq...`);
+    console.warn(`[AI Provider] Gemini failed: ${redact(lastError instanceof Error ? lastError.message : String(lastError), geminiKey)}. Falling back to Groq...`);
   }
 
   // Fallback / primary Groq provider

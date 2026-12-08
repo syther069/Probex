@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const create = vi.hoisted(() => vi.fn());
 vi.mock('groq-sdk', () => ({ default: class { chat = { completions: { create } }; } }));
-import { generateAnalysis } from '@/lib/gemini';
+import { generateAnalysis, DEFAULT_GEMINI_MODEL } from '@/lib/gemini';
 const analysis = JSON.stringify({ probability: 60, confidence: 70, confidenceRange: [50, 80], prediction: 'YES', summary: 'Test analysis', bullCase: 'Test support', bearCase: 'Test risk', keyFactors: [], riskFactors: [], sources: [], generatedAt: '2000-01-01' });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe('analysis provider transport metadata', () => {
@@ -66,5 +66,65 @@ describe('xAI (Grok) provider', () => {
     await assertion;
     expect(create).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+describe('Gemini provider hardening', () => {
+  const ok = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: analysis }] } }] }));
+  const err = (status: number, body = '{}') => new Response(body, { status });
+  const groqOk = () => create.mockResolvedValue({ model: 'groq-model', choices: [{ message: { content: analysis } }] });
+  const KEY = 'AIzaSy-secret-key-123';
+  const setup = (fetchMock: ReturnType<typeof vi.fn>) => {
+    vi.stubEnv('GEMINI_API_KEY', KEY); vi.stubEnv('GROQ_API_KEY', 'test-only'); vi.stubEnv('GEMINI_MODEL', '');
+    vi.stubGlobal('fetch', fetchMock); vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.useFakeTimers();
+  };
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+  const run = async (p: Promise<unknown>) => { await vi.runAllTimersAsync(); return p; };
+
+  it('uses default model in URL and identity, key only in header', async () => {
+    const f = vi.fn().mockResolvedValue(ok()); setup(f);
+    const r = await run(generateAnalysis('p', true)) as Awaited<ReturnType<typeof generateAnalysis>>;
+    const [url, init] = f.mock.calls[0];
+    expect(url).toContain(`/models/${DEFAULT_GEMINI_MODEL}:generateContent`);
+    expect(url).not.toContain('key=');
+    expect(url).not.toContain(KEY);
+    expect(init.headers['x-goog-api-key']).toBe(KEY);
+    expect(r.provenance?.model).toBe(DEFAULT_GEMINI_MODEL);
+  });
+  it('honours GEMINI_MODEL', async () => {
+    const f = vi.fn().mockResolvedValue(ok()); setup(f); vi.stubEnv('GEMINI_MODEL', 'gemini-custom');
+    const r = await run(generateAnalysis('p', true)) as Awaited<ReturnType<typeof generateAnalysis>>;
+    expect(f.mock.calls[0][0]).toContain('/models/gemini-custom:');
+    expect(r.provenance?.model).toBe('gemini-custom');
+  });
+  it.each([
+    [400, '{"error":{"status":"INVALID_ARGUMENT","message":"API key not valid","details":[{"reason":"API_KEY_INVALID"}]}}'],
+    [401, '{}'], [403, '{}'], [404, '{"error":{"message":"model not found"}}'],
+  ])('fails fast on %i and falls back to Groq with Groq provenance', async (status, body) => {
+    const f = vi.fn().mockResolvedValue(err(status, body)); setup(f); groqOk();
+    const r = await run(generateAnalysis('p', true)) as Awaited<ReturnType<typeof generateAnalysis>>;
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(r.provenance).toMatchObject({ provider: 'Groq', model: 'groq-model' });
+  });
+  it.each([429, 500, 503])('retries %i then succeeds', async (status) => {
+    const f = vi.fn().mockResolvedValueOnce(err(status)).mockResolvedValueOnce(ok()); setup(f);
+    const r = await run(generateAnalysis('p', true)) as Awaited<ReturnType<typeof generateAnalysis>>;
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(r.provenance?.provider).toBe('Google');
+  });
+  it('retries network errors then falls back to Groq', async () => {
+    const f = vi.fn().mockRejectedValue(new TypeError('fetch failed')); setup(f); groqOk();
+    const r = await run(generateAnalysis('p', true)) as Awaited<ReturnType<typeof generateAnalysis>>;
+    expect(f).toHaveBeenCalledTimes(3);
+    expect(r.provenance?.provider).toBe('Groq');
+  });
+  it('never leaks the key in errors or logs', async () => {
+    const f = vi.fn().mockResolvedValue(err(400, `bad key ${KEY}`)); setup(f);
+    vi.stubEnv('GROQ_API_KEY', ''); 
+    const p = generateAnalysis('p', true).catch((e: Error) => e);
+    await vi.runAllTimersAsync();
+    const e = await p as Error;
+    expect(e.message).not.toContain(KEY);
+    expect(JSON.stringify((console.warn as ReturnType<typeof vi.fn>).mock.calls)).not.toContain(KEY);
   });
 });
