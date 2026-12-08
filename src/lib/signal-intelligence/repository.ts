@@ -9,13 +9,26 @@ export async function getAgents(): Promise<AIAgent[]> {
   const rows = await getSql()`select profile, status, created_at from ai_agents order by id`;
   return rows.map(row => ({ ...(row.profile as AIAgent), status: row.status as AIAgent['status'], createdAt: new Date(row.created_at).toISOString() }));
 }
-export async function getSignals(marketId?: string): Promise<AISignal[]> {
+/**
+ * 'latest' (default): each agent's newest signal per market, what pages, the API and consensus read.
+ * 'scoring': the newest signal made before the market's trading cutoff, so an agent counts once per market.
+ * 'history': every revision (reconciliation resolves them all).
+ */
+export type SignalView = 'latest' | 'scoring' | 'history';
+export async function getSignals(marketId?: string, view: SignalView = 'latest'): Promise<AISignal[]> {
   const sql = getSql();
   const rows = await sql`
     select s.analysis, s.analysis_hash, r.status, r.final_result, r.resolved_at,
            r.resolution_source_url, r.settlement_transaction_hash
     from ai_signals s join signal_scores r on r.signal_id = s.id
+    -- Trading cutoff: V2.1 closes trading trading_cutoff seconds before close_time. Null for V1 and V2 markets.
+    left join lateral (select v.close_time::numeric - coalesce((to_jsonb(v.*) ->> 'trading_cutoff')::numeric, 0) as cutoff
+      from markets_v2 v where v.market_id = s.market_id and v.chain_id = ${arcChain.id} limit 1) c on true
     where (${marketId ?? null}::text is null or s.market_id = ${marketId ?? null})
+      and (${view}::text <> 'scoring' or c.cutoff is null or s.generated_at < to_timestamp(c.cutoff))
+      and (${view}::text = 'history' or not exists (select 1 from ai_signals n where n.market_id = s.market_id and n.agent_id = s.agent_id
+        and (n.generated_at, n.id) > (s.generated_at, s.id)
+        and (${view}::text <> 'scoring' or c.cutoff is null or n.generated_at < to_timestamp(c.cutoff))))
     order by s.generated_at desc, s.id
   `;
   return rows.map(row => {
@@ -27,7 +40,7 @@ export async function getSignals(marketId?: string): Promise<AISignal[]> {
   });
 }
 export async function getAILeaderboard() {
-  const [agents, signals] = await Promise.all([getAgents(), getSignals()]);
+  const [agents, signals] = await Promise.all([getAgents(), getSignals(undefined, 'scoring')]);
   return buildLeaderboard(agents, signals);
 }
 export async function getSignalCoverage(marketId?: string, limit = 10_000): Promise<SignalCoverageRecord[]> {
@@ -47,6 +60,8 @@ export async function getSignalCoverage(marketId?: string, limit = 10_000): Prom
     left join signal_generation_jobs j on j.market_id = m.market_id
     -- Baselines (X crowd, market price) are scored for comparison but are not AI coverage.
     left join ai_signals s on s.market_id = m.market_id and s.agent_id not like 'baseline-%'
+      -- Revisions: only each agent's newest signal counts as coverage.
+      and not exists (select 1 from ai_signals n where n.market_id = s.market_id and n.agent_id = s.agent_id and (n.generated_at, n.id) > (s.generated_at, s.id))
     left join signal_scores r on r.signal_id = s.id
     where m.chain_id = ${arcChain.id} and (${marketId ?? null}::text is null or m.market_id = ${marketId ?? null})
     group by m.market_id, m.question, m.category, m.status, m.resolution_time, m.resolved,
@@ -82,7 +97,8 @@ export async function storeSignal(agent: AIAgent, signal: SignalAnalysis): Promi
   validateAnalysis(signal);
   if (agent.id !== signal.agentId) throw new Error('Agent identity mismatch');
   const sql = getSql();
-  // One prediction per agent/model per market in MVP prevents repeat submissions gaming rankings.
+  // One ROOT signal per agent per market (unique index), then a linear chain of revisions via previous_signal_id (also unique):
+  // a repeat submission cannot fork the chain, and only the latest signal before the cutoff is scored.
   // Immutable inserts and all dependent writes commit or roll back together.
   await sql.transaction([
     sql`insert into ai_agents (id, profile) values (${agent.id}, ${JSON.stringify(agent)}::jsonb) on conflict (id) do nothing`,

@@ -46,6 +46,7 @@ describe('loadMarketContext', () => {
       ifUnclear: null, marketYesPrice: null, aiMedian: 0.62,
     });
     expect(calls.find((c) => c.text.includes('ai_signals'))?.text).toMatch(/baseline-%/);
+    expect(calls.find((c) => c.text.includes('ai_signals'))?.text).toMatch(/distinct on \(agent_id\)/);
   });
 
   it('marks a V1 market closed after its resolution time', async () => {

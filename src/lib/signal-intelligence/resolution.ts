@@ -32,7 +32,7 @@ export async function reconcileSignals(deadline = Date.now() + 45_000, confirmed
     // Indexing retains its existing run budget even during RPC degradation.
     if (Date.now() + 8_000 >= deadline) break;
     try {
-      const signals = (await getSignals(marketId)).filter(s => s.status === 'pending');
+      const signals = (await getSignals(marketId, 'history')).filter(s => s.status === 'pending');
       if (!signals.length) continue;
       const market = await publicClient.readContract({ address: ARCSIGNAL_ADDRESS, abi: ARCSIGNAL_ABI, functionName: 'getMarket', args: [marketId] });
       if (!market.resolved) continue;

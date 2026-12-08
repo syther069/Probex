@@ -41,7 +41,7 @@ export type MarketContext = {
   ifUnclear: string | null;
   /** YES price 0..1 from AMM reserves. Always null today: needs an RPC read (see file header). */
   marketYesPrice: number | null;
-  /** Median of the AI agents' YES probabilities (baseline agents excluded), or null. */
+  /** Median of the AI agents' YES probabilities (each agent's latest signal; baseline agents excluded), or null. */
   aiMedian: number | null;
 };
 
@@ -62,8 +62,10 @@ function asObject(value: unknown): Record<string, unknown> {
 
 async function aiMedianFor(marketId: string): Promise<number | null> {
   const [median] = await getSql()`
-    select percentile_cont(0.5) within group (order by (analysis->>'probability')::double precision) as m
-    from ai_signals where market_id = ${marketId} and agent_id not like 'baseline-%'`;
+    select percentile_cont(0.5) within group (order by p) as m
+    from (select distinct on (agent_id) (analysis->>'probability')::double precision as p
+      from ai_signals where market_id = ${marketId} and agent_id not like 'baseline-%'
+      order by agent_id, generated_at desc, id desc) latest`;
   return median?.m === null || median?.m === undefined ? null : Number(median.m);
 }
 

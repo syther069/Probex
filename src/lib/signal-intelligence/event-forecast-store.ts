@@ -13,7 +13,9 @@ export async function getEventForecastSummaries(marketIds: string[]): Promise<Ma
     select s.market_id, s.analysis->>'probability' as probability, s.analysis->>'confidence' as confidence,
       s.analysis->>'modelProvider' as model_provider
     from ai_signals s join markets_index m on m.market_id = s.market_id and m.chain_id = ${arcChain.id}
-    where s.market_id = any(${marketIds}) and s.agent_id not like 'baseline-%'`;
+    where s.market_id = any(${marketIds}) and s.agent_id not like 'baseline-%'
+      -- Revisions: only each agent's newest signal feeds the forecast.
+      and not exists (select 1 from ai_signals n where n.market_id = s.market_id and n.agent_id = s.agent_id and (n.generated_at, n.id) > (s.generated_at, s.id))`;
   const byMarket = new Map<string, { probability: number; confidence: number; modelProvider: string }[]>();
   for (const row of rows) {
     const list = byMarket.get(String(row.market_id)) ?? [];

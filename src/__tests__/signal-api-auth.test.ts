@@ -19,7 +19,7 @@ describe('signal write authorization', () => {
   });
   it('runs the bounded scheduler for an authorized request', async () => {
     vi.stubEnv('CRON_SECRET', 'test-secret');
-    vi.mocked(generateScheduledSignals).mockResolvedValue({ claimed: 1, completed: ['market-1'], retrying: [], skipped: [], maxMarkets: 1 });
+    vi.mocked(generateScheduledSignals).mockResolvedValue({ claimed: 1, completed: ['market-1'], retrying: [], skipped: [], maxMarkets: 1, refreshed: [], refreshFailed: [] });
     const response = await POST(new Request('http://localhost/api/cron/signals', { method: 'POST', headers: { authorization: 'Bearer test-secret' }, body: JSON.stringify({ action: 'generate-scheduled', maxMarkets: 1 }) }));
     expect(response.status).toBe(200);
     expect(generateScheduledSignals).toHaveBeenCalledWith(expect.objectContaining({ maxMarkets: 1 }));

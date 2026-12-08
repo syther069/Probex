@@ -17,6 +17,7 @@ const migrationFiles = [
   'db/migrations/007_grok_phase3.sql',
   'db/migrations/008_draft_sentiment.sql',
   'db/migrations/009_close_observations.sql',
+  'db/migrations/015_signal_revisions.sql',
 ];
 const statements = migrationFiles.flatMap(file => readFileSync(file, 'utf8').split('-- statement').map(s => s.trim()).filter(Boolean));
 // Isolated schema test, in one transaction. No test records survive a success or failure.
@@ -31,6 +32,14 @@ const validation = [
   "insert into ai_agents (id, profile) values ('test-agent', '{}'::jsonb)",
   "insert into ai_signals (id, market_id, agent_id, analysis, analysis_hash, generated_at) values ('test-signal','migration-test','test-agent','{}'::jsonb,repeat('a',64),now())",
   "insert into signal_sources values ('test-signal',0,'Test',null,now())",
+  // Revisions: a second root for the same agent is refused; one linked successor is allowed, a second successor is not.
+  "insert into ai_signals (id, market_id, agent_id, analysis, analysis_hash, generated_at, previous_signal_id) values ('test-signal-2','migration-test','test-agent','{}'::jsonb,repeat('a',64),now(),'test-signal')",
+  `do $$ begin
+    begin insert into ai_signals (id, market_id, agent_id, analysis, analysis_hash, generated_at) values ('test-root-2','migration-test','test-agent','{}'::jsonb,repeat('a',64),now()); raise exception 'second root test failed';
+    exception when unique_violation then null; end;
+    begin insert into ai_signals (id, market_id, agent_id, analysis, analysis_hash, generated_at, previous_signal_id) values ('test-signal-3','migration-test','test-agent','{}'::jsonb,repeat('a',64),now(),'test-signal'); raise exception 'second successor test failed';
+    exception when unique_violation then null; end;
+  end $$`,
   "insert into signal_generation_jobs (market_id) values ('migration-test')",
   `do $$ begin
     begin update ai_signals set analysis = '{}'::jsonb; raise exception 'immutability test failed';

@@ -8,8 +8,12 @@ export const SIGNAL_OPERATIONS_MIGRATION = [
     id text primary key, market_id text not null references markets_index(market_id),
     agent_id text not null references ai_agents(id), analysis jsonb not null,
     analysis_hash text not null check (analysis_hash ~ '^[a-f0-9]{64}$'), generated_at timestamptz not null,
-    previous_signal_id text references ai_signals(id), unique (market_id, agent_id)
+    previous_signal_id text references ai_signals(id)
   )`,
+  // Mirrors db/migrations/015_signal_revisions.sql: one root signal per agent and market, then a linear revision chain.
+  'alter table ai_signals drop constraint if exists ai_signals_market_id_agent_id_key',
+  'create unique index if not exists ai_signals_one_root_per_agent on ai_signals (market_id, agent_id) where previous_signal_id is null',
+  'create unique index if not exists ai_signals_one_successor on ai_signals (previous_signal_id) where previous_signal_id is not null',
   `create table if not exists signal_sources (
     signal_id text not null references ai_signals(id), ordinal integer not null,
     name text not null, url text, accessed_at timestamptz not null, primary key (signal_id, ordinal)

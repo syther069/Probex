@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { generateMarketSignals } from './generation';
 import { arcChain } from '@/lib/contracts';
-import { eventForecastsEnabled } from './flags';
+import { eventForecastsEnabled, refreshSettings } from './flags';
+import { expectedSignalCount } from './agents';
 
 const MAX_ERROR_LENGTH = 240;
 function safeError(error: unknown): string {
@@ -26,6 +27,51 @@ export async function enqueueEventForecastJobs() {
       and (to_jsonb(v.*) ->> 'closed_early_at') is null
       and not m.resolved and m.status = 'OPEN' and m.analysis_json::text not like '%"thesisSide"%'
     on conflict (market_id) do nothing`;
+}
+
+/** Seconds before the trading cutoff after which a market is no longer refreshed (a new brief must still be useful). */
+const REFRESH_MIN_LEAD_SECONDS = 7200;
+
+/**
+ * Claims at most ONE market whose event forecast is due for a refresh, with the job row's lease (status stays 'complete',
+ * so the normal claim never sees it). Eligible (signal revisions):
+ *  - an open V2 or V2.1 market, before its trading cutoff, with a complete first forecast built on an evidence brief;
+ *  - either an unfinished refresh (some agents have more revisions than others: finish it at any time before the cutoff),
+ *    or a new one: newest signal at least `hours` old, more than 2 hours before the trading cutoff, and fewer than
+ *    `maxRefreshes` revisions so far;
+ *  - not backed off after a failure (next_attempt_at) and not leased by another run.
+ */
+async function claimRefreshMarket(hours: number, maxRefreshes: number, leaseToken: string): Promise<string | null> {
+  const claimed = await getSql()`
+    -- signal revisions: the one market due for a refreshed forecast
+    update signal_generation_jobs j set lease_token = ${leaseToken}, lease_expires_at = now() + interval '4 minutes',
+      last_attempt_at = now(), updated_at = now()
+    where j.market_id = (
+      select sj.market_id from signal_generation_jobs sj
+      join markets_index m on m.market_id = sj.market_id and m.chain_id = ${arcChain.id}
+      join markets_v2 v on v.market_id = sj.market_id and v.chain_id = ${arcChain.id}
+      join lateral (
+        select count(*)::int as agents, min(depth) as min_depth, max(depth) as max_depth, max(last_at) as last_at
+        from (select a.agent_id, count(*) - 1 as depth, max(a.generated_at) as last_at from ai_signals a
+          where a.market_id = sj.market_id and a.agent_id not like 'baseline-%' group by a.agent_id) per_agent
+      ) g on true
+      where sj.status = 'complete' and sj.next_attempt_at <= now()
+        and (sj.lease_token is null or sj.lease_expires_at < now())
+        and v.market_state = 'OPEN' and (to_jsonb(v.*) ->> 'closed_early_at') is null
+        and not m.resolved and m.status = 'OPEN' and m.analysis_json::text not like '%"thesisSide"%'
+        and v.close_time::numeric - coalesce((to_jsonb(v.*) ->> 'trading_cutoff')::numeric, 0) > extract(epoch from now())
+        and g.agents >= ${expectedSignalCount()}
+        and exists (select 1 from ai_signals e where e.market_id = sj.market_id and e.agent_id not like 'baseline-%'
+          and (e.analysis -> 'snapshot' ->> 'kind' = 'event-evidence' or e.analysis -> 'snapshot' -> 'data' ->> 'kind' = 'event-evidence'))
+        and (g.max_depth > g.min_depth
+          or (g.max_depth < ${maxRefreshes}
+            and g.last_at < now() - ${hours}::numeric * interval '1 hour'
+            and v.close_time::numeric - coalesce((to_jsonb(v.*) ->> 'trading_cutoff')::numeric, 0) - extract(epoch from now()) > ${REFRESH_MIN_LEAD_SECONDS}))
+      order by g.last_at limit 1
+      for update of sj skip locked
+    )
+    returning j.market_id`;
+  return claimed[0] ? String(claimed[0].market_id) : null;
 }
 
 export async function generateScheduledSignals(options: { maxMarkets?: number; deadline?: number } = {}) {
@@ -90,5 +136,33 @@ export async function generateScheduledSignals(options: { maxMarkets?: number; d
       else retrying.push({ marketId, error: message });
     }
   }
-  return { claimed: claimed.length, completed, retrying, skipped, maxMarkets };
+  const refreshed: string[] = [];
+  const refreshFailed: { marketId: string; error: string }[] = [];
+  const refresh = refreshSettings();
+  // After the normal jobs, only with time left, and at most one market per run.
+  if (refresh && Date.now() + 60_000 < deadline) {
+    const refreshToken = randomUUID();
+    const marketId = await claimRefreshMarket(refresh.hours, refresh.maxRefreshes, refreshToken).catch((error) => {
+      console.warn('event forecast refresh claim failed:', error);
+      return null;
+    });
+    if (marketId) {
+      try {
+        const results = await generateMarketSignals(marketId, { revision: true });
+        if (!results.every(result => result.status === 'recorded' || result.status === 'already recorded')) throw new Error('Refresh incomplete');
+        await getSql()`update signal_generation_jobs set last_error = null, lease_token = null, lease_expires_at = null, updated_at = now()
+          where market_id = ${marketId} and lease_token = ${refreshToken} and status = 'complete'`;
+        refreshed.push(marketId);
+      } catch (error) {
+        const message = safeError(error);
+        // Back off an hour: a failed refresh must not spend a paid search on every cron run. A half refresh stays
+        // on the stored brief and is finished by the next attempt.
+        await getSql()`update signal_generation_jobs set last_error = ${message}, next_attempt_at = now() + interval '1 hour',
+          lease_token = null, lease_expires_at = null, updated_at = now()
+          where market_id = ${marketId} and lease_token = ${refreshToken} and status = 'complete'`;
+        refreshFailed.push({ marketId, error: message });
+      }
+    }
+  }
+  return { claimed: claimed.length, completed, retrying, skipped, maxMarkets, refreshed, refreshFailed };
 }
