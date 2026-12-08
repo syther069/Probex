@@ -111,6 +111,20 @@ describe('x-intents publish route: time budget around approve + create', () => {
     expect(store.markIntentPublished).not.toHaveBeenCalled();
   });
 
+  it('an approve that is not confirmed skips that unit only: no 500, the rows stay approved', async () => {
+    reads_({ allowance: 0n, balanceOf: 100_000_000n });
+    walletClient.writeContract.mockResolvedValueOnce('0xapprove');
+    publicClient.waitForTransactionReceipt.mockRejectedValueOnce(new Error('timed out waiting for the receipt'));
+    const res = await call();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.results).toHaveLength(1);
+    expect(body.results[0]).toMatchObject({ status: 'skipped', intentIds: [row.id] });
+    expect(body.results[0].reason).toContain('approve not confirmed');
+    expect(store.markIntentFailed).not.toHaveBeenCalled();
+    expect(publicClient.simulateContract).not.toHaveBeenCalled();
+  });
+
   it('does not start a unit at all once even create alone cannot fit', async () => {
     reads_({ allowance: 100_000_000n, balanceOf: 100_000_000n });
     store.approvedIntentsToPublish.mockImplementation(async () => { vi.setSystemTime(new Date(T0.getTime() + 90_000)); return [row]; });

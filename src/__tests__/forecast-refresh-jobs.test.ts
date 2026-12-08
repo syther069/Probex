@@ -81,6 +81,38 @@ describe('scheduled refresh', () => {
     expect(release).toMatch(/lease_token = null/);
   });
 
+  it('counts revision depth only over the active agent styles, newest agent per style', async () => {
+    // An inactive agent (e.g. the Grok agent once XAI_API_KEY is gone) never gets revisions. Counted, it would leave
+    // max_depth > min_depth for good and the "unfinished refresh" branch would re-claim the market on every run.
+    vi.stubEnv('EVENT_FORECAST_REFRESH_HOURS', '12');
+    await generateScheduledSignals({ deadline: Date.now() + 120_000 });
+    const all = texts();
+    const claimIndex = all.findIndex(t => t.includes('signal revisions'));
+    expect(all[claimIndex]).toMatch(/regexp_replace\(a\.agent_id, '-\[0-9a-f\]\{16\}\$', ''\)/);
+    expect(all[claimIndex]).toMatch(/= any\(\?::text\[\]\)/);
+    expect(all[claimIndex]).toMatch(/distinct on \(style\)/);
+    const values = mocks.query.mock.calls[claimIndex].slice(1);
+    expect(values).toContainEqual(['base-rate', 'inside-view', 'red-team']);
+  });
+
+  it('bounds an unfinished refresh by the refresh cap too', async () => {
+    vi.stubEnv('EVENT_FORECAST_REFRESH_HOURS', '12');
+    await generateScheduledSignals({ deadline: Date.now() + 120_000 });
+    const claim = texts().find(t => t.includes('signal revisions'))!;
+    expect(claim).toMatch(/g\.max_depth > g\.min_depth and g\.max_depth <= \?/);
+  });
+
+  it('after a successful refresh, waits the refresh interval before the market can be claimed again', async () => {
+    vi.stubEnv('EVENT_FORECAST_REFRESH_HOURS', '12');
+    mocks.query.mockImplementation(async (strings: TemplateStringsArray) =>
+      (strings.join('?').includes('signal revisions') ? [{ market_id: '0xabc' }] : []));
+    mocks.generate.mockResolvedValue([{ agent: 'a', status: 'recorded' }]);
+    await generateScheduledSignals({ deadline: Date.now() + 120_000 });
+    const release = texts().at(-1)!;
+    expect(release).toMatch(/next_attempt_at = now\(\) \+ \?::numeric \* interval '1 hour'/);
+    expect(mocks.query.mock.calls.at(-1)!.slice(1)).toContain(12);
+  });
+
   it('skips the refresh when the run is close to its deadline', async () => {
     vi.stubEnv('EVENT_FORECAST_REFRESH_HOURS', '12');
     await generateScheduledSignals({ deadline: Date.now() + 5_000 });

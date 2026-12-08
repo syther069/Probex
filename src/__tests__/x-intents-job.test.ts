@@ -338,6 +338,20 @@ describe('time budget and backfill', () => {
     expect(out.grokCalls).toBe(9);
   });
 
+  it('charges scan retries to the daily cap before any counter-case starts', async () => {
+    // Cap 30, 24 used earlier: 3 scans + 3 scan retries reach 30, so no counter-case may run.
+    const { deps, inserted } = harness({ store: { grokCallsToday: vi.fn(async () => 24) } });
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: { signal?: AbortSignal; onAttempt?: () => void }) => {
+      ctl!.onAttempt!(); ctl!.onAttempt!(); // one retry each
+      return scan(group, group === 'markets' ? [base()] : []);
+    });
+    const out = await runXIntents(deps);
+    expect(deps.writeCounterCase).not.toHaveBeenCalled();
+    expect(inserted[0].counterCase).toBeNull();
+    expect(out.grokCalls).toBe(6);
+    expect(out.callsToday).toBe(30);
+  });
+
   it('fills missing counter-cases on earlier drafts with the calls left, and counts them', async () => {
     const old = { id: 'old1', group: 'world', topic: 'Shutdown', question: 'Will OPM report a shutdown on 2026-12-12?', citations: [{ url: 'https://x.com/a/status/9', title: null, kind: 'x' }] } as unknown as XIntent;
     const { deps, store } = harness({ store: { draftsMissingCounterCase: vi.fn(async () => [{ ...old, id: 'i0' } as XIntent, old]) } });

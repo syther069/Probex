@@ -307,7 +307,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     // cap (a failed call still counts), and none starts once the time budget is spent. Drafts without one are stored
     // with counterCase null; a later run fills them (step 7).
     let perRunLeft = config.maxPerRun;
-    let capLeft = Math.max(0, config.dailyCallCap - callsBefore - SCAN_CALLS);
+    // result.grokCalls is the 3 scans plus any scan retries: all of them count against the day's cap.
+    let capLeft = Math.max(0, config.dailyCallCap - callsBefore - result.grokCalls);
     const outOfTime = () => deps.now().getTime() - started >= timeBudget;
     const takeCall = (): 'ok' | 'calls' | 'time' => {
       if (perRunLeft <= 0 || capLeft <= 0) return 'calls';

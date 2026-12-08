@@ -152,11 +152,19 @@ async function run(request: Request) {
           continue;
         }
         if (funding.needsApprove) {
-          const approveHash = await walletClient.writeContract({
-            address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, funding.total],
-          });
-          const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS });
-          if (approval.status !== 'success') throw new Error(`USDC approve reverted: ${approveHash}`);
+          // An approve that fails or is not confirmed skips this unit only (it stays approved for the next run); it must
+          // not abort the run and lose what earlier units already published.
+          const approveError = await (async () => {
+            const approveHash = await walletClient.writeContract({
+              address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, funding.total],
+            });
+            const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS });
+            return approval.status === 'success' ? null : `USDC approve reverted: ${approveHash}`;
+          })().catch((error) => (error instanceof Error ? error.message : String(error)));
+          if (approveError) {
+            results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: `approve not confirmed: ${approveError}`.replace(/\s+/g, ' ').slice(0, 200) });
+            continue;
+          }
         }
       }
 

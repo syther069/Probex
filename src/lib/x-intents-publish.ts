@@ -438,6 +438,8 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
   if (fromReceipt.size === markets.length) return finish(fromReceipt, batch.blockNumber, batch.hash);
   const after = await onChain();
   if (after?.all) return finish(after.all, batch.blockNumber, batch.hash);
+  // The transaction succeeded; if the factory cannot be read now, the next run's existence check settles it.
+  if (!after) return unknown('created, but the factory could not be read to confirm: try again next run', batch.hash);
   return fail(`market created event missing for ${markets.filter((m) => !fromReceipt.has(m.marketId.toLowerCase())).map((m) => m.legacyMarketId).join(', ')}`.slice(0, 200));
 
   async function finish(addresses: Map<string, Address>, blockNumber: bigint, hash?: Hash): Promise<UnitResult> {

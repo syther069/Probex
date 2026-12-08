@@ -347,6 +347,19 @@ describe('publishUnit: idempotent when a transaction landed but the run did not 
     expect(d.markFailed).not.toHaveBeenCalled();
   });
 
+  it('a successful receipt with an event missing and an unreadable factory is unknown, never failed', async () => {
+    const d = deps();
+    d.createMarkets.mockResolvedValueOnce({ hash: '0xabc', blockNumber: 10n, addresses: new Map() });
+    d.lookupMarkets
+      .mockImplementationOnce(async (markets) => all(markets, () => false))
+      .mockRejectedValueOnce(new Error('rpc down'));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('unknown');
+    expect(r.hash).toBe('0xabc');
+    expect(d.markFailed).not.toHaveBeenCalled();
+    expect(d.markPublished).not.toHaveBeenCalled();
+  });
+
   it('a plain failure with nothing on chain is still failed', async () => {
     const d = deps();
     d.createMarkets.mockRejectedValueOnce(new Error('execution reverted: UnsupportedPolicy()'));
