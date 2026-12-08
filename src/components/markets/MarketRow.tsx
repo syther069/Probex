@@ -1,5 +1,6 @@
 'use client';
 
+import { versionBadge } from '@/lib/market-honesty';
 import { tradingDesign } from '@/components/layout/TradingDesign';
 
 import React, { useState } from 'react';
@@ -111,7 +112,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
           </span>
 
           <span className={`rounded px-1.5 py-0.5 font-bold uppercase ${isV2 ? 'bg-[#4fdbc8]/10 text-[#4fdbc8] border border-[#4fdbc8]/20' : 'bg-white/[0.04] text-[#b0abb5] border border-white/[0.08]'}`}>
-            {isV2 ? 'V2' : 'V1 Legacy'}
+            {versionBadge(isV2, market.proof?.tradingCutoff)}
           </span>
 
           {timeframe && (

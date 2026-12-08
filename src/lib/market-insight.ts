@@ -140,6 +140,8 @@ export function summarizeResolution(input: {
   settlementLive?: boolean;
   /** True when one operator wallet both proposes results and decides disputes. */
   singleOperator?: boolean;
+  /** True only when the settlement arbiter really is a multisig (NEXT_PUBLIC_V2_ARBITER_MULTISIG). */
+  arbiterMultisig?: boolean;
 }): ResolutionSummary {
   const defaultSource = input.category.toLowerCase() === 'football' ? 'API-Football' : 'CoinGecko / Binance prices';
   const source = input.intentSource?.trim() || readableSource(
@@ -178,7 +180,9 @@ export function summarizeResolution(input: {
         : 'If no result is settled in time, the market can be voided and collateral returned.',
       trustNote: input.singleOperator
         ? 'Today one ArcSignal operator wallet both proposes results and decides disputes, so you are trusting that operator. Disputes are recorded on chain and the bond is returned if the operator agrees with you.'
-        : 'Disputed results are decided by a multisig arbiter, not by the operator alone. If the arbiter sides with the disputer, their bond is returned.',
+        : input.arbiterMultisig
+          ? 'Disputed results are decided by a multisig arbiter, not by the operator alone. If the arbiter sides with the disputer, their bond is returned.'
+          : 'Disputed results are decided by the settlement arbiter, one wallet operated by the ArcSignal team, so you are trusting that team. If the arbiter sides with the disputer, their bond is returned.',
     };
   }
   return {

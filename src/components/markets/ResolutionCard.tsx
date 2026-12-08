@@ -5,6 +5,7 @@ type Props = {
   isV2: boolean;
   settlementLive?: boolean;
   singleOperator?: boolean;
+  arbiterMultisig?: boolean;
   category: string;
   question: string;
   closesAt: number;

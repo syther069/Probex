@@ -39,7 +39,7 @@ describe('settlement panel', () => {
   });
   it('shows no buttons while disputed', () => {
     const html = renderToStaticMarkup(createElement(SettlementPanel, { view: settlementView(req(3), NOW), bond: 25_000_000n, now: NOW, busy: false, onDispute: () => {}, onFinalize: () => {} }));
-    expect(html).toContain('multisig arbiter');
+    expect(html).toContain('one wallet operated by the ArcSignal team');
     expect(html).not.toContain('<button');
   });
 });
@@ -48,7 +48,8 @@ describe('live settlement wording', () => {
   it('explains disputes and the arbiter once settlement is live', () => {
     const s = summarizeResolution({ isV2: true, category: 'crypto', livenessSeconds: 3600, settlementLive: true });
     expect(s.disputeWindow).toContain('Anyone can dispute');
-    expect(s.trustNote).toContain('multisig arbiter');
+    expect(s.trustNote).toContain('one wallet operated by the ArcSignal team');
+    expect(summarizeResolution({ isV2: true, category: 'crypto', livenessSeconds: 3600, settlementLive: true, arbiterMultisig: true }).trustNote).toContain('multisig arbiter');
   });
 });
 

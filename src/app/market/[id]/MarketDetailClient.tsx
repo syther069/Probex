@@ -1,5 +1,6 @@
 'use client';
 
+import { marketLiquidityUsdc, versionBadge } from '@/lib/market-honesty';
 import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
 import SignalIntelligence from '@/components/signals/SignalIntelligence';
@@ -249,6 +250,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     : toHumanUsdcNumber(market.fadePool);
 
   const totalPool = followPool + fadePool;
+  // V2 reserves are outcome-token counts. Liquidity is the USDC the market holds, the same indexed figure the server renders.
+  const liquidityUsdc = isV2 ? marketLiquidityUsdc(market.followPoolRaw, market.fadePoolRaw) : totalPool;
   const isFollowAi = aiPicksYes(market.agentPick);
   // Only a real ArcSignal forecast is shown as AI output. agentPick still names the V1 follow side either way.
   const aiPick = market.hasForecast ? aiPickLabel(market.agentPick) : null;
@@ -508,7 +511,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   {market.category}
                 </span>
                 <span className={`rounded px-2.5 py-1 font-bold uppercase tracking-wider ${isV2 ? 'text-[#4FDBC8] bg-[#4FDBC8]/10 border border-[#4FDBC8]/20' : 'text-[#B0ABB5] bg-[#252229] border border-[#403947]'}`}>
-                  {isV2 ? 'V2' : 'V1 Legacy'}
+                  {versionBadge(isV2, market.proof?.tradingCutoff)}
                 </span>
                 {timeframe && (
                   <span className="rounded px-2.5 py-1 font-medium uppercase tracking-wider text-[#B0ABB5] bg-[#252229] border border-[#403947]">
@@ -583,10 +586,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
               {/* Total Liquidity */}
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#B0ABB5] font-sans block">
-                  Total Liquidity
+                  Liquidity
                 </span>
-                <p className="text-xl sm:text-2xl font-bold text-[#F1EEF4] tabular-nums tracking-tight">
-                  {formatMarketDetailUSDC(totalPool)}
+                <p
+                  className="text-xl sm:text-2xl font-bold text-[#F1EEF4] tabular-nums tracking-tight"
+                  title={isV2 ? 'USDC held by this market' : undefined}
+                >
+                  {formatMarketDetailUSDC(liquidityUsdc)}
                 </p>
               </div>
             </div>
@@ -611,7 +617,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
                 resolutionTime={market.resolutionTime}
                 marketId={market.marketId}
-                totalLiquidity={totalPool}
+                totalLiquidity={liquidityUsdc}
               />
 
               {/* Lifecycle Progression Timeline */}
@@ -649,6 +655,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 isV2={isV2}
                 settlementLive={isV2 ? process.env.NEXT_PUBLIC_V2_SETTLEMENT_LIVE === 'true' : undefined}
                 singleOperator={process.env.NEXT_PUBLIC_V2_SINGLE_OPERATOR === 'true'}
+                arbiterMultisig={process.env.NEXT_PUBLIC_V2_ARBITER_MULTISIG === 'true'}
                 category={market.category}
                 question={market.title}
                 closesAt={market.resolutionTime}

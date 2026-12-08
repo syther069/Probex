@@ -63,7 +63,7 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
 
   const now = Math.floor(Date.now() / 1000);
   const req = hasKey && request ? request as unknown as SettlementRequest : null;
-  const view = settlementView(req, now, process.env.NEXT_PUBLIC_V2_SINGLE_OPERATOR === 'true');
+  const view = settlementView(req, now, process.env.NEXT_PUBLIC_V2_SINGLE_OPERATOR === 'true', process.env.NEXT_PUBLIC_V2_ARBITER_MULTISIG === 'true');
 
   async function send(label: string, fn: () => Promise<Hash>) {
     const hash = await fn();

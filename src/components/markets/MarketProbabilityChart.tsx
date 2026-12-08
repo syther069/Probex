@@ -57,7 +57,7 @@ export function MarketProbabilityChart({
         <div className="flex items-center gap-2 shrink-0">
           {formattedTotalLiquidity && (
             <div className="rounded-lg border border-[#403947] bg-[#252229] px-3 py-1 text-right">
-              <span className="block text-[11px] uppercase tracking-wider text-[#B0ABB5] font-mono">Total Liquidity</span>
+              <span className="block text-[11px] uppercase tracking-wider text-[#B0ABB5] font-mono" title={isV2 ? 'USDC held by this market' : undefined}>Liquidity</span>
               <span className="font-mono text-xs font-bold text-[#F1EEF4] tabular-nums">{formattedTotalLiquidity}</span>
             </div>
           )}
