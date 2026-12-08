@@ -9,6 +9,7 @@ import { decideCryptoResolution, type CryptoOracleSpec, type CryptoPriceObservat
 import { ORACLE_NO_PRICE, ORACLE_UNDETERMINED_PRICE, ORACLE_YES_PRICE } from '@/lib/settlement-oracle-abi';
 import { crossCheckOutcome, type CrossCheckObservation } from '@/lib/price-cross-check';
 import type { IntentKind } from '@/lib/x-intents-types';
+import { isMirroredVenueAnalysis, type AnalysisLike } from '@/lib/market-display';
 
 export type ProposalDecision =
   | { action: 'propose'; questionResult: 'YES' | 'NO' | 'UNDETERMINED'; price: bigint; reason: string }
@@ -111,11 +112,15 @@ export function decideExternalProposal(settlement: ExternalSettlementState, opti
 
 const VENUES = new Set(['polymarket', 'kalshi', 'manifold']);
 
-/** A market mirrored from a venue: new rows carry `source`, older ones an oracle provider that is a venue. */
+/**
+ * A market mirrored from a venue. One rule with the page (isMirroredVenueAnalysis in market-display.ts: a venue `source`
+ * other than 'x-intent', or a thesisSide), plus older rows whose only marker is an oracle provider that is a venue.
+ */
 export function isMirroredAnalysis(analysisJson: string): boolean {
   try {
-    const a = JSON.parse(analysisJson) as { source?: unknown; oracle?: { provider?: unknown } };
-    return VENUES.has(String(a.source ?? '')) || VENUES.has(String(a.oracle?.provider ?? ''));
+    const a = JSON.parse(analysisJson) as { source?: unknown; thesisSide?: unknown; oracle?: { provider?: unknown } } | null;
+    if (!a || typeof a !== 'object') return false;
+    return isMirroredVenueAnalysis(a as AnalysisLike) || VENUES.has(String(a.oracle?.provider ?? ''));
   } catch {
     return false;
   }

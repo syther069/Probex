@@ -86,8 +86,9 @@ export type BuildResult = { ok: true; market: IntentMarket } | { ok: false; erro
  */
 export function intentInitialLiquidity(
   env: NodeJS.ProcessEnv = process.env,
+  /** Other jobs (the crypto market job) reuse the parser with their own setting name. */
+  name = 'X_INTENTS_INITIAL_LIQUIDITY_USDC',
 ): { ok: true; amount: bigint } | { ok: false; error: string } {
-  const name = 'X_INTENTS_INITIAL_LIQUIDITY_USDC';
   const raw = (env[name] ?? '').trim();
   if (!raw) return { ok: true, amount: 0n };
   const match = /^(\d+)(?:\.(\d+))?$/.exec(raw);
@@ -323,11 +324,11 @@ export class PublishPendingError extends Error {
  * MIN_INITIAL_LIQUIDITY. Both limits are read from the factory by the route once per run. 0 (no liquidity) is always fine.
  */
 export function checkLiquidityBounds(
-  amount: bigint, bounds: { min: bigint; max: bigint },
+  amount: bigint, bounds: { min: bigint; max: bigint }, name = 'X_INTENTS_INITIAL_LIQUIDITY_USDC',
 ): { ok: true } | { ok: false; error: string } {
   if (amount === 0n) return { ok: true };
-  if (amount > bounds.max) return { ok: false, error: `X_INTENTS_INITIAL_LIQUIDITY_USDC is above the factory maxInitialLiquidity (${bounds.max} units on chain)` };
-  if (amount <= bounds.min) return { ok: false, error: `X_INTENTS_INITIAL_LIQUIDITY_USDC is not above the factory MIN_INITIAL_LIQUIDITY (${bounds.min} units on chain)` };
+  if (amount > bounds.max) return { ok: false, error: `${name} is above the factory maxInitialLiquidity (${bounds.max} units on chain)` };
+  if (amount <= bounds.min) return { ok: false, error: `${name} is not above the factory MIN_INITIAL_LIQUIDITY (${bounds.min} units on chain)` };
   return { ok: true };
 }
 

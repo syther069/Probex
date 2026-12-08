@@ -14,7 +14,8 @@ function safeError(error: unknown): string {
 /**
  * Safety net for the indexers: open V2 and V2.1 markets that have a display row (markets_index, which the signal tables
  * reference) but no job yet. The indexer can see a market before the publisher writes that row, so it may have enqueued
- * nothing. Mirrored venue markets carry no ArcSignal forecast and are left out. Insert on conflict do nothing.
+ * nothing. Mirrored venue markets carry no ArcSignal forecast and are left out (the same rule as isMirroredVenueAnalysis in
+ * market-display.ts: a venue `source` other than 'x-intent', or a thesisSide). Insert on conflict do nothing.
  */
 export async function enqueueEventForecastJobs() {
   await getSql()`
@@ -25,7 +26,7 @@ export async function enqueueEventForecastJobs() {
       -- trading_cutoff is a duration before close_time (V2.1); trading stops at close_time - trading_cutoff.
       and v.close_time::numeric - coalesce((to_jsonb(v.*) ->> 'trading_cutoff')::numeric, 0) > extract(epoch from now())
       and (to_jsonb(v.*) ->> 'closed_early_at') is null
-      and not m.resolved and m.status = 'OPEN' and m.analysis_json::text not like '%"thesisSide"%'
+      and not m.resolved and m.status = 'OPEN' and coalesce(nullif(m.analysis_json->>'source', ''), 'x-intent') = 'x-intent' and nullif(m.analysis_json->>'thesisSide', '') is null
     on conflict (market_id) do nothing`;
 }
 
@@ -65,7 +66,7 @@ async function claimRefreshMarket(hours: number, maxRefreshes: number, leaseToke
       where sj.status = 'complete' and sj.next_attempt_at <= now()
         and (sj.lease_token is null or sj.lease_expires_at < now())
         and v.market_state = 'OPEN' and (to_jsonb(v.*) ->> 'closed_early_at') is null
-        and not m.resolved and m.status = 'OPEN' and m.analysis_json::text not like '%"thesisSide"%'
+        and not m.resolved and m.status = 'OPEN' and coalesce(nullif(m.analysis_json->>'source', ''), 'x-intent') = 'x-intent' and nullif(m.analysis_json->>'thesisSide', '') is null
         and v.close_time::numeric - coalesce((to_jsonb(v.*) ->> 'trading_cutoff')::numeric, 0) > extract(epoch from now())
         and g.agents >= ${expectedSignalCount()}
         and exists (select 1 from ai_signals e where e.market_id = sj.market_id and e.agent_id not like 'baseline-%'

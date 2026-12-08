@@ -443,7 +443,7 @@ async function syncV2(request: Request) {
           where exists (
             select 1 from markets_index m
             where m.market_id = ${market.marketId} and m.chain_id = ${arcChain.id} and not m.resolved and m.status = 'OPEN'
-              and m.analysis_json::text not like '%"thesisSide"%'
+              and coalesce(nullif(m.analysis_json->>'source', ''), 'x-intent') = 'x-intent' and nullif(m.analysis_json->>'thesisSide', '') is null
           )
           on conflict (market_id) do nothing
         `);

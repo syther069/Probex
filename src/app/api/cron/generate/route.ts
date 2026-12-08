@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createWalletClient, decodeEventLog, http, keccak256, stringToHex, toBytes, type Address } from 'viem';
+import { createWalletClient, decodeEventLog, erc20Abi, http, keccak256, stringToHex, toBytes, type Address } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { arcChain, publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
@@ -24,6 +24,11 @@ import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
 import { checkV2SettlementReady, v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import { creationTarget } from '@/lib/v2-creation-target';
+import { ARCSIGNAL_FACTORY_V2_1_ABI } from '@/lib/contracts-v2_1';
+import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
+import {
+  checkLiquidityBounds, intentFundingPlan, intentInitialLiquidity, RECEIPT_TIMEOUT_MS, shouldStartUnit,
+} from '@/lib/x-intents-publish';
 import { approvedDraftsToPublish, livePriceMap, markDraftFailed, markDraftPublished } from '@/lib/trend-drafts';
 import { draftCriteria, draftQuestion, validateDraftIdea } from '@/lib/trend-drafts-shared';
 import { generatePulse, storePulse } from '@/lib/x-pulse';
@@ -39,7 +44,11 @@ const V2_ORACLE_POLICY_VERSION = v2OraclePolicyVersion();
 // oracle policy's minBond. Too low lets anyone freeze a market cheaply.
 const V2_PROPOSER_BOND = v2DisputeBond();
 const V2_ORACLE_REWARD = 0n;
-const V2_INITIAL_LIQUIDITY = 0n;
+/** Starting liquidity (6-decimal USDC) the operator seeds into each V2.1 crypto market; off (0) unless this is set. */
+const CRYPTO_LIQUIDITY_SETTING = 'ARCSIGNAL_V2_CRYPTO_INITIAL_LIQUIDITY_USDC';
+/** The public launch set: BTC, ETH and SOL, each with a 1-day (24h) and a 7-day question. */
+const LAUNCH_SYMBOLS = ['BTC', 'ETH', 'SOL'];
+const LAUNCH_TIMEFRAMES = ['24h', '7d'];
 
 const V2_CATEGORY_IDS: Record<string, number> = {
   CRYPTO: 1,
@@ -52,7 +61,7 @@ const V2_CATEGORY_IDS: Record<string, number> = {
 };
 
 type CryptoTimeframe = {
-  label: '5m' | '15m' | '1h' | '4h' | '24h';
+  label: '5m' | '15m' | '1h' | '4h' | '24h' | '7d';
   minutes: number;
 };
 
@@ -91,7 +100,8 @@ function predictionIsYes(analysis: unknown) {
     && String((analysis as { prediction?: unknown }).prediction ?? '').toUpperCase() === 'YES';
 }
 
-export const maxDuration = 60;
+// 120 s so a seeded market (approve, then create: two receipt waits) can start; the unit budget is checked per market.
+export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
@@ -100,6 +110,7 @@ function resolutionTimestamp(hoursFromNow: number): bigint {
 }
 
 export async function POST(req: Request) {
+  const startedAt = Date.now();
   const authorization = authorizeCronRequest(req, { signing: true });
   if (!authorization.ok) return authorization.response;
 
@@ -181,6 +192,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Resolver wallet is not the ArcSignal owner' }, { status: 503 });
     }
   }
+  // Starting liquidity for new crypto markets. Fail closed: a bad value, or a value the factory would revert on, refuses
+  // the whole run; it never falls back to 0 (that would publish markets nobody can trade).
+  let cryptoLiquidity = 0n;
+  if (createOnV2) {
+    const configured = intentInitialLiquidity(process.env, CRYPTO_LIQUIDITY_SETTING);
+    if (!configured.ok) return NextResponse.json({ error: configured.error }, { status: 503 });
+    cryptoLiquidity = configured.amount;
+    if (cryptoLiquidity > 0n) {
+      const target = creationTarget()!;
+      if (target.generation !== 'v2.1') {
+        return NextResponse.json({ error: `${CRYPTO_LIQUIDITY_SETTING} needs V2.1 as the creation target` }, { status: 503 });
+      }
+      const [min, max] = await Promise.all([
+        publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'MIN_INITIAL_LIQUIDITY' }),
+        publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'maxInitialLiquidity' }),
+      ]);
+      const bounds = checkLiquidityBounds(cryptoLiquidity, { min: min as bigint, max: max as bigint }, CRYPTO_LIQUIDITY_SETTING);
+      if (!bounds.ok) return NextResponse.json({ error: bounds.error, refused: 'initial liquidity' }, { status: 503 });
+    }
+  }
   const walletClient = createWalletClient({
     account,
     chain: arcChain,
@@ -201,6 +232,8 @@ export async function POST(req: Request) {
     analysis: Record<string, unknown>;
     resolutionTime: bigint;
     resolutionCriteria: string;
+    /** USDC (6 decimals) pulled from the operator into the AMM at creation; V2.1 only. */
+    initialLiquidity?: bigint;
   }) {
     const analysisJson = JSON.stringify(input.analysis);
     if (!createOnV2) {
@@ -286,7 +319,7 @@ export async function POST(req: Request) {
         ancillaryData,
         metadataURI: `arcsignal://v2/markets/${input.legacyMarketId}`,
         thesisPredictsYes: predictionIsYes(input.analysis),
-        initialLiquidity: V2_INITIAL_LIQUIDITY,
+        initialLiquidity: input.initialLiquidity ?? 0n,
         ...timing.extraParams,
       }],
     });
@@ -323,7 +356,9 @@ export async function POST(req: Request) {
 
   // CRYPTO MARKETS
   try {
-    const requiredSymbols = ['BTC', 'ETH', 'SOL', 'XRP', 'SUI', 'AVAX'];
+    // ARCSIGNAL_CRYPTO_LAUNCH_SET=true: exactly BTC, ETH and SOL, each with a 1-day and a 7-day question (6 markets).
+    const launchSet = process.env.ARCSIGNAL_CRYPTO_LAUNCH_SET === 'true';
+    const requiredSymbols = launchSet ? LAUNCH_SYMBOLS : ['BTC', 'ETH', 'SOL', 'XRP', 'SUI', 'AVAX'];
     let cryptoMarkets: CryptoData[] = [];
     let freshCryptoPrices: Awaited<ReturnType<typeof fetchFreshCryptoPrices>> = [];
     try {
@@ -401,11 +436,15 @@ export async function POST(req: Request) {
       { label: '1h',  minutes: 60 },
       { label: '4h',  minutes: 240 },
       { label: '24h', minutes: 1440 },
+      { label: '7d',  minutes: 10_080 },
     ];
 
-    const timeframes = onlyTimeframe === 'all'
-      ? allTimeframes
-      : allTimeframes.filter(t => t.label === onlyTimeframe);
+    // '7d' is only made by the launch set or an explicit ?timeframe=7d: 'all' keeps its old meaning (5m to 24h).
+    const timeframes = launchSet
+      ? allTimeframes.filter(t => LAUNCH_TIMEFRAMES.includes(t.label))
+      : onlyTimeframe === 'all'
+        ? allTimeframes.filter(t => t.label !== '7d')
+        : allTimeframes.filter(t => t.label === onlyTimeframe);
     
     totalCombinations = selected.length * timeframes.length;
 
@@ -416,6 +455,7 @@ export async function POST(req: Request) {
         '1h':  1.010,
         '4h':  1.020,
         '24h': 1.035,
+        '7d':  1.05,
       };
       const mult = multipliers[timeframe] ?? 1.015;
       const raw = current * mult;
@@ -431,7 +471,7 @@ export async function POST(req: Request) {
 
     function getQuestion(symbol: string, threshold: number, timeframe: string): string {
       const fmt = (n: number) => n.toLocaleString('en-US');
-      return `Will ${symbol} be at or above $${fmt(threshold)} at the end of the next ${timeframe}?`;
+      return `Will ${symbol} be at or above $${fmt(threshold)} at the end of the next ${timeframe === '7d' ? '7 days' : timeframe}?`;
     }
 
     function getResolutionCriteria(symbol: string, threshold: number, resolutionDate: string): string {
@@ -482,6 +522,32 @@ export async function POST(req: Request) {
         })
       );
 
+      // The factory pulls the liquidity from the operator with transferFrom (and gas comes out of the same USDC balance).
+      // Returns why this market must be skipped, or null once the operator can fund it. A skip affects this market only.
+      let jobsLeft = jobs.length;
+      const fundCryptoMarket = async (remaining: number): Promise<string | null> => {
+        const target = creationTarget()!;
+        const [balance, allowance] = await Promise.all([
+          publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] }),
+          publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'allowance', args: [account.address, target.address] }),
+        ]);
+        const funding = intentFundingPlan({ amount: cryptoLiquidity, marketCount: 1, balance, allowance });
+        if (!funding.ok) return funding.reason;
+        if (!shouldStartUnit(startedAt, Date.now(), maxDuration, funding.needsApprove)) return 'time budget: run the job again';
+        if (!funding.needsApprove) return null;
+        // One approve covers this market and the ones still to come, so a run does not pay for an approve per market.
+        const approveTotal = cryptoLiquidity * BigInt(Math.max(1, remaining));
+        try {
+          const approveHash = await walletClient.writeContract({
+            address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, approveTotal],
+          });
+          const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS });
+          return approval.status === 'success' ? null : `USDC approve reverted: ${approveHash}`;
+        } catch (error) {
+          return `approve not confirmed: ${error instanceof Error ? error.message : String(error)}`.replace(/\s+/g, ' ').slice(0, 200);
+        }
+      };
+
       for (const res of analysisResults) {
         if (res.status === 'fulfilled') {
           const { job, analysis } = res.value;
@@ -502,6 +568,14 @@ export async function POST(req: Request) {
           const symbolUpper = job.coin.symbol.toUpperCase();
 
           try {
+            if (cryptoLiquidity > 0n) {
+              const skipReason = await fundCryptoMarket(jobsLeft);
+              jobsLeft -= 1;
+              if (skipReason) {
+                skipped.push(`[${symbolUpper}] ${job.timeframe.label}: ${skipReason}`);
+                continue;
+              }
+            }
             const creation = await createConfiguredMarket({
               legacyMarketId: job.marketId,
               category: 'CRYPTO',
@@ -509,6 +583,7 @@ export async function POST(req: Request) {
               analysis: analysisWithSubType as Record<string, unknown>,
               resolutionTime: job.resolutionTime,
               resolutionCriteria: getResolutionCriteria(job.coin.symbol.toUpperCase(), job.threshold, job.resolutionDate),
+              initialLiquidity: cryptoLiquidity,
             });
             created.push(`[V${creation.protocolVersion} CRYPTO] ${job.question} (Tx: ${creation.hash})`);
             if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
