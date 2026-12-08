@@ -16,7 +16,7 @@ import { generateMarketSignals } from '@/lib/signal-intelligence/generation';
 import { activeAgentStyles, expectedSignalCount } from '@/lib/signal-intelligence/agents';
 import { validateAnalysis } from '@/lib/signal-intelligence/audit';
 import { summarizeAgentForecasts, agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
-import { parseEvidenceBrief } from '@/lib/signal-intelligence/event-evidence';
+import { parseEvidenceBrief, evidencePrompt } from '@/lib/signal-intelligence/event-evidence';
 
 const now = () => Math.floor(Date.now() / 1000);
 const BRIEF = { settlementSource: { name: 'BLS', status: 'scheduled', detail: 'CPI due next week', urls: ['https://www.bls.gov/cpi/'] },
@@ -156,6 +156,33 @@ describe('evidence brief parsing', () => {
     expect(brief.baseRate.estimate).toBeNull();
     expect(brief.latestFacts).toHaveLength(8);
     expect(() => parseEvidenceBrief('{}')).toThrow('empty');
+  });
+});
+
+describe('market expectations in the brief and prompts', () => {
+  const exp = { measure: 'CME FedWatch: no change', impliedProbability: 0.95, asOf: '2026-12-05', detail: 'futures', urls: ['https://www.cmegroup.com/fedwatch', 'ftp://x'] };
+  it('parses up to 4 expectations, bounding probability and URLs, and counts as evidence on its own', () => {
+    const brief = parseEvidenceBrief(JSON.stringify({ marketExpectations: [exp, { ...exp, impliedProbability: 1.5 }, { measure: '' }, exp, exp, exp] }));
+    expect(brief.marketExpectations).toHaveLength(4);
+    expect(brief.marketExpectations[0]).toEqual({ ...exp, urls: ['https://www.cmegroup.com/fedwatch'] });
+    expect(brief.marketExpectations[1].impliedProbability).toBeNull();
+    expect(parseEvidenceBrief(JSON.stringify(BRIEF)).marketExpectations).toEqual([]);
+  });
+  it('the evidence prompt asks for financial-market expectations but bans prediction-market venues and this site', () => {
+    const prompt = evidencePrompt({ question: 'q', cutoff: now() + 100, rules: null, sourceName: null, sourceUrl: null, ifUnclear: null }, new Date());
+    expect(prompt).toMatch(/fed funds futures and CME FedWatch/);
+    expect(prompt).toMatch(/marketExpectations/);
+    expect(prompt).toMatch(/Do NOT report[^.]*Polymarket, Kalshi, Manifold, PredictIt[^.]*this site/);
+  });
+  it('agent prompts say strong market-implied evidence should be followed and not hedged to 50%, with NO case first', async () => {
+    mocks.grokSearch.mockResolvedValue({ text: JSON.stringify({ ...BRIEF, marketExpectations: [exp] }), citations: [{ url: 'https://www.bls.gov/cpi/', title: null, kind: 'web' }], model: 'm', responseId: null, usage: null });
+    await generateMarketSignals('0xabc');
+    const prompt = mocks.generateAnalysis.mock.calls[0][0] as string;
+    expect(prompt).toContain("THIS SITE's market price");
+    expect(prompt).toMatch(/strong evidence when they are recent and about the exact question/);
+    expect(prompt).toMatch(/Do not hedge toward 50%/);
+    expect(prompt).toContain('CME FedWatch: no change');
+    expect(prompt.indexOf('case for NO')).toBeLessThan(prompt.indexOf('case for YES'));
   });
 });
 
