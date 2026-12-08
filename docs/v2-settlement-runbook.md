@@ -91,6 +91,51 @@ Expect `"verdict": "READY…"`. That requires all of these:
    ```
 4. Proposals are accepted until `voidAfter - liveness - 48 h`, about 14 days after close for mirrored markets and 6 hours for crypto markets. After that the oracle reverts with `TooLateToPropose`, and the market voids at `voidAfter`.
 
+## 4c. X Intent event markets (close early and propose)
+Event and Word Watch markets never settle automatically (`settle-v2` logs them as manual review). The operator closes trading when the named source has reported, requests resolution, then proposes. On Arc testnet the buttons on `/ops/intents` do this when `ENABLE_X_INTENTS_SETTLE=true`; they simulate first, ask you to type the market address, and report a receipt timeout as pending with the hash. If the page is unavailable, run the same steps with `cast` and the proposer keystore (never a raw key). Testnet only: chain 5042002.
+
+`proposeOutcome` moves no funds from the proposer: the dispute bond is posted by whoever disputes, and the market pays any reward. The operator only needs a little USDC for gas (keep at least 0.05). The page still shows the market's on-chain `proposerBond` (50 USDC for the three launch markets) for information.
+
+Set once (replace the placeholders; `<factory>` is `NEXT_PUBLIC_ARCSIGNAL_V2_1_FACTORY_ADDRESS`):
+```
+export RPC=<arc-testnet-rpc>
+export FACTORY=<factory>
+export MARKET=<market>
+cast chain-id --rpc-url $RPC            # must print 5042002
+cast call $MARKET "oracleAdapter()(address)" --rpc-url $RPC      # the oracle; export it as ORACLE
+```
+1. **Check the state.** `cast call $MARKET "marketState()(uint8)" --rpc-url $RPC` (0 open, 1 closed, 2 resolved, 3 voided) and `cast call $MARKET "oracleState()(uint8)" --rpc-url $RPC` (0 none, 1 requested, 2 proposed, 3 disputed, 4 settled).
+2. **Close trading now** (only while the market is open; the sender needs the resolution operator role):
+   ```
+   cast send $FACTORY "batchCloseEarly(address[])" "[$MARKET]" --account <operator-keystore> --rpc-url $RPC
+   ```
+3. **Request resolution** (once, after close; maintain-v2 also does this):
+   ```
+   cast send $FACTORY "batchRequestResolution(address[])" "[$MARKET]" --account <operator-keystore> --rpc-url $RPC
+   ```
+4. **Read the request key and check the window.** The key must not be all zeros. A proposal is accepted until `voidAfter - liveness - 48 h`, otherwise the oracle reverts `TooLateToPropose` and the market voids:
+   ```
+   cast call $MARKET "oracleRequestKey()(bytes32)" --rpc-url $RPC
+   cast call $MARKET "voidAfter()(uint64)" --rpc-url $RPC
+   cast call $MARKET "liveness()(uint64)" --rpc-url $RPC
+   cast call $ORACLE "proposer()(address)" --rpc-url $RPC        # must be the keystore address
+   ```
+5. **Propose.** Price `1000000000000000000` for YES, `0` for NO, `500000000000000000` for UNDETERMINED (void and refund):
+   ```
+   cast send $ORACLE "proposeOutcome(bytes32,int256)" <requestKey> <price> --account <proposer-keystore> --rpc-url $RPC
+   ```
+6. After the 24 h dispute window `maintain-v2` finalizes it, or anyone presses Finalize result.
+
+**FOMC example** (market `0x848Fb491e725653B7096C42B2e386B045bB624ff`, scheduled close 2026-12-10 23:59 UTC; the Federal Reserve statement is published 2026-12-09 about 19:00 UTC). Read the statement at federalreserve.gov, decide the answer against the market's rule, then:
+```
+export MARKET=0x848Fb491e725653B7096C42B2e386B045bB624ff
+cast send $FACTORY "batchCloseEarly(address[])" "[$MARKET]" --account <operator-keystore> --rpc-url $RPC
+cast send $FACTORY "batchRequestResolution(address[])" "[$MARKET]" --account <operator-keystore> --rpc-url $RPC
+export KEY=$(cast call $MARKET "oracleRequestKey()(bytes32)" --rpc-url $RPC)
+cast send $ORACLE "proposeOutcome(bytes32,int256)" $KEY <price> --account <proposer-keystore> --rpc-url $RPC
+```
+where `<price>` is `1000000000000000000` (YES), `0` (NO) or `500000000000000000` (void), chosen only after you have read the source. The CPI market (`0x8aEd6937c3902E7C50D3C87331EF42D0B4E73844`) and the EU market (`0x7Fac08d033391639b7F0FD45D1726588c8328986`) use the same steps with their own `MARKET`.
+
 ## 5. Rollback
 
 All new V2 markets stop immediately if you do one of these:

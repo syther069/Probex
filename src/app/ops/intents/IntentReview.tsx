@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { XIntent } from '@/lib/x-intents-types';
 import { IntentCard } from './IntentCard';
+import SettlePanel from './SettlePanel';
 import { awaitingProposal, EDIT_LIMITS, organizeIntents, type IntentCardGroup, type IntentEditInput } from './intent-view';
 
 const KEY = 'arcsignal.opsSecret';
@@ -94,6 +95,7 @@ export default function IntentReview() {
   const renderGroup = (g: IntentCardGroup, actions: boolean) => <div key={g.key} className={g.ladderId ? 'space-y-2 rounded-2xl border border-[#ddb7ff]/25 p-3' : ''}>
     {g.ladderId ? <p className="text-xs uppercase tracking-wider text-[#ddb7ff]">Ladder of {g.steps.length} steps: decided as one unit</p> : null}
     {g.steps.map((i) => <IntentCard key={i.id} intent={i}>
+      {i.status === 'published' && (i.kind === 'event' || i.kind === 'word_watch') && i.publishedMarketId ? <SettlePanel intent={i} call={call} /> : null}
       {actions && !g.ladderId ? <EditFields intent={i} value={edits[i.id] ?? {}} onChange={(v) => setEdits((all) => ({ ...all, [i.id]: v }))} /> : null}
     </IntentCard>)}
     {actions ? <div className="flex flex-wrap gap-2">
