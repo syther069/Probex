@@ -12,7 +12,7 @@ const EXTENSIONS = new Set(['.ts', '.tsx', '.css']);
 
 const PATTERNS: RegExp[] = [
   /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b/g,
-  /\b(?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|shadow)-(?:primary|secondary|tertiary|surface(?:-[\w-]+)?|on-[\w-]+|outline(?:-variant)?|error(?:-container)?|inverse-[\w-]+|background(?:-deep)?|text-muted|text-vibrant|border-subtle|code-highlight)\b/g,
+  /\b(?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|shadow)-(?:primary|secondary|tertiary|surface(?:-[\w-]+)?|on-(?!(?:cta|yes|no|ai)\b)[\w-]+|outline(?:-variant)?|error(?:-container)?|inverse-[\w-]+|background(?:-deep)?|text-muted|text-vibrant|border-subtle|code-highlight)\b/g,
   /material-symbols|font-hanken|font-jetbrains|font-display|glass-card|glass-panel|mesh-gradient|network-mesh|tradingDesign/g,
 ];
 

@@ -27,7 +27,7 @@ describe('design migration guard', () => {
     const sample = [
       "className='text-[#ddb7ff] bg-surface-container'",
       "<span className='material-symbols-outlined'>",
-      "className='bg-page text-ink border-rule'",
+      "className='bg-page text-ink border-rule text-on-yes bg-cta text-on-cta text-on-ai'",
     ].join('\n');
     const found = scanLegacyStyling(root, { 'virtual.tsx': sample }).filter(v => v.file === 'virtual.tsx');
     expect(found.map(v => v.match)).toEqual(['#ddb7ff', 'bg-surface-container', 'material-symbols']);
