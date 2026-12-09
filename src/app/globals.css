@@ -2,10 +2,89 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Probex design tokens, generated from src/lib/design/tokens.ts (light = :root, dark = .dark). */
+@layer base {
+  :root {
+    --c-page: 242 239 230;
+    --c-panel: 255 255 255;
+    --c-sunken: 233 229 218;
+    --c-rule: 218 213 200;
+    --c-rule-strong: 199 193 178;
+    --c-ink: 14 14 12;
+    --c-ink-2: 75 74 68;
+    --c-ink-3: 111 108 99;
+    --c-cta: 14 14 12;
+    --c-on-cta: 242 239 230;
+    --c-yes: 26 115 80;
+    --c-yes-subtle: 232 241 238;
+    --c-on-yes: 255 255 255;
+    --c-no: 184 69 47;
+    --c-no-subtle: 248 236 234;
+    --c-on-no: 255 255 255;
+    --c-ai: 125 95 34;
+    --c-ai-subtle: 245 240 228;
+    --c-on-ai: 255 255 255;
+    --c-mark: 42 74 58;
+    --c-select: 227 237 230;
+    --c-success: 46 107 79;
+    --c-warning: 138 90 18;
+    --c-danger: 163 58 42;
+    --c-info: 47 95 138;
+    color-scheme: light;
+  }
+
+  .dark {
+    --c-page: 10 31 23;
+    --c-panel: 17 41 31;
+    --c-sunken: 13 36 27;
+    --c-rule: 36 64 47;
+    --c-rule-strong: 42 74 58;
+    --c-ink: 238 242 238;
+    --c-ink-2: 169 189 178;
+    --c-ink-3: 126 150 138;
+    --c-cta: 184 216 200;
+    --c-on-cta: 10 31 23;
+    --c-yes: 76 195 138;
+    --c-yes-subtle: 25 63 46;
+    --c-on-yes: 6 32 21;
+    --c-no: 229 115 95;
+    --c-no-subtle: 47 51 40;
+    --c-on-no: 42 13 7;
+    --c-ai: 200 169 106;
+    --c-ai-subtle: 43 59 42;
+    --c-on-ai: 30 23 8;
+    --c-mark: 184 216 200;
+    --c-select: 42 74 58;
+    --c-success: 143 207 168;
+    --c-warning: 227 181 91;
+    --c-danger: 240 138 123;
+    --c-info: 143 183 217;
+    color-scheme: dark;
+  }
+
+  html {
+    background-color: rgb(var(--c-page));
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-property: opacity !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Legacy theme, removed in redesign Task 15. */
 body {
-  background-color: #131313;
-  color: #e5e2e1;
-  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: rgb(var(--c-page));
+  color: rgb(var(--c-ink));
+  font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;

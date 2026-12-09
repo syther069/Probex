@@ -1,6 +1,37 @@
 import type { Config } from 'tailwindcss';
 import typography from '@tailwindcss/typography';
 
+const role = (name: string) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
+// Probex roles (see src/lib/design/tokens.ts). Legacy Material-style keys below are removed in redesign Task 15.
+const probexColors = {
+  'page': role('page'),
+  'panel': role('panel'),
+  'sunken': role('sunken'),
+  'rule': role('rule'),
+  'rule-strong': role('rule-strong'),
+  'ink': role('ink'),
+  'ink-2': role('ink-2'),
+  'ink-3': role('ink-3'),
+  'cta': role('cta'),
+  'on-cta': role('on-cta'),
+  'yes': role('yes'),
+  'yes-subtle': role('yes-subtle'),
+  'on-yes': role('on-yes'),
+  'no': role('no'),
+  'no-subtle': role('no-subtle'),
+  'on-no': role('on-no'),
+  'ai': role('ai'),
+  'ai-subtle': role('ai-subtle'),
+  'on-ai': role('on-ai'),
+  'mark': role('mark'),
+  'select': role('select'),
+  'success': role('success'),
+  'warning': role('warning'),
+  'danger': role('danger'),
+  'info': role('info'),
+};
+
 const config: Config = {
   content: [
     './src/app/**/*.{js,ts,jsx,tsx,mdx}',
@@ -10,6 +41,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        ...probexColors,
         "surface-container": "#201f1f",
         "surface-container-highest": "#353534",
         "outline-variant": "#4d4354",
@@ -65,10 +97,23 @@ const config: Config = {
         "tertiary": "#4fdbc8"
       },
       borderRadius: {
-        "DEFAULT": "0.125rem",
-        "lg": "0.25rem",
-        "xl": "0.5rem",
-        "full": "0.75rem"
+        "DEFAULT": "6px",
+        "md": "8px",
+        "lg": "12px",
+        "xl": "16px",
+        "2xl": "24px",
+        "full": "9999px"
+      },
+      boxShadow: {
+        "card": "0 1px 2px rgb(14 14 12 / 0.06), 0 8px 24px -12px rgb(14 14 12 / 0.12)"
+      },
+      transitionTimingFunction: {
+        "out-expo": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "in-std": "cubic-bezier(0.4, 0, 0.2, 1)"
+      },
+      maxWidth: {
+        "page": "1440px",
+        "reading": "72ch"
       },
       spacing: {
         "gutter": "24px",
@@ -78,8 +123,8 @@ const config: Config = {
         "margin-mobile": "16px"
       },
       fontFamily: {
-        sans: ["var(--font-inter)", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
-        mono: ["var(--font-jetbrains-mono)", "JetBrains Mono", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["var(--font-geist)", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ["var(--font-geist-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
         display: ["var(--font-hanken)", "Hanken Grotesk", "sans-serif"],
         inter: ["var(--font-inter)", "sans-serif"],
         hanken: ["var(--font-hanken)", "sans-serif"],
