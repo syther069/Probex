@@ -2,24 +2,30 @@
 
 import React, { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { arcChain } from '@/lib/contracts';
+import { activeArcNetworkId, type ArcNetworkId } from '@/lib/arc-network';
 import { TESTNET_BANNER_TEXT, shouldShowTestnetBanner } from '@/lib/testnet-banner';
+
+/** Only testnet builds show the banner. Mainnet never does. */
+export function showTestnetBanner(networkId: ArcNetworkId): boolean {
+  return networkId === 'testnet';
+}
 
 export function TestnetBannerView() {
   return (
-    <div role="status" className="w-full border-b border-[#403947] bg-[#1d1722] px-4 py-2 text-center text-xs leading-5 text-[#d9c7ea]">
+    <div role="status" className="w-full border-b border-rule bg-sunken px-4 py-2 text-center text-xs leading-5 text-ink-2">
+      <span aria-hidden className="mr-2 inline-block h-1.5 w-1.5 translate-y-[-1px] rounded-full bg-warning" />
       {TESTNET_BANNER_TEXT}
     </div>
   );
 }
 
 /**
- * The banner scrolls away with the page. The fixed header docks under whatever part of it is still visible, through
- * the --banner-offset CSS variable (0px when the banner is hidden or scrolled off).
+ * The banner scrolls away with the page. The app header is sticky and needs nothing; the docs header is fixed and docks
+ * under whatever part of the banner is still visible, through --banner-offset (0px when hidden or scrolled off).
  */
 export default function TestnetBanner() {
   const pathname = usePathname() ?? '/';
-  const visible = arcChain.testnet && shouldShowTestnetBanner(pathname);
+  const visible = showTestnetBanner(activeArcNetworkId) && shouldShowTestnetBanner(pathname);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

@@ -7,7 +7,7 @@ import SignalIntelligence from '@/components/signals/SignalIntelligence';
 import type { AISignal, SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 import Link from 'next/link';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import { MarketDetailStakeModal } from './MarketDetailStakeModal';
 
 const ExternalV2PositionModal = dynamic(
@@ -466,10 +466,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
   return (
     <div className={`${tradingDesign} flex min-h-screen bg-[#131313] text-[#F1EEF4]`}>
-      <Sidebar />
 
       {/* Main Content Area */}
-      <main className="lg:ml-[264px] min-h-screen pt-20 pb-20 md:pb-12 flex-1 min-w-0">
+      <PageContainer padded={false} className="min-h-screen pt-6 pb-20 md:pb-12 flex-1 min-w-0">
         <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-8 space-y-6">
 
           {/* ── 1. COMPACT BREADCRUMBS ── */}
@@ -1214,7 +1213,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
           </div>
 
         </div>
-      </main>
+      </PageContainer>
 
       {/* Dedicated Market Detail Stake Modal */}
       {stakeModalSide !== null && !isV2 && (

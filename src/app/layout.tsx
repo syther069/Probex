@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import dynamic from 'next/dynamic';
 import { Geist, Geist_Mono, Inter, JetBrains_Mono, Hanken_Grotesk } from 'next/font/google';
 import { THEME_INIT_SCRIPT } from '@/lib/design/theme';
-import Navbar from '@/components/layout/Navbar';
+import AppTopBar from '@/components/layout/AppTopBar';
 import MobileBottomNav from '@/components/layout/MobileBottomNav';
 import { Web3Provider } from '@/components/layout/Web3Provider';
 import NetworkSwitcher from '@/components/wallet/NetworkSwitcher';
@@ -78,12 +78,16 @@ export default function RootLayout({
       <body>
         <Web3Provider>
           <TestnetBanner />
-          <Navbar />
+          <AppTopBar />
           <NetworkSwitcher />
           {children}
           <MobileBottomNav />
         </Web3Provider>
-        <Toaster position="bottom-right" toastOptions={{ style: { background: '#1c1b1b', color: '#fff', border: '1px solid #3a3939' } }} />
+        <Toaster
+          position="bottom-right"
+          containerClassName="!bottom-20 md:!bottom-4"
+          toastOptions={{ className: '!bg-panel !text-ink !border !border-rule !rounded-lg !shadow-card !text-sm' }}
+        />
       </body>
     </html>
   );

@@ -2,7 +2,6 @@
 export const LEGACY_ALLOWLIST: readonly string[] = [
   'src/app/ai-leaderboard/coverage/loading.tsx',
   'src/app/ai-leaderboard/coverage/page.tsx',
-  'src/app/ai-leaderboard/loading.tsx',
   'src/app/ai-leaderboard/page.tsx',
   'src/app/analytics/AnalyticsClient.tsx',
   'src/app/analytics/loading.tsx',
@@ -65,12 +64,6 @@ export const LEGACY_ALLOWLIST: readonly string[] = [
   'src/components/docs/DocsSearch.tsx',
   'src/components/docs/DocsSidebar.tsx',
   'src/components/docs/DocsTableOfContents.tsx',
-  'src/components/layout/Footer.tsx',
-  'src/components/layout/MobileBottomNav.tsx',
-  'src/components/layout/Navbar.tsx',
-  'src/components/layout/RightSidebar.tsx',
-  'src/components/layout/Sidebar.tsx',
-  'src/components/layout/TestnetBanner.tsx',
   'src/components/layout/TradingDesign.module.css',
   'src/components/layout/TradingDesign.ts',
   'src/components/markets/AskGrok.tsx',
@@ -106,6 +99,5 @@ export const LEGACY_ALLOWLIST: readonly string[] = [
   'src/components/ui/StatCard.tsx',
   'src/components/wallet/ConnectWalletButton.tsx',
   'src/components/wallet/FundUSDCModal.tsx',
-  'src/components/wallet/NetworkSwitcher.tsx',
   'src/components/wallet/WalletModal.tsx',
 ];

@@ -1,10 +1,9 @@
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 
 export default function AnalyticsLoading() {
   return (
     <div className="flex min-h-screen bg-[#131313]">
-      <Sidebar />
-      <main className="flex-1 lg:ml-[264px] pt-24 pb-16 overflow-y-auto min-h-screen">
+      <PageContainer padded={false} className="flex-1 pt-8 pb-16 overflow-y-auto min-h-screen">
         <div className="max-w-[1440px] mx-auto w-full px-4 lg:px-8">
           
           {/* Section 1: Stat Cards */}
@@ -26,7 +25,7 @@ export default function AnalyticsLoading() {
             <div className="bg-[#1c1b1b] border border-[#2b2a2a] p-6 rounded h-[340px] animate-pulse"></div>
           </div>
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

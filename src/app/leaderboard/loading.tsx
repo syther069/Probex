@@ -1,10 +1,9 @@
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 
 export default function LeaderboardLoading() {
   return (
     <div className="flex min-h-screen bg-[#101416]">
-      <Sidebar />
-      <main className="flex-1 lg:ml-[264px] pt-24 pb-16 overflow-y-auto min-h-screen">
+      <PageContainer padded={false} className="flex-1 pt-8 pb-16 overflow-y-auto min-h-screen">
         <div className="max-w-[1440px] mx-auto w-full px-4 lg:px-8">
           <div className="mb-10 text-center">
             <div className="h-10 w-64 bg-[#1c1b1b] border border-[#2b2a2a] rounded-lg animate-pulse mx-auto mb-2"></div>
@@ -26,7 +25,7 @@ export default function LeaderboardLoading() {
             ))}
           </div>
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

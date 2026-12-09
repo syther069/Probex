@@ -4,7 +4,7 @@ import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { tradingDesign } from '@/components/layout/TradingDesign';
 
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import V21Positions from './V21Positions';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
@@ -414,8 +414,7 @@ export default function PortfolioClient() {
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className={`${tradingDesign} flex min-h-screen bg-[#131313] text-[#f1eef4]`}>
-      <Sidebar />
-      <main className="lg:ml-[264px] pt-24 pb-20 flex-1 min-w-0">
+      <PageContainer padded={false} className="pt-8 pb-20 flex-1 min-w-0">
         <div className="max-w-[1440px] mx-auto w-full px-4 md:px-8">
 
         {/* Header */}
@@ -533,7 +532,7 @@ export default function PortfolioClient() {
           </>
         )}
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

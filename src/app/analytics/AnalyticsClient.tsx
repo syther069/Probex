@@ -3,7 +3,7 @@
 import { tradingDesign, useTradingMotion } from '@/components/layout/TradingDesign';
 
 import React, { useMemo, useState } from 'react';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import Link from 'next/link';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -220,9 +220,8 @@ export default function AnalyticsClient({
         }
       `}} />
       
-      <Sidebar />
 
-      <main className="flex-1 lg:ml-[264px] pt-24 pb-28 min-w-0 min-h-screen">
+      <PageContainer padded={false} className="flex-1 pt-8 pb-28 min-w-0 min-h-screen">
         <div className="max-w-[1440px] mx-auto w-full px-4 lg:px-8">
 
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -454,7 +453,7 @@ export default function AnalyticsClient({
         </footer>
 
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

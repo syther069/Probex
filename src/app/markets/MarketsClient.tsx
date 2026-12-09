@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import { ExternalLiveMarketCard } from '@/components/markets/ExternalLiveMarketCard';
 import { MarketRow } from '@/components/markets/MarketRow';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
@@ -330,9 +330,8 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
   return (
     <div className="flex min-h-screen bg-[#121212] text-[#e5e2e1]">
-      <Sidebar />
 
-      <main className="lg:ml-[264px] pt-20 pb-20 md:pb-12 flex-1 min-w-0 min-h-screen">
+      <PageContainer padded={false} className="pt-6 pb-20 md:pb-12 flex-1 min-w-0 min-h-screen">
         <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-8 space-y-6">
 
           {/* ── 1. PAGE HEADER & BENCHMARK TAGLINE ── */}
@@ -525,7 +524,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.04]">
               
               {/* Category Pills */}
-              <div className="flex items-center gap-1.5 font-sans">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-sans">
                 <span className="font-mono text-[10px] uppercase tracking-wider text-[#64748b] mr-1">
                   Category:
                 </span>
@@ -681,7 +680,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
           )}
 
         </div>
-      </main>
+      </PageContainer>
 
       {/* Responsive Mobile Filters Drawer */}
       <MarketFiltersDrawer

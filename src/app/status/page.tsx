@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Activity, AlertTriangle, CheckCircle2, Database, Shield } from 'lucide-react';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, CANCELLATION_REFUNDS_ENABLED, publicClient, arcChain } from '@/lib/contracts';
 import { getMarketIndexHealth, MARKET_INDEX_MAX_AGE_MS, MARKET_INDEX_MAX_LAG_BLOCKS } from '@/lib/indexed-markets';
 import { getSql } from '@/lib/db';
@@ -102,8 +102,7 @@ export default async function StatusPage() {
 
   return (
     <div className="flex min-h-screen bg-[#131313] text-[#f1eef4]">
-      <Sidebar />
-      <main className="lg:ml-[264px] pt-24 pb-20 flex-1 min-w-0">
+      <PageContainer padded={false} className="pt-8 pb-20 flex-1 min-w-0">
         <div className="max-w-5xl mx-auto px-4 md:px-8 space-y-8">
           <div>
             <p className="font-mono text-xs uppercase tracking-widest text-[#ddb7ff]">Public operational view</p>
@@ -176,7 +175,7 @@ export default async function StatusPage() {
             <Link href="/docs/security-and-risks" className="inline-flex min-h-[44px] items-center text-sm text-[#ddb7ff] hover:text-white">Read security and trust assumptions →</Link>
           </section>
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

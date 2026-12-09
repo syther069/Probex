@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useId, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cx } from './cx';
 import { useDialogFocus } from './useDialog';
@@ -38,14 +39,17 @@ const LAYOUTS: Record<OverlayLayout, { frame: string; panel: string }> = {
   },
 };
 
-/** Shared modal frame for Dialog, Sheet and Drawer. */
+const noop = () => () => {};
+
+/** Shared modal frame for Dialog, Sheet and Drawer. Portaled to <body> so a blurred or transformed ancestor cannot clip it. */
 export function Overlay({ open, onClose, title, description, children, footer, className, hideTitle, layout }: OverlayProps & { layout: OverlayLayout }) {
   const titleId = useId();
   const descriptionId = useId();
   const ref = useDialogFocus(open, onClose);
+  const client = useSyncExternalStore(noop, () => true, () => false);
   if (!open) return null;
   const { frame, panel } = LAYOUTS[layout];
-  return (
+  const node = (
     <div className={cx('fixed inset-0 z-[80] flex', frame)}>
       <div aria-hidden className="absolute inset-0 bg-ink/40 backdrop-blur-[2px] dark:bg-black/60" onClick={onClose} />
       <div
@@ -76,6 +80,7 @@ export function Overlay({ open, onClose, title, description, children, footer, c
       </div>
     </div>
   );
+  return client ? createPortal(node, document.body) : node;
 }
 
 export default function Dialog(props: OverlayProps) {

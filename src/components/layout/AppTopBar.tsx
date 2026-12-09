@@ -1,0 +1,87 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useAccount } from 'wagmi';
+import toast from 'react-hot-toast';
+import { Plus } from 'lucide-react';
+import Button from '@/components/ui/Button';
+import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
+import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
+import { useUnclaimedWinnings } from '@/hooks/useUnclaimedWinnings';
+import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import MarketSearch from './MarketSearch';
+import MoreMenu from './MoreMenu';
+import { AppTopBarView, NAV_PRIMARY, topBarVariant } from './AppTopBarView';
+
+function TopBarActions() {
+  const { address, isConnected } = useAccount();
+  const probex = useProbexAccount();
+  const { display: usdcBalance, refetch: refetchUsdc } = useArcUsdcBalance(address);
+  const [fundingOpen, setFundingOpen] = useState(false);
+  const { FundUSDCModal, loadFundUSDCModal } = useFundUSDCModalLoader();
+
+  const previous = useRef<number | null>(null);
+  useEffect(() => {
+    if (usdcBalance == null) return;
+    const current = parseFloat(usdcBalance);
+    if (!Number.isFinite(current)) return;
+    if (previous.current !== null && current - previous.current > 0.01) {
+      toast.success(`Received ${(current - previous.current).toFixed(2)} USDC`);
+    }
+    previous.current = current;
+  }, [usdcBalance]);
+
+  return (
+    <>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="hidden sm:inline-flex"
+        title="Bridge USDC to Arc with Circle CCTP"
+        onClick={async () => { await loadFundUSDCModal(); setFundingOpen(true); }}
+      >
+        <Plus aria-hidden className="h-3.5 w-3.5" />
+        Bridge USDC
+      </Button>
+      {isConnected && !ACCOUNTS_ENABLED && (
+        <span className="hidden h-9 items-center rounded-lg border border-rule px-3 font-mono text-sm text-ink num md:inline-flex">
+          {usdcBalance ?? '—'} USDC
+        </span>
+      )}
+      <ConnectWalletButton />
+      {fundingOpen && FundUSDCModal && (
+        <FundUSDCModal
+          isOpen
+          onClose={() => setFundingOpen(false)}
+          recipient={ACCOUNTS_ENABLED ? probex.address ?? undefined : undefined}
+          onFunded={async () => { await refetchUsdc(); await probex.refreshBalance(); }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Site header. Docs keep their own header until the docs redesign. */
+export default function AppTopBar() {
+  const pathname = usePathname() ?? '/';
+  const unclaimed = useUnclaimedWinnings();
+  if (pathname.startsWith('/docs')) return null;
+  const variant = topBarVariant(pathname);
+  return (
+    <AppTopBarView
+      pathname={pathname}
+      variant={variant}
+      badges={{ '/portfolio': unclaimed > 0 ? String(unclaimed) : undefined }}
+      search={<MarketSearch className={variant === 'app' ? 'hidden w-full max-w-sm lg:inline-flex' : 'hidden'} />}
+      more={<MoreMenu />}
+      actions={<>
+        {variant === 'app' && <TopBarActions />}
+        {variant === 'marketing' && <span className="hidden sm:inline-flex"><ConnectWalletButton /></span>}
+        <span className="md:hidden"><MoreMenu compact extra={NAV_PRIMARY.slice(2).map(i => ({ label: i.name, href: i.href }))} /></span>
+      </>}
+    />
+  );
+}

@@ -2,8 +2,8 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
 import { useAccount } from 'wagmi';
-import Sidebar from '@/components/layout/Sidebar';
-import RightSidebar from '@/components/layout/RightSidebar';
+import PageContainer from '@/components/layout/PageContainer';
+import LiveActivity from '@/components/markets/LiveActivity';
 import Footer from '@/components/layout/Footer';
 import { StakeModal } from '@/components/markets/StakeModal';
 import { Market, StakeSide } from '@/types';
@@ -36,11 +36,9 @@ export default function DashboardClient({ markets, aiAccuracy }: DashboardClient
 
   return (
     <div className="flex min-h-screen bg-background">
-      {/* Left Sidebar */}
-      <Sidebar />
 
       {/* Main Content Area */}
-      <main className="lg:ml-[264px] xl:mr-[320px] pt-24 flex-1 min-w-0 min-h-screen">
+      <PageContainer padded={false} className="pt-8 flex-1 min-w-0 min-h-screen">
         <div className="p-8 max-w-[1600px] mx-auto w-full">
           <header className="mb-10 flex items-end justify-between">
             <div>
@@ -134,10 +132,9 @@ export default function DashboardClient({ markets, aiAccuracy }: DashboardClient
             <Footer />
           </div>
         </div>
-      </main>
+      </PageContainer>
 
-      {/* Right Sidebar */}
-      <RightSidebar />
+      <aside className="hidden w-[320px] shrink-0 py-8 pr-6 xl:block"><LiveActivity /></aside>
 
       {/* Stake Modal */}
       {stakeModal && (

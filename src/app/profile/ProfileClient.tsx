@@ -27,7 +27,7 @@ import {
   Share,
   Clock,
 } from 'lucide-react';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { Stake as BaseStake } from '@/types';
@@ -400,8 +400,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
 
   return (
     <div className={`${tradingDesign} min-h-screen bg-background flex`}>
-      <Sidebar />
-      <main className="lg:ml-[264px] flex-1 min-w-0 pt-24 pb-28 px-4 sm:px-6">
+      <PageContainer padded={false} className="flex-1 min-w-0 pt-8 pb-28 px-4 sm:px-6">
         <div className="max-w-7xl mx-auto flex flex-col xl:flex-row gap-6">
       
       {/* ─── LEFT COLUMN: IDENTITY ─── */}
@@ -596,7 +595,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
 
       </section>
       </div>
-      </main>
+      </PageContainer>
       
       {/* ─── Edit Modal Overlay ─── */}
       {isEditing && (

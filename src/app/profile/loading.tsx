@@ -1,10 +1,9 @@
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 
 export default function ProfileLoading() {
   return (
     <div className="flex min-h-screen bg-[#080A0C]">
-      <Sidebar />
-      <main className="lg:ml-[264px] pt-24 pb-16 flex-1 min-w-0 min-h-screen">
+      <PageContainer padded={false} className="pt-8 pb-16 flex-1 min-w-0 min-h-screen">
         <div className="max-w-[1200px] mx-auto w-full px-4 md:px-8">
           
           <div className="relative mb-12">
@@ -37,7 +36,7 @@ export default function ProfileLoading() {
           </div>
           
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

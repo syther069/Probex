@@ -1,10 +1,9 @@
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 
 export default function MarketsLoading() {
   return (
     <div className="flex min-h-screen bg-[#131313]">
-      <Sidebar />
-      <main className="lg:ml-[264px] pt-24 pb-24 md:pb-8 flex-1 min-w-0 min-h-screen">
+      <PageContainer padded={false} className="pt-8 pb-24 md:pb-8 flex-1 min-w-0 min-h-screen">
         <div className="max-w-[1440px] mx-auto w-full p-6 lg:p-8">
           
           {/* Page header skeleton */}
@@ -43,7 +42,7 @@ export default function MarketsLoading() {
           </div>
 
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

@@ -1,10 +1,9 @@
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 
 export default function DashboardLoading() {
   return (
     <div className="flex min-h-screen bg-[#101416]">
-      <Sidebar />
-      <main className="lg:ml-[264px] xl:mr-[320px] pt-24 flex-1 min-w-0 min-h-screen">
+      <PageContainer padded={false} className="pt-8 flex-1 min-w-0 min-h-screen">
         <div className="p-8 max-w-[1600px] mx-auto w-full">
           {/* Header Skeleton */}
           <header className="mb-10 flex items-end justify-between">
@@ -34,7 +33,7 @@ export default function DashboardLoading() {
             </div>
           </div>
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

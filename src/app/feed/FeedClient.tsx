@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import { Stake, Market } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import { aiSummary, stakeToken } from '@/lib/market-display';
@@ -54,9 +54,8 @@ export default function FeedClient({
 
   return (
     <div className="flex min-h-screen bg-[#101416]">
-      <Sidebar />
 
-      <main className="flex-1 lg:ml-[264px] pt-24 pb-16 overflow-y-auto min-h-screen">
+      <PageContainer padded={false} className="flex-1 pt-8 pb-16 overflow-y-auto min-h-screen">
         <div className="max-w-[1440px] mx-auto w-full px-4 lg:px-8">
         {/* Header Section */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-6">
@@ -247,7 +246,7 @@ export default function FeedClient({
           </div>
         </div>
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

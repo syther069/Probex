@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useWallet } from '@/hooks/useWallet';
 import { arcChain } from '@/lib/contracts';
+import Button from '@/components/ui/Button';
 
 export default function NetworkSwitcher() {
   const pathname = usePathname();
@@ -16,23 +17,21 @@ export default function NetworkSwitcher() {
   }
 
   return (
-    <div className="w-full bg-[#1a0a00] border-b border-amber-500 py-3 px-4 flex items-center justify-between z-40 relative">
-      <div className="flex items-center gap-4 flex-1 justify-center">
-        <span className="text-amber-500 font-medium text-sm">
-          ⚠ You are on the wrong network. Switch to {arcChain.name} to trade.
+    <div role="alert" className="flex w-full items-center gap-3 border-b border-rule bg-sunken px-4 py-2.5 text-sm">
+      <div className="mx-auto flex flex-1 flex-wrap items-center justify-center gap-x-4 gap-y-2">
+        <span className="text-ink">
+          <span aria-hidden className="mr-2 inline-block h-1.5 w-1.5 translate-y-[-1px] rounded-full bg-warning" />
+          Your wallet is on another network. Switch to {arcChain.name} to trade.
         </span>
-        <button
-          onClick={() => switchChain({ chainId: arcChain.id })}
-          className="bg-amber-500 hover:bg-amber-600 text-[#1a0a00] text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded transition-colors"
-        >
-          Switch Network
-        </button>
+        <Button size="sm" onClick={() => switchChain({ chainId: arcChain.id })}>Switch network</Button>
       </div>
-      <button 
+      <button
+        type="button"
+        aria-label="Dismiss"
         onClick={() => setDismissed(true)}
-        className="text-amber-500/70 hover:text-amber-500 transition-colors shrink-0"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-panel hover:text-ink"
       >
-        <X size={18} />
+        <X aria-hidden className="h-4 w-4" />
       </button>
     </div>
   );

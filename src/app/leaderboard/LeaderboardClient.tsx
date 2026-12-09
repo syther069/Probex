@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useAccount } from 'wagmi';
-import Sidebar from '@/components/layout/Sidebar';
+import PageContainer from '@/components/layout/PageContainer';
 import { Trophy } from 'lucide-react';
 import Link from 'next/link';
 import { arcChain } from '@/lib/contracts';
@@ -77,9 +77,8 @@ export default function LeaderboardClient({
 
   return (
     <div className="flex min-h-screen bg-[#131313] text-[#e5e2e1]">
-      <Sidebar />
 
-      <main className="flex-1 lg:ml-[264px] pt-16 flex overflow-hidden">
+      <PageContainer padded={false} className="flex-1 pt-0 flex overflow-hidden">
         <div className="w-full flex">
         {/* Central Content Area */}
         <section className="flex-1 overflow-y-auto px-4 md:px-8 py-10 scrollbar-hide h-[calc(100vh-64px)]">
@@ -247,7 +246,6 @@ export default function LeaderboardClient({
           </div>
         </section>
 
-        {/* Right Sidebar */}
         <aside className="w-80 border-l border-outline-variant p-6 space-y-6 overflow-y-auto scrollbar-hide hidden xl:block flex-shrink-0 bg-surface-container-lowest/30 h-[calc(100vh-64px)]">
           {/* Platform Stats */}
           <div className="bg-surface-container-lowest border border-outline-variant p-5 rounded-xl">
@@ -291,7 +289,7 @@ export default function LeaderboardClient({
           </div>
         </aside>
       </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }
