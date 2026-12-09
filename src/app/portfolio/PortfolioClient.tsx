@@ -7,6 +7,8 @@ import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import Sidebar from '@/components/layout/Sidebar';
 import V21Positions from './V21Positions';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, arcChain } from '@/lib/contracts';
 import type { Market } from '@/lib/types';
 import { positionLabel } from '@/lib/market-display';
@@ -69,7 +71,11 @@ function writePortfolioCache(address: string, positions: Position[]) {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function PortfolioClient() {
-  const { address } = useAccount();
+  const { address: walletAddress } = useAccount();
+  // With Probex accounts on, the portfolio is the signed-in account's.
+  const probexAccount = useProbexAccount();
+  const usingAccount = ACCOUNTS_ENABLED && probexAccount.address !== null;
+  const address = usingAccount ? probexAccount.address ?? undefined : walletAddress;
   const publicClient = usePublicClient({ chainId: arcChain.id });
   const { data: walletClient } = useWalletClient();
 
@@ -289,6 +295,7 @@ export default function PortfolioClient() {
 
   // ─── Claim Handler ──────────────────────────────────────────────────────────
   const handleClaim = useCallback(async (marketId: string) => {
+    if (usingAccount) { toast('Claim your results from the positions list above.'); return; }
     if (!walletClient || !publicClient || !address) return;
     const toastId = toast.loading('Waiting for wallet confirmation…');
     try {
@@ -354,7 +361,7 @@ export default function PortfolioClient() {
     } finally {
       setClaiming(p => ({ ...p, [marketId]: false }));
     }
-  }, [walletClient, publicClient, address, fetchPortfolio, positions]);
+  }, [usingAccount, walletClient, publicClient, address, fetchPortfolio, positions]);
 
   // ─── Stats ──────────────────────────────────────────────────────────────────
   const stats = useMemo(() => {

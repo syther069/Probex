@@ -3,11 +3,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { formatUnits } from 'viem';
+import { formatUnits, type Address } from 'viem';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { arcChain } from '@/lib/contracts';
-import { runClaimAll, sendClaim, type ClaimItem } from '@/lib/v2_1-claim';
+import { isUserRejection, runClaimAll, sendClaim, type ClaimItem } from '@/lib/v2_1-claim';
 import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import { claimCalls } from '@/lib/account/calls';
+import { describeSendResult } from '@/lib/account/quote';
 
 type ApiResponse = {
   enabled?: boolean;
@@ -39,7 +43,11 @@ function stageText(position: PortfolioPosition, nowSec: number): string {
 }
 
 export default function V21Positions() {
-  const { address } = useAccount();
+  const { address: walletAddress } = useAccount();
+  // With Probex accounts on, positions and claims belong to the signed-in account.
+  const probexAccount = useProbexAccount();
+  const usingAccount = ACCOUNTS_ENABLED && probexAccount.address !== null;
+  const address = usingAccount ? probexAccount.address ?? undefined : walletAddress;
   const publicClient = usePublicClient({ chainId: arcChain.id });
   const { data: walletClient } = useWalletClient();
   const [positions, setPositions] = useState<PortfolioPosition[]>([]);
@@ -80,11 +88,22 @@ export default function V21Positions() {
 
   const claimable: ClaimItem[] = positions.flatMap((p) => p.claim && !claimedIds.has(p.marketId) ? [{ marketId: p.marketId, marketAddress: p.marketAddress, claim: p.claim }] : []);
   const claimOne = useCallback(async (item: ClaimItem) => {
+    if (usingAccount && address) {
+      if (probexAccount.status !== 'signed-in') throw new Error('Reconnect your wallet to claim.');
+      const r = await probexAccount.send(claimCalls(item.marketAddress as Address, item.claim, address), 'claim');
+      // A cancelled prompt looks like a wallet rejection so Claim all stops quietly.
+      if (r === 'cancelled') throw Object.assign(new Error('User rejected the request'), { name: 'UserRejectedRequestError' });
+      const m = describeSendResult(r);
+      if (m.kind === 'reverted') throw new Error(m.text);
+      if (m.kind === 'pending') toast(m.text);
+      setClaimedIds((ids) => new Set(ids).add(item.marketId));
+      return r.txHash ?? r.userOpHash;
+    }
     if (!walletClient || !publicClient || !address) throw new Error('Connect your wallet to claim.');
     const hash = await sendClaim({ publicClient, walletClient, account: address, item });
     setClaimedIds((ids) => new Set(ids).add(item.marketId));
     return hash;
-  }, [walletClient, publicClient, address]);
+  }, [walletClient, publicClient, address, usingAccount, probexAccount]);
 
   const claimMarket = async (item: ClaimItem) => {
     const toastId = toast.loading('Waiting for wallet confirmation…');
@@ -94,6 +113,7 @@ export default function V21Positions() {
       toast.success(item.claim.kind === 'voided' ? 'Refund claimed' : 'Winnings claimed', { id: toastId });
       load();
     } catch (e) {
+      if (isUserRejection(e)) { toast.dismiss(toastId); return; }
       toast.error(`Claim failed: ${e instanceof Error ? e.message : 'Unknown error'}`, { id: toastId });
     } finally {
       setBusy((b) => ({ ...b, [item.marketId]: false }));
@@ -112,7 +132,8 @@ export default function V21Positions() {
       if (result.failed.length) parts.push(`${result.failed.length} failed`);
       if (result.stoppedByUser) parts.push(`stopped, ${result.skipped.length + 1} not claimed`);
       const message = parts.join(', ');
-      if (result.failed.length || result.stoppedByUser) toast.error(message, { id: toastId });
+      if (result.failed.length) toast.error(message, { id: toastId });
+      else if (result.stoppedByUser) toast(message, { id: toastId });
       else toast.success(message, { id: toastId });
     } finally {
       setAllProgress(null);
@@ -138,7 +159,7 @@ export default function V21Positions() {
           <button
             type="button"
             onClick={claimAll}
-            disabled={allProgress !== null || !walletClient}
+            disabled={allProgress !== null || (!walletClient && !usingAccount)}
             className="min-h-[44px] rounded-lg bg-[#ddb7ff] px-5 py-2.5 font-[family-name:var(--font-jetbrains-mono)] text-xs font-bold uppercase tracking-widest text-[#240b35] disabled:opacity-50"
           >
             {allProgress
@@ -177,7 +198,7 @@ export default function V21Positions() {
                   <button
                     type="button"
                     onClick={() => void claimMarket({ marketId: p.marketId, marketAddress: p.marketAddress, claim: p.claim! })}
-                    disabled={!!busy[p.marketId] || allProgress !== null || !walletClient}
+                    disabled={!!busy[p.marketId] || allProgress !== null || (!walletClient && !usingAccount)}
                     className="min-h-[44px] rounded-lg bg-[#ddb7ff] px-4 py-2 font-[family-name:var(--font-jetbrains-mono)] text-xs font-bold uppercase tracking-widest text-[#240b35] disabled:opacity-50"
                   >
                     {busy[p.marketId] ? 'Claiming…' : `${p.claim.kind === 'voided' ? 'Claim refund' : 'Claim winnings'} (${usdc(p.claim.payoutRaw)})`}

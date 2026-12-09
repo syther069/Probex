@@ -8,6 +8,8 @@ import { MarketRow } from '@/components/markets/MarketRow';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
 import { compareMarkets, confidenceScore, externalMarketScore, marketYesShare } from '@/lib/market-sort';
 import { aiSummary } from '@/lib/market-display';
+import { sideBuysYes } from '@/lib/market-insight';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import type { ArcSignalLiveMarket, LiveMarketSourceStatus } from '@/lib/markets/liveMarketTypes';
@@ -33,6 +35,10 @@ const StakeModal = dynamic(() => import('@/components/markets/StakeModal').then(
 });
 const MarketFiltersDrawer = dynamic(
   () => import('@/components/markets/MarketFiltersDrawer').then((mod) => mod.MarketFiltersDrawer),
+  { ssr: false }
+);
+const AccountTradeModal = dynamic(
+  () => import('@/components/account/AccountTradeModal').then((mod) => mod.AccountTradeModal),
   { ssr: false }
 );
 const ExternalV2PositionModal = dynamic(
@@ -693,7 +699,15 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
         counts={counts}
       />
 
-      {externalPositionModal && (
+      {externalPositionModal && ACCOUNTS_ENABLED && externalPositionModal.market.arcSettlement?.marketAddress && (
+        <AccountTradeModal
+          marketAddress={externalPositionModal.market.arcSettlement.marketAddress as `0x${string}`}
+          question={externalPositionModal.market.title}
+          initialBuyYes={sideBuysYes(externalPositionModal.side, externalPositionModal.market.aiSuggestedSide)}
+          onClose={() => setExternalPositionModal(null)}
+        />
+      )}
+      {externalPositionModal && !ACCOUNTS_ENABLED && (
         <ExternalV2PositionModal
           market={externalPositionModal.market}
           initialSide={externalPositionModal.side}

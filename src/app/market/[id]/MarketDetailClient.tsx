@@ -20,6 +20,17 @@ const SellPositionModal = dynamic(
   { ssr: false }
 );
 
+const AccountTradeModal = dynamic(
+  () => import('@/components/account/AccountTradeModal').then((mod) => mod.AccountTradeModal),
+  { ssr: false }
+);
+const AccountSellModal = dynamic(
+  () => import('@/components/account/AccountSellModal').then((mod) => mod.AccountSellModal),
+  { ssr: false }
+);
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
+
 type PositionSide = 'FOLLOW' | 'FADE';
 
 // marketProbability is the market's YES price (0–1). Before the reserves load it is NaN, which every reader treats as
@@ -61,7 +72,7 @@ import { decodeEventLog } from 'viem';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
-import { aiPicksYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
+import { aiPicksYes, sideBuysYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
 import { aiPickLabel, priceDisplay, sideForToken, tradeButton, type Token } from '@/lib/market-display';
 import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
 import { detailPriceModel, PayoutCards, PriceBar, TradingWindowNote } from '@/components/markets/DetailTradeSummary';
@@ -138,7 +149,11 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const [activeTab, setActiveTab] = useState<'analysis' | 'rules'>('analysis');
   const isV2 = market.protocolVersion === 2;
 
-  const { address } = useAccount();
+  const { address: walletAddress } = useAccount();
+  // With Probex accounts on, balances and positions belong to the signed-in account.
+  const probexAccount = useProbexAccount();
+  const usingAccount = ACCOUNTS_ENABLED && probexAccount.address !== null;
+  const address = usingAccount ? probexAccount.address ?? undefined : walletAddress;
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: arcChain.id });
   const v2MarketAddress = safeAddress(market.proof?.marketAddress ?? market.contractAddress);
@@ -352,6 +367,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   }
 
   const handleClaim = async () => {
+    if (usingAccount) { toast('Claim from your Portfolio page.'); return; }
     if (!walletClient || !publicClient || !address) return;
     const toastId = toast.loading('Waiting for wallet confirmation…');
     try {
@@ -1209,7 +1225,19 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
       )}
 
       {/* V2 AMM Position Modal */}
-      {isV2 && v2TradeSide !== null && (
+      {isV2 && v2TradeSide !== null && ACCOUNTS_ENABLED && v2MarketAddress && (
+        <AccountTradeModal
+          marketAddress={v2MarketAddress}
+          question={market.title}
+          initialBuyYes={sideBuysYes(v2TradeSide, market.agentPick)}
+          onClose={() => {
+            setV2TradeSide(null);
+            setQuickBetLimit(null);
+            void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()]);
+          }}
+        />
+      )}
+      {isV2 && v2TradeSide !== null && !ACCOUNTS_ENABLED && (
         <ExternalV2PositionModal
           market={toLiveMarketFromV2(market, priceModel.kind === 'v2-price' ? priceModel.yesShare : null)}
           initialSide={v2TradeSide}
@@ -1223,7 +1251,18 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
         />
       )}
 
-      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && (
+      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && ACCOUNTS_ENABLED && (
+        <AccountSellModal
+          marketAddress={v2MarketAddress}
+          ammAddress={v2AmmAddress}
+          question={market.title}
+          onClose={() => {
+            setSellOpen(false);
+            void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()]);
+          }}
+        />
+      )}
+      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && !ACCOUNTS_ENABLED && (
         <SellPositionModal
           marketAddress={v2MarketAddress}
           ammAddress={v2AmmAddress}

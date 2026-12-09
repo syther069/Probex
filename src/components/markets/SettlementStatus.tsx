@@ -11,6 +11,10 @@ import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI, type SettlementRequest
 import { settlementView, timeLeft, type SettlementView } from '@/lib/settlement-view';
 import { formatUsdc, friendlyError } from '@/lib/v2-trade-ui';
 import { useWallet } from '@/hooks/useWallet';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import { disputeCalls } from '@/lib/account/calls';
+import { describeSendResult } from '@/lib/account/quote';
 
 const ZERO_KEY = `0x${'0'.repeat(64)}`;
 
@@ -50,6 +54,7 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
   const publicClient = usePublicClient({ chainId: arcChain.id });
   const { isWrongNetwork, switchChain } = useWallet();
   const [busy, setBusy] = useState(false);
+  const probexAccount = useProbexAccount();
   const read = { chainId: arcChain.id, query: { refetchInterval: 15_000 } } as const;
 
   const { data: adapter } = useReadContract({ ...read, address: marketAddress, abi: MARKET_SETTLEMENT_ABI, functionName: 'oracleAdapter' });
@@ -71,7 +76,26 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
     if (receipt.status !== 'success') throw new Error(`${label} failed on-chain.`);
   }
 
+  async function disputeFromAccount() {
+    if (!req || !adapter || !key || !bondToken) return;
+    if (probexAccount.status !== 'signed-in') { window.dispatchEvent(new Event('probex:open-signin')); return; }
+    setBusy(true);
+    try {
+      const r = await probexAccount.send(
+        disputeCalls({ adapter: adapter as Address, bondToken: bondToken as Address, bond: req.bond, requestKey: key as Hash }), 'dispute');
+      const m = describeSendResult(r);
+      if (m.kind === 'success') { toast.success('Dispute filed. The arbiter will decide.'); await refetch(); onChange?.(); }
+      else if (m.kind === 'reverted') toast.error(m.text);
+      else toast(m.text);
+    } catch (error) {
+      toast.error(friendlyError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function act(kind: 'dispute' | 'finalize') {
+    if (kind === 'dispute' && ACCOUNTS_ENABLED) { await disputeFromAccount(); return; }
     if (isWrongNetwork) { switchChain?.({ chainId: arcChain.id }); return; }
     if (!walletClient || !address || !publicClient || !adapter || !key) { toast.error('Connect your wallet first.'); return; }
     setBusy(true);
