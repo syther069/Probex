@@ -4,11 +4,16 @@ import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import PageContainer from '@/components/layout/PageContainer';
 import { ExternalLiveMarketCard } from '@/components/markets/ExternalLiveMarketCard';
-import { MarketRow } from '@/components/markets/MarketRow';
+import { MarketRow, MarketRowHeader } from '@/components/markets/MarketRow';
+import LiveActivity from '@/components/markets/LiveActivity';
+import Select from '@/components/ui/Select';
+import Chip from '@/components/ui/Chip';
+import Button from '@/components/ui/Button';
+import EmptyState from '@/components/ui/EmptyState';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
-import { compareMarkets, confidenceScore, externalMarketScore, marketYesShare } from '@/lib/market-sort';
-import { aiSummary } from '@/lib/market-display';
-import { sideBuysYes } from '@/lib/market-insight';
+import { compareMarkets, confidenceScore, externalMarketScore, marketYesShare, MARKET_SORT_LABELS } from '@/lib/market-sort';
+import { aiSummary, followSideOf } from '@/lib/market-display';
+import { aiPicksYes, sideBuysYes } from '@/lib/market-insight';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
@@ -20,11 +25,7 @@ import {
   RotateCw,
   Search,
   SlidersHorizontal,
-  Flame,
-  Clock,
   ArrowRight,
-  ShieldCheck,
-  Zap,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -142,6 +143,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
     market: Market;
     side: StakeSide;
   } | null>(null);
+  const [v2Trade, setV2Trade] = useState<{ marketAddress: `0x${string}`; question: string; buyYes: boolean } | null>(null);
   const [externalPositionModal, setExternalPositionModal] = useState<{
     market: ArcSignalLiveMarket;
     side: 'FOLLOW' | 'FADE';
@@ -164,6 +166,16 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
   const handleOpenPosition = useCallback((market: SerializableMarket, side: StakeSide) => {
     if (market.protocolVersion === 2) {
+      // Trade V2 inline from a Probex account; without one (or without an address) the market page is the way in.
+      const raw = market.proof?.marketAddress ?? market.contractAddress;
+      if (ACCOUNTS_ENABLED && raw && /^0x[a-fA-F0-9]{40}$/.test(raw)) {
+        setV2Trade({
+          marketAddress: raw as `0x${string}`,
+          question: market.question || market.marketId,
+          buyYes: (side === 0) === aiPicksYes(followSideOf(market.analysis)),
+        });
+        return;
+      }
       router.push(`/market/${market.marketId}`);
       return;
     }
@@ -329,356 +341,245 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
 
   return (
-    <div className="flex min-h-screen bg-[#121212] text-[#e5e2e1]">
-
-      <PageContainer padded={false} className="pt-6 pb-20 md:pb-12 flex-1 min-w-0 min-h-screen">
-        <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-8 space-y-6">
-
-          {/* ── 1. PAGE HEADER & BENCHMARK TAGLINE ── */}
-          <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-4 border-b border-white/[0.06] pb-6">
-            <div>
-              <div className="flex items-center gap-2 mb-1.5 font-mono text-[10px] tracking-[0.08em]">
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#ddb7ff]/10 px-2 py-0.5 font-bold text-[#ddb7ff] border border-[#ddb7ff]/20">
-                  <ShieldCheck size={12} /> ON-CHAIN VERIFIED
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-md bg-[#c0c1ff]/10 px-2 py-0.5 font-bold text-[#c0c1ff] border border-[#c0c1ff]/20">
-                  <Zap size={12} /> LIVE ODDS
-                </span>
+    <>
+      <PageContainer className="pt-8 pb-24 md:pb-12">
+        <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-6">
+            <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+              <div>
+                <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">Markets</h1>
+                <p className="mt-1 max-w-reading text-sm text-ink-2">
+                  Arc-native markets with AI forecasts, plus read-only prices from external venues.
+                </p>
               </div>
-              <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white tracking-[-0.025em] leading-tight">
-                Markets
-              </h1>
-              <p className="font-sans text-sm sm:text-base text-[#94a3b8] mt-1 max-w-2xl leading-relaxed">
-                Discover Arc-native markets and live prediction market intelligence aggregated from external markets.
+              <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-2">
+                <span><strong className="font-mono font-medium text-ink num">{counts.live}</strong> open</span>
+                <span><strong className="font-mono font-medium text-ink num">{counts.closingSoon}</strong> closing soon</span>
+                <span><strong className="font-mono font-medium text-ink num">{counts.resolved}</strong> settled</span>
               </p>
-            </div>
+            </header>
 
-            {/* Live Stats Pill Group */}
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#94a3b8]">
-              <span className="rounded-lg border border-white/[0.08] bg-[#1a1a1a] px-3 py-1.5 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#ddb7ff] animate-pulse" />
-                <strong className="text-white tabular-nums">{counts.live}</strong> Open
-              </span>
-              <span className="rounded-lg border border-white/[0.08] bg-[#1a1a1a] px-3 py-1.5 flex items-center gap-1.5">
-                <Clock size={12} className="text-[#fbbf24]" />
-                <strong className="text-[#fbbf24] tabular-nums">{counts.closingSoon}</strong> Closing Soon
-              </span>
-              <span className="rounded-lg border border-white/[0.08] bg-[#1a1a1a] px-3 py-1.5">
-                <strong className="text-[#ddb7ff] tabular-nums">{counts.resolved}</strong> Settled
-              </span>
-            </div>
-          </header>
-
-          {/* ── 2. TRENDING / SPOTLIGHT STRIP (Compact 2-card ticker) ── */}
-          {trendingMarkets.length > 0 && selectedView !== 'resolved' && !searchQuery && (
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-[0.08em] text-[#ddb7ff]">
-                  <Flame size={14} className="text-[#fb7185]" />
-                  <span>Trending & High Conviction</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {trendingMarkets.map((m) => {
-                  const ai = aiSummary(toUiMarket(m));
-                  const totalFormatted = m.totalLiquidityNum.toFixed(2);
-                  return (
-                    <Link
-                      key={m.marketId}
-                      href={`/market/${m.marketId}`}
-                      className="group flex items-center justify-between p-3.5 rounded-xl border border-[#ddb7ff]/[0.12] bg-gradient-to-br from-[#ddb7ff]/[0.06] to-[#171717] hover:border-[#ddb7ff]/40 hover:bg-[#1c1b1c] transition-all duration-150 gap-3 shadow-sm"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 mb-1 font-mono text-[9px] tracking-wide">
-                          <span className="rounded px-1.5 py-0.5 font-bold text-[#ddb7ff] bg-[#ddb7ff]/10">
-                            {m.category}
-                          </span>
-                          <span className="text-[#94a3b8] tabular-nums">
-                            {totalFormatted} USDC Pool
-                          </span>
+            {trendingMarkets.length > 0 && selectedView !== 'resolved' && !searchQuery && (
+              <section aria-labelledby="trending-title" className="space-y-2">
+                <h2 id="trending-title" className="text-sm font-medium text-ink-2">Trending</h2>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {trendingMarkets.map((m) => {
+                    const ai = aiSummary(toUiMarket(m));
+                    return (
+                      <Link
+                        key={m.marketId}
+                        href={`/market/${m.marketId}`}
+                        className="group flex items-center justify-between gap-3 rounded-xl border border-rule bg-panel p-4 transition-colors hover:border-rule-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="mb-1 flex items-center gap-2 text-xs text-ink-3">
+                            <span className="capitalize">{m.category.toLowerCase()}</span>
+                            <span className="font-mono num">{m.totalLiquidityNum.toFixed(2)} USDC</span>
+                          </p>
+                          <h3 className="line-clamp-2 break-words text-sm font-medium leading-snug text-ink">{m.question || m.marketId}</h3>
                         </div>
-                        <h3 className="font-display text-[13px] sm:text-sm font-semibold text-white tracking-[-0.015em] truncate group-hover:text-[#ead7ff] transition-colors leading-snug">
-                          {m.question || m.marketId}
-                        </h3>
-                      </div>
-
-                      <div className="flex items-center gap-3 shrink-0">
-                        <div className="text-right font-mono">
-                          <div className="text-[12px] font-bold text-[#ddb7ff] tabular-nums tracking-tight">
-                            {m.yesShare !== null ? `Pool YES side ${Math.round(m.yesShare * 100)}%` : m.protocolVersion === 2 ? 'YES/NO shares' : 'No stakes yet'}
-                          </div>
-                          <div className="text-[10px] text-[#94a3b8] tracking-tight">
-                            {ai.pick ? <>AI: {ai.pick}{ai.forecast && <span className="tabular-nums"> · {ai.forecast}</span>}</> : 'No Probex forecast'}
-                          </div>
+                        <div className="shrink-0 text-right text-xs">
+                          <p className="font-mono text-ink-2 num">
+                            {m.yesShare !== null ? `YES side ${Math.round(m.yesShare * 100)}%` : m.protocolVersion === 2 ? 'YES/NO shares' : 'No stakes yet'}
+                          </p>
+                          <p className="mt-0.5 text-ai">
+                            {ai.pick ? <>AI: {ai.pick}{ai.forecast && <span className="num"> · {ai.forecast}</span>}</> : <span className="text-ink-3">No Probex forecast</span>}
+                          </p>
                         </div>
-                        <ArrowRight size={14} className="text-[#94a3b8] group-hover:text-[#ddb7ff] group-hover:translate-x-0.5 transition-all" />
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* ── 3. UNIFIED TOP NAVIGATION & CONTROLS ROW ── */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#161616] p-3 sm:p-4 space-y-3 shadow-md sticky top-20 z-20 backdrop-blur-md">
-            
-            {/* Top Control Bar: Views + Search + Sort + Refresh */}
-            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-              
-              {/* Primary View / Lifecycle Tabs */}
-              <div className="flex items-center gap-1 bg-[#101010] rounded-xl p-1 border border-white/[0.06] overflow-x-auto shrink-0 scrollbar-none">
-                {(
-                  [
-                    ['live', 'Active Markets'],
-                    ['closingSoon', 'Closing Soon'],
-                    ['resolved', 'Resolved'],
-                    ['all', 'All'],
-                  ] as const
-                ).map(([view, label]) => (
-                  <button
-                    key={view}
-                    onClick={() => setSelectedView(view)}
-                    aria-pressed={selectedView === view}
-                    className={`whitespace-nowrap px-3 py-1.5 rounded-lg font-sans text-xs font-semibold tracking-[-0.01em] transition-all ${
-                      selectedView === view
-                        ? 'bg-[#2f2f2f] text-white shadow-sm border border-white/[0.08]'
-                        : 'text-[#94a3b8] hover:text-white'
-                    }`}
-                  >
-                    {label}{' '}
-                    <span className="font-mono text-[10px] opacity-70 tabular-nums">
-                      ({counts[view]})
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              {/* Search Bar + Controls */}
-              <div className="flex items-center gap-2 flex-1 lg:max-w-md justify-end">
-                {/* Search Input */}
-                <div className="relative flex-1">
-                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748b]" />
-                  <input
-                    type="text"
-                    placeholder="Search markets, assets, questions..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full bg-[#101010] text-white font-sans text-xs pl-8 pr-7 py-2 rounded-xl border border-white/[0.08] focus:outline-none focus:border-[#ddb7ff]/60 transition-colors placeholder:text-[#64748b]"
-                  />
-                  {searchQuery && (
-                    <button
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-[#94a3b8] hover:text-white font-mono"
-                    >
-                      ✕
-                    </button>
-                  )}
+                        <ArrowRight aria-hidden size={14} className="shrink-0 text-ink-3 transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+                      </Link>
+                    );
+                  })}
                 </div>
+              </section>
+            )}
 
-                {/* Sort Dropdown (Desktop) */}
-                <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-                  <label htmlFor="market-sort-select" className="sr-only">
-                    Sort markets
-                  </label>
-                  <select
-                    id="market-sort-select"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as MarketSort)}
-                    className="bg-[#101010] font-sans text-xs text-[#cbd5e1] font-medium py-2 px-3 rounded-xl border border-white/[0.08] outline-none focus:border-[#ddb7ff]/60 transition-colors cursor-pointer"
-                  >
-                    <option value="closingSoon">Sort: Closing soon</option>
-                    <option value="liquidity">Sort: Most liquidity</option>
-                    <option value="active">Sort: Most active</option>
-                    <option value="newest">Sort: Newest</option>
-                    <option value="confidence">Sort: Highest AI confidence</option>
-                    <option value="disagreement">Sort: Largest AI disagreement</option>
-                    <option value="imbalance">Sort: Largest pool imbalance</option>
-                  </select>
-                </div>
-
-                {/* Refresh Button */}
-                <button
-                  onClick={handleRefresh}
-                  disabled={isRefreshing}
-                  title="Refresh live on-chain market data"
-                  className="bg-[#101010] p-2 rounded-xl text-[#94a3b8] hover:text-white hover:bg-[#202020] transition-colors border border-white/[0.08] shrink-0"
-                >
-                  <RotateCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#ddb7ff]' : ''}`} />
-                </button>
-
-                {/* Mobile Filter Drawer Button */}
-                <button
-                  onClick={() => setIsDrawerOpen(true)}
-                  className="sm:hidden bg-[#101010] p-2 rounded-xl text-[#94a3b8] hover:text-white border border-white/[0.08] flex items-center gap-1 font-sans text-xs"
-                >
-                  <SlidersHorizontal size={14} className="text-[#ddb7ff]" />
-                </button>
-              </div>
-
-            </div>
-
-            {/* Secondary Bar: Category Pills + Timeframe Pills */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.04]">
-              
-              {/* Category Pills */}
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-sans">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#64748b] mr-1">
-                  Category:
-                </span>
-                {CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    onClick={() => {
-                      setSelectedCategory(cat);
-                      if (cat !== 'Crypto' && cat !== 'All Markets') setSelectedTimeframe(null);
-                    }}
-                    aria-pressed={selectedCategory === cat}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                      selectedCategory === cat
-                        ? 'bg-[#ddb7ff] text-[#131313] shadow-sm'
-                        : 'bg-[#101010] border border-white/[0.06] text-[#94a3b8] hover:text-white'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              {/* Crypto Timeframe Filter Pills */}
-              {(selectedCategory === 'Crypto' || selectedCategory === 'All Markets') && (
-                <div className="flex items-center gap-1.5 font-mono text-xs">
-                  <span className="text-[10px] uppercase tracking-wider text-[#64748b] mr-1 font-mono">
-                    Timeframe:
-                  </span>
-                  <button
-                    onClick={() => setSelectedTimeframe(null)}
-                    aria-pressed={selectedTimeframe === null}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                      selectedTimeframe === null
-                        ? 'bg-[#2f2f2f] text-white border border-white/[0.1]'
-                        : 'bg-[#101010] border border-white/[0.06] text-[#94a3b8] hover:text-white'
-                    }`}
-                  >
-                    All
-                  </button>
-                  {TIMEFRAMES.map((tf) => (
+            <div className="space-y-3">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-rule bg-sunken p-1">
+                  {(
+                    [
+                      ['live', 'Open'],
+                      ['closingSoon', 'Closing soon'],
+                      ['resolved', 'Resolved'],
+                      ['all', 'All'],
+                    ] as const
+                  ).map(([view, label]) => (
                     <button
-                      key={tf}
-                      onClick={() => setSelectedTimeframe(selectedTimeframe === tf ? null : tf)}
-                      aria-pressed={selectedTimeframe === tf}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                        selectedTimeframe === tf
-                          ? 'bg-[#ddb7ff]/20 text-[#ddb7ff] border border-[#ddb7ff]/50'
-                          : 'bg-[#101010] border border-white/[0.06] text-[#94a3b8] hover:text-white'
-                      }`}
+                      key={view}
+                      type="button"
+                      onClick={() => setSelectedView(view)}
+                      aria-pressed={selectedView === view}
+                      className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta ${selectedView === view ? 'bg-panel text-ink shadow-card' : 'text-ink-2 hover:text-ink'}`}
                     >
-                      {tf}
+                      {label} <span className="font-mono text-xs text-ink-3 num">{counts[view]}</span>
                     </button>
                   ))}
                 </div>
-              )}
 
-            </div>
-          </div>
-
-          {/* ── 4. DENSE MARKET ROWS LIST (6–10 per screen density) ── */}
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between px-1 font-sans">
-              <span className="text-xs text-[#94a3b8]">
-                Showing <strong className="text-white font-mono tabular-nums">{sortedMarkets.length}</strong> market{sortedMarkets.length !== 1 ? 's' : ''}
-              </span>
-              <span className="text-[11px] text-[#64748b]">
-                Click any row for deep research & settlement rules
-              </span>
-            </div>
-
-            {sortedMarkets.length > 0 ? (
-              <div className="space-y-2">
-                {sortedMarkets.map((market) => (
-                  <MarketRow
-                    key={market.marketId}
-                    market={market}
-                    signalCoverage={signalCoverage[market.marketId]}
-                    onFollow={() => handleOpenPosition(market, 0)}
-                    onFade={() => handleOpenPosition(market, 1)}
+                <div className="flex flex-1 items-center justify-end gap-2 lg:max-w-lg">
+                  <div className="relative flex-1">
+                    <label htmlFor="markets-filter" className="sr-only">Filter markets</label>
+                    <Search aria-hidden size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
+                    <input
+                      id="markets-filter"
+                      type="search"
+                      placeholder="Filter by question or asset"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-rule-strong bg-sunken pl-9 pr-3 text-sm text-ink placeholder:text-ink-3 focus:border-cta focus:outline-none focus:ring-2 focus:ring-cta/30"
+                    />
+                  </div>
+                  <Select
+                    label="Sort markets"
+                    hideLabel
+                    value={sortBy}
+                    onChange={setSortBy}
+                    options={(Object.keys(MARKET_SORT_LABELS) as MarketSort[]).map((key) => ({ value: key, label: MARKET_SORT_LABELS[key] }))}
+                    className="hidden w-48 sm:block"
                   />
-                ))}
-              </div>
-            ) : isExternalFocusedCategory ? (
-              <div className="rounded-2xl border border-white/[0.08] bg-[#161616] p-6 text-sm text-[#94a3b8]">
-                No Arc-native markets are deployed in this category yet. External market intelligence is shown below.
-              </div>
-            ) : (
-              /* Differentiated Contextual Empty States */
-              <div className="rounded-2xl border border-white/[0.08] bg-[#161616] p-12 text-center flex flex-col items-center justify-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-[#202020] border border-white/[0.08] flex items-center justify-center text-[#ddb7ff]">
-                  <Search size={20} />
-                </div>
-                <h3 className="font-display text-lg font-bold text-white tracking-tight">
-                  {emptyStateContent.title}
-                </h3>
-                <p className="font-sans text-xs text-[#94a3b8] max-w-md leading-relaxed">
-                  {emptyStateContent.message}
-                </p>
-                {(debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'All Markets' || selectedView !== 'live') && (
-                <div className="pt-2">
                   <button
-                    onClick={handleResetFilters}
-                    className="px-4 py-2 rounded-xl bg-[#ddb7ff] text-[#131313] font-sans text-xs font-bold hover:bg-[#ead7ff] transition-all shadow-md"
+                    type="button"
+                    onClick={handleRefresh}
+                    disabled={isRefreshing}
+                    aria-label="Refresh markets"
+                    title="Refresh markets"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-rule text-ink-2 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
                   >
-                    Clear All Filters
+                    <RotateCw aria-hidden className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsDrawerOpen(true)}
+                    aria-label="Filters and sort"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-rule text-ink-2 hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta sm:hidden"
+                  >
+                    <SlidersHorizontal aria-hidden size={16} />
                   </button>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Category">
+                  {CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(cat);
+                        if (cat !== 'Crypto' && cat !== 'All Markets') setSelectedTimeframe(null);
+                      }}
+                      aria-pressed={selectedCategory === cat}
+                      className={`whitespace-nowrap rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta ${selectedCategory === cat ? 'border-ink bg-ink text-page' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink'}`}
+                    >
+                      {cat === 'All Markets' ? 'All' : cat}
+                    </button>
+                  ))}
+                </div>
+                {(selectedCategory === 'Crypto' || selectedCategory === 'All Markets') && (
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Timeframe">
+                    <span className="mr-1 text-xs text-ink-3">Timeframe</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTimeframe(null)}
+                      aria-pressed={selectedTimeframe === null}
+                      className={`whitespace-nowrap rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta ${selectedTimeframe === null ? 'border-ink bg-ink text-page' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink'}`}
+                    >
+                      Any
+                    </button>
+                    {TIMEFRAMES.map((tf) => (
+                      <button
+                        key={tf}
+                        type="button"
+                        onClick={() => setSelectedTimeframe(selectedTimeframe === tf ? null : tf)}
+                        aria-pressed={selectedTimeframe === tf}
+                        className={`whitespace-nowrap rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta ${selectedTimeframe === tf ? 'border-ink bg-ink text-page' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink'}`}
+                      >
+                        {tf}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-            )}
-          </section>
+            </div>
 
-          {(selectedLiveCategory === 'all' || selectedLiveCategory === 'politics' || selectedLiveCategory === 'technology' || selectedLiveCategory === 'economics') && selectedView !== 'resolved' && selectedView !== 'closingSoon' && (
-            <section className="space-y-3">
-              <div className="flex flex-col gap-2 rounded-2xl border border-[#ddb7ff]/15 bg-[#161616] p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <div className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-[#ddb7ff]">
-                    External Market Intelligence
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#94a3b8]">
-                    Live prediction market intelligence aggregated from external markets. These are read-only signals and are not Arc-native settlement yet.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-1.5 font-mono text-[10px] uppercase tracking-wide">
-                  {liveMarketStatuses.map((status) => (
-                    <span key={status.source} className={`rounded-full border px-2 py-1 ${status.ok ? 'border-[#4fdbc8]/30 bg-[#4fdbc8]/10 text-[#4fdbc8]' : 'border-[#f3a6c8]/30 bg-[#f3a6c8]/10 text-[#f3a6c8]'}`}>
-                      {status.source} · {status.ok ? status.count : 'unavailable'}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {liveSourceUnavailable ? (
-                <div className="rounded-2xl border border-[#f3a6c8]/25 bg-[#f3a6c8]/10 p-6 text-sm text-[#f3a6c8]">
-                  Live market source temporarily unavailable.
-                </div>
-              ) : filteredLiveMarkets.length > 0 ? (
-                <div className="space-y-2.5">
-                  {filteredLiveMarkets.map((market) => (
-                    <ExternalLiveMarketCard
-                      key={market.id}
+            <section aria-label="Probex markets" className="space-y-2">
+              <p className="text-xs text-ink-3">
+                Showing <span className="font-mono text-ink-2 num">{sortedMarkets.length}</span> market{sortedMarkets.length !== 1 ? 's' : ''}
+              </p>
+              {sortedMarkets.length > 0 ? (
+                <div className="overflow-hidden rounded-xl border border-rule bg-panel pt-3 [&>article:last-child]:border-b-0">
+                  <MarketRowHeader />
+                  {sortedMarkets.map((market) => (
+                    <MarketRow
+                      key={market.marketId}
                       market={market}
-                      onTrade={(side) => setExternalPositionModal({ market, side })}
+                      signalCoverage={signalCoverage[market.marketId]}
+                      onFollow={() => handleOpenPosition(market, 0)}
+                      onFade={() => handleOpenPosition(market, 1)}
                     />
                   ))}
                 </div>
+              ) : isExternalFocusedCategory ? (
+                <p className="rounded-xl border border-rule bg-panel p-6 text-sm text-ink-2">
+                  No Arc-native markets are deployed in this category yet. External market prices are shown below.
+                </p>
               ) : (
-                <div className="rounded-2xl border border-white/[0.08] bg-[#161616] p-8 text-center text-sm text-[#94a3b8]">
-                  No live markets found for this category right now.
-                </div>
+                <EmptyState
+                  icon={<Search size={20} />}
+                  title={emptyStateContent.title}
+                  body={emptyStateContent.message}
+                  action={(debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'All Markets' || selectedView !== 'live')
+                    ? <Button variant="secondary" size="sm" onClick={handleResetFilters}>Clear filters</Button>
+                    : undefined}
+                />
               )}
             </section>
-          )}
 
+            {(selectedLiveCategory === 'all' || selectedLiveCategory === 'politics' || selectedLiveCategory === 'technology' || selectedLiveCategory === 'economics') && selectedView !== 'resolved' && selectedView !== 'closingSoon' && (
+              <section aria-labelledby="external-title" className="space-y-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <h2 id="external-title" className="text-lg font-semibold tracking-[-0.01em] text-ink">External markets</h2>
+                    <p className="mt-0.5 max-w-reading text-sm text-ink-2">
+                      Prices from other prediction venues, read only. They do not settle on Arc.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {liveMarketStatuses.map((status) => (
+                      <Chip key={status.source} tone={status.ok ? 'neutral' : 'warning'} className="capitalize">
+                        {status.source} · {status.ok ? status.count : 'unavailable'}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+
+                {liveSourceUnavailable ? (
+                  <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm text-ink">
+                    External market prices are unavailable right now. Probex markets above are not affected.
+                  </p>
+                ) : filteredLiveMarkets.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {filteredLiveMarkets.map((market) => (
+                      <ExternalLiveMarketCard
+                        key={market.id}
+                        market={market}
+                        onTrade={(side) => setExternalPositionModal({ market, side })}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-rule bg-panel p-6 text-sm text-ink-2">No external markets in this category right now.</p>
+                )}
+              </section>
+            )}
+          </div>
+
+          <aside className="hidden xl:block" aria-label="Live activity">
+            <div className="sticky top-20">
+              <LiveActivity limit={8} />
+            </div>
+          </aside>
         </div>
       </PageContainer>
 
@@ -698,6 +599,14 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
         counts={counts}
       />
 
+      {v2Trade && (
+        <AccountTradeModal
+          marketAddress={v2Trade.marketAddress}
+          question={v2Trade.question}
+          initialBuyYes={v2Trade.buyYes}
+          onClose={() => setV2Trade(null)}
+        />
+      )}
       {externalPositionModal && ACCOUNTS_ENABLED && externalPositionModal.market.arcSettlement?.marketAddress && (
         <AccountTradeModal
           marketAddress={externalPositionModal.market.arcSettlement.marketAddress as `0x${string}`}
@@ -723,6 +632,6 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
           onClose={() => setStakeModal(null)}
         />
       )}
-    </div>
+    </>
   );
 }

@@ -82,3 +82,32 @@ describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
     expect(out).not.toContain('72%');
   });
 });
+
+describe('MarketRow: redesigned row cells', () => {
+  it('shows a dash in the AI cell when there is no forecast', () => {
+    const out = html(market({ protocolVersion: 2, followPool: '0', fadePool: '0' }));
+    const cell = out.match(/data-cell="ai"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+    expect(cell).toContain('—');
+    expect(cell).not.toMatch(/NaN|0%/);
+  });
+
+  it('clamps the title to two lines and wraps long words', () => {
+    const long = 'Will a deliberately-unbroken-hyphenated-token-that-goes-on-and-on-without-any-spaces-at-all resolve YES?';
+    const out = html(market({ protocolVersion: 2, followPool: '0', fadePool: '0', question: long }));
+    const title = out.match(/<a[^>]*data-cell="title"[^>]*>/)?.[0] ?? '';
+    expect(title).toContain('line-clamp-2');
+    expect(title).toContain('break-words');
+  });
+});
+
+describe('market sort labels', () => {
+  it('labels every sort key', async () => {
+    const { MARKET_SORT_LABELS } = await import('@/lib/market-sort');
+    const keys = ['closingSoon', 'liquidity', 'active', 'newest', 'confidence', 'disagreement', 'imbalance'] as const;
+    for (const k of keys) expect(MARKET_SORT_LABELS[k]).toBeTruthy();
+    expect(MARKET_SORT_LABELS).toEqual({
+      closingSoon: 'Closing soon', liquidity: 'Liquidity', active: 'Most active', newest: 'New',
+      confidence: 'AI confidence', disagreement: 'Biggest AI gap', imbalance: 'Imbalance',
+    });
+  });
+});

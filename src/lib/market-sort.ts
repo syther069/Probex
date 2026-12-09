@@ -11,6 +11,17 @@ import { aiPicksYes } from './market-insight';
  */
 export type MarketSortKey = 'closingSoon' | 'liquidity' | 'active' | 'newest' | 'confidence' | 'disagreement' | 'imbalance';
 
+/** Display label for each sort key. */
+export const MARKET_SORT_LABELS: Record<MarketSortKey, string> = {
+  closingSoon: 'Closing soon',
+  liquidity: 'Liquidity',
+  active: 'Most active',
+  newest: 'New',
+  confidence: 'AI confidence',
+  disagreement: 'Biggest AI gap',
+  imbalance: 'Imbalance',
+};
+
 export type SortableMarket = Pick<SerializableMarket, 'protocolVersion' | 'followPool' | 'fadePool' | 'resolutionTime' | 'openedAt'> & {
   analysis?: SerializableMarket['analysis'];
   totalLiquidityNum: number;
