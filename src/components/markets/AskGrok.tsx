@@ -136,41 +136,41 @@ export default function AskGrok({ marketId, yesPrice = null }: { marketId: strin
     setInput('');
   }
 
-  return <section aria-labelledby="ask-grok-title" className="rounded-2xl border border-[#403947] bg-[#1c1b1b] p-4 sm:p-5 space-y-3 text-[#f1eef4]">
+  return <section aria-labelledby="ask-grok-title" className="rounded-xl border border-rule bg-panel p-4 sm:p-5 space-y-3 text-ink">
     <div className="flex items-start justify-between gap-3">
       <div>
         <h2 id="ask-grok-title" className="text-lg font-semibold">Research with Grok</h2>
-        <p className="text-sm text-[#b0abb5]">Ask about this market&apos;s topic and follow up. Answers use live posts on X and the web, with links.</p>
+        <p className="text-sm text-ink-2">Ask about this market&apos;s topic and follow up. Answers use live posts on X and the web, with links.</p>
       </div>
       {messages.length ? <button type="button" onClick={clear} aria-label="Clear conversation"
-        className="flex shrink-0 min-h-[36px] items-center gap-1.5 rounded-lg border border-[#403947] px-2.5 text-xs text-[#b0abb5] hover:border-[#ddb7ff]/50 hover:text-[#f1eef4]">
+        className="flex shrink-0 min-h-[36px] items-center gap-1.5 rounded-lg border border-rule px-2.5 text-xs text-ink-2 hover:border-rule-strong hover:text-ink">
         <Trash2 size={14} /> Clear
       </button> : null}
     </div>
 
     <div className="flex flex-wrap gap-2">
       {ASK_STARTERS.map((s) => <button key={s.label} type="button" disabled={busy} onClick={() => void ask(s.question)}
-        className="rounded-full border border-[#403947] px-3 py-1.5 text-xs text-[#b0abb5] hover:border-[#ddb7ff]/50 hover:text-[#f1eef4] disabled:opacity-50">{s.label}</button>)}
+        className="rounded-full border border-rule px-3 py-1.5 text-xs text-ink-2 hover:border-rule-strong hover:text-ink disabled:opacity-50">{s.label}</button>)}
     </div>
 
     {messages.length ? <div ref={listRef} role="log" aria-live="polite" aria-busy={busy} className="max-h-[28rem] space-y-3 overflow-y-auto pr-1">
       {messages.map((m) => m.role === 'user'
         ? <div key={m.id} className="flex justify-end">
-          <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#3a2c4a] px-3 py-2 text-sm">{m.content}</p>
+          <p className="max-w-[70ch] whitespace-pre-wrap break-words rounded-xl bg-sunken px-4 py-3 text-base leading-[1.6] text-ink">{m.content}</p>
         </div>
         : <div key={m.id} className="flex justify-start">
-          <article className="max-w-[95%] min-w-0 rounded-2xl rounded-bl-sm border border-[#403947] bg-[#252229] px-3 py-2 text-sm">
-            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#ddb7ff]">Grok</p>
+          <article className="max-w-[70ch] min-w-0 rounded-xl border border-rule bg-panel px-4 py-3 text-base leading-[1.6] text-ink">
+            <p className="mb-1 text-[13px] font-medium text-ai">Grok</p>
             {m.content ? <p className="whitespace-pre-wrap break-words">{cleanStreamingAnswer(m.content)}</p> : null}
-            {m.state === 'streaming' ? <p role="status" className="flex items-center gap-1.5 text-xs text-[#b0abb5]">
+            {m.state === 'streaming' ? <p role="status" className="flex items-center gap-1.5 text-xs text-ink-2">
               <Loader2 size={13} className="animate-spin" /> {m.content ? 'Writing…' : 'Searching X and the web…'}
             </p> : null}
-            {m.state === 'stopped' ? <p className="mt-1 text-xs text-[#b0abb5]">{m.content ? 'Stopped.' : 'Stopped before an answer.'}</p> : null}
-            {m.state === 'error' ? <p role="alert" className="mt-1 text-sm text-[#ffb4ab]">{m.error ?? FALLBACK_ERROR}</p> : null}
+            {m.state === 'stopped' ? <p className="mt-1 text-xs text-ink-2">{m.content ? 'Stopped.' : 'Stopped before an answer.'}</p> : null}
+            {m.state === 'error' ? <p role="alert" className="mt-1 text-sm text-danger">{m.error ?? FALLBACK_ERROR}</p> : null}
             {m.citations.length ? <ol className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs" aria-label="Sources">
               {m.citations.map((c, j) => {
                 const href = safeUrl(c.url);
-                return href ? <li key={c.url}><a href={href} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-[#ddb7ff] underline">[{j + 1}] {citationLabel(c)}</a></li> : null;
+                return href ? <li key={c.url}><a href={href} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-ink underline">[{j + 1}] {citationLabel(c)}</a></li> : null;
               })}
             </ol> : null}
           </article>
@@ -181,17 +181,17 @@ export default function AskGrok({ marketId, yesPrice = null }: { marketId: strin
       <label htmlFor="ask-grok-input" className="sr-only">Your question</label>
       <input id="ask-grok-input" value={input} onChange={(e) => setInput(e.target.value)} maxLength={ASK_MAX_CHARS} disabled={busy}
         placeholder={messages.length ? 'Ask a follow-up…' : 'Ask anything about this market…'} enterKeyHint="send" autoComplete="off"
-        className="min-w-0 flex-1 rounded-xl border border-[#403947] bg-[#252229] px-3 py-2 text-base sm:text-sm outline-none focus:border-[#ddb7ff] disabled:opacity-60" />
+        className="min-w-0 flex-1 rounded-xl border border-rule bg-sunken px-3 py-2 text-base sm:text-sm outline-none focus:border-cta disabled:opacity-60" />
       {busy
         ? <button type="button" onClick={stop} aria-label="Stop"
-          className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#ddb7ff]/60 px-3 text-sm font-bold text-[#ddb7ff] hover:bg-[#ddb7ff]/10">
+          className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rule-strong px-3 text-sm font-bold text-ink hover:bg-sunken">
           <Square size={14} /> Stop
         </button>
         : <button type="submit" disabled={input.trim().length < 3} aria-label="Ask Grok"
-          className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#ddb7ff] px-3 text-sm font-bold text-[#131313] disabled:opacity-45">
+          className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cta px-3 text-sm font-medium text-on-cta disabled:opacity-45">
           <Send size={15} /> Ask
         </button>}
     </form>
-    <p className="text-xs text-[#b0abb5]">{ASK_DISCLAIMER} Grok can be wrong. Your conversation stays in this browser tab and is not saved.</p>
+    <p className="text-xs text-ink-2">{ASK_DISCLAIMER} Grok can be wrong. Your conversation stays in this browser tab and is not saved.</p>
   </section>;
 }

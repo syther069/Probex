@@ -23,25 +23,25 @@ export function SettlementPanel({ view, bond, now, busy, onDispute, onFinalize }
   view: SettlementView; bond: bigint | null; now: number; busy: boolean; onDispute?: () => void; onFinalize?: () => void;
 }) {
   const until = view.disputeUntil ? new Date(view.disputeUntil * 1000) : null;
-  return <section aria-labelledby="settlement-title" className="rounded-2xl border border-[#403947] bg-[#1c1b1b] p-5 text-sm text-[#f1eef4]">
-    <p className="flex items-center gap-2 text-xs uppercase tracking-wider text-[#b0abb5]"><Scale size={14} /> Settlement</p>
+  return <section aria-labelledby="settlement-title" className="rounded-xl border border-rule bg-panel p-5 text-sm text-ink">
+    <p className="flex items-center gap-2 text-xs text-ink-2"><Scale size={14} /> Settlement</p>
     <h2 id="settlement-title" className="mt-1 text-lg font-semibold">{view.headline}</h2>
-    <p className="mt-1 text-[#b0abb5]">{view.detail}</p>
+    <p className="mt-1 text-ink-2">{view.detail}</p>
     {view.stage === 'proposed' && until ? <p className="mt-2 text-sm">
       {view.canDispute ? <>Can be disputed until <strong>{until.toLocaleTimeString()}</strong> ({timeLeft(view.disputeUntil!, now)} left).</> : null}
     </p> : null}
-    {view.canDispute && onDispute ? <div className="mt-3 rounded-xl border border-[#f2c66d]/30 bg-[#f2c66d]/5 p-3">
-      <p className="text-xs text-[#f2c66d]">
+    {view.canDispute && onDispute ? <div className="mt-3 rounded-xl border border-warning/30 bg-warning/5 p-3">
+      <p className="text-xs text-warning">
         Think this result is wrong? You post {bond !== null ? formatUsdc(bond) : 'a bond'}. If the decision goes your way, you get it back.
         If not, it goes to the treasury. Only dispute with clear evidence from the stated source.
       </p>
       <button type="button" disabled={busy} onClick={onDispute}
-        className="mt-2 inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#f2c66d]/50 px-4 text-sm font-bold text-[#f2c66d] disabled:opacity-45">
+        className="mt-2 inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-warning/50 px-4 text-sm font-bold text-warning disabled:opacity-45">
         {busy ? <Loader2 size={14} className="animate-spin" /> : null} Dispute this result
       </button>
     </div> : null}
     {view.canFinalize && onFinalize ? <button type="button" disabled={busy} onClick={onFinalize}
-      className="mt-3 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#ddb7ff] px-4 text-sm font-bold text-[#131313] disabled:opacity-45">
+      className="mt-3 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-cta px-4 text-sm font-bold text-on-cta disabled:opacity-45">
       {busy ? <Loader2 size={14} className="animate-spin" /> : null} Finalize result
     </button> : null}
   </section>;

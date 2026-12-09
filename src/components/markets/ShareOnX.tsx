@@ -27,7 +27,7 @@ export default function ShareOnX(props: { marketId: string; question: string; ai
     window.open(shareUrl(buildShareText(props), pageUrl), '_blank', 'noopener,noreferrer');
   };
   return <button type="button" onClick={onShare}
-    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#403947] bg-[#1c1b1b] px-4 text-sm font-semibold text-[#f1eef4] hover:border-[#ddb7ff]/50">
+    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-rule bg-panel px-4 text-sm font-semibold text-ink hover:border-rule-strong">
     <Share2 size={15} /> Share on X
   </button>;
 }

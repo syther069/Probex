@@ -29,23 +29,23 @@ export function ResolutionCard(props: Props) {
     ['If it can’t be settled', s.ifUnclear],
   ];
   return (
-    <section aria-labelledby="resolution-card-title" className="rounded-2xl border border-[#403947] bg-[#1C1B1B] p-5 lg:p-6 space-y-4">
-      <h2 id="resolution-card-title" className="flex items-center gap-2 font-display text-base font-bold text-[#F1EEF4]">
-        <Gavel size={16} className="text-[#DDB7FF]" /> How this market ends
+    <section aria-labelledby="resolution-card-title" className="rounded-xl border border-rule bg-panel p-5 lg:p-6 space-y-4">
+      <h2 id="resolution-card-title" className="flex items-center gap-2 text-base font-bold text-ink">
+        <Gavel size={16} className="text-ink" /> How this market ends
       </h2>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         {rows.map(([label, value]) => (
           <div key={label} className={label === 'The question' ? 'sm:col-span-2' : ''}>
-            <dt className="text-xs uppercase tracking-wider text-[#B0ABB5]">{label}</dt>
-            <dd className="mt-0.5 text-[#F1EEF4] break-words">
+            <dt className="text-xs text-ink-2">{label}</dt>
+            <dd className="mt-0.5 text-ink break-words">
               {label === 'Where the answer comes from' && props.intentSource && props.intentSourceUrl
-                ? <a href={props.intentSourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-[#403947] underline-offset-2 hover:text-[#DDB7FF]">{value}</a>
+                ? <a href={props.intentSourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-rule underline-offset-2 hover:text-ink">{value}</a>
                 : value}
             </dd>
           </div>
         ))}
       </dl>
-      <p className="rounded-lg border border-[#F2C66D]/30 bg-[#F2C66D]/10 px-3 py-2 text-xs text-[#F2C66D]">{s.trustNote}</p>
+      <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">{s.trustNote}</p>
     </section>
   );
 }

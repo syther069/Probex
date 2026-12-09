@@ -21,14 +21,14 @@ export function PositionPreview(props: { token: Token; ifRight: string; profitIf
   const copy = positionCopy({ token: props.token, aiPick: null });
   return (
     <div className="grid grid-cols-2 gap-2 font-sans text-sm" aria-live="polite">
-      <div className="rounded-xl border border-[#4FDBC8]/30 bg-[#4FDBC8]/10 p-3">
-        <span className="block text-xs text-[#B0ABB5]">{copy.ifRight}</span>
-        <strong className="text-[#4FDBC8]">You get ≈ {props.ifRight}</strong>
-        <span className="block text-xs text-[#B0ABB5]">profit ≈ {props.profitIfRight}</span>
+      <div className="rounded-xl border border-success/40 bg-success/10 p-3">
+        <span className="block text-xs text-ink-2">{copy.ifRight}</span>
+        <strong className="text-success">You get ≈ {props.ifRight}</strong>
+        <span className="block text-xs text-ink-2">profit ≈ {props.profitIfRight}</span>
       </div>
-      <div className="rounded-xl border border-[#FFB4AB]/30 bg-[#FFB4AB]/10 p-3">
-        <span className="block text-xs text-[#B0ABB5]">{copy.ifWrong}</span>
-        <strong className="text-[#FFB4AB]">You lose {props.ifWrong}</strong>
+      <div className="rounded-xl border border-danger/30 bg-danger/10 p-3">
+        <span className="block text-xs text-ink-2">{copy.ifWrong}</span>
+        <strong className="text-danger">You lose {props.ifWrong}</strong>
       </div>
     </div>
   );

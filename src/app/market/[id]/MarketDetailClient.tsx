@@ -1086,7 +1086,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
               </TimelineSection>
             </div>
 
-            <aside className="sticky top-20 hidden lg:block" aria-label="Trade">
+            <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-xl lg:block" aria-label="Trade">
               <TradePanel title={panelTitle} subtitle={panelSubtitle} needsSignIn={needsSignIn} onSignIn={requestSignIn}>
                 {tradeControls}
               </TradePanel>

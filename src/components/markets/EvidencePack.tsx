@@ -11,14 +11,14 @@ const host = (url: string) => { try { return new URL(url).hostname.replace(/^www
 /** "Evidence gathered by Grok (advisory)" — shown after close. Never decides the result. */
 export function EvidencePackCard({ pack }: { pack: Pack }) {
   const label = pack.likelyResult === 'UNCLEAR' ? 'Evidence is unclear so far' : `Evidence points to ${pack.likelyResult}`;
-  return <section aria-labelledby="evidence-title" className="rounded-2xl border border-[#403947] bg-[#1c1b1b] p-5 text-sm text-[#f1eef4]">
-    <p className="text-xs uppercase tracking-wider text-[#b0abb5]">Evidence gathered by Grok (advisory)</p>
+  return <section aria-labelledby="evidence-title" className="rounded-xl border border-rule bg-panel p-5 text-sm text-ink">
+    <p className="text-xs text-ink-2">Evidence gathered by Grok (advisory)</p>
     <h2 id="evidence-title" className="mt-1 text-lg font-semibold">{label}</h2>
     <p className="mt-1">{pack.summary}</p>
     {pack.citations.length ? <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-      {pack.citations.map((c) => safeUrl(c.url) ? <li key={c.url}><a href={safeUrl(c.url)} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">{c.kind === 'x' ? 'Post on X' : host(c.url)}</a></li> : null)}
+      {pack.citations.map((c) => safeUrl(c.url) ? <li key={c.url}><a href={safeUrl(c.url)} target="_blank" rel="noreferrer nofollow" className="text-ink underline">{c.kind === 'x' ? 'Post on X' : host(c.url)}</a></li> : null)}
     </ul> : null}
-    <p className="mt-2 text-xs text-[#b0abb5]">{EVIDENCE_NOTE}</p>
+    <p className="mt-2 text-xs text-ink-2">{EVIDENCE_NOTE}</p>
   </section>;
 }
 

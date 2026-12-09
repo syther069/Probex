@@ -57,35 +57,35 @@ export function MarketTimeline({
   }));
 
   return (
-    <section className="rounded-2xl border border-[#403947] bg-[#1C1B1B] p-5 lg:p-6 space-y-5 shadow-sm">
-      <div className="border-b border-[#403947]/70 pb-4">
-        <h3 className="font-display text-[20px] leading-[28px] font-semibold tracking-tight text-[#F1EEF4]">
+    <section className="rounded-xl border border-rule bg-panel p-5 lg:p-6 space-y-5">
+      <div className="border-b border-rule pb-4">
+        <h3 className=" text-[20px] leading-[28px] font-semibold tracking-tight text-ink">
           Market Lifecycle Timeline
         </h3>
-        <p className="font-sans text-[13px] leading-[18px] text-[#B0ABB5] mt-0.5">
+        <p className="font-sans text-[13px] leading-[18px] text-ink-2 mt-0.5">
           Step-by-step verification, expiration lock, and settlement progression
         </p>
       </div>
 
-      <div className="relative pl-6 sm:pl-7 space-y-6 before:absolute before:left-3 before:top-2 before:bottom-2 before:w-[2px] before:bg-[#403947]/60">
+      <div className="relative pl-6 sm:pl-7 space-y-6 before:absolute before:left-3 before:top-2 before:bottom-2 before:w-[2px] before:bg-rule/60">
         {steps.map((step, idx) => {
           const isComplete = step.state === 'complete';
           const isActive = step.state === 'active';
           const isStepCancelled = step.state === 'cancelled';
           const Icon = step.Icon;
 
-          let nodeClass = 'border-[#403947] bg-[#252229] text-[#B0ABB5]';
-          let titleClass = 'text-[#B0ABB5]';
+          let nodeClass = 'border-rule bg-sunken text-ink-2';
+          let titleClass = 'text-ink-2';
 
           if (isComplete) {
-            nodeClass = 'border-[#4FDBC8] bg-[#4FDBC8]/15 text-[#4FDBC8]';
-            titleClass = 'text-[#F1EEF4]';
+            nodeClass = 'border-success bg-success/15 text-success';
+            titleClass = 'text-ink';
           } else if (isActive) {
-            nodeClass = 'border-[#F2C66D] bg-[#F2C66D]/20 text-[#F2C66D] ring-4 ring-[#F2C66D]/15 animate-pulse';
-            titleClass = 'text-[#F2C66D] font-bold';
+            nodeClass = 'border-warning bg-warning/20 text-warning ring-4 ring-warning/15 animate-pulse';
+            titleClass = 'text-warning font-bold';
           } else if (isStepCancelled) {
-            nodeClass = 'border-[#FFB4AB] bg-[#FFB4AB]/20 text-[#FFB4AB]';
-            titleClass = 'text-[#FFB4AB]';
+            nodeClass = 'border-danger bg-danger/20 text-danger';
+            titleClass = 'text-danger';
           }
 
           return (
@@ -103,11 +103,11 @@ export function MarketTimeline({
                 <h4 className={`text-sm font-sans font-semibold tracking-tight ${titleClass}`}>
                   {step.title}
                 </h4>
-                <span className="font-mono text-xs text-[#B0ABB5] tabular-nums shrink-0">
+                <span className="font-mono text-xs text-ink-2 tabular-nums shrink-0">
                   {step.time}
                 </span>
               </div>
-              <p className="font-sans text-[13px] leading-[18px] text-[#B0ABB5]/90 mt-0.5">
+              <p className="font-sans text-[13px] leading-[18px] text-ink-2/90 mt-0.5">
                 {step.desc}
               </p>
             </div>

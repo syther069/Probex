@@ -82,16 +82,16 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
   return (
     <div className="space-y-2 font-mono">
       <div className="flex items-center justify-between text-xs font-semibold">
-        <span className="text-[#B0ABB5] font-sans uppercase tracking-wider">{label}</span>
-        <span className="text-[#F1EEF4] tabular-nums tracking-tight">
+        <span className="text-ink-2 font-sans">{label}</span>
+        <span className="text-ink tabular-nums tracking-tight">
           {model.display ? model.display.text : model.status === 'loading' ? 'Loading price…' : 'No stakes yet'}
         </span>
       </div>
       {yes !== null && (
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#131313] flex border border-[#403947]/60"
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-page flex border border-rule"
           title={model.display ? `${model.display.label}: ${model.display.text}` : undefined}>
-          <div className="bg-[#4FDBC8] transition-all duration-250 rounded-l-full" style={{ width: `${yes * 100}%` }} />
-          <div className="bg-[#F3A6C8] transition-all duration-250 rounded-r-full" style={{ width: `${(1 - yes) * 100}%` }} />
+          <div className="bg-yes transition-all duration-250 rounded-l-full" style={{ width: `${yes * 100}%` }} />
+          <div className="bg-no transition-all duration-250 rounded-r-full" style={{ width: `${(1 - yes) * 100}%` }} />
         </div>
       )}
     </div>
@@ -101,18 +101,18 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
 export function PayoutCards({ model }: { model: DetailPriceModel }) {
   const empty = model.status === 'loading' ? 'Loading…' : 'No stakes yet';
   const card = (token: Token, color: string) => (
-    <div className="p-3 rounded-xl bg-[#252229] border border-[#403947]">
-      <span className="text-[11px] text-[#B0ABB5] uppercase tracking-wider block mb-1 font-sans">If {token} wins</span>
+    <div className="p-3 rounded-xl bg-sunken border border-rule">
+      <span className="text-xs text-ink-2 block mb-1 font-sans">If {token} wins</span>
       {model.payouts[token]
         ? <span className={`text-lg font-bold ${color} tabular-nums tracking-tight`}>{model.payouts[token]}</span>
-        : <span className="block text-xs text-[#B0ABB5]">{empty}</span>}
-      <span className="block text-[10px] text-[#B0ABB5]/70 mt-0.5">{model.payoutNote}</span>
+        : <span className="block text-xs text-ink-2">{empty}</span>}
+      <span className="block text-xs text-ink-2/70 mt-0.5">{model.payoutNote}</span>
     </div>
   );
   return (
     <div className="grid grid-cols-2 gap-3 text-center font-mono">
-      {card('YES', 'text-[#4FDBC8]')}
-      {card('NO', 'text-[#F3A6C8]')}
+      {card('YES', 'text-yes')}
+      {card('NO', 'text-no')}
     </div>
   );
 }
@@ -121,7 +121,7 @@ export function PayoutCards({ model }: { model: DetailPriceModel }) {
 export function TradingWindowNote({ status }: { status: { open: boolean; text: string } | null }) {
   if (!status) return null;
   return (
-    <p className={`rounded-xl border px-3 py-2 font-mono text-xs ${status.open ? 'border-[#403947] text-[#B0ABB5]' : 'border-[#F2C66D]/40 bg-[#F2C66D]/10 text-[#F2C66D]'}`}>
+    <p className={`rounded-xl border px-3 py-2 font-mono text-xs ${status.open ? 'border-rule text-ink-2' : 'border-warning/40 bg-warning/10 text-warning'}`}>
       {status.text}
     </p>
   );

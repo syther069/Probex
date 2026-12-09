@@ -13,12 +13,12 @@ function safeUrl(value: string): string | undefined {
 /** "Why did the price move?" — Grok's likely cause for a big recent move, with its sources. */
 export function PriceMoveCard({ note }: { note: NoteWithAnchor }) {
   const up = note.toP > note.fromP;
-  return <div role="note" aria-label="Why the price moved" className={`rounded-xl border p-3 text-sm ${up ? 'border-[#4FDBC8]/30 bg-[#4FDBC8]/5' : 'border-[#F3A6C8]/30 bg-[#F3A6C8]/5'}`}>
-    <p className={`font-mono text-xs font-bold ${up ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'}`}>{moveHeadline(note.fromP, note.toP, note.windowMinutes)}</p>
-    <p className="mt-1 text-[#F1EEF4]"><span className="text-[#B0ABB5]">Likely why (Grok): </span>{note.note}</p>
+  return <div role="note" aria-label="Why the price moved" className={`rounded-xl border p-3 text-sm ${up ? 'border-yes/40 bg-yes-subtle' : 'border-no/40 bg-no-subtle'}`}>
+    <p className={`font-mono text-xs font-bold ${up ? 'text-yes' : 'text-no'}`}>{moveHeadline(note.fromP, note.toP, note.windowMinutes)}</p>
+    <p className="mt-1 text-ink"><span className="text-ink-2">Likely why (Grok): </span>{note.note}</p>
     <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-      {note.citations.map((c, i) => safeUrl(c.url) ? <a key={c.url} href={safeUrl(c.url)} target="_blank" rel="noreferrer nofollow" className="text-[#DDB7FF] underline">{c.kind === 'x' ? `Post ${i + 1} on X` : `Source ${i + 1}`}</a> : null)}
-      {note.anchor ? <Link href={`/transaction/${note.anchor.txHash}`} className="text-[#B0ABB5] underline">Timestamped on Arc</Link> : null}
+      {note.citations.map((c, i) => safeUrl(c.url) ? <a key={c.url} href={safeUrl(c.url)} target="_blank" rel="noreferrer nofollow" className="text-ink underline">{c.kind === 'x' ? `Post ${i + 1} on X` : `Source ${i + 1}`}</a> : null)}
+      {note.anchor ? <Link href={`/transaction/${note.anchor.txHash}`} className="text-ink-2 underline">Timestamped on Arc</Link> : null}
     </div>
   </div>;
 }

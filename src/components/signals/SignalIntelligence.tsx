@@ -13,22 +13,22 @@ const VOLUME_LABEL: Record<XPulse['volume'], string> = { quiet: 'Few posts', act
 
 /** "What X is saying": Grok's latest read of live posts, next to the price and the AI. */
 export function XPulseCard({ pulse, marketYes, aiYes }: { pulse: XPulse; marketYes: number | null; aiYes: number | null }) {
-  const tone = pulse.mood === 'YES' ? 'text-[#4fdbc8]' : pulse.mood === 'NO' ? 'text-[#f3a6c8]' : 'text-[#f1eef4]';
-  return <div className="rounded-xl border border-[#403947] bg-black/10 p-4" role="note" aria-label="X Pulse">
+  const tone = pulse.mood === 'YES' ? 'text-yes' : pulse.mood === 'NO' ? 'text-no' : 'text-ink';
+  return <div className="rounded-xl border border-rule bg-black/10 p-4" role="note" aria-label="X Pulse">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-xs uppercase tracking-wider text-[#b0abb5]">X Pulse · by Grok</p>
-      <p className="text-xs text-[#b0abb5]">Updated {pulseAgeLabel(pulse.createdAt)}</p>
+      <p className="text-xs text-ink-2">X Pulse · by Grok</p>
+      <p className="text-xs text-ink-2">Updated {pulseAgeLabel(pulse.createdAt)}</p>
     </div>
     <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
       <strong className={`text-lg ${tone}`}>{MOOD_LABEL[pulse.mood]}{pulse.lean !== null ? ` · ${Math.round(pulse.lean * 100)}% YES` : ''}</strong>
-      <span className="rounded-full border border-white/10 px-2 py-0.5 text-xs text-[#b0abb5]">{VOLUME_LABEL[pulse.volume]}</span>
+      <span className="rounded-full border border-rule px-2 py-0.5 text-xs text-ink-2">{VOLUME_LABEL[pulse.volume]}</span>
     </div>
-    <p className="mt-2 text-sm text-[#f1eef4]">{pulse.summary}</p>
-    <p className="mt-1 text-sm text-[#b0abb5]">{summarizePulse(pulse, marketYes, aiYes)}</p>
+    <p className="mt-2 text-sm text-ink">{pulse.summary}</p>
+    <p className="mt-1 text-sm text-ink-2">{summarizePulse(pulse, marketYes, aiYes)}</p>
     {pulse.citations.length ? <ul className="mt-2 flex flex-wrap gap-2" aria-label="Posts on X">
-      {pulse.citations.map((c, i) => safeUrl(c.url) ? <li key={c.url}><a href={safeUrl(c.url)} target="_blank" rel="noreferrer nofollow" className="text-xs text-[#ddb7ff] underline">Post {i + 1} on X</a></li> : null)}
+      {pulse.citations.map((c, i) => safeUrl(c.url) ? <li key={c.url}><a href={safeUrl(c.url)} target="_blank" rel="noreferrer nofollow" className="text-xs text-ink underline">Post {i + 1} on X</a></li> : null)}
     </ul> : null}
-    <p className="mt-2 text-xs text-[#b0abb5]">Posts on X can be wrong, paid or coordinated. X mood never affects how a market settles.</p>
+    <p className="mt-2 text-xs text-ink-2">Posts on X can be wrong, paid or coordinated. X mood never affects how a market settles.</p>
   </div>;
 }
 
@@ -42,11 +42,11 @@ export function anchorVerifies(signal: Pick<AISignal, 'analysisHash'>, anchor: S
 }
 
 function AnchorLine({ signal, anchor }: { signal: AISignal; anchor?: SignalAnchorRecord }) {
-  if (!anchor) return <p className="mt-2 text-[#b0abb5]">On-chain timestamp: waiting to be anchored on Arc (usually within a few minutes).</p>;
-  if (!anchorVerifies(signal, anchor)) return <p className="mt-2 text-[#ffb4ab]">On-chain anchor does not match this record. Treat it as unverified.</p>;
-  return <p className="mt-2 text-[#4fdbc8]">
+  if (!anchor) return <p className="mt-2 text-ink-2">On-chain timestamp: waiting to be anchored on Arc (usually within a few minutes).</p>;
+  if (!anchorVerifies(signal, anchor)) return <p className="mt-2 text-danger">On-chain anchor does not match this record. Treat it as unverified.</p>;
+  return <p className="mt-2 text-success">
     Anchored on Arc at block {anchor.blockNumber.toLocaleString()} ({timestamp(anchor.anchoredAt)}), proof checked in your browser.{' '}
-    <Link href={`/transaction/${anchor.txHash}`} className="text-[#ddb7ff] underline">View transaction</Link>
+    <Link href={`/transaction/${anchor.txHash}`} className="text-ink underline">View transaction</Link>
   </p>;
 }
 
@@ -90,44 +90,44 @@ export function generationMessage(coverage: SignalCoverageRecord | null | undefi
   };
 }
 export function SignalCard({ signal: s, anchor }: { signal: AISignal; anchor?: SignalAnchorRecord }) {
-  return <article id={`signal-${s.id}`} className="rounded-xl border border-[#403947] p-4 space-y-4 min-w-0">
+  return <article id={`signal-${s.id}`} className="rounded-xl border border-rule p-4 space-y-4 min-w-0">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h3 className="font-semibold text-[#f1eef4]">{s.agentName}</h3>
-        <p className="text-xs text-[#b0abb5] break-words">{s.modelProvider} · {s.modelName}</p>
-        <p className="mt-1 text-xs text-[#b0abb5] break-words">{modelVersionLabel(s)}</p>
-        {modelVersionExplanation(s) ? <p className="mt-1 max-w-xl text-xs text-[#b0abb5]">{modelVersionExplanation(s)}</p> : null}</div>
-      <span className="rounded-full bg-[#ddb7ff]/10 px-3 py-1 text-xs text-[#ddb7ff] capitalize">{s.status}</span>
+      <div><h3 className="font-semibold text-ink">{s.agentName}</h3>
+        <p className="text-xs text-ink-2 break-words">{s.modelProvider} · {s.modelName}</p>
+        <p className="mt-1 text-xs text-ink-2 break-words">{modelVersionLabel(s)}</p>
+        {modelVersionExplanation(s) ? <p className="mt-1 max-w-xl text-xs text-ink-2">{modelVersionExplanation(s)}</p> : null}</div>
+      <span className="rounded-full bg-sunken px-3 py-1 text-xs text-ink capitalize">{s.status}</span>
     </div>
     <div className="flex flex-wrap gap-x-8 gap-y-3">
-      <div><p className="text-xs text-[#b0abb5]">Probability of YES</p><p className="text-2xl font-semibold text-[#ddb7ff]">{percent(s.probability)}</p></div>
-      <div><p className="text-xs text-[#b0abb5]">Subjective uncertainty range</p><p>{percent(s.confidenceRange[0])}–{percent(s.confidenceRange[1])}</p></div>
-      <div><p className="text-xs text-[#b0abb5]">Self-reported confidence</p><p>{percent(s.confidence)}</p></div>
+      <div><p className="text-xs text-ink-2">Probability of YES</p><p className="text-2xl font-semibold text-ai">{percent(s.probability)}</p></div>
+      <div><p className="text-xs text-ink-2">Subjective uncertainty range</p><p>{percent(s.confidenceRange[0])}–{percent(s.confidenceRange[1])}</p></div>
+      <div><p className="text-xs text-ink-2">Self-reported confidence</p><p>{percent(s.confidence)}</p></div>
     </div>
     <div className="grid gap-4 md:grid-cols-2">
-      <div><h4 className="text-sm font-medium">Supporting factors</h4><ul className="mt-2 list-disc pl-5 text-sm text-[#b0abb5] space-y-1">{s.supportingFactors.map((factor, i) => <li key={i}>{factor}</li>)}</ul></div>
-      <div><h4 className="text-sm font-medium">Contradicting factors</h4><ul className="mt-2 list-disc pl-5 text-sm text-[#b0abb5] space-y-1">{s.contradictingFactors.map((factor, i) => <li key={i}>{factor}</li>)}</ul></div>
+      <div><h4 className="text-sm font-medium">Supporting factors</h4><ul className="mt-2 list-disc pl-5 text-sm text-ink-2 space-y-1">{s.supportingFactors.map((factor, i) => <li key={i}>{factor}</li>)}</ul></div>
+      <div><h4 className="text-sm font-medium">Contradicting factors</h4><ul className="mt-2 list-disc pl-5 text-sm text-ink-2 space-y-1">{s.contradictingFactors.map((factor, i) => <li key={i}>{factor}</li>)}</ul></div>
     </div>
-    <dl className="grid gap-2 text-xs text-[#b0abb5] sm:grid-cols-2">
+    <dl className="grid gap-2 text-xs text-ink-2 sm:grid-cols-2">
       <div><dt>Generated</dt><dd>{timestamp(s.generatedAt)}</dd></div>
       <div><dt>Market snapshot</dt><dd>{timestamp(s.snapshotAt)}</dd></div>
       <div><dt>Time horizon</dt><dd>{s.timeHorizon}</dd></div>
-      <div><dt>Previous prediction</dt><dd>{s.previousSignalId ? <Link className="text-[#ddb7ff] underline" href={`/market/${encodeURIComponent(s.marketId)}#signal-${s.previousSignalId}`}>View previous prediction</Link> : 'First prediction for this agent and market'}</dd></div>
+      <div><dt>Previous prediction</dt><dd>{s.previousSignalId ? <Link className="text-ink underline" href={`/market/${encodeURIComponent(s.marketId)}#signal-${s.previousSignalId}`}>View previous prediction</Link> : 'First prediction for this agent and market'}</dd></div>
     </dl>
-    <div className="text-xs"><h4 className="font-medium">Data sources</h4><ul className="mt-1 space-y-1 text-[#b0abb5]">{s.sources.map((source, i) => <li key={i}>{safeUrl(source.url) ? <a className="text-[#ddb7ff] underline" href={safeUrl(source.url)} target="_blank" rel="noreferrer">{source.name}</a> : source.name} · {timestamp(source.accessedAt)}</li>)}</ul></div>
-    {s.status !== 'pending' ? <div className="border-t border-[#403947] pt-3 text-sm space-y-1">
+    <div className="text-xs"><h4 className="font-medium">Data sources</h4><ul className="mt-1 space-y-1 text-ink-2">{s.sources.map((source, i) => <li key={i}>{safeUrl(source.url) ? <a className="text-ink underline" href={safeUrl(source.url)} target="_blank" rel="noreferrer">{source.name}</a> : source.name} · {timestamp(source.accessedAt)}</li>)}</ul></div>
+    {s.status !== 'pending' ? <div className="border-t border-rule pt-3 text-sm space-y-1">
       <p>Final result: {s.finalResult ?? 'Not scored'}{s.status === 'resolved' && s.finalResult ? ` · Prediction ${(s.probability >= 0.5) === (s.finalResult === 'YES') ? 'correct' : 'incorrect'}` : ''}</p>
-      {s.resolvedAt ? <p className="text-xs text-[#b0abb5]">Resolved {timestamp(s.resolvedAt)}</p> : null}
-      {safeUrl(s.resolutionSourceUrl) ? <a href={safeUrl(s.resolutionSourceUrl)} className="text-xs text-[#ddb7ff] underline" target="_blank" rel="noreferrer">Resolution provider</a> : null}
-      {s.settlementTransactionHash ? <p className="text-xs break-all">Settlement transaction: <Link href={`/transaction/${s.settlementTransactionHash}`} className="text-[#ddb7ff] underline">{s.settlementTransactionHash}</Link></p> : null}
-    </div> : <p className="text-xs text-[#b0abb5]">Awaiting verified settlement. Not included in performance scores.</p>}
-    <details className="border-t border-[#403947] pt-3 text-xs">
-      <summary className="cursor-pointer text-[#ddb7ff] focus-visible:outline focus-visible:outline-2">Audit record and original analysis</summary>
-      <p className="mt-3 text-[#b0abb5]">SHA-256 of the immutable analysis record. It detects changes. Once anchored on Arc, it also proves when the forecast existed. It is never proof of prediction quality.</p>
+      {s.resolvedAt ? <p className="text-xs text-ink-2">Resolved {timestamp(s.resolvedAt)}</p> : null}
+      {safeUrl(s.resolutionSourceUrl) ? <a href={safeUrl(s.resolutionSourceUrl)} className="text-xs text-ink underline" target="_blank" rel="noreferrer">Resolution provider</a> : null}
+      {s.settlementTransactionHash ? <p className="text-xs break-all">Settlement transaction: <Link href={`/transaction/${s.settlementTransactionHash}`} className="text-ink underline">{s.settlementTransactionHash}</Link></p> : null}
+    </div> : <p className="text-xs text-ink-2">Awaiting verified settlement. Not included in performance scores.</p>}
+    <details className="border-t border-rule pt-3 text-xs">
+      <summary className="cursor-pointer text-ink focus-visible:outline focus-visible:outline-2">Audit record and original analysis</summary>
+      <p className="mt-3 text-ink-2">SHA-256 of the immutable analysis record. It detects changes. Once anchored on Arc, it also proves when the forecast existed. It is never proof of prediction quality.</p>
       <code className="mt-2 block break-all">{s.analysisHash}</code>
       <AnchorLine signal={s} anchor={anchor} />
-      <p className="mt-2 break-all text-[#b0abb5]">Signal ID: {s.id}</p>
-      {s.systemFingerprint ? <p className="mt-2 break-all text-[#b0abb5]">Provider serving fingerprint: {s.systemFingerprint}</p> : null}
-      {s.providerResponseId ? <p className="mt-2 break-all text-[#b0abb5]">Provider response ID: {s.providerResponseId}</p> : null}
+      <p className="mt-2 break-all text-ink-2">Signal ID: {s.id}</p>
+      {s.systemFingerprint ? <p className="mt-2 break-all text-ink-2">Provider serving fingerprint: {s.systemFingerprint}</p> : null}
+      {s.providerResponseId ? <p className="mt-2 break-all text-ink-2">Provider response ID: {s.providerResponseId}</p> : null}
       <pre className="mt-3 whitespace-pre-wrap break-words rounded bg-black/20 p-3">{s.originalAnalysis}</pre>
       <details className="mt-3"><summary className="cursor-pointer">Original data snapshot</summary><pre className="mt-2 whitespace-pre-wrap break-words">{JSON.stringify(s.snapshot, null, 2)}</pre></details>
     </details>
@@ -136,22 +136,22 @@ export function SignalCard({ signal: s, anchor }: { signal: AISignal; anchor?: S
 export function AiVsMarket({ aiMedian, marketProbability }: { aiMedian: number; marketProbability: number }) {
   const gap = aiMarketGap(aiMedian, marketProbability);
   if (!gap) return null;
-  const tone = gap.kind === 'aligned' ? 'border-[#403947]' : 'border-[#DDB7FF]/40 bg-[#DDB7FF]/5';
+  const tone = gap.kind === 'aligned' ? 'border-rule' : 'border-ai/40 bg-ai-subtle';
   return <div className={`mt-3 rounded-xl border ${tone} p-3`} role="note">
     <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
-      <span><span className="text-xs text-[#b0abb5]">AI median</span> <strong className="ml-1 text-[#ddb7ff]">{percent(aiMedian)}</strong></span>
-      <span><span className="text-xs text-[#b0abb5]">Market price</span> <strong className="ml-1">{percent(marketProbability)}</strong></span>
-      <span className="text-xs text-[#b0abb5]">{gap.points > 0 ? '+' : ''}{gap.points.toFixed(1)} pts</span>
+      <span><span className="text-xs text-ink-2">AI median</span> <strong className="ml-1 text-ai">{percent(aiMedian)}</strong></span>
+      <span><span className="text-xs text-ink-2">Market price</span> <strong className="ml-1">{percent(marketProbability)}</strong></span>
+      <span className="text-xs text-ink-2">{gap.points > 0 ? '+' : ''}{gap.points.toFixed(1)} pts</span>
     </div>
     <p className="mt-1 text-sm font-medium">{gap.headline}</p>
-    <p className="mt-0.5 text-xs text-[#b0abb5]">{gap.detail}</p>
+    <p className="mt-0.5 text-xs text-ink-2">{gap.detail}</p>
   </div>;
 }
 
 export function TrackRecordNote({ entries }: { entries: TrackRecordEntry[] }) {
   const record = summarizeTrackRecord(entries);
-  return <p className="rounded-lg border border-[#403947] px-3 py-2 text-xs text-[#b0abb5]" role="note">
-    <strong className="text-[#f1eef4]">AI track record: </strong>
+  return <p className="rounded-lg border border-rule px-3 py-2 text-xs text-ink-2" role="note">
+    <strong className="text-ink">AI track record: </strong>
     {record.accuracy !== null ? `${percent(record.accuracy)} correct${record.brierScore !== null ? `, Brier ${record.brierScore.toFixed(3)} (0.250 = coin flip, lower is better)` : ''}. ` : ''}
     {record.caveat}
   </p>;
@@ -174,23 +174,23 @@ export default function SignalIntelligence({ marketId, initialSignals, initialCo
   const anchors = new Map((query.data?.anchors ?? []).map((a) => [a.signalId, a]));
   const consensus = summarizeSignals(signals);
   const emptyState = generationMessage(query.data?.coverage ?? initialCoverage);
-  return <section aria-labelledby="signal-intelligence-title" className="rounded-2xl border border-[#403947] bg-[#1c1b1b] p-5 lg:p-6 space-y-5 text-[#f1eef4]">
+  return <section aria-labelledby="signal-intelligence-title" className="rounded-xl border border-rule bg-panel p-5 lg:p-6 space-y-5 text-ink">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="signal-intelligence-title" className="text-lg font-semibold">Signal Intelligence</h2></div>
-    <p className="text-sm text-[#b0abb5]">Independent reasoning perspectives on the same YES/NO question. Ranges express the model’s uncertainty and are not validated statistical intervals.</p>
+    <p className="text-sm text-ink-2">Independent reasoning perspectives on the same YES/NO question. Ranges express the model’s uncertainty and are not validated statistical intervals.</p>
     {record.data ? <TrackRecordNote entries={record.data} /> : null}
-    {consensus ? <div className="rounded-xl border border-[#403947] bg-black/10 p-4">
+    {consensus ? <div className="rounded-xl border border-rule bg-black/10 p-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-xs uppercase tracking-wider text-[#b0abb5]">Median estimate</p><p className="mt-1 text-2xl font-semibold text-[#ddb7ff]">{percent(consensus.median)} YES</p></div>
-        <div><p className="text-xs text-[#b0abb5]">Agent disagreement</p><p className="mt-1 text-sm">{percent(consensus.minimum)}–{percent(consensus.maximum)}</p></div>
+        <div><p className="text-xs text-ink-2">Median estimate</p><p className="mt-1 text-2xl font-semibold text-ai">{percent(consensus.median)} YES</p></div>
+        <div><p className="text-xs text-ink-2">Agent disagreement</p><p className="mt-1 text-sm">{percent(consensus.minimum)}–{percent(consensus.maximum)}</p></div>
       </div>
-      <ul aria-label="Agent probability estimates" className="mt-3 flex flex-wrap gap-2">{consensus.estimates.map(estimate => <li key={estimate.name} className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs"><span className="text-[#b0abb5]">{estimate.name.replace(' Agent', '')}</span> <strong className="ml-1 text-[#f1eef4]">{percent(estimate.probability)}</strong></li>)}</ul>
+      <ul aria-label="Agent probability estimates" className="mt-3 flex flex-wrap gap-2">{consensus.estimates.map(estimate => <li key={estimate.name} className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs"><span className="text-ink-2">{estimate.name.replace(' Agent', '')}</span> <strong className="ml-1 text-ink">{percent(estimate.probability)}</strong></li>)}</ul>
       {typeof marketYesProbability === 'number' ? <AiVsMarket aiMedian={consensus.median} marketProbability={marketYesProbability} /> : null}
     </div> : null}
     {query.data?.pulse ? <XPulseCard pulse={query.data.pulse} marketYes={typeof marketYesProbability === 'number' ? marketYesProbability : null} aiYes={consensus?.median ?? null} /> : null}
-    {query.isPending ? <p role="status" className="animate-pulse text-sm text-[#b0abb5]">Loading auditable signals…</p>
-      : query.isError ? <div role="alert"><p>Signal records are temporarily unavailable.</p><button type="button" onClick={() => void query.refetch()} className="mt-2 text-sm text-[#ddb7ff] underline">Retry</button></div>
+    {query.isPending ? <p role="status" className="animate-pulse text-sm text-ink-2">Loading auditable signals…</p>
+      : query.isError ? <div role="alert"><p>Signal records are temporarily unavailable.</p><button type="button" onClick={() => void query.refetch()} className="mt-2 text-sm text-ink underline">Retry</button></div>
       : signals.length ? signals.map(signal => <SignalCard key={signal.id} signal={signal} anchor={anchors.get(signal.id)} />)
-        : <div className="rounded-xl border border-[#403947] p-4"><h3 className="text-sm font-medium">{emptyState.title}</h3><p className="mt-1 text-sm text-[#b0abb5]">{emptyState.message}</p></div>}
-    <p className="text-xs leading-relaxed text-[#b0abb5]">{SIGNAL_DISCLAIMER}</p>
+        : <div className="rounded-xl border border-rule p-4"><h3 className="text-sm font-medium">{emptyState.title}</h3><p className="mt-1 text-sm text-ink-2">{emptyState.message}</p></div>}
+    <p className="text-xs leading-relaxed text-ink-2">{SIGNAL_DISCLAIMER}</p>
   </section>;
 }

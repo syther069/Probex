@@ -39,15 +39,15 @@ export function QuickFollowAi({
   }
 
   return (
-    <div className="space-y-2 rounded-xl border border-[#DDB7FF]/30 bg-[#DDB7FF]/5 p-3">
+    <div className="space-y-2 rounded-xl border border-ai/30 bg-ai-subtle p-3">
       <button
         type="button"
         onClick={() => onQuickBet(limit)}
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#DDB7FF] px-4 text-sm font-bold text-[#240B35] transition hover:bg-[#DDB7FF]/90 active:scale-[0.98]"
+        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-ai px-4 text-sm font-bold text-on-ai transition hover:bg-ai/90 active:scale-[0.98]"
       >
         <Sparkles size={16} /> Follow the AI · {limit} USDC on {aiSideLabel}
       </button>
-      <div className="flex items-center justify-between gap-2 text-xs text-[#B0ABB5]">
+      <div className="flex items-center justify-between gap-2 text-xs text-ink-2">
         <span id="quick-bet-limit-label">Max per quick bet</span>
         <div role="radiogroup" aria-labelledby="quick-bet-limit-label" className="flex gap-1">
           {QUICK_BET_OPTIONS.map((value) => (
@@ -57,14 +57,14 @@ export function QuickFollowAi({
               role="radio"
               aria-checked={limit === value}
               onClick={() => choose(value)}
-              className={`min-h-[32px] rounded-lg border px-2.5 font-mono font-bold ${limit === value ? 'border-[#DDB7FF] bg-[#DDB7FF]/20 text-[#DDB7FF]' : 'border-[#403947] text-[#B0ABB5] hover:text-white'}`}
+              className={`min-h-[32px] rounded-lg border px-2.5 font-mono font-bold ${limit === value ? 'border-ai bg-ai-subtle text-ai' : 'border-rule text-ink-2 hover:text-ink'}`}
             >
               {value}
             </button>
           ))}
         </div>
       </div>
-      <p className="text-[11px] leading-relaxed text-[#B0ABB5]">
+      <p className="text-xs leading-relaxed text-ink-2">
         Opens the trade box with this amount filled in. You review the payout and confirm in your wallet. Following the AI can still lose your stake.
       </p>
     </div>
