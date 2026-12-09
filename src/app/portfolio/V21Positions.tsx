@@ -192,7 +192,7 @@ export default function V21Positions() {
                   <p className="mt-1 text-xs text-[#b0abb5]">{stageText(p, nowSec)}</p>
                 </div>
                 {p.claim && claimedIds.has(p.marketId) && (
-                  <span className="text-xs text-[#4fdbc8]">Claimed. Updating…</span>
+                  <span className="text-xs text-[#4fdbc8]">Claimed. Updatingâ€¦</span>
                 )}
                 {p.claim && !claimedIds.has(p.marketId) && (
                   <button
