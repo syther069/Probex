@@ -31,11 +31,7 @@ import {
   Sparkles,
   CheckCircle2,
   AlertCircle,
-  TrendingUp,
-  ShieldCheck,
   ChevronRight,
-  Zap,
-  Info,
   DollarSign,
   ArrowRight,
 } from 'lucide-react';

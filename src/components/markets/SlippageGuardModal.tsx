@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ShieldCheck, AlertTriangle, Settings2, Check, X } from 'lucide-react';
+import { AlertTriangle, Settings2, Check, X } from 'lucide-react';
 
 export interface SlippageSettings {
   toleranceBps: number; // e.g. 50 = 0.5%
