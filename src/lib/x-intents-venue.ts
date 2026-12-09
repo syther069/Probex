@@ -49,12 +49,16 @@ const SYNONYMS: Record<string, string> = {
   fomc: 'fed', bp: 'bps', btc: 'bitcoin', eth: 'ethereum', rates: 'rate',
 };
 
-const isNumber = (token: string) => /^\d+(\.\d+)?$/.test(token);
+/** A threshold token; a leading ¬ marks a negative number ("-0.2" and "0.2" are different thresholds). */
+const NEG = '¬';
+const isNumber = (token: string) => /^¬?\d+(\.\d+)?$/.test(token);
 const isYear = (token: string) => isNumber(token) && Number(token) >= 1900 && Number(token) <= 2100 && !token.includes('.');
 
 /** Lowercase topic words with filler dropped, synonyms folded, "$50k" → 50000, "25bps" → 25 bps, day-of-month dropped. */
 export function venueTokens(text: string): string[] {
-  let t = ` ${text.toLowerCase()} `;
+  let t = ` ${text.toLowerCase().replace(/[−–]/g, '-')} `;
+  // A minus directly before a number, after a space or opening bracket, is a sign (not a range dash or hyphen).
+  t = t.replace(/([\s(])-(\$?\d)/g, `$1${NEG}$2`);
   while (/(\d),(\d{3})/.test(t)) t = t.replace(/(\d),(\d{3})/g, '$1$2');
   t = t.replace(/\$?(\d+(?:\.\d+)?)\s*(k|m|bn|b)\b/g, (_, n: string, unit: string) =>
     String(Math.round(Number(n) * (unit === 'k' ? 1e3 : unit === 'm' ? 1e6 : 1e9))));
@@ -62,7 +66,7 @@ export function venueTokens(text: string): string[] {
   t = t.replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, ' ').replace(/\b(\d+)-([a-z])\b/g, '$1$2');
   t = t.replace(/basis points?/g, 'bps').replace(/federal reserve/g, 'fed').replace(/\bu\.s\.?\b|united states/g, 'us')
     .replace(/\bshut[\s-]?down\b/g, 'shutdown').replace(/(\d)(bps|bp|%)/g, '$1 $2').replace(/(\d)(st|nd|rd|th)\b/g, '$1');
-  const raw = t.replace(/[^a-z0-9.]+/g, ' ').split(' ').map((w) => w.replace(/^\.+|\.+$/g, '')).filter(Boolean);
+  const raw = t.replace(/[^a-z0-9.¬]+/g, ' ').split(' ').map((w) => w.replace(/^\.+|\.+$/g, '')).filter(Boolean);
   const out: string[] = [];
   raw.forEach((word, i) => {
     const w = SYNONYMS[MONTHS[word] ?? word] ?? MONTHS[word] ?? word;

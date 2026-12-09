@@ -53,6 +53,15 @@ describe('words and queries', () => {
     expect(matchScore(btc.question, 'Quantum breaks Bitcoin by December 31, 2026?')).toBe(0);
   });
 
+  it('keeps the minus sign: -0.2 is not 0.2', () => {
+    const draft = 'Will the BLS report that the CPI rise at least 0.2 percent month over month in November 2026?';
+    expect(matchScore(draft, 'Will CPI rise more than -0.2% in November 2026?')).toBe(0);
+    expect(matchScore(draft, 'Will CPI rise more than 0.2% in November 2026?')).toBeGreaterThan(0);
+    expect(venueTokens('rise more than -0.2%')).toContain('¬0.2');
+    // Ranges and hyphenated words are not negatives.
+    expect(matchScore('Will the Fed set the target range at 4.00-4.25 percent?', 'Fed target range 4.25 percent December')).toBeGreaterThan(0);
+  });
+
   it('checks the deadline window (±7 days)', () => {
     const c = { deadline: '2026-12-09', deadlineTime: null };
     expect(deadlineCompatible(c, '2026-12-09T18:59:00Z')).toBe(true);

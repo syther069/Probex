@@ -46,6 +46,12 @@ export type RawIntentCandidate = {
   deadline: string;
   /** Optional exact UTC time, ISO 8601. Price intents need one. */
   deadlineTime?: string | null;
+  /**
+   * Event and Word Watch only: the exact scheduled UTC moment the answer becomes public (central bank statement,
+   * statistics release, earnings, scheduled vote). When set, trading must stop before it: the close time is the
+   * release (`deadlineTime`), never later. Not stored: on the stored intent `deadlineTime` carries it.
+   */
+  releaseTime?: string | null;
   rule: string;
   ifUnclear: string;
   sourceName: string;
@@ -81,6 +87,7 @@ export type XIntent = {
   rule: string;
   ifUnclear: string;
   deadline: string;
+  /** Price: the exact settlement time. Event with a scheduled release: the release (the market closes then). */
   deadlineTime: string | null;
   sourceName: string;
   sourceUrl: string;

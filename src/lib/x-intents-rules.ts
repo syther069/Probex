@@ -202,7 +202,11 @@ export function validateCandidate(c: RawIntentCandidate, o: ValidateOptions): Va
     const t = Date.parse(c.deadlineTime);
     if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== c.deadline) reasons.push('deadlineTime does not match deadline');
   }
+  const release = c.kind !== 'price' && c.releaseTime ? Date.parse(c.releaseTime) : Number.NaN;
   const deadline = deadlineMs(c);
+  if (Number.isFinite(release) && Number.isFinite(deadline) && deadline > release) {
+    reasons.push('closes after the scheduled release: trading must stop before the answer is public (set deadlineTime to the release time)');
+  }
   const days = (deadline - o.now.getTime()) / DAY_MS;
   if (!Number.isFinite(days) || days < MIN_DEADLINE_DAYS || days > MAX_DEADLINE_DAYS) {
     reasons.push(`deadline must be ${MIN_DEADLINE_DAYS} to ${MAX_DEADLINE_DAYS} days out`);

@@ -18,6 +18,8 @@ export const MIN_DAYS_OUT = 3;
 export const MAX_DAYS_OUT = 45;
 export const COUNTER_CASE_MAX_WORDS = 80;
 export const DEFAULT_IF_UNCLEAR = 'UNDETERMINED: if the source is silent or contradictory by the deadline, the market voids and refunds.';
+/** For a market that closes at a scheduled release: the source is silent at the close by design, so the result is read after the release. */
+export const RELEASE_IF_UNCLEAR = 'UNDETERMINED: trading closes at the scheduled release and the result is read from the source after the release; if the source does not publish a clear result after the release, or is contradictory, the market voids and refunds.';
 /** Unknown lean (older replies give prose, not a number). Neutral, so it never looks like a one-sided crowd. */
 export const UNKNOWN_LEAN = 0.5;
 
@@ -55,6 +57,11 @@ For each topic write ONE binary question that:
 - settles from ONE official source: a page published by the institution itself (central bank, regulator, government,
   exchange, league, the company's own filing or press page). Never an X post, a news article or a blog.
 - has a deadline from ${earliest} to ${latest} (3 to 45 days out).
+- if the answer comes from a scheduled publication (central bank statement, statistics release, earnings report,
+  scheduled vote), gives releaseTime: the exact scheduled UTC moment the result becomes public, as ISO 8601 with a
+  "Z" (e.g. a 2:00 pm ET FOMC statement is 19:00Z). Trading closes at that moment, so deadline is the release date
+  and the rule must be answerable from the publication; ifUnclear covers a result that is missing after the release.
+  Without a scheduled publication, releaseTime is null.
 - has an exact rule with no judgment words ("significant", "major", "ended"), and says what happens if the source is
   silent or contradictory (default: UNDETERMINED, void and refund).
 - is not about deaths, injuries, attacks, violence, health, minors or private individuals, and is not something one
@@ -72,7 +79,7 @@ Also estimate the X conversation (estimates are fine, say nothing you did not se
 
 Reply with ONLY this JSON:
 {"topics":[{"topic":"<short name>","whyTrending":"<max 25 words>","question":"Will ...?","kind":"event",
-"deadline":"YYYY-MM-DD","deadlineTime":null,"rule":"YES if ...","ifUnclear":"UNDETERMINED ...",
+"deadline":"YYYY-MM-DD","deadlineTime":null,"releaseTime":null,"rule":"YES if ...","ifUnclear":"UNDETERMINED ...",
 "sourceName":"<institution and document>","sourceUrl":"https://<official page>","xLean":0.5,
 "heatInputs":{"approxPosts":0,"uniqueAuthors":0,"sampleSize":0,"top10AuthorShare":0,"newAccountShare":0,"sustained":true},
 "symbol":null,"threshold":null,"watchWord":null,"citations":["https://x.com/..."]}]}`;
@@ -182,6 +189,15 @@ function extractTopics(text: string): { items: unknown[] } | { error: string } {
   return { error: lastError };
 }
 
+/** An ISO 8601 UTC moment with an explicit zone, normalised to UTC; null for anything else (a date alone is not a time). */
+function releaseTime(value: unknown): string | null {
+  const text = str(value);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(text)) return null;
+  const ms = Date.parse(text);
+  if (!Number.isFinite(ms)) return null;
+  return text.toUpperCase().endsWith('Z') && !/\.\d+Z$/i.test(text) ? text.toUpperCase() : new Date(ms).toISOString();
+}
+
 function shapeItem(group: IntentGroup, raw: unknown, fallbackCitations: GrokCitation[]): RawIntentCandidate | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'not an object';
   const item = raw as Record<string, unknown>;
@@ -197,17 +213,29 @@ function shapeItem(group: IntentGroup, raw: unknown, fallbackCitations: GrokCita
   const kind = (kindText || 'event') as IntentKind;
   const threshold = coerceNumber(item.threshold);
   const sourceName = src.name || new URL(src.url!).hostname;
+  // A scheduled release clamps the close: the market stops trading at the release, never after it.
+  const release = kind === 'price' ? null : releaseTime(item.releaseTime);
+  let closeDay = day!;
+  let closeTime = str(item.deadlineTime) || null;
+  if (release) {
+    const given = closeTime ? Date.parse(closeTime) : Date.parse(`${closeDay}T23:59:59Z`);
+    if (!Number.isFinite(given) || given > Date.parse(release)) {
+      closeDay = release.slice(0, 10);
+      closeTime = release;
+    }
+  }
   return {
     group,
     topic,
     whyTrending: str(item.whyTrending),
     question,
     kind,
-    deadline: day!,
-    deadlineTime: str(item.deadlineTime) || null,
+    deadline: closeDay,
+    deadlineTime: closeTime,
+    releaseTime: release,
     // Never invented: spec §3 needs an exact rule, so a missing one stays empty and the rules gate rejects the item.
     rule: str(item.rule),
-    ifUnclear: str(item.ifUnclear) || DEFAULT_IF_UNCLEAR,
+    ifUnclear: str(item.ifUnclear) || (release ? RELEASE_IF_UNCLEAR : DEFAULT_IF_UNCLEAR),
     sourceName,
     sourceUrl: src.url!,
     xLean: coerceShare(item.xLean, UNKNOWN_LEAN),

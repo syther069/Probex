@@ -59,6 +59,32 @@ describe('intentCloseTime', () => {
   });
 });
 
+describe('scheduled release close', () => {
+  const fomc = (over: Partial<XIntent> = {}) => intent({
+    deadline: '2026-12-16', deadlineTime: '2026-12-16T19:00:00Z',
+    question: 'Will the December 16, 2026 FOMC statement set the target range at 4.00 to 4.25%?', ...over,
+  });
+
+  it('an event with a deadlineTime on its deadline date closes at that time, so the trading cutoff falls before the release', () => {
+    const release = Date.parse('2026-12-16T19:00:00Z') / 1000;
+    expect(intentCloseTime(fomc())).toBe(release);
+    const m = build(fomc());
+    expect(m.closeTime).toBe(BigInt(release));
+    expect(m.closeTime - m.tradingCutoff).toBe(BigInt(release - 3_600));
+  });
+
+  it('an event with a deadlineTime on another date, or none, still closes at 23:59:59 UTC on the deadline', () => {
+    const eod = Date.parse('2026-12-16T23:59:59Z') / 1000;
+    expect(intentCloseTime(fomc({ deadlineTime: null }))).toBe(eod);
+    expect(intentCloseTime(fomc({ deadlineTime: '2026-12-17T01:00:00Z' }))).toBe(eod);
+  });
+
+  it('the criteria say trading ends at the release and the operator reads the result afterwards', () => {
+    expect(build(fomc()).resolutionCriteria).toMatch(/after the (scheduled )?release/i);
+    expect(build(intent()).resolutionCriteria).not.toMatch(/scheduled release/i);
+  });
+});
+
 describe('buildIntentMarket', () => {
   it('event intents: policy 2, event timing (60 min cutoff, 24 h liveness, 7-day window), 50 USDC bond minimum', () => {
     const m = build(intent());

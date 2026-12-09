@@ -243,6 +243,39 @@ describe('review fix pass', () => {
     expect(reasons(base({ deadlineTime: '2026-12-09T20:00:00-08:00' }))).toContain('deadlineTime does not match deadline');
   });
 
+  describe('scheduled releases: trading must stop before the answer is public', () => {
+    const fomc = (over: Partial<RawIntentCandidate> = {}) => base({
+      deadline: '2026-12-10', deadlineTime: '2026-12-10T19:00:00Z', releaseTime: '2026-12-10T19:00:00Z', ...over,
+    });
+    const cpi = (over: Partial<RawIntentCandidate> = {}) => base({
+      group: 'markets', question: 'Will the BLS report that CPI-U rose at least 0.2 percent in November 2026?',
+      rule: 'YES if the BLS CPI release for November 2026 shows a seasonally adjusted monthly change of at least 0.2 percent.',
+      sourceUrl: 'https://www.bls.gov/cpi/', deadline: '2026-12-15', deadlineTime: '2026-12-15T13:30:00Z', releaseTime: '2026-12-15T13:30:00Z', ...over,
+    });
+
+    it('accepts an FOMC-like and a CPI-like draft that close at the scheduled release', () => {
+      expect(reasons(fomc())).toEqual([]);
+      expect(reasons(cpi())).toEqual([]);
+    });
+
+    it('rejects a draft that closes after the scheduled release (end of the deadline day, or a later time)', () => {
+      expect(reasons(fomc({ deadlineTime: null }))).toContainEqual(expect.stringMatching(/after the scheduled release/));
+      expect(reasons(cpi({ deadlineTime: '2026-12-15T23:59:00Z' }))).toContainEqual(expect.stringMatching(/after the scheduled release/));
+    });
+
+    it('measures the minimum lead time from the release, not from the end of the day', () => {
+      // 2026-12-08T11:00 is 2.96 days after NOW (12-05T12:00): too soon, although the end of 12-08 would pass.
+      expect(reasons(cpi({ deadline: '2026-12-08', deadlineTime: '2026-12-08T11:00:00Z', releaseTime: '2026-12-08T11:00:00Z' })))
+        .toContainEqual(expect.stringMatching(/deadline must be/));
+    });
+
+    it('leaves events without a scheduled release unchanged', () => {
+      expect(reasons(base({ releaseTime: null }))).toEqual([]);
+      expect(reasons(base({ releaseTime: undefined }))).toEqual([]);
+      expect(reasons(base({ releaseTime: 'sometime next week' }))).toEqual([]);
+    });
+  });
+
   it('5. priceWordingOk: "at or above" and the threshold in question and rule, no inverting words', () => {
     expect(priceWordingOk(price())).toBe(true);
     expect(priceWordingOk(price({ question: 'Will BTC be at or above $80000 on Dec 31, 2026?', rule: 'YES if the price is at or above 80,000 USD.' }))).toBe(true);

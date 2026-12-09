@@ -25,6 +25,51 @@ const fullItem = {
 
 const reply = (topics: unknown[]) => JSON.stringify({ topics });
 
+describe('scheduled release time', () => {
+  const parse = (over: Record<string, unknown>) => parseScan('markets', reply([{ ...fullItem, ...over }])).candidates[0];
+
+  it('asks for releaseTime and tells Grok to close before the publication', () => {
+    const prompt = scanPrompt('markets', '2026-12-05');
+    expect(prompt).toContain('"releaseTime"');
+    expect(prompt).toMatch(/scheduled/i);
+  });
+
+  it('clamps the close to the release: deadline and deadlineTime become the release moment', () => {
+    const c = parse({ deadline: '2026-12-10', releaseTime: '2026-12-09T19:00:00Z' });
+    expect(c.releaseTime).toBe('2026-12-09T19:00:00Z');
+    expect(c.deadline).toBe('2026-12-09');
+    expect(c.deadlineTime).toBe('2026-12-09T19:00:00Z');
+  });
+
+  it('keeps an earlier close the reply already gave', () => {
+    const c = parse({ deadline: '2026-12-09', deadlineTime: '2026-12-09T15:00:00Z', releaseTime: '2026-12-09T19:00:00Z' });
+    expect(c.deadlineTime).toBe('2026-12-09T15:00:00Z');
+  });
+
+  it('normalises an offset time to UTC and ignores a release time without a zone or that is not a date', () => {
+    expect(parse({ releaseTime: '2026-12-09T14:00:00-05:00' }).deadlineTime).toBe('2026-12-09T19:00:00.000Z');
+    for (const bad of ['2026-12-09T19:00:00', 'after the meeting', '2026-12-09']) {
+      const c = parse({ deadline: '2026-12-10', releaseTime: bad });
+      expect(c.releaseTime ?? null).toBeNull();
+      expect(c.deadline).toBe('2026-12-10');
+      expect(c.deadlineTime).toBeNull();
+    }
+  });
+
+  it('gives a release-aware ifUnclear default (the result is read after the close)', () => {
+    const c = parse({ ifUnclear: '', releaseTime: '2026-12-09T19:00:00Z' });
+    expect(c.ifUnclear).not.toBe(DEFAULT_IF_UNCLEAR);
+    expect(c.ifUnclear).toMatch(/after the (scheduled )?release/i);
+    expect(parse({ ifUnclear: '' }).ifUnclear).toBe(DEFAULT_IF_UNCLEAR);
+  });
+
+  it('ignores releaseTime for price intents (they already have an exact time)', () => {
+    const c = parse({ kind: 'price', deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z', releaseTime: '2026-12-09T19:00:00Z' });
+    expect(c.deadlineTime).toBe('2026-12-31T00:00:00Z');
+    expect(c.releaseTime ?? null).toBeNull();
+  });
+});
+
 describe('scanPrompt', () => {
   const prompt = scanPrompt('world', '2026-12-05');
 

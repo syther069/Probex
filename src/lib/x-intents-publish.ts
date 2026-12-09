@@ -128,16 +128,31 @@ function stableJson(value: unknown): string {
 const v2MarketId = (legacyMarketId: string): Hash => keccak256(toBytes(`arcsignal:v2:${legacyMarketId}`));
 const commitmentHash = (value: unknown): Hash => keccak256(toBytes(stableJson(value)));
 
-/** Unix seconds. Price: the exact `deadlineTime`. Event and word_watch: 23:59:59 UTC on `deadline`. Null when invalid. */
+/**
+ * Unix seconds. Price: the exact `deadlineTime`. Event and word_watch: the `deadlineTime` when it falls on the `deadline`
+ * date (a scheduled release: trading stops before the answer is public), else 23:59:59 UTC on `deadline`. Null when invalid.
+ */
 export function intentCloseTime(intent: Pick<XIntent, 'kind' | 'deadline' | 'deadlineTime'>): number | null {
+  const endOfDay = () => (/^\d{4}-\d{2}-\d{2}$/.test(intent.deadline) ? Date.parse(`${intent.deadline}T23:59:59Z`) : Number.NaN);
+  const timed = (): number => {
+    const t = intent.deadlineTime ? Date.parse(intent.deadlineTime) : Number.NaN;
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === intent.deadline ? t : Number.NaN;
+  };
   const ms = intent.kind === 'price'
     ? (intent.deadlineTime ? Date.parse(intent.deadlineTime) : Number.NaN)
-    : (/^\d{4}-\d{2}-\d{2}$/.test(intent.deadline) ? Date.parse(`${intent.deadline}T23:59:59Z`) : Number.NaN);
+    : (Number.isFinite(timed()) ? timed() : endOfDay());
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
+/** True when an event or Word Watch intent closes at a set time on its deadline date (a scheduled release), not at the end of the day. */
+const closesAtRelease = (intent: Pick<XIntent, 'kind' | 'deadline' | 'deadlineTime'>) =>
+  intent.kind !== 'price' && intentCloseTime(intent) !== Date.parse(`${intent.deadline}T23:59:59Z`) / 1000;
+
 function resolutionCriteria(intent: XIntent): string {
-  return `${intent.rule} If unclear: ${intent.ifUnclear} Source: ${intent.sourceName} (${intent.sourceUrl}).`;
+  const release = closesAtRelease(intent)
+    ? ' Trading closes at the scheduled release time; the result is read from the source after the release.'
+    : '';
+  return `${intent.rule} If unclear: ${intent.ifUnclear}${release} Source: ${intent.sourceName} (${intent.sourceUrl}).`;
 }
 
 function intentAnalysis(intent: XIntent, closeTime: number): Record<string, unknown> {
