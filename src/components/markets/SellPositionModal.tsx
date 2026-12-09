@@ -9,6 +9,7 @@ import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { planSell } from '@/lib/v2-market-math';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
+import { planApproval, sellConfirmations } from '@/lib/approval-plan';
 import { routerSellArgs } from '@/lib/v2_1-trade';
 import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { useWallet } from '@/hooks/useWallet';
@@ -23,6 +24,8 @@ type Chain = {
   reserves: { yes: bigint; no: bigint };
   fees: { protocol: bigint; lp: bigint };
   balances: { yes: bigint; no: bigint };
+  v21: boolean;
+  allowances: { yes: bigint; no: bigint };
 };
 
 export function SellPositionModal({ marketAddress, ammAddress, question, onClose }: {
@@ -43,6 +46,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<Hash | null>(null);
+  const [exactApproval, setExactApproval] = useState(false);
 
   // Read everything from chain: indexed status can lag, and prices must be live.
   const load = useCallback(async () => {
@@ -57,6 +61,13 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
     ]);
     const balanceOf = (t: Address) => publicClient.readContract({ address: t, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'balanceOf', args: [address] });
     const [yesBal, noBal] = await Promise.all([balanceOf(yesToken as Address), balanceOf(noToken as Address)]);
+    // Only V2.1 markets have tradingCutoff; they sell through the router, older ones through the AMM.
+    const v21 = ARCSIGNAL_V2_1_ROUTER_ADDRESS !== null && await publicClient
+      .readContract({ address: marketAddress, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'tradingCutoff' })
+      .then(() => true, () => false);
+    const spender = v21 && ARCSIGNAL_V2_1_ROUTER_ADDRESS ? ARCSIGNAL_V2_1_ROUTER_ADDRESS : ammAddress;
+    const allowanceOf = (t: Address) => publicClient.readContract({ address: t, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [address, spender] });
+    const [yesAllow, noAllow] = await Promise.all([allowanceOf(yesToken as Address), allowanceOf(noToken as Address)]);
     const next: Chain = {
       open: Boolean(open) && !paused,
       yesToken: yesToken as Address,
@@ -64,6 +75,8 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
       reserves: { yes: reserves[0], no: reserves[1] },
       fees: { protocol: BigInt(protocolFee), lp: BigInt(lpFee) },
       balances: { yes: yesBal, no: noBal },
+      v21,
+      allowances: { yes: yesAllow, no: noAllow },
     };
     setChain(next);
     return next;
@@ -95,6 +108,11 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
         : amountRaw > held ? `You only hold ${formatUsdc(held, token)}.`
           : amountRaw > 0n && !plan ? 'This amount is too small to sell.'
             : null;
+  const heldAllowance = chain ? (token === 'YES' ? chain.allowances.yes : chain.allowances.no) : 0n;
+  const approvalNeeded = chain && plan
+    ? planApproval({ allowance: heldAllowance, needed: chain.v21 ? amountRaw : plan.swapIn, exact: exactApproval }).needsApproval
+    : false;
+  const confirmations = chain ? sellConfirmations({ v21: chain.v21, needsApproval: approvalNeeded }) : 0;
   const busy = step !== 'idle' && step !== 'success';
 
   async function send(write: () => Promise<Hash>, failMessage: string) {
@@ -135,17 +153,15 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
         if (!fresh) throw new Error('This amount is too small to sell.');
         const heldToken = sellYes ? live.yesToken : live.noToken;
         // V2.1 market (only V2.1 has tradingCutoff): one router call with a deadline instead of swap + merge.
-        const isV2_1 = ARCSIGNAL_V2_1_ROUTER_ADDRESS !== null && await publicClient
-          .readContract({ address: marketAddress, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'tradingCutoff' })
-          .then(() => true, () => false);
-        if (isV2_1 && ARCSIGNAL_V2_1_ROUTER_ADDRESS) {
+        if (live.v21 && ARCSIGNAL_V2_1_ROUTER_ADDRESS) {
           const router = ARCSIGNAL_V2_1_ROUTER_ADDRESS;
           const routerAllowance = await publicClient.readContract({ address: heldToken, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [address, router] });
-          if (routerAllowance < amountRaw) {
+          const routerApproval = planApproval({ allowance: routerAllowance, needed: amountRaw, exact: exactApproval });
+          if (routerApproval.needsApproval) {
             setStep('approving');
             await send(() => walletClient.writeContract({
               account: address, chain: arcChain, address: heldToken, abi: OUTCOME_TOKEN_V2_ABI,
-              functionName: 'approve', args: [router, amountRaw],
+              functionName: 'approve', args: [router, routerApproval.approveAmount],
             }), 'Approval failed on-chain.');
           }
           const quotedSwapOut = await publicClient.readContract({
@@ -167,11 +183,12 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
           return;
         }
         const allowance = await publicClient.readContract({ address: heldToken, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [address, ammAddress] });
-        if (allowance < fresh.swapIn) {
+        const ammApproval = planApproval({ allowance, needed: fresh.swapIn, exact: exactApproval });
+        if (ammApproval.needsApproval) {
           setStep('approving');
           await send(() => walletClient.writeContract({
             account: address, chain: arcChain, address: heldToken, abi: OUTCOME_TOKEN_V2_ABI,
-            functionName: 'approve', args: [ammAddress, fresh.swapIn],
+            functionName: 'approve', args: [ammAddress, ammApproval.approveAmount],
           }), 'Approval failed on-chain.');
         }
         setStep('swapping');
@@ -243,7 +260,20 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
                       <span className="block text-xs text-[#B0ABB5]">About {pricePerToken !== null ? (pricePerToken * 100).toFixed(1) : '—'}¢ per {token} token, after fees and a 2.5% price-move cushion. Any small leftover {token === 'YES' ? 'NO' : 'YES'} dust stays in your wallet.</span>
                     </div>
                   ) : null}
-                  <p className="text-xs text-[#B0ABB5]">Selling takes 2–3 wallet confirmations: approve (first time only), swap, then merge into USDC.</p>
+                  <label className="flex items-start gap-2 text-xs text-[#B0ABB5]">
+                    <input type="checkbox" checked={exactApproval} onChange={(e) => setExactApproval(e.target.checked)} disabled={busy} className="mt-0.5" />
+                    <span>Approve this exact amount only. By default the app asks once for up to 5× this sale, so your next sales need fewer wallet confirmations.</span>
+                  </label>
+                  {plan ? (
+                    <p className="text-xs text-[#B0ABB5]" aria-live="polite">
+                      {confirmations === 1 ? 'This sale needs 1 wallet confirmation.' : `This sale needs ${confirmations} wallet confirmations.`}{' '}
+                      {chain.v21
+                        ? approvalNeeded ? 'First an approval, then the sale. Later sales of this token need only the sale.' : 'Your approval is already in place, so only the sale is needed.'
+                        : approvalNeeded ? 'Approval, swap, then merge into USDC.' : 'Swap, then merge into USDC.'}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[#B0ABB5]">Enter an amount to see how many wallet confirmations the sale needs.</p>
+                  )}
                   <button type="button" onClick={() => void run('sell')} disabled={!plan || Boolean(validation) || busy || !walletClient}
                     className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#DDB7FF] px-4 font-mono text-xs font-bold uppercase tracking-wider text-[#131313] disabled:cursor-not-allowed disabled:opacity-45">
                     {busy ? <Loader2 size={16} className="animate-spin" /> : null}

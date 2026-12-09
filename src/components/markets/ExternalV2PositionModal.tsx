@@ -18,6 +18,7 @@ import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { useTradingDialog } from '@/components/layout/TradingDesign';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
 import { nowSeconds, randomNonce, receiveAuthorizationTypedData, routerBuyArgs } from '@/lib/v2_1-trade';
+import { approvalAmount as approvalAmountFor } from '@/lib/approval-plan';
 import { positionCopy, PositionPreview } from './PositionPreview';
 import type { Token } from '@/lib/market-display';
 
@@ -26,7 +27,6 @@ type Step = 'idle' | 'approving-usdc' | 'minting' | 'approving-outcome' | 'signi
 
 const BPS = 10_000n;
 const MIN_POSITION = parseUnits('1', 6);
-const APPROVAL_BUDGET_MULTIPLE = 5n;
 
 function isAddress(value: string | undefined): value is Address {
   return Boolean(value && /^0x[a-fA-F0-9]{40}$/.test(value));
@@ -187,7 +187,7 @@ export function ExternalV2PositionModal({
       });
       if (freshBalance < amountRaw) throw new Error('Insufficient USDC balance for this position.');
 
-      const approvalAmount = exactApproval ? amountRaw : amountRaw * APPROVAL_BUDGET_MULTIPLE;
+      const approvalAmount = approvalAmountFor(amountRaw, exactApproval);
       const mAddr = readyAddresses ? (marketAddress as Address) : undefined;
       const aAddr = readyAddresses ? (ammAddress as Address) : undefined;
       const bytecode = mAddr ? await publicClient.getBytecode({ address: mAddr }).catch(() => null) : null;
