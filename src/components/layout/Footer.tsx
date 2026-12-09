@@ -42,7 +42,7 @@ export default function Footer() {
           <div className="col-span-2 space-y-5 sm:col-span-3 lg:col-span-1">
             <div className="flex flex-wrap items-center gap-3">
               <Link href="/" aria-label="Probex home" className="flex min-h-11 items-center gap-2.5 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ddb7ff]">
-                <Logo width={30} height={30} />
+                <Logo size={30} />
                 <span className="text-xl font-bold tracking-tight font-[family-name:var(--font-hanken)]">Probex</span>
               </Link>
               <span className="text-[10px] font-semibold uppercase tracking-widest bg-[#ddb7ff]/10 border border-[#ddb7ff]/20 text-[#ddb7ff] px-2 py-1 rounded-md">
