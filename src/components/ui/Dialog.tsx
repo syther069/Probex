@@ -23,7 +23,7 @@ export type OverlayLayout = 'dialog' | 'sheet' | 'drawer-right' | 'drawer-left';
 const LAYOUTS: Record<OverlayLayout, { frame: string; panel: string }> = {
   dialog: {
     frame: 'items-center justify-center p-4',
-    panel: 'w-full max-w-md max-h-[calc(100dvh-32px)] rounded-2xl animate-[overlay-in_220ms_cubic-bezier(0.22,1,0.36,1)]',
+    panel: 'relative w-full max-w-md max-h-[calc(100dvh-32px)] rounded-2xl animate-[overlay-in_220ms_cubic-bezier(0.22,1,0.36,1)]',
   },
   sheet: {
     frame: 'items-end justify-center sm:items-center sm:p-4',
@@ -31,11 +31,11 @@ const LAYOUTS: Record<OverlayLayout, { frame: string; panel: string }> = {
   },
   'drawer-right': {
     frame: 'justify-end',
-    panel: 'h-full w-full max-w-sm rounded-l-2xl animate-[drawer-in_260ms_cubic-bezier(0.22,1,0.36,1)]',
+    panel: 'relative h-full w-full max-w-sm rounded-l-2xl animate-[drawer-in_260ms_cubic-bezier(0.22,1,0.36,1)]',
   },
   'drawer-left': {
     frame: 'justify-start',
-    panel: 'h-full w-full max-w-sm rounded-r-2xl animate-[drawer-in_260ms_cubic-bezier(0.22,1,0.36,1)]',
+    panel: 'relative h-full w-full max-w-sm rounded-r-2xl animate-[drawer-in_260ms_cubic-bezier(0.22,1,0.36,1)]',
   },
 };
 
@@ -59,7 +59,7 @@ export function Overlay({ open, onClose, title, description, children, footer, c
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={cx('relative flex flex-col overflow-hidden border border-rule bg-panel text-ink shadow-card focus:outline-none overscroll-contain', panel, className)}
+        className={cx('flex flex-col overflow-hidden border border-rule bg-panel text-ink shadow-card focus:outline-none overscroll-contain', panel, className)}
       >
         <div className={cx('flex items-start justify-between gap-4 px-5 pt-5', hideTitle && 'absolute right-0 top-0')}>
           <div className={cx('min-w-0', hideTitle && 'sr-only')}>

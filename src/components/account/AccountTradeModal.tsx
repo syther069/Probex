@@ -107,7 +107,7 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, onCl
   const maxRaw = balance !== null ? spendable(balance) : 0n;
 
   return (
-    <Sheet open onClose={onClose} title="Place a position" description="From your Probex account">
+    <Sheet open onClose={() => { if (!busy) onClose(); }} title="Place a position" description="From your Probex account">
         <div className="space-y-4">
           <p className="text-sm text-ink">{question}</p>
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Side">

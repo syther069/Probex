@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { showTestnetBanner } from '@/components/layout/TestnetBanner';
+import { showTestnetBanner, TestnetBannerView } from '@/components/layout/TestnetBanner';
 import { AppTopBarView, NAV_PRIMARY, NAV_MARKETING } from '@/components/layout/AppTopBarView';
 import { NAV_MORE } from '@/components/layout/MoreMenu';
 import { MobileBottomNavView } from '@/components/layout/MobileBottomNav';
@@ -11,6 +11,21 @@ describe('testnet banner by network', () => {
   it('shows on testnet and never on mainnet', () => {
     expect(showTestnetBanner('testnet')).toBe(true);
     expect(showTestnetBanner('mainnet')).toBe(false);
+  });
+});
+
+describe('testnet banner view', () => {
+  it('links to the guide and can be dismissed', () => {
+    const html = renderToStaticMarkup(<TestnetBannerView onDismiss={() => {}} />);
+    expect(html).toContain('href="/guide"');
+    expect(html).toContain('aria-label="Dismiss testnet notice"');
+  });
+});
+
+describe('more menu theme', () => {
+  it('offers the theme switch to signed-out visitors', async () => {
+    const { MoreMenuTheme } = await import('@/components/layout/MoreMenu');
+    expect(renderToStaticMarkup(<MoreMenuTheme />)).toContain('role="radiogroup"');
   });
 });
 
