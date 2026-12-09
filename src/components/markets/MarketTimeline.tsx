@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
+import { buildTimelineSteps, type StepIcon } from '@/lib/market-timeline';
 import {
   CheckCircle2,
   Clock,
@@ -9,6 +10,7 @@ import {
   Sparkles,
   Trophy,
   AlertOctagon,
+  Scale,
   LucideIcon,
 } from 'lucide-react';
 
@@ -18,17 +20,23 @@ interface MarketTimelineProps {
   outcome?: string;
   status?: string;
   openedAt?: number;
+  /** V2.1 only: seconds before close when trading stops. */
+  tradingCutoff?: number | null;
+  livenessSeconds?: number;
 }
 
-type StepState = 'complete' | 'active' | 'upcoming' | 'cancelled';
+const ICONS: Record<StepIcon, LucideIcon> = {
+  open: Sparkles,
+  trading: Clock,
+  lock: Lock,
+  oracle: CheckCircle2,
+  dispute: Scale,
+  settle: Trophy,
+  void: AlertOctagon,
+};
 
-interface TimelineStep {
-  title: string;
-  desc: string;
-  time: string;
-  state: StepState;
-  icon: LucideIcon;
-}
+const formatTime = (ts: number) =>
+  new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function MarketTimeline({
   resolutionTime,
@@ -36,100 +44,17 @@ export function MarketTimeline({
   outcome,
   status,
   openedAt,
+  tradingCutoff,
+  livenessSeconds,
 }: MarketTimelineProps) {
   const now = useGlobalTime();
-  const isPastResolution = now >= resolutionTime;
-  const isCancelled = status === 'VOIDED' || status === 'CANCELLED' || outcome === 'CANCELLED' || outcome === 'VOIDED';
-  const isResolved = resolved || status === 'RESOLVED';
-  const isPending = !isResolved && !isCancelled && (status === 'PENDING_RESOLUTION' || isPastResolution);
-
-  const steps: TimelineStep[] = [
-    {
-      title: '1. Market Opened',
-      desc: 'AI hypothesis formulated & on-chain trading pool initialized',
-      time: openedAt
-        ? new Date(openedAt * 1000).toLocaleString([], {
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          })
-        : 'Contract Deployed',
-      state: 'complete',
-      icon: Sparkles,
-    },
-    {
-      title: '2. Trading Active',
-      desc: 'Participants buy YES or NO with USDC in the Arc contract',
-      time: isCancelled
-        ? 'Halted'
-        : isResolved || isPending
-        ? 'Trading Closed'
-        : 'Open until lock',
-      state: isCancelled
-        ? 'cancelled'
-        : isResolved || isPending
-        ? 'complete'
-        : 'active',
-      icon: Clock,
-    },
-    {
-      title: '3. Market Lock',
-      desc: 'Trading disabled upon reaching expiration countdown cutoff',
-      time: new Date(resolutionTime * 1000).toLocaleString([], {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      state: isCancelled
-        ? 'cancelled'
-        : isResolved || isPending
-        ? 'complete'
-        : isPastResolution
-        ? 'complete'
-        : 'upcoming',
-      icon: Lock,
-    },
-    {
-      title: '4. Oracle Resolution',
-      desc: 'Data feed queries verified oracle sources for ground truth outcome',
-      time: isCancelled
-        ? 'Voided'
-        : isResolved
-        ? 'Verified'
-        : isPending
-        ? 'Awaiting Oracle Feed'
-        : 'At cutoff',
-      state: isCancelled
-        ? 'cancelled'
-        : isResolved
-        ? 'complete'
-        : isPending
-        ? 'active'
-        : 'upcoming',
-      icon: CheckCircle2,
-    },
-    {
-      title: '5. Settlement & Payouts',
-      desc: isCancelled
-        ? 'Market voided; stake refund claims enabled'
-        : isResolved
-        ? outcome ? `Settled: ${outcome} wins on-chain` : 'Settled on-chain'
-        : 'Pro-rata pool claims enabled upon final oracle signature',
-      time: isCancelled
-        ? 'Refunds Open'
-        : isResolved
-        ? 'Payouts Open'
-        : 'Pending Settlement',
-      state: isCancelled
-        ? 'cancelled'
-        : isResolved
-        ? 'complete'
-        : 'upcoming',
-      icon: isCancelled ? AlertOctagon : Trophy,
-    },
-  ];
+  const steps = buildTimelineSteps({
+    resolutionTime, resolved, outcome, status, openedAt, now, tradingCutoff, livenessSeconds,
+  }).map((step) => ({
+    ...step,
+    time: step.timestamp ? formatTime(step.timestamp) : step.label ?? '',
+    Icon: ICONS[step.icon],
+  }));
 
   return (
     <section className="rounded-2xl border border-[#403947] bg-[#1C1B1B] p-5 lg:p-6 space-y-5 shadow-sm">
@@ -147,7 +72,7 @@ export function MarketTimeline({
           const isComplete = step.state === 'complete';
           const isActive = step.state === 'active';
           const isStepCancelled = step.state === 'cancelled';
-          const Icon = step.icon;
+          const Icon = step.Icon;
 
           let nodeClass = 'border-[#403947] bg-[#252229] text-[#B0ABB5]';
           let titleClass = 'text-[#B0ABB5]';

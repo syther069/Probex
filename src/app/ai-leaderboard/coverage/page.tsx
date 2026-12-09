@@ -4,7 +4,7 @@ import { getSignalCoverage } from '@/lib/signal-intelligence/repository';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Signal Coverage | Probex' };
+export const metadata = { title: 'Signal Coverage | Probex', robots: { index: false, follow: false } };
 
 const percent = (value: number | null) => value === null ? '—' : `${(value * 100).toFixed(1)}%`;
 const time = (value: string | null) => value ? new Date(value).toLocaleString() : '—';

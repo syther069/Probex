@@ -9,7 +9,6 @@ const footerLinks = [
     title: 'PROTOCOL',
     links: [
       { label: 'Markets', href: '/markets' },
-      { label: 'Leaderboard', href: '/leaderboard' },
       { label: 'Analytics', href: '/analytics' },
     ],
   },

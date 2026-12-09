@@ -11,11 +11,9 @@ import {
   LineChart,
   Wallet,
   BarChart2,
-  Trophy,
   FileText,
   BookOpen,
   HelpCircle,
-  Zap,
   User,
 } from 'lucide-react';
 
@@ -26,8 +24,6 @@ export default function Sidebar() {
     { name: 'Markets', icon: LineChart, href: '/markets' },
     { name: 'Portfolio', icon: Wallet, href: '/portfolio' },
     { name: 'Analytics', icon: BarChart2, href: '/analytics' },
-    { name: 'Leaderboard', icon: Trophy, href: '/leaderboard' },
-    { name: 'AI Leaderboard', icon: Zap, href: '/ai-leaderboard' },
     { name: 'Profile', icon: User, href: '/profile' },
     { name: 'Docs', icon: FileText, href: '/docs' },
   ];

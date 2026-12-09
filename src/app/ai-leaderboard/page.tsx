@@ -3,7 +3,7 @@ import SignalLayout from '@/components/signals/SignalLayout';
 import LiveAILeaderboard from '@/components/signals/LiveAILeaderboard';
 import { getAILeaderboard } from '@/lib/signal-intelligence/repository';
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'AI Leaderboard | Probex' };
+export const metadata = { title: 'AI Leaderboard | Probex', robots: { index: false, follow: false } };
 export default async function AILeaderboardPage() {
   const entries = await getAILeaderboard().catch(() => null);
   return <SignalLayout>

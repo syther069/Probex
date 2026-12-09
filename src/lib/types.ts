@@ -58,6 +58,7 @@ export interface Market {
     metadataURI?: string;
     liveness?: number;
     voidAfter?: number;
+    tradingCutoff?: number | null;
     oracleState?: string;
     oracleRequestKey?: string | null;
     resolutionRequestedAt?: number | null;

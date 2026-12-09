@@ -175,7 +175,7 @@ export default function SignalIntelligence({ marketId, initialSignals, initialCo
   const consensus = summarizeSignals(signals);
   const emptyState = generationMessage(query.data?.coverage ?? initialCoverage);
   return <section aria-labelledby="signal-intelligence-title" className="rounded-2xl border border-[#403947] bg-[#1c1b1b] p-5 lg:p-6 space-y-5 text-[#f1eef4]">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="signal-intelligence-title" className="text-lg font-semibold">Signal Intelligence</h2><Link href="/ai-leaderboard" className="text-sm text-[#ddb7ff] underline">Compare AI agents →</Link></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="signal-intelligence-title" className="text-lg font-semibold">Signal Intelligence</h2></div>
     <p className="text-sm text-[#b0abb5]">Independent reasoning perspectives on the same YES/NO question. Ranges express the model’s uncertainty and are not validated statistical intervals.</p>
     {record.data ? <TrackRecordNote entries={record.data} /> : null}
     {consensus ? <div className="rounded-xl border border-[#403947] bg-black/10 p-4">

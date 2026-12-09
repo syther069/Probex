@@ -651,6 +651,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 outcome={market.outcome}
                 status={market.status}
                 openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
+                tradingCutoff={market.proof?.tradingCutoff ?? undefined}
+                livenessSeconds={market.proof?.liveness}
               />
 
               <div className="flex justify-end">

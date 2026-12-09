@@ -146,8 +146,8 @@ export default async function LandingPage() {
             <p className="text-sm text-on-surface-variant mb-8 leading-relaxed">
               Once the result is recorded on Arc, winners can verify it on-chain and claim their payout.
             </p>
-            <Link href="/leaderboard" className="text-xs font-bold text-on-surface-variant hover:text-primary uppercase tracking-widest flex justify-between items-center">
-              Leaderboard <span>→</span>
+            <Link href="/docs" className="text-xs font-bold text-on-surface-variant hover:text-primary uppercase tracking-widest flex justify-between items-center">
+              How settlement works <span>→</span>
             </Link>
           </div>
         </div>
