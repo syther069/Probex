@@ -5,6 +5,7 @@ import { tradingDesign } from '@/components/layout/TradingDesign';
 
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import Sidebar from '@/components/layout/Sidebar';
+import V21Positions from './V21Positions';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, arcChain } from '@/lib/contracts';
 import type { Market } from '@/lib/types';
@@ -417,6 +418,8 @@ export default function PortfolioClient() {
             On-Chain Positions · {address ? `${address.slice(0,6)}…${address.slice(-4)}` : 'Not connected'}
           </p>
         </div>
+
+        {address && <V21Positions key={address} />}
 
         {!address ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4 text-center">

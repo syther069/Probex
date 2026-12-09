@@ -18,6 +18,8 @@ import {
   ARCSIGNAL_V2_1_DEPLOYMENT_BLOCK as ARCSIGNAL_V2_DEPLOYMENT_BLOCK,
   ARCSIGNAL_V2_1_ENABLED as ARCSIGNAL_V2_ENABLED,
   ARCSIGNAL_V2_1_FACTORY_ADDRESS as ARCSIGNAL_V2_FACTORY_ADDRESS,
+  ARCSIGNAL_V2_1_ROUTER_ADDRESS,
+  ARCSIGNAL_ROUTER_V2_1_ABI,
   CATEGORY_REGISTRY_V2_1_ABI as CATEGORY_REGISTRY_V2_ABI,
   FEE_CONTROLLER_V2_1_ABI as FEE_CONTROLLER_V2_ABI,
   SETTLEMENT_ORACLE_V2_1_ABI as ORACLE_ADAPTER_V2_ABI,
@@ -143,7 +145,8 @@ function decodeLog(
     | typeof ORACLE_ADAPTER_V2_ABI
     | typeof FEE_CONTROLLER_V2_ABI
     | typeof CATEGORY_REGISTRY_V2_ABI
-    | typeof ORACLE_POLICY_REGISTRY_V2_ABI,
+    | typeof ORACLE_POLICY_REGISTRY_V2_ABI
+    | typeof ARCSIGNAL_ROUTER_V2_1_ABI,
 ) {
   const decoded = decodeEventLog({ abi, data: log.data, topics: log.topics, strict: true });
   if (!log.transactionHash || log.blockNumber === null || !log.blockHash) throw new Error('V2 RPC log lacks block metadata');
@@ -351,6 +354,20 @@ async function syncV2(request: Request) {
     for (const addressGroup of groups([...ammAddresses], 50)) {
       const logs = await client.getLogs({ address: addressGroup, fromBlock, toBlock });
       for (const log of logs) prepared.push(decodeLog(log, PREDICTION_MARKET_AMM_V2_ABI));
+    }
+    // Router Bought and Sold feed the Portfolio cost basis. Skipped when the router is not configured; other router
+    // logs are ignored rather than stored.
+    if (ARCSIGNAL_V2_1_ROUTER_ADDRESS) {
+      const routerLogs = await client.getLogs({ address: ARCSIGNAL_V2_1_ROUTER_ADDRESS, fromBlock, toBlock });
+      for (const log of routerLogs) {
+        let decoded: ReturnType<typeof decodeLog>;
+        try {
+          decoded = decodeLog(log, ARCSIGNAL_ROUTER_V2_1_ABI);
+        } catch {
+          continue;
+        }
+        if (decoded.eventName === 'Bought' || decoded.eventName === 'Sold') prepared.push(decoded);
+      }
     }
     const outcomeTransfers: OutcomeTransfer[] = [];
     for (const addressGroup of groups([...outcomeTokenMarkets.keys()] as Address[], 50)) {
