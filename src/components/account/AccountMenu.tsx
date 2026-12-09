@@ -5,6 +5,7 @@ import { Check, ChevronDown, Copy, Loader2, LogOut, UserRound, Wallet } from 'lu
 import { tradingDesign } from '@/components/layout/TradingDesign';
 import WalletModal from '@/components/wallet/WalletModal';
 import { formatUsdc, shortAddress } from '@/lib/account/format';
+import { OPEN_SIGNIN_EVENT } from '@/lib/account/quote';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import DepositPanel from './DepositPanel';
 import SignInModal from './SignInModal';
@@ -28,6 +29,13 @@ export function AccountMenu() {
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
+  }, []);
+
+  // Trade, claim and dispute buttons ask for sign-in through this event when signed out.
+  useEffect(() => {
+    const openSignIn = () => setSignInOpen(true);
+    window.addEventListener(OPEN_SIGNIN_EVENT, openSignIn);
+    return () => window.removeEventListener(OPEN_SIGNIN_EVENT, openSignIn);
   }, []);
 
   if (status === 'restoring') {
