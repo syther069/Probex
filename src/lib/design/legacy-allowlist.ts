@@ -16,7 +16,6 @@ export const LEGACY_ALLOWLIST: readonly string[] = [
   'src/app/layout.tsx',
   'src/app/leaderboard/LeaderboardClient.tsx',
   'src/app/leaderboard/loading.tsx',
-  'src/app/market/[id]/MarketDetailClient.tsx',
   'src/app/market/[id]/MarketDetailStakeModal.tsx',
   'src/app/market/[id]/opengraph-image.tsx',
   'src/app/markets/MarketsClient.tsx',
