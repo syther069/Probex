@@ -12,6 +12,16 @@ import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { claimCalls } from '@/lib/account/calls';
 import { describeSendResult } from '@/lib/account/quote';
+import { activeArcNetworkId } from '@/lib/arc-network';
+import Button from '@/components/ui/Button';
+import Chip from '@/components/ui/Chip';
+import EmptyState from '@/components/ui/EmptyState';
+import Skeleton from '@/components/ui/Skeleton';
+import { StatCard } from '@/components/ui/StatCard';
+import { Table, Td, Th, Tr } from '@/components/ui/Table';
+import { cx } from '@/components/ui/cx';
+import { formatCents, formatUsd, formatUsdc } from '@/components/ui/format';
+import { orderPositions } from './orderPositions';
 
 type ApiResponse = {
   enabled?: boolean;
@@ -21,12 +31,8 @@ type ApiResponse = {
   positions?: PortfolioPosition[];
 };
 
-const usdc = (raw: string | null) => (raw === null ? 'n/a' : `${Number(formatUnits(BigInt(raw), 6)).toFixed(2)} USDC`);
-const signedUsdc = (raw: string | null) => {
-  if (raw === null) return 'n/a';
-  const value = Number(formatUnits(BigInt(raw), 6));
-  return `${value >= 0 ? '+' : ''}${value.toFixed(2)} USDC`;
-};
+const toNumber = (raw: string | null): number | null => (raw === null ? null : Number(formatUnits(BigInt(raw), 6)));
+const testnet = activeArcNetworkId === 'testnet';
 
 function stageText(position: PortfolioPosition, nowSec: number): string {
   switch (position.stage) {
@@ -144,83 +150,136 @@ export default function V21Positions() {
   if (!address || !enabled) return null;
 
   const claimableTotal = claimable.reduce((sum, item) => sum + BigInt(item.claim.payoutRaw), 0n);
+  const sumOf = (pick: (side: NonNullable<PortfolioPosition['yes']>) => string | null) => {
+    let total = 0n;
+    let known = false;
+    for (const p of positions) for (const side of [p.yes, p.no]) {
+      const raw = side ? pick(side) : null;
+      if (raw !== null) { total += BigInt(raw); known = true; }
+    }
+    return known ? toNumber(total.toString()) : null;
+  };
+  const positionsValue = sumOf((s) => s.valueRaw);
+  const totalPnl = sumOf((s) => s.pnlRaw);
+  const cash = usingAccount && probexAccount.balance !== null ? Number(probexAccount.balance) / 1e6 : null;
+  const canSend = walletClient !== undefined || usingAccount;
+
+  const ordered = orderPositions(positions.map((p) => ({ ...p, claimable: p.claim !== null && !claimedIds.has(p.marketId) })));
+  const rows = ordered.flatMap((p) =>
+    (['YES', 'NO'] as const).flatMap((name, i) => {
+      const side = name === 'YES' ? p.yes : p.no;
+      if (!side) return [];
+      const first = i === 0 || !p.yes;
+      return [{ p, name, side, first }];
+    }),
+  );
 
   return (
-    <section className="mb-10 space-y-4" aria-labelledby="v21-positions-heading">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="space-y-4" aria-labelledby="v21-positions-heading">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Positions value" value={formatUsdc(positionsValue, { test: testnet })} hint="What your YES and NO tokens are worth at the current market price, or their settled value." />
+        <StatCard label="Cash" value={formatUsdc(cash, { test: testnet })} hint="USDC in your Probex account that is not in a position." />
+        <StatCard
+          label="Profit and loss"
+          value={totalPnl === null ? '—' : `${totalPnl > 0 ? '+' : ''}${formatUsdc(totalPnl, { test: testnet })}`}
+          tone={totalPnl === null || totalPnl === 0 ? 'neutral' : totalPnl > 0 ? 'success' : 'danger'}
+          hint="Value now minus what you paid, less what you sold for, through Probex. Unknown sides are left out."
+        />
+        <StatCard label="Ready to claim" value={formatUsdc(toNumber(claimableTotal.toString()), { test: testnet })} tone={claimable.length ? 'success' : 'neutral'} hint="Payouts and refunds from settled or voided markets that you have not claimed yet." />
+      </div>
+
+      <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
-          <h2 id="v21-positions-heading" className="font-[family-name:var(--font-hanken)] text-xl font-semibold text-[#f1eef4]">Your positions</h2>
-          <p className="mt-1 text-xs text-[#b0abb5]">
-            Value is at the current market price. Profit and loss counts what you paid and sold for through Probex.
+          <h2 id="v21-positions-heading" className="text-lg font-semibold text-ink">Positions</h2>
+          <p className="mt-1 max-w-reading text-sm text-ink-2">
+            Value is at the current market price.
             {source === 'arc-chain' ? ' Balances are read from the chain while the index catches up.' : ''}
           </p>
         </div>
         {claimable.length > 0 && (
-          <button
-            type="button"
-            onClick={claimAll}
-            disabled={allProgress !== null || (!walletClient && !usingAccount)}
-            className="min-h-[44px] rounded-lg bg-[#ddb7ff] px-5 py-2.5 font-[family-name:var(--font-jetbrains-mono)] text-xs font-bold uppercase tracking-widest text-[#240b35] disabled:opacity-50"
-          >
+          <Button onClick={claimAll} disabled={allProgress !== null || !canSend} loading={allProgress !== null}>
             {allProgress
-              ? `Claiming ${allProgress.index} of ${allProgress.total}…`
-              : `Claim all (${claimable.length} market${claimable.length === 1 ? '' : 's'}, ${usdc(claimableTotal.toString())})`}
-          </button>
+              ? `Claiming ${allProgress.index} of ${allProgress.total}`
+              : `Claim all (${claimable.length}, ${formatUsdc(toNumber(claimableTotal.toString()), { test: testnet })})`}
+          </Button>
         )}
       </div>
 
       {loading ? (
-        <div className="h-[120px] animate-pulse rounded-xl border border-[#403947] bg-[#1c1b1b]" />
+        <div className="space-y-2" aria-hidden>
+          <Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" />
+        </div>
       ) : error ? (
-        <div role="alert" className="rounded-xl border border-[#f3a6c8]/30 bg-[#f3a6c8]/10 px-4 py-3 text-sm text-[#f3a6c8]">
+        <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-ink">
           {error}{' '}
-          <button type="button" onClick={() => { setLoading(true); load(); }} className="underline">Try again</button>
+          <button type="button" onClick={() => { setLoading(true); load(); }} className="font-medium underline underline-offset-2">Try again</button>
         </div>
       ) : positions.length === 0 ? (
-        <div className="rounded-xl border border-[#403947] bg-[#1c1b1b] px-4 py-6 text-sm text-[#b0abb5]">
-          No open positions yet. <Link href="/markets" className="text-[#ddb7ff] underline">Browse markets</Link> to take one.
-        </div>
+        <EmptyState title="No positions yet" body="Buy YES or NO on a market and it shows up here." action={<Button variant="secondary" href="/markets">Browse markets</Button>} />
       ) : (
-        <div className="flex flex-col gap-3">
-          {positions.map((p) => (
-            <article key={p.marketId} className="rounded-xl border border-[#403947] bg-[#1c1b1b] p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <Link href={`/market/${p.marketId}`} className="font-[family-name:var(--font-hanken)] text-base font-semibold text-[#f1eef4] hover:underline">
-                    {p.question ?? p.marketId}
-                  </Link>
-                  <p className="mt-1 text-xs text-[#b0abb5]">{stageText(p, nowSec)}</p>
-                </div>
-                {p.claim && claimedIds.has(p.marketId) && (
-                  <span className="text-xs text-[#4fdbc8]">Claimed. Updating…</span>
-                )}
-                {p.claim && !claimedIds.has(p.marketId) && (
-                  <button
-                    type="button"
-                    onClick={() => void claimMarket({ marketId: p.marketId, marketAddress: p.marketAddress, claim: p.claim! })}
-                    disabled={!!busy[p.marketId] || allProgress !== null || (!walletClient && !usingAccount)}
-                    className="min-h-[44px] rounded-lg bg-[#ddb7ff] px-4 py-2 font-[family-name:var(--font-jetbrains-mono)] text-xs font-bold uppercase tracking-widest text-[#240b35] disabled:opacity-50"
-                  >
-                    {busy[p.marketId] ? 'Claiming…' : `${p.claim.kind === 'voided' ? 'Claim refund' : 'Claim winnings'} (${usdc(p.claim.payoutRaw)})`}
-                  </button>
-                )}
-              </div>
-              <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {([['YES', p.yes], ['NO', p.no]] as const).map(([name, side]) => side && (
-                  <div key={name} className="rounded-lg border border-[#403947] px-3 py-2">
-                    <dt className="font-[family-name:var(--font-jetbrains-mono)] text-[11px] uppercase tracking-widest text-[#b0abb5]">{name} tokens</dt>
-                    <dd className="mt-1 text-sm text-[#f1eef4]">
-                      {Number(formatUnits(BigInt(side.tokensRaw), 6)).toFixed(2)}
-                      <span className="text-[#b0abb5]"> worth {usdc(side.valueRaw)}</span>
-                    </dd>
-                    <dd className="mt-0.5 text-xs text-[#b0abb5]">
-                      Cost {usdc(side.costRaw)} · P&amp;L <span className={side.pnlRaw !== null && BigInt(side.pnlRaw) < 0n ? 'text-[#ffb4ab]' : 'text-[#4fdbc8]'}>{signedUsdc(side.pnlRaw)}</span>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </article>
-          ))}
+        <div className="rounded-xl border border-rule bg-panel">
+          <Table>
+            <thead className="border-b border-rule">
+              <tr>
+                <Th>Market</Th>
+                <Th>Side</Th>
+                <Th numeric className="hidden md:table-cell">Shares</Th>
+                <Th numeric className="hidden lg:table-cell">Avg price</Th>
+                <Th numeric className="hidden lg:table-cell">Price now</Th>
+                <Th numeric>Value</Th>
+                <Th numeric className="hidden sm:table-cell">P&amp;L</Th>
+                <Th className="text-right"><span className="sr-only">Action</span></Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ p, name, side, first }) => {
+                const shares = toNumber(side.tokensRaw);
+                const cost = toNumber(side.costRaw);
+                const pnl = toNumber(side.pnlRaw);
+                const yesNow = p.yesPriceMicro === null ? null : Number(p.yesPriceMicro) / 1e6;
+                const priceNow = yesNow === null || p.stage === 'resolved' || p.stage === 'voided' ? null : name === 'YES' ? yesNow : 1 - yesNow;
+                const avg = cost !== null && shares !== null && shares > 0 && cost > 0 ? cost / shares : null;
+                const claimed = claimedIds.has(p.marketId);
+                return (
+                  <Tr key={`${p.marketId}-${name}`} className={p.claimable ? 'bg-success/5' : undefined}>
+                    <Td className="min-w-[150px] max-w-[420px] sm:min-w-[200px]">
+                      {first ? (
+                        <>
+                          <Link href={`/market/${p.marketId}`} className="line-clamp-2 break-words font-medium text-ink hover:underline">
+                            {p.question ?? p.marketId}
+                          </Link>
+                          <p className="mt-0.5 text-xs text-ink-3">{stageText(p, nowSec)}</p>
+                        </>
+                      ) : (
+                        <span className="sr-only">{p.question ?? p.marketId}</span>
+                      )}
+                    </Td>
+                    <Td><Chip tone={name === 'YES' ? 'yes' : 'no'}>{name}</Chip></Td>
+                    <Td numeric className="hidden md:table-cell">{shares === null ? '—' : shares.toFixed(2)}</Td>
+                    <Td numeric className="hidden lg:table-cell">{formatCents(avg)}</Td>
+                    <Td numeric className="hidden lg:table-cell">{formatCents(priceNow)}</Td>
+                    <Td numeric>{formatUsd(toNumber(side.valueRaw))}</Td>
+                    <Td numeric className={cx('hidden sm:table-cell', pnl !== null && pnl > 0 && 'text-success', pnl !== null && pnl < 0 && 'text-danger')}>
+                      {pnl === null ? '—' : `${pnl > 0 ? '+' : pnl < 0 ? '−' : ''}${formatUsd(Math.abs(pnl))}`}
+                    </Td>
+                    <Td className="text-right">
+                      {first && p.claim && claimed && <span className="text-xs text-success">Claimed. Updating…</span>}
+                      {first && p.claim && !claimed && (
+                        <Button
+                          size="sm"
+                          onClick={() => void claimMarket({ marketId: p.marketId, marketAddress: p.marketAddress, claim: p.claim! })}
+                          disabled={!!busy[p.marketId] || allProgress !== null || !canSend}
+                          loading={!!busy[p.marketId]}
+                        >
+                          {`${p.claim.kind === 'voided' ? 'Claim refund' : 'Claim'} ${formatUsd(toNumber(p.claim.payoutRaw))}`}
+                        </Button>
+                      )}
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Table>
         </div>
       )}
     </section>

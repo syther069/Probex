@@ -15,9 +15,9 @@ export default function Tooltip({
         role="tooltip"
         id={id}
         className={cx(
-          'pointer-events-none absolute left-1/2 z-50 w-max max-w-[260px] -translate-x-1/2 rounded-lg border border-rule bg-panel px-2.5 py-1.5',
-          'text-xs leading-snug text-ink-2 opacity-0 shadow-card transition-opacity duration-150',
-          'group-hover/tip:opacity-100 group-focus-within/tip:opacity-100',
+          'pointer-events-none absolute left-1/2 z-50 hidden w-max max-w-[min(260px,calc(100vw-32px))] -translate-x-1/2 rounded-lg border border-rule bg-panel px-2.5 py-1.5',
+          'text-xs leading-snug text-ink-2 shadow-card',
+          'group-hover/tip:block group-focus-within/tip:block',
           side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2',
         )}
       >

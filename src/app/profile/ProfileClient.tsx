@@ -1,32 +1,29 @@
 'use client';
 
-import { tradingDesign } from '@/components/layout/TradingDesign';
-
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   useAccount,
-  useBalance,
   useReadContract,
   useWriteContract,
   usePublicClient,
   useSignMessage,
 } from 'wagmi';
 import { decodeEventLog, type Address } from 'viem';
-import {
-  Wallet,
-  TrendingUp,
-  Trophy,
-  Copy,
-  Check,
-  Camera,
-  Pencil,
-  ArrowUpRight,
-  ArrowDownRight,
-  ArrowRight,
-  Share,
-  Clock,
-} from 'lucide-react';
+import { Check, Copy, Pencil, Wallet } from 'lucide-react';
+import Button from '@/components/ui/Button';
+import Chip from '@/components/ui/Chip';
+import Dialog from '@/components/ui/Dialog';
+import EmptyState from '@/components/ui/EmptyState';
+import Identicon from '@/components/ui/Identicon';
+import Input, { fieldClasses } from '@/components/ui/Input';
+import Skeleton from '@/components/ui/Skeleton';
+import { StatCard } from '@/components/ui/StatCard';
+import { Table, Td, Th, Tr } from '@/components/ui/Table';
+import ThemeToggle from '@/components/ui/ThemeToggle';
+import { cx } from '@/components/ui/cx';
+import { formatUsd, formatUsdc } from '@/components/ui/format';
+import { activeArcNetworkId } from '@/lib/arc-network';
 import PageContainer from '@/components/layout/PageContainer';
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
@@ -36,28 +33,12 @@ import { profileUploadMessage, sha256Hex } from '@/lib/profile-upload-auth';
 
 interface Stake extends BaseStake {
   isWin?: boolean;
+  question?: string;
+  /** The token this stake backs, from the market's follow token. */
+  token?: 'YES' | 'NO';
 }
 
-// ─── Design Tokens ────────────────────────────────────────────────────────────
-const C = {
-  bg:           '#080A0C',
-  surface:      '#111416',
-  surfaceLow:   '#1a1c1e',
-  surfaceHigh:  '#282a2c',
-  primary:      '#c0c1ff', // text-primary
-  secondary:    '#b9c8de',
-  tertiary:     '#4edea3', // text-tertiary
-  onSurface:    '#e2e2e5',
-  onSurfaceVar: '#c7c4d7',
-  error:        '#ffb4ab', // text-error
-  border:       'rgba(255,255,255,0.08)',
-} as const;
-
-const glass: React.CSSProperties = {
-  background:     'rgba(255,255,255,0.03)',
-  backdropFilter: 'blur(30px)',
-  border:         `1px solid ${C.border}`,
-};
+const testnet = activeArcNetworkId === 'testnet';
 
 function fmt(address?: string) {
   if (!address) return '—';
@@ -72,7 +53,7 @@ interface ProfileClientProps {
 }
 
 export default function ProfileClient({ walletAddress, isPublic = false }: ProfileClientProps) {
-  const { address: connectedAddress, isConnected, chainId } = useAccount();
+  const { address: connectedAddress, chainId } = useAccount();
   const publicClient = usePublicClient({ chainId: arcChain.id });
   
   // The address we are viewing
@@ -139,6 +120,8 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
           timestamp: new Date().toISOString(),
           pnl: position.isResolved ? Number(position.netPnl ?? 0) : undefined,
           isWin: position.isResolved ? Boolean(position.userWon) : undefined,
+          question: position.market?.question,
+          token: Number(position.side) === 0 ? (position.market?.followToken ?? 'YES') : position.market?.followToken === 'NO' ? 'YES' : 'NO',
         } as Stake));
         setStakes(nextStakes);
       } catch (err) { console.error('Failed to load portfolio positions:', err); }
@@ -207,7 +190,6 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
     }
   };
 
-  const [activeTab, setActiveTab] = useState<'overview'|'positions'|'achievements'>('overview');
   
   // ─── Edit Modal ─────────────────────────────────────────────────────────────
   const [isEditing, setIsEditing] = useState(false);
@@ -388,379 +370,179 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
 
   if (!targetAddress) {
     return (
-      <div className={`${tradingDesign} min-h-screen flex flex-col items-center justify-center p-6 text-center`}>
-        <h1 className="text-3xl font-headline-xl text-primary mb-4">Connect Wallet</h1>
-        <p className="text-text-muted mb-8 max-w-md mx-auto">
-          Please connect your wallet to view your profile.
-        </p>
-        <ConnectWalletButton />
-      </div>
+      <PageContainer className="pt-8 pb-24 md:pb-16">
+        <h1 className="mb-6 text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">Profile</h1>
+        <EmptyState
+          icon={<Wallet aria-hidden className="h-6 w-6" />}
+          title="Sign in to see your profile"
+          body="Your name, bio and trading record live here."
+          action={<ConnectWalletButton />}
+        />
+      </PageContainer>
     );
   }
 
+  const fmtUsdc = (n: number) => formatUsdc(n, { test: testnet });
+  const resolvedCount = stakes.filter((s) => s.pnl !== undefined).length;
+
   return (
-    <div className={`${tradingDesign} min-h-screen bg-background flex`}>
-      <PageContainer padded={false} className="flex-1 min-w-0 pt-8 pb-28 px-4 sm:px-6">
-        <div className="max-w-7xl mx-auto flex flex-col xl:flex-row gap-6">
-      
-      {/* ─── LEFT COLUMN: IDENTITY ─── */}
-      <aside className="w-full xl:w-72 flex-shrink-0 flex flex-col gap-6">
-        <div className="bg-[#1c1b1b] border border-[#403947] rounded-2xl p-6 text-center shadow-xl">
-          
-          <div className="w-24 h-24 mx-auto rounded-full mb-4 overflow-hidden bg-[#131313] border border-[#403947] flex items-center justify-center relative group">
-            {avatarUrl ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-4xl text-[#ddb7ff] font-headline-xl">{targetAddress.slice(2, 4).toUpperCase()}</span>
-            )}
-          </div>
-          
-          <h1 className="text-3xl font-[family-name:var(--font-hanken)] font-bold text-[#f1eef4] tracking-tight mb-2">
-            {username || 'Anonymous User'}
-          </h1>
-          
-          <div className="flex items-center justify-center gap-2 mb-4 text-[#b0abb5]">
-            <Wallet size={14} />
-            <span className="font-code-sm">{fmt(targetAddress)}</span>
-            <button onClick={copyAddress} aria-label="Copy wallet address" className="hover:text-[#ddb7ff] transition-colors">
-              {copied ? <Check size={14} className="text-[#4fdbc8]" /> : <Copy size={14} />}
-            </button>
-          </div>
-          
-          {bio && <p className="text-sm text-[#b0abb5] mb-6 leading-relaxed">{bio}</p>}
-          
-          {!isPublic && (
-            <button
-              onClick={handleEditClick}
-              className="w-full py-3 rounded-xl bg-[#ddb7ff] text-[#1c1b1b] font-[family-name:var(--font-inter)] font-bold text-sm hover:bg-[#ddb7ff] transition-all shadow-lg shadow-[#ddb7ff]/10 flex items-center justify-center gap-2"
-            >
-              <Pencil size={15} />
-              Edit Profile
-            </button>
+    <PageContainer className="pt-8 pb-24 md:pb-16">
+      <header className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-4">
+          {avatarUrl ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img src={avatarUrl} alt="" className="h-16 w-16 shrink-0 rounded-full border border-rule object-cover" />
+          ) : (
+            <Identicon address={targetAddress} className="h-16 w-16 shrink-0 border border-rule" />
           )}
-
-          <div className="mt-6 flex flex-col gap-2 border-t border-[#403947] pt-6 text-left">
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-[#b0abb5]">Win Rate</span>
-              {loadingPositions ? (
-                <div className="h-4 w-12 bg-[#252229] rounded animate-pulse"></div>
-              ) : (
-                <span className="font-code-sm text-[#f2c66d] font-bold">{stats.winRate.toFixed(1)}%</span>
-              )}
+          <div className="min-w-0 flex-1 space-y-1">
+            <h1 className="break-words text-[24px] font-semibold tracking-tight text-ink sm:text-[28px]">
+              {username || fmt(targetAddress)}
+            </h1>
+            <div className="flex items-center gap-1.5 text-sm text-ink-2">
+              <span className="font-mono">{fmt(targetAddress)}</span>
+              <button
+                type="button"
+                onClick={copyAddress}
+                aria-label="Copy wallet address"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+              >
+                {copied ? <Check aria-hidden size={14} className="text-success" /> : <Copy aria-hidden size={14} />}
+              </button>
             </div>
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-[#b0abb5]">Net P&L</span>
-              {loadingPositions ? (
-                <div className="h-4 w-16 bg-[#252229] rounded animate-pulse"></div>
-              ) : (
-                <span className={`font-code-sm font-bold ${stats.netProfit >= 0 ? 'text-[#4fdbc8]' : 'text-[#ffb4ab]'}`}>
-                  {stats.netProfit >= 0 ? '+' : ''}{stats.netProfit.toFixed(2)} USDC
-                </span>
-              )}
-            </div>
+            {bio && <p className="max-w-reading break-words pt-1 text-sm text-ink-2">{bio}</p>}
           </div>
-
         </div>
-      </aside>
-
-      {/* ─── RIGHT COLUMN: CONTENT ─── */}
-      <section aria-label="Profile activity" className="flex-1 min-w-0 flex flex-col gap-6">
-        
-        {/* Tabs */}
-        <div className="flex items-center overflow-x-auto gap-6 border-b border-[#403947] pb-4">
-          {['overview', 'positions', 'achievements'].map(tab => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab as any)}
-              className={`text-sm font-[family-name:var(--font-inter)] font-medium tracking-wide transition-colors pb-4 -mb-[17px] capitalize ${
-                activeTab === tab ? 'text-[#ddb7ff] border-b-2 border-[#ddb7ff]' : 'text-[#b0abb5] hover:text-[#f1eef4]'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
-
-        {/* Tab Content */}
-        {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {loadingPositions ? (
-              <>
-                 <div className="bg-[#1c1b1b] border border-[#403947] rounded-xl h-[100px] animate-pulse"></div>
-                 <div className="bg-[#1c1b1b] border border-[#403947] rounded-xl h-[100px] animate-pulse"></div>
-                 <div className="bg-[#1c1b1b] border border-[#403947] rounded-xl h-[100px] animate-pulse"></div>
-              </>
-            ) : (
-              <>
-                 <div className="bg-[#1c1b1b] border border-[#403947] rounded-xl p-5 border-t-2 border-t-[#ddb7ff]">
-                    <p className="text-[#b0abb5] text-[0.72rem] font-medium uppercase tracking-[0.1em] mb-2">Total Staked</p>
-                    <p className="text-[28px] leading-9 font-[family-name:var(--font-jetbrains-mono)] font-medium break-words text-[#ddb7ff]">
-                      {stats.totalStaked.toLocaleString(undefined, {maximumFractionDigits:2})} USDC
-                    </p>
-                 </div>
-                 <div className="bg-[#1c1b1b] border border-[#403947] rounded-xl p-5 border-t-2" style={{ borderTopColor: stats.netProfit >= 0 ? '#4fdbc8' : '#ffb4ab' }}>
-                    <p className="text-[#b0abb5] text-[0.72rem] font-medium uppercase tracking-[0.1em] mb-2">Total P&L</p>
-                    <p className={`text-[28px] leading-9 font-[family-name:var(--font-jetbrains-mono)] font-medium break-words ${stats.netProfit >= 0 ? 'text-[#4fdbc8]' : 'text-[#ffb4ab]'}`}>
-                      {stats.netProfit >= 0 ? '+' : ''}{stats.netProfit.toLocaleString(undefined, {maximumFractionDigits:2})} USDC
-                    </p>
-                 </div>
-                 <div className="bg-[#1c1b1b] border border-[#403947] rounded-xl p-5 border-t-2 border-t-[#f2c66d]">
-                    <p className="text-[#b0abb5] text-[0.72rem] font-medium uppercase tracking-[0.1em] mb-2">Markets Entered</p>
-                    <p className="text-[28px] leading-9 font-[family-name:var(--font-jetbrains-mono)] font-medium break-words text-[#f2c66d]">{stats.marketsEntered}</p>
-                 </div>
-              </>
-            )}
-          </div>
+        {!isPublic && (
+          <Button variant="secondary" icon={<Pencil aria-hidden className="h-4 w-4" />} onClick={handleEditClick} className="self-start">
+            Edit profile
+          </Button>
         )}
+      </header>
 
-        {activeTab === 'positions' && (
-          <div className="bg-[#1c1b1b] border border-[#403947] rounded-xl overflow-hidden shadow-xl">
-            {loadingPositions ? (
-              <div className="p-6 space-y-4">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex items-center justify-between p-4 bg-[#131313] rounded-lg animate-pulse border border-[#403947]">
-                    <div className="h-4 w-48 bg-[#252229] rounded"></div>
-                    <div className="h-4 w-16 bg-[#252229] rounded"></div>
-                    <div className="h-4 w-24 bg-[#252229] rounded"></div>
-                  </div>
-                ))}
-              </div>
-            ) : stakes.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 gap-4 text-center border border-[#403947] rounded-xl bg-[#1c1b1b]">
-                <Clock size={36} className="text-[#b0abb5] opacity-50" />
-                <p className="font-headline-lg text-lg text-[#ddb7ff] font-bold">No positions found</p>
-                <p className="font-code-sm text-xs text-[#b0abb5] max-w-xs">This operator hasn&apos;t staked on any markets yet.</p>
-                <Link href="/markets" className="mt-2 px-5 py-2.5 rounded-xl bg-[#ddb7ff] text-[#1c1b1b] font-[family-name:var(--font-inter)] text-xs font-bold tracking-wide hover:bg-[#ddb7ff] transition-all shadow-lg shadow-[#ddb7ff]/10">
-                  Browse Markets →
-                </Link>
-              </div>
-            ) : (
-              <table className="w-full text-left">
-                <thead className="bg-[#131313] border-b border-[#403947]">
-                  <tr>
-                    <th className="px-6 py-4 text-xs font-[family-name:var(--font-inter)] font-semibold uppercase tracking-wider text-[#b0abb5]">Market</th>
-                    <th className="px-6 py-4 text-xs font-[family-name:var(--font-inter)] font-semibold uppercase tracking-wider text-[#b0abb5]">Side</th>
-                    <th className="px-6 py-4 text-xs font-[family-name:var(--font-inter)] font-semibold uppercase tracking-wider text-[#b0abb5]">Size</th>
-                    <th className="px-6 py-4 text-xs font-[family-name:var(--font-inter)] font-semibold uppercase tracking-wider text-[#b0abb5]">P&L</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#403947]">
-                  {stakes.map(stake => (
-                    <tr key={stake.id} className="hover:bg-white/[0.02]">
-                      <td className="px-6 py-4 font-[family-name:var(--font-inter)] font-semibold text-sm">Market #{stake.marketId.slice(0, 8)}...</td>
-                      <td className="px-6 py-4">
-                        <span className={`text-xs font-[family-name:var(--font-inter)] font-bold uppercase tracking-wider ${stake.side === 0 ? 'text-[#4fdbc8]' : 'text-[#ffb4ab]'}`}>
-                           {stake.side === 0 ? 'Follow' : 'Fade'}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 font-code-sm text-sm">{stake.amountUsdc} USDC</td>
-                      <td className="px-6 py-4 font-code-sm text-sm">
-                        {stake.pnl === undefined ? (
-                           <span className="text-[#b0abb5]">Pending</span>
-                        ) : (
-                           <span className={stake.pnl > 0 ? 'text-[#4fdbc8]' : 'text-[#ffb4ab]'}>
-                             {stake.pnl > 0 ? '+' : ''}{stake.pnl.toFixed(2)}
-                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+      <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {loadingPositions ? (
+          <><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /></>
+        ) : (
+          <>
+            <StatCard label="Markets traded" value={String(new Set(stakes.map((s) => s.marketId)).size)} hint="Pool markets this address has staked in." />
+            <StatCard label="Staked" value={fmtUsdc(stats.totalStaked)} hint="Total staked across those markets, settled or not." />
+            <StatCard
+              label="Net profit and loss"
+              value={resolvedCount ? `${stats.netProfit > 0 ? '+' : ''}${fmtUsdc(stats.netProfit)}` : '—'}
+              tone={!resolvedCount || stats.netProfit === 0 ? 'neutral' : stats.netProfit > 0 ? 'success' : 'danger'}
+              hint="Winnings minus lost stakes on settled markets."
+            />
+            <StatCard label="Win rate" value={resolvedCount ? `${stats.winRate.toFixed(1)}%` : '—'} hint="Share of settled positions that won." />
+          </>
         )}
-
-        {activeTab === 'achievements' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-[#1c1b1b] border-l-2 border-l-[#4fdbc8] border-y border-r border-[#403947] p-4 flex gap-4 items-center rounded-r-xl shadow-lg">
-              <div className="bg-[#4fdbc8]/20 text-[#4fdbc8] p-3 rounded-lg"><TrendingUp size={24} /></div>
-              <div>
-                <p className="font-semibold text-sm text-[#f1eef4]">First Stake</p>
-                <p className="text-xs text-[#b0abb5]">Executed your first position on Probex.</p>
-              </div>
-            </div>
-            {stats.totalStaked >= 1000 && (
-              <div className="bg-[#1c1b1b] border-l-2 border-l-[#ddb7ff] border-y border-r border-[#403947] p-4 flex gap-4 items-center rounded-r-xl shadow-lg">
-                <div className="bg-[#ddb7ff]/20 text-[#ddb7ff] p-3 rounded-lg"><Trophy size={24} /></div>
-                <div>
-                  <p className="font-semibold text-sm text-[#f1eef4]">Whale Operator</p>
-                  <p className="text-xs text-[#b0abb5]">Staked over 1,000 USDC total volume.</p>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-      </section>
       </div>
-      </PageContainer>
-      
-      {/* ─── Edit Modal Overlay ─── */}
-      {isEditing && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: 'rgba(0,0,0,0.80)', backdropFilter: 'blur(8px)' }}
-        >
-          <div
-            className="relative w-full max-w-[520px] overflow-hidden rounded-lg shadow-2xl"
-            style={{ background: '#131313', border: '1px solid #403947' }}
-          >
-            {/* Header */}
-            <div
-              className="flex items-center justify-between px-6 py-5"
-              style={{ borderBottom: '1px solid #403947' }}
-            >
-              <h2 className="text-xl font-bold tracking-tight text-[#f1eef4] uppercase" style={{ fontFamily: 'Hanken Grotesk, sans-serif' }}>
-                Edit Profile
-              </h2>
-              <button
-                onClick={() => setIsEditing(false)}
-                className="transition-colors hover:text-[#f1eef4]"
-                style={{ color: '#b0abb5' }}
-                type="button"
-              >
-                <svg fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
-                  <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-                </svg>
-              </button>
-            </div>
 
-            {/* Form Body */}
-            <div className="p-6 space-y-6">
-
-              {/* Avatar Upload */}
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold uppercase tracking-widest" style={{ color: '#b0abb5', fontFamily: 'JetBrains Mono, monospace' }}>
-                  Avatar
-                </label>
-                <div className="flex items-center gap-4">
-                  {/* Preview */}
-                  <div
-                    className="w-16 h-16 rounded-lg flex-shrink-0 overflow-hidden flex items-center justify-center"
-                    style={{ background: '#1c1b1b', border: '1px solid #403947' }}
-                  >
-                    {avatarPreview ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img src={avatarPreview} alt="Avatar preview" className="w-full h-full object-cover" />
-                    ) : (
-                      <svg fill="none" height="24" stroke="#8e8e8e" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 24 24" width="24">
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-                      </svg>
-                    )}
-                  </div>
-                  {/* Upload button */}
-                  <div className="flex flex-col gap-2 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={isUploading}
-                      className="w-full px-4 py-2.5 text-sm font-semibold rounded-lg transition-all"
-                      style={{
-                        background: '#1c1b1b',
-                        border: '1px solid #403947',
-                        color: isUploading ? '#b0abb5' : 'white',
-                        fontFamily: 'var(--font-trading-body), sans-serif',
-                      }}
-                    >
-                      {isUploading ? 'Uploading…' : 'Upload Photo'}
-                    </button>
-                    <p className="text-[13px] text-center" style={{ color: '#b0abb5', fontFamily: 'var(--font-trading-body), sans-serif' }}>
-                      Supports .jpg, .png and .webp up to 2 MB
-                    </p>
-                  </div>
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleFileChange}
-                />
-              </div>
-
-              {/* Username */}
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-[#b0abb5]" style={{ fontFamily: 'var(--font-trading-body), sans-serif' }}>
-                  Username
-                </label>
-                <input
-                  type="text"
-                  value={editForm.username}
-                  onChange={e => setEditForm({ ...editForm, username: e.target.value })}
-                  placeholder="elite_operator"
-                  className="w-full text-[#f1eef4] text-sm px-4 py-3 rounded outline-none transition-all"
-                  style={{
-                    background: '#0e0e0e',
-                    border: '1px solid #403947',
-                    fontFamily: 'JetBrains Mono, monospace',
-                  }}
-                  onFocus={e => (e.target.style.borderColor = '#b76dff')}
-                  onBlur={e => (e.target.style.borderColor = '#403947')}
-                />
-              </div>
-
-              {/* Bio */}
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-[#b0abb5]" style={{ fontFamily: 'var(--font-trading-body), sans-serif' }}>
-                  Bio
-                </label>
-                <textarea
-                  value={editForm.bio}
-                  onChange={e => setEditForm({ ...editForm, bio: e.target.value })}
-                  placeholder="Tell us about your strategy..."
-                  rows={4}
-                  className="w-full text-[#f1eef4] text-sm px-4 py-3 rounded outline-none transition-all resize-none"
-                  style={{
-                    background: '#0e0e0e',
-                    border: '1px solid #403947',
-                    fontFamily: 'JetBrains Mono, monospace',
-                  }}
-                  onFocus={e => (e.target.style.borderColor = '#b76dff')}
-                  onBlur={e => (e.target.style.borderColor = '#403947')}
-                />
-              </div>
-
-            </div>
-
-            {/* Footer */}
-            <div
-              className="flex items-center justify-end gap-4 px-6 py-5"
-              style={{ borderTop: '1px solid #403947' }}
-            >
-              <button
-                type="button"
-                onClick={() => setIsEditing(false)}
-                className="px-6 py-2.5 text-sm font-semibold rounded-lg transition-all"
-                style={{
-                  border: '1px solid #403947',
-                  color: 'white',
-                  fontFamily: 'var(--font-trading-body), sans-serif',
-                }}
-                onMouseEnter={e => ((e.target as HTMLElement).style.background = 'rgba(255,255,255,0.05)')}
-                onMouseLeave={e => ((e.target as HTMLElement).style.background = 'transparent')}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={isUploading || isSaving || isConfirmingProfile}
-                className="px-8 py-2.5 text-[#1c1b1b] text-sm font-semibold rounded-lg transition-all active:scale-[0.98] disabled:opacity-50"
-                style={{
-                  background: '#ddb7ff',
-                  boxShadow: '0 4px 15px rgba(221,183,255,0.2)',
-                  fontFamily: 'var(--font-trading-body), sans-serif',
-                }}
-              >
-                {isUploading ? 'Uploading...' : isConfirmingProfile ? 'Finalizing on Arc...' : isSaving ? 'Sign in Wallet...' : 'Save Profile'}
-              </button>
-            </div>
+      <section aria-labelledby="profile-positions-heading" className="mt-10 space-y-3">
+        <h2 id="profile-positions-heading" className="text-lg font-semibold text-ink">Positions</h2>
+        {loadingPositions ? (
+          <div className="space-y-2" aria-hidden><Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
+        ) : stakes.length === 0 ? (
+          <EmptyState
+            title="No positions yet"
+            body={isPublic ? 'This address has not staked in any pool markets.' : 'Positions you take appear here.'}
+            action={<Button variant="secondary" href="/markets">Browse markets</Button>}
+          />
+        ) : (
+          <div className="rounded-xl border border-rule bg-panel">
+            <Table>
+              <thead className="border-b border-rule">
+                <tr><Th>Market</Th><Th>Side</Th><Th numeric>Stake</Th><Th numeric className="hidden sm:table-cell">Result</Th></tr>
+              </thead>
+              <tbody>
+                {stakes.map((stake) => (
+                  <Tr key={stake.id}>
+                    <Td className="min-w-[150px] max-w-[460px] sm:min-w-[200px]">
+                      <Link href={`/market/${stake.marketId}`} className="line-clamp-2 break-words font-medium text-ink hover:underline">
+                        {stake.question || `Market ${stake.marketId.slice(0, 8)}`}
+                      </Link>
+                    </Td>
+                    <Td><Chip tone={stake.token === 'NO' ? 'no' : 'yes'}>{stake.token ?? 'YES'}</Chip></Td>
+                    <Td numeric>
+                      {formatUsd(stake.amountUsdc)}
+                      <span className={cx('block text-xs sm:hidden', stake.pnl === undefined ? 'font-sans text-ink-3' : stake.pnl > 0 ? 'text-success' : stake.pnl < 0 ? 'text-danger' : 'text-ink-2')}>
+                        {stake.pnl === undefined ? 'Open' : `${stake.pnl > 0 ? '+' : stake.pnl < 0 ? '−' : ''}${formatUsd(Math.abs(stake.pnl))}`}
+                      </span>
+                    </Td>
+                    <Td numeric className={cx('hidden sm:table-cell', stake.pnl !== undefined && stake.pnl > 0 && 'text-success', stake.pnl !== undefined && stake.pnl < 0 && 'text-danger')}>
+                      {stake.pnl === undefined ? <span className="font-sans text-ink-3">Open</span> : `${stake.pnl > 0 ? '+' : stake.pnl < 0 ? '−' : ''}${formatUsd(Math.abs(stake.pnl))}`}
+                    </Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
           </div>
-        </div>
+        )}
+      </section>
+
+      {!isPublic && (
+        <section aria-labelledby="profile-settings-heading" className="mt-10 space-y-3">
+          <h2 id="profile-settings-heading" className="text-lg font-semibold text-ink">Settings</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rule bg-panel p-4">
+            <div>
+              <p className="text-sm font-medium text-ink">Theme</p>
+              <p className="text-sm text-ink-2">Light, dark, or follow your device.</p>
+            </div>
+            <ThemeToggle />
+          </div>
+        </section>
       )}
 
-    </div>
+      <Dialog
+        open={isEditing}
+        onClose={() => { if (!isUploading && !isSaving && !isConfirmingProfile) setIsEditing(false); }}
+        title="Edit profile"
+        description="Your name, bio and photo are saved on Arc and anyone can see them."
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button variant="secondary" onClick={() => setIsEditing(false)} disabled={isSaving || isConfirmingProfile}>Cancel</Button>
+            <Button onClick={handleSave} disabled={isUploading || isSaving || isConfirmingProfile} loading={isSaving || isConfirmingProfile}>
+              {isUploading ? 'Uploading…' : isConfirmingProfile ? 'Saving on Arc…' : isSaving ? 'Confirm in wallet…' : 'Save profile'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          <div className="flex items-center gap-4">
+            {avatarPreview ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={avatarPreview} alt="Photo preview" className="h-16 w-16 shrink-0 rounded-full border border-rule object-cover" />
+            ) : (
+              <Identicon address={targetAddress} className="h-16 w-16 shrink-0 border border-rule" />
+            )}
+            <div className="space-y-1">
+              <Button variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isUploading} loading={isUploading}>
+                {isUploading ? 'Uploading…' : 'Upload photo'}
+              </Button>
+              <p className="text-xs text-ink-3">JPG, PNG or WebP, up to 2 MB.</p>
+            </div>
+            <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+          </div>
+          <Input
+            label="Username"
+            value={editForm.username}
+            onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <div className="space-y-1.5">
+            <label htmlFor="profile-bio" className="block text-sm font-medium text-ink">Bio</label>
+            <textarea
+              id="profile-bio"
+              value={editForm.bio}
+              onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })}
+              rows={4}
+              className={cx(fieldClasses, 'h-auto resize-none py-2.5')}
+            />
+            <p className="text-xs text-ink-3">Up to 280 characters.</p>
+          </div>
+        </div>
+      </Dialog>
+    </PageContainer>
   );
 }

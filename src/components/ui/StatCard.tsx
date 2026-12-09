@@ -1,39 +1,40 @@
-import React from 'react';
+import { Info } from 'lucide-react';
+import Tooltip from './Tooltip';
+import { cx } from './cx';
+
+export type StatTone = 'neutral' | 'success' | 'danger' | 'ai';
+
+const TONE: Record<StatTone, string> = {
+  neutral: 'text-ink',
+  success: 'text-success',
+  danger: 'text-danger',
+  ai: 'text-ai',
+};
 
 export interface StatCardProps {
   label: string;
   value: string;
-  change?: string;
-  changePositive?: boolean;
+  /** What the number means; shown in a tooltip on the info icon. */
+  hint?: string;
+  tone?: StatTone;
+  className?: string;
 }
 
-export function StatCard({
-  label,
-  value,
-  change,
-  changePositive = true,
-}: StatCardProps) {
+/** One headline number with its label. */
+export function StatCard({ label, value, hint, tone = 'neutral', className }: StatCardProps) {
   return (
-    <div className="bg-[#141414] border border-[#1f1f1f] rounded-[6px] p-4 flex flex-col gap-1">
-      <div className="text-[11px] uppercase text-zinc-500 tracking-widest mb-2">
-        {label}
-      </div>
-      <div className="flex items-baseline gap-2">
-        <div className="text-2xl font-bold text-white font-mono">
-          {value}
-        </div>
-        {change && (
-          <div
-            className={`text-xs font-semibold px-1.5 py-0.5 rounded-sm ${
-              changePositive
-                ? 'text-[#34d399] bg-[#34d399]/10'
-                : 'text-[#f87171] bg-[#f87171]/10'
-            }`}
-          >
-            {change}
-          </div>
+    <div className={cx('flex min-w-0 flex-col gap-1.5 rounded-xl border border-rule bg-panel p-4', className)}>
+      <div className="flex items-center gap-1.5 text-xs text-ink-3">
+        <span>{label}</span>
+        {hint && (
+          <Tooltip label={hint}>
+            <Info aria-label={`About ${label}`} className="h-3.5 w-3.5" />
+          </Tooltip>
         )}
       </div>
+      <div className={cx('break-words font-mono text-xl font-medium num', TONE[tone])}>{value}</div>
     </div>
   );
 }
+
+export default StatCard;

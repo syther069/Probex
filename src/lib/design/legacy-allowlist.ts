@@ -28,11 +28,7 @@ export const LEGACY_ALLOWLIST: readonly string[] = [
   'src/app/ops/promotions/PromotionReview.tsx',
   'src/app/ops/promotions/page.tsx',
   'src/app/page.tsx',
-  'src/app/portfolio/PortfolioClient.tsx',
-  'src/app/portfolio/V21Positions.tsx',
   'src/app/privacy/page.tsx',
-  'src/app/profile/ProfileClient.tsx',
-  'src/app/profile/loading.tsx',
   'src/app/status/page.tsx',
   'src/app/terms/page.tsx',
   'src/app/transaction/[hash]/page.tsx',
@@ -60,5 +56,4 @@ export const LEGACY_ALLOWLIST: readonly string[] = [
   'src/components/signals/SignalLayout.tsx',
   'src/components/ui/Badge.tsx',
   'src/components/ui/GlassCard.tsx',
-  'src/components/ui/StatCard.tsx',
 ];

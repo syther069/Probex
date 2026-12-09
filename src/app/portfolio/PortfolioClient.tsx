@@ -1,7 +1,6 @@
 'use client';
 
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
-import { tradingDesign } from '@/components/layout/TradingDesign';
 
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import PageContainer from '@/components/layout/PageContainer';
@@ -16,7 +15,18 @@ import { archivedMarketNote, ARCHIVED_NOTE_V1 } from '@/lib/public-markets';
 import { decodeEventLog, formatUnits } from 'viem';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { TrendingUp, TrendingDown, Clock, Trophy, Coins, BarChart3, AlertCircle, ExternalLink, RefreshCw } from 'lucide-react';
+import { ExternalLink, RefreshCw, Wallet } from 'lucide-react';
+import Button from '@/components/ui/Button';
+import Chip, { type ChipTone } from '@/components/ui/Chip';
+import EmptyState from '@/components/ui/EmptyState';
+import Segmented from '@/components/ui/Segmented';
+import Skeleton from '@/components/ui/Skeleton';
+import { StatCard } from '@/components/ui/StatCard';
+import { cx } from '@/components/ui/cx';
+import { formatUsdc } from '@/components/ui/format';
+import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
+
+const testnet = activeArcNetworkId === 'testnet';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Position {
@@ -400,178 +410,121 @@ export default function PortfolioClient() {
 
   const renderGroups = (list: Position[]) => (['action', 'open', 'history'] as const).map((group) => {
     const groupPositions = list.filter((pos) => group === 'action'
-      ? pos.isResolved && pos.userWon === true && !pos.claimed
+      ? pos.isResolved && (pos.userWon === true || pos.refundable) && !pos.claimed
       : group === 'open' ? !pos.isResolved
-      : pos.isResolved && !(pos.userWon === true && !pos.claimed));
+      : pos.isResolved && !((pos.userWon === true || pos.refundable) && !pos.claimed));
     if (groupPositions.length === 0) return null;
-    const title = group === 'action' ? 'Needs action' : group === 'open' ? 'Awaiting resolution' : 'Settlement history';
-    return <section key={group} className="space-y-3">
-      <div className="flex items-center gap-3"><h3 className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-[0.18em] text-[#b0abb5]">{title}</h3><span className="text-[13px] text-[#b0abb5]">{groupPositions.length}</span></div>
+    const title = group === 'action' ? 'Ready to claim' : group === 'open' ? 'Awaiting result' : 'Settled';
+    return <section key={group} className="space-y-2">
+      <h3 className="flex items-center gap-2 text-sm font-medium text-ink-2">{title}<span className="font-mono text-xs text-ink-3 num">{groupPositions.length}</span></h3>
       {groupPositions.map(pos => <PositionCard key={`${pos.market.marketId}-${pos.side}`} pos={pos} onClaim={handleClaim} claiming={!!claiming[pos.market.marketId]} claimTxHash={claimTxHashes[pos.market.marketId]} />)}
     </section>;
   });
 
   // ─── Render ─────────────────────────────────────────────────────────────────
+  const shortAddress = address ? `${address.slice(0, 6)}…${address.slice(-4)}` : null;
   return (
-    <div className={`${tradingDesign} flex min-h-screen bg-[#131313] text-[#f1eef4]`}>
-      <PageContainer padded={false} className="pt-8 pb-20 flex-1 min-w-0">
-        <div className="max-w-[1440px] mx-auto w-full px-4 md:px-8">
+    <PageContainer className="pt-8 pb-24 md:pb-16">
+      <header className="mb-6 space-y-1">
+        <h1 className="text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">Portfolio</h1>
+        <p className="text-sm text-ink-2">
+          {shortAddress ? <>Positions held by <span className="font-mono">{shortAddress}</span> on {activeArcNetwork.name}.</> : `Your positions on ${activeArcNetwork.name}.`}
+        </p>
+      </header>
 
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="font-[family-name:var(--font-hanken)] text-3xl font-semibold text-[#f1eef4] mb-1">Portfolio</h1>
-          <p className="font-[family-name:var(--font-jetbrains-mono)] text-xs text-[#b0abb5] tracking-widest uppercase">
-            On-Chain Positions · {address ? `${address.slice(0,6)}…${address.slice(-4)}` : 'Not connected'}
-          </p>
-        </div>
+      {!address ? (
+        <EmptyState
+          icon={<Wallet aria-hidden className="h-6 w-6" />}
+          title="Sign in to see your portfolio"
+          body="Your positions, what they are worth and anything ready to claim appear here."
+          action={<ConnectWalletButton />}
+        />
+      ) : (
+        <div className="space-y-10">
+          <V21Positions key={address} />
 
-        {address && <V21Positions key={address} />}
-
-        {!address ? (
-          <div className="flex flex-col items-center justify-center py-24 gap-4 text-center">
-            <div className="w-16 h-16 rounded-full bg-[#1c1b1b] border border-[#403947] flex items-center justify-center">
-              <AlertCircle size={28} className="text-[#b0abb5]" />
-            </div>
-            <p className="font-[family-name:var(--font-hanken)] text-lg text-[#f1eef4]">Connect your wallet</p>
-            <p className="font-[family-name:var(--font-jetbrains-mono)] text-xs text-[#b0abb5]">to view your positions</p>
-            <ConnectWalletButton />
-          </div>
-        ) : loading ? (
-          <>
-            {/* ── Stats Bar Skeleton ─────────────────────────────────────────────────── */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
-               {Array.from({length: 4}).map((_, i) => (
-                 <div key={i} className="rounded-xl border border-[#403947] bg-[#1c1b1b] p-5 h-[100px] animate-pulse" />
-               ))}
-            </div>
-
-            {/* ── Tabs Skeleton ──────────────────────────────────────────────────────── */}
-            <div className="flex items-center border border-[#403947] rounded-lg overflow-hidden mb-6 w-fit animate-pulse bg-[#1c1b1b]">
-               <div className="w-24 h-9 border-r border-[#403947]" />
-               <div className="w-32 h-9 border-r border-[#403947]" />
-               <div className="w-20 h-9" />
-            </div>
-
-            {/* ── Positions List Skeleton ────────────────────────────────────────────── */}
-            <div className="flex flex-col gap-3">
-               {Array.from({length: 3}).map((_, i) => (
-                 <div key={i} className="rounded-xl border border-[#403947] bg-[#1c1b1b] p-5 h-[146px] animate-pulse" />
-               ))}
-            </div>
-          </>
-        ) : (
-          <>
-            {/* ── Stats Bar (Unified Analytics Design System) ─────────────────────────────────── */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
-              <StatCardCustom
-                title="Total Staked"
-                value={`${stats.totalStaked.toFixed(2)} USDC`}
-                icon={<Coins size={16} />}
-                accent={{ color: '#ddb7ff', bg: 'rgba(221,183,255,0.09)' }}
-              />
-              <StatCardCustom
-                title="Net P&L"
-                value={`${stats.totalPnl >= 0 ? '+' : ''}${stats.totalPnl.toFixed(2)} USDC`}
-                icon={stats.totalPnl >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
-                accent={{
-                  color: stats.totalPnl >= 0 ? '#4fdbc8' : '#ffb4ab',
-                  bg: stats.totalPnl >= 0 ? 'rgba(79,219,200,0.09)' : 'rgba(255,180,171,0.09)'
-                }}
-              />
-              <StatCardCustom
-                title="Win Rate"
-                value={`${stats.winRate.toFixed(1)}%`}
-                icon={<Trophy size={16} />}
-                accent={{ color: '#f2c66d', bg: 'rgba(242,198,109,0.09)' }}
-              />
-              <StatCardCustom
-                title="Unclaimed"
-                value={`${stats.unclaimed.toFixed(2)} USDC`}
-                icon={<BarChart3 size={16} />}
-                accent={{ color: '#4fdbc8', bg: 'rgba(79,219,200,0.09)' }}
-              />
-            </div>
-
-            {/* ── Tabs (Unified Primary Palette) ──────────────────────────────────────── */}
-            <div className="flex items-center gap-0 border border-[#403947] rounded-lg overflow-hidden mb-6 w-fit bg-[#1c1b1b]">
-              {(['open', 'resolved', 'all'] as Tab[]).map(tab => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  aria-pressed={activeTab === tab}
-                  className={`min-h-[44px] px-5 py-2.5 font-[family-name:var(--font-jetbrains-mono)] text-xs uppercase tracking-widest transition-all ${
-                    activeTab === tab
-                      ? 'bg-[#ddb7ff] text-[#240b35] font-bold'
-                      : 'bg-transparent text-[#b0abb5] hover:text-[#f1eef4] hover:bg-white/5'
-                  }`}
-                >
-                  {tab === 'open' ? `Open (${stats.openCount})` : tab === 'resolved' ? `Resolved (${stats.resolved})` : `All (${positions.length})`}
-                </button>
-              ))}
-            </div>
-
-            {/* ── Positions List ────────────────────────────────────────────── */}
-            {displayed.length === 0 ? (
-              <EmptyState tab={activeTab} onRetry={fetchPortfolio} />
-            ) : (
-              <div className="flex flex-col gap-8">
-                {renderGroups(displayed.filter((pos) => archivedMarketNote(pos.market) === null))}
-                {archivedDisplayed.length > 0 && (
-                  <section className="space-y-4" aria-labelledby="archived-positions-heading">
-                    <div className="rounded-xl border border-[#f3a6c8]/30 bg-[#f3a6c8]/10 px-4 py-3">
-                      <h2 id="archived-positions-heading" className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-[0.18em] text-[#f3a6c8]">Archived Probex markets</h2>
-                      <p className="mt-1 text-sm text-[#f3a6c8]">
-                        {ARCHIVED_NOTE_V1} Your positions are listed here so you can still see and claim your funds.
-                      </p>
-                    </div>
-                    {renderGroups(archivedDisplayed)}
-                  </section>
+          {(loading || positions.length > 0) && (
+            <section aria-labelledby="v1-positions-heading" className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 id="v1-positions-heading" className="text-lg font-semibold text-ink">Earlier pool markets</h2>
+                  <p className="mt-1 max-w-reading text-sm text-ink-2">Follow and Fade stakes from the first version of Probex.</p>
+                </div>
+                {!loading && (
+                  <Segmented
+                    label="Show positions"
+                    size="sm"
+                    value={activeTab}
+                    onChange={setActiveTab}
+                    items={[
+                      { id: 'open', label: `Open ${stats.openCount}` },
+                      { id: 'resolved', label: `Resolved ${stats.resolved}` },
+                      { id: 'all', label: `All ${positions.length}` },
+                    ]}
+                  />
                 )}
               </div>
-            )}
-          </>
-        )}
+
+              {loading ? (
+                <div className="space-y-2" aria-hidden>
+                  <Skeleton className="h-20" /><Skeleton className="h-28" /><Skeleton className="h-28" />
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <StatCard label="Staked" value={formatUsdc(stats.totalStaked, { test: testnet })} hint="Everything you staked in these markets, including settled ones." />
+                    <StatCard
+                      label="Net profit and loss"
+                      value={`${stats.totalPnl > 0 ? '+' : ''}${formatUsdc(stats.totalPnl, { test: testnet })}`}
+                      tone={stats.totalPnl > 0 ? 'success' : stats.totalPnl < 0 ? 'danger' : 'neutral'}
+                      hint="Winnings minus lost stakes on settled markets. Cancelled markets are left out."
+                    />
+                    <StatCard label="Win rate" value={stats.resolved > 0 ? `${stats.winRate.toFixed(1)}%` : '—'} hint="Share of your settled positions that won." />
+                    <StatCard label="Unclaimed" value={formatUsdc(stats.unclaimed, { test: testnet })} tone={stats.unclaimed > 0 ? 'success' : 'neutral'} hint="Winnings you have not claimed yet." />
+                  </div>
+
+                  {displayed.length === 0 ? (
+                    <EmptyState
+                      title={activeTab === 'open' ? 'Nothing open here' : activeTab === 'resolved' ? 'Nothing settled yet' : 'No positions'}
+                      body={activeTab === 'open' ? 'All of your earlier pool positions have settled.' : 'Positions appear here once their markets settle.'}
+                      action={<Button variant="secondary" size="sm" icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />} onClick={fetchPortfolio}>Refresh</Button>}
+                    />
+                  ) : (
+                    <div className="space-y-6">
+                      {renderGroups(displayed.filter((pos) => archivedMarketNote(pos.market) === null))}
+                      {archivedDisplayed.length > 0 && (
+                        <section className="space-y-3" aria-labelledby="archived-positions-heading">
+                          <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3">
+                            <h3 id="archived-positions-heading" className="text-sm font-medium text-ink">Archived Probex markets</h3>
+                            <p className="mt-1 text-sm text-ink-2">
+                              {ARCHIVED_NOTE_V1} Your positions are listed here so you can still see and claim your funds.
+                            </p>
+                          </div>
+                          {renderGroups(archivedDisplayed)}
+                        </section>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
         </div>
-      </PageContainer>
-    </div>
+      )}
+    </PageContainer>
   );
 }
 
-// ─── Unified StatCard Component ───────────────────────────────────────────────
-
-const StatCardCustom = React.memo(function StatCardCustom({
-  title,
-  value,
-  icon,
-  accent,
-}: {
-  title: string;
-  value: string;
-  icon: React.ReactNode;
-  accent: { color: string; bg: string };
-}) {
-  return (
-    <div
-      className="bg-[#1c1b1b] border border-[#403947] relative overflow-hidden flex flex-col h-full rounded-xl p-5"
-      style={{ borderTop: `2px solid ${accent.color}` }}
-    >
-      <div className="flex items-start justify-between mb-3">
-        <span className="font-[family-name:var(--font-inter)] text-[0.72rem] font-medium uppercase tracking-[0.1em] text-[#b0abb5]">
-          {title}
-        </span>
-        <span
-          className="w-8 h-8 flex items-center justify-center rounded-lg flex-shrink-0"
-          style={{ color: accent.color, backgroundColor: accent.bg }}
-        >
-          {icon}
-        </span>
-      </div>
-      <div className="mt-auto font-[family-name:var(--font-jetbrains-mono)] text-[28px] leading-9 font-medium tracking-tight break-words" style={{ color: accent.color }}>
-        {value}
-      </div>
-    </div>
-  );
-});
+const STATUS: Record<string, { label: string; tone: ChipTone }> = {
+  open: { label: 'Open', tone: 'neutral' },
+  awaiting: { label: 'Awaiting result', tone: 'neutral' },
+  won: { label: 'Won', tone: 'success' },
+  claimed: { label: 'Claimed', tone: 'neutral' },
+  lost: { label: 'Lost', tone: 'danger' },
+  refund: { label: 'Refund available', tone: 'warning' },
+  refunded: { label: 'Refunded', tone: 'neutral' },
+  cancelled: { label: 'Cancelled', tone: 'warning' },
+};
 
 const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, claimTxHash }: { pos: Position; onClaim: (id: string) => void; claiming: boolean; claimTxHash?: string }) {
   const isFollow = pos.side === 0;
@@ -585,156 +538,64 @@ const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, 
   const fadePoolUsdc   = Number(formatUnits(pos.market.fadePool   as bigint, 6));
   const totalPool = followPoolUsdc + fadePoolUsdc;
   const sidePool  = isFollow ? followPoolUsdc : fadePoolUsdc;
-  const odds      = sidePool > 0 && totalPool > 0 ? (totalPool / sidePool).toFixed(2) : '—';
+  const odds      = sidePool > 0 && totalPool > 0 ? `${(totalPool / sidePool).toFixed(2)}×` : '—';
 
   const canClaim = pos.isResolved && (pos.userWon === true || pos.refundable) && !pos.claimed;
   const awaitingResolution = !pos.isResolved && Math.floor(Date.now() / 1000) >= pos.market.resolutionTime;
-  const stageLabel = pos.isCancelled ? 'Cancelled' : pos.isResolved ? 'Settled' : awaitingResolution ? 'Awaiting resolution' : 'Open for staking';
-  const stageProgress = pos.isResolved || pos.isCancelled ? 100 : awaitingResolution ? 75 : 35;
+  const status = STATUS[
+    pos.isCancelled ? (pos.refundable ? 'refund' : pos.claimed ? 'refunded' : 'cancelled')
+    : !pos.isResolved ? (awaitingResolution ? 'awaiting' : 'open')
+    : pos.userWon === true ? (pos.claimed ? 'claimed' : 'won')
+    : 'lost'
+  ];
+  const note = pos.isCancelled
+    ? (pos.refundable ? 'This market was cancelled. Claiming returns all of your stakes in it.' : pos.claimed ? 'This market was cancelled and your refund was claimed.' : 'This deployment does not support refunds for cancelled markets.')
+    : pos.isResolved ? null : `Result due ${new Date(pos.market.resolutionTime * 1000).toLocaleString()}`;
+
+  const fmt = (n: number) => formatUsdc(n, { test: testnet });
+  const result = pos.isCancelled
+    ? { label: pos.refundable ? 'Refund' : 'Settlement', value: pos.refundable ? fmt(pos.payout) : pos.claimed ? 'Refunded' : 'Cancelled', cls: 'text-ink' }
+    : pos.isResolved
+      ? pos.userWon === true
+        ? { label: 'Payout', value: `+${fmt(pos.payout)}`, cls: 'text-success' }
+        : { label: 'Profit and loss', value: `−${fmt(pos.stakeUsdc)}`, cls: 'text-danger' }
+      : { label: 'If it wins', value: sidePool > 0 ? fmt(pos.stakeUsdc * (totalPool / sidePool)) : '—', cls: 'text-ink' };
 
   return (
-    <div className={`rounded-xl border p-5 transition-all ${
-      canClaim
-        ? 'border-[#4fdbc8]/40 bg-[#4fdbc8]/5 shadow-[0_0_24px_rgba(52,211,153,0.08)]'
-        : pos.isResolved && pos.userWon === false
-        ? 'border-[#403947] bg-[#131313] opacity-75'
-        : 'border-[#403947] bg-[#131313]'
-    }`}>
-      <div className="flex flex-col gap-4">
+    <article className={cx('rounded-xl border bg-panel p-4 sm:p-5', canClaim ? 'border-success/50' : 'border-rule', pos.isResolved && pos.userWon === false && 'opacity-80')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip>{pos.market.category.charAt(0) + pos.market.category.slice(1).toLowerCase()}</Chip>
+        <Chip tone={status.tone}>{status.label}</Chip>
+      </div>
+      <Link href={`/market/${pos.market.marketId}`} className="mt-2 block break-words text-[15px] font-medium text-ink hover:underline">{marketTitle}</Link>
+      {note && <p className="mt-1 text-xs text-ink-3">{note}</p>}
 
-        {/* Top row: badges + title */}
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Category */}
-            <span className={`px-2 py-0.5 rounded text-[13px] font-[family-name:var(--font-jetbrains-mono)] uppercase tracking-widest border ${
-              pos.market.category === 'FOOTBALL'
-                ? 'bg-[#ddb7ff]/10 text-[#ddb7ff] border-[#ddb7ff]/20'
-                : 'bg-[#ddb7ff]/10 text-[#ddb7ff] border-[#ddb7ff]/20'
-            }`}>{pos.market.category}</span>
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm md:grid-cols-4">
+        <div className="min-w-0"><dt className="text-xs text-ink-3">Position</dt><dd className={cx('mt-0.5 break-words font-medium', positionToken === 'YES' ? 'text-yes' : 'text-no')}>{positionText}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-3">Staked</dt><dd className="mt-0.5 break-words font-mono num text-ink">{fmt(pos.stakeUsdc)}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-3">Pool odds</dt><dd className="mt-0.5 font-mono num text-ink">{odds}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-ink-3">{result.label}</dt><dd className={cx('mt-0.5 break-words font-mono num', result.cls)}>{result.value}</dd></div>
+      </dl>
 
-            {/* Status */}
-            {!pos.isResolved && (
-              <span className="px-2 py-0.5 rounded text-[13px] font-[family-name:var(--font-jetbrains-mono)] uppercase tracking-widest border border-[#b0abb5]/30 text-[#b0abb5]">
-                PENDING
-              </span>
-            )}
-            {pos.isResolved && pos.userWon === true && !pos.claimed && (
-              <span className="px-2 py-0.5 rounded text-[13px] font-[family-name:var(--font-jetbrains-mono)] uppercase tracking-widest border border-[#4fdbc8]/30 text-[#4fdbc8] bg-[#4fdbc8]/10">
-                WON
-              </span>
-            )}
-            {pos.isResolved && pos.userWon === true && pos.claimed && (
-              <span className="px-2 py-0.5 rounded text-[13px] font-[family-name:var(--font-jetbrains-mono)] uppercase tracking-widest border border-[#b0abb5]/30 text-[#b0abb5]">
-                CLAIMED
-              </span>
-            )}
-            {pos.isCancelled && (
-              <span className="px-2 py-0.5 rounded text-[13px] font-[family-name:var(--font-jetbrains-mono)] uppercase tracking-widest border border-[#f2c66d]/30 text-[#f2c66d] bg-[#f2c66d]/10">{pos.refundable ? 'REFUND AVAILABLE' : pos.claimed ? 'REFUNDED' : 'CANCELLED'}</span>
-            )}
-            {pos.isResolved && !pos.isCancelled && pos.userWon === false && (
-              <span className="px-2 py-0.5 rounded text-[13px] font-[family-name:var(--font-jetbrains-mono)] uppercase tracking-widest border border-[#f3a6c8]/30 text-[#f3a6c8] bg-[#f3a6c8]/10">
-                LOST
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-start justify-between gap-4">
-            <Link href={`/market/${pos.market.marketId}`} className="hover:text-[#b76dff] transition-colors flex-1">
-              <p className="font-[family-name:var(--font-hanken)] font-semibold text-[#f1eef4] text-[18px] leading-[26px]">{marketTitle}</p>
+      {(canClaim || claimTxHash) && (
+        <div className="mt-4 flex flex-col gap-3 border-t border-rule pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <ol aria-label="Claim progress" aria-live="polite" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3">
+            <li className="text-ink">1. Review payout</li>
+            <li className={claiming ? 'text-ink' : undefined}>{claiming ? '2. Confirming…' : '2. Confirm'}</li>
+            <li className={pos.claimed || claimTxHash ? 'text-success' : undefined}>{pos.claimed || claimTxHash ? '3. Confirmed' : '3. Receipt'}</li>
+          </ol>
+          {canClaim && (
+            <Button onClick={() => onClaim(pos.market.marketId)} disabled={claiming} loading={claiming}>
+              {claiming ? 'Claiming…' : `${pos.refundable ? 'Claim refund' : 'Claim winnings'} (${fmt(pos.payout)})`}
+            </Button>
+          )}
+          {claimTxHash && (
+            <Link href={`/transaction/${claimTxHash}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-ink-2 underline-offset-2 hover:text-ink hover:underline">
+              <ExternalLink aria-hidden size={14} /> View claim transaction
             </Link>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between font-[family-name:var(--font-jetbrains-mono)] text-[13px] uppercase tracking-widest text-[#b0abb5]"><span>Position progress</span><span className="text-[#ddb7ff]">{stageLabel}</span></div>
-          <div className="h-1.5 rounded-full bg-[#252229] overflow-hidden"><div className="h-full rounded-full bg-[#ddb7ff]" style={{ width: `${stageProgress}%` }} /></div>
-          <p className="text-[13px] text-[#b0abb5]">{pos.isCancelled ? (pos.refundable ? 'This market was cancelled. Claim returns all of your stakes in this market.' : pos.claimed ? 'This market was cancelled and your refund was claimed.' : 'This deployment does not expose participant refunds for cancelled markets.') : pos.isResolved ? 'Settlement is complete.' : `Resolution target: ${new Date(pos.market.resolutionTime * 1000).toLocaleString()}`}</p>
-        </div>
-
-        {/* Stats grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          <MiniStat label="Position" value={positionText} color={positionToken === 'YES' ? '#4fdbc8' : '#f3a6c8'} />
-          <MiniStat label="Staked" value={`${pos.stakeUsdc.toFixed(2)} USDC`} />
-          <MiniStat label="Pool Odds" value={`${odds}×`} />
-          {pos.isCancelled ? (
-            <MiniStat label={pos.refundable ? 'Refund' : 'Settlement'} value={pos.refundable ? `${pos.payout.toFixed(2)} USDC` : pos.claimed ? 'Refunded' : 'Cancelled'} color="#f2c66d" />
-          ) : pos.isResolved ? (
-            pos.userWon === true ? (
-              <MiniStat label="Payout" value={`+${pos.payout.toFixed(2)} USDC`} color="#4fdbc8" />
-            ) : (
-              <MiniStat label="P&L" value={`-${pos.stakeUsdc.toFixed(2)} USDC`} color="#f3a6c8" />
-            )
-          ) : (
-            <MiniStat label="Est. Payout" value={sidePool > 0 ? `${(pos.stakeUsdc * (totalPool / sidePool)).toFixed(2)} USDC` : '—'} color="#b0abb5" />
           )}
         </div>
-
-        {/* Claim progress reflects the existing wallet and receipt state. */}
-        {(canClaim || pos.claimed || claimTxHash) && (
-          <ol aria-label="Claim progress" aria-live="polite" className="grid grid-cols-3 gap-2 border-t border-[#403947] pt-4 text-[13px]">
-            <li className="text-[#ddb7ff]">1. Review payout</li>
-            <li className={claiming ? 'text-[#ddb7ff]' : 'text-[#b0abb5]'}>{claiming ? '2. Confirming…' : '2. Wallet confirmation'}</li>
-            <li className={pos.claimed || claimTxHash ? 'text-[#4fdbc8]' : 'text-[#b0abb5]'}>{pos.claimed || claimTxHash ? '3. Confirmed' : '3. Receipt'}</li>
-          </ol>
-        )}
-        {/* Claim button */}
-        {canClaim && (
-          <button
-            onClick={() => onClaim(pos.market.marketId)}
-            disabled={claiming}
-            className="w-full min-h-[48px] py-3 rounded-lg font-[family-name:var(--font-jetbrains-mono)] text-sm font-bold tracking-widest uppercase transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            style={{
-              background: claiming ? '#1c1b1b' : '#ddb7ff',
-              color: claiming ? '#b0abb5' : '#240b35',
-              boxShadow: 'none',
-            }}
-          >
-            {claiming ? (
-              <>
-                <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
-                Claiming…
-              </>
-            ) : (
-              `${pos.refundable ? 'Claim Refund' : 'Claim Winnings'} (${pos.payout.toFixed(2)} USDC)`
-            )}
-          </button>
-        )}
-        {canClaim && (
-          <p className="text-center font-mono text-[13px] text-[#b0abb5]">
-            Network fee paid in native USDC on Arc.
-          </p>
-        )}
-        {claimTxHash && <Link href={`/transaction/${claimTxHash}`} className="inline-flex min-h-[44px] items-center justify-center gap-2 text-xs text-[#ddb7ff] hover:text-[#f1eef4] transition-colors"><ExternalLink size={13} /> Verify claim transaction</Link>}
-      </div>
-    </div>
-  );
-});
-
-const MiniStat = React.memo(function MiniStat({ label, value, color }: { label: string; value: string; color?: string }) {
-  return (
-    <div className="bg-[#1c1b1b] border border-[#403947] rounded-lg p-3">
-      <p className="font-[family-name:var(--font-jetbrains-mono)] text-[13px] text-[#b0abb5] uppercase tracking-widest mb-1">{label}</p>
-      <p className="font-[family-name:var(--font-jetbrains-mono)] font-bold text-sm" style={{ color: color || '#f1eef4' }}>{value}</p>
-    </div>
-  );
-});
-
-const EmptyState = React.memo(function EmptyState({ tab, onRetry }: { tab: Tab; onRetry: () => void }) {
-  const msgs: Record<Tab, { title: string; sub: string }> = {
-    open:     { title: 'No open positions', sub: 'Browse live markets and stake on an AI prediction to get started.' },
-    resolved: { title: 'No resolved positions', sub: 'Your past positions will appear here once markets close.' },
-    all:      { title: 'No positions yet', sub: 'You have not staked on any markets with this wallet.' },
-  };
-  const { title, sub } = msgs[tab];
-  return (
-    <div className="flex flex-col items-center justify-center py-20 gap-4 text-center border border-[#403947] rounded-xl bg-[#131313]">
-      <Clock size={36} className="text-[#403947]" />
-      <p className="font-[family-name:var(--font-hanken)] text-lg text-[#f1eef4]">{title}</p>
-      <p className="font-[family-name:var(--font-jetbrains-mono)] text-xs text-[#b0abb5] max-w-xs">{sub}</p>
-      <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
-        <Link href="/markets" className="min-h-[44px] inline-flex items-center px-5 py-2.5 rounded-lg bg-[#b76dff] text-[#f1eef4] font-[family-name:var(--font-jetbrains-mono)] text-xs font-bold tracking-widest uppercase hover:opacity-90 transition-opacity">Browse Markets</Link>
-        <button onClick={onRetry} className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-[#403947] text-[#ddb7ff] font-[family-name:var(--font-jetbrains-mono)] text-xs font-bold tracking-widest uppercase hover:border-[#b76dff]/50 transition-colors"><RefreshCw size={13} /> Refresh</button>
-      </div>
-    </div>
+      )}
+    </article>
   );
 });
