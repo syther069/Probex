@@ -329,7 +329,7 @@ export default function FundUSDCModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-[#050506]/90 p-4 backdrop-blur-lg"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
       onMouseDown={(event) => {
         event.stopPropagation();
         if (event.target === event.currentTarget && !isBusy) handleClose();
@@ -343,19 +343,18 @@ export default function FundUSDCModal({
         aria-labelledby="fund-usdc-title"
         aria-describedby="fund-usdc-description"
         aria-busy={isBusy}
-        className="relative flex max-h-[92vh] w-full max-w-[34rem] flex-col overflow-hidden rounded-[1.35rem] border border-[#ddb7ff]/20 bg-[#121214] shadow-[0_32px_100px_rgba(0,0,0,0.82),0_0_80px_rgba(194,132,252,0.06)]"
+        className="relative flex max-h-[92vh] w-full max-w-[34rem] flex-col overflow-hidden rounded-2xl border border-mark/20 bg-page shadow-card"
       >
-        <div className="h-px bg-gradient-to-r from-transparent via-[#ddb7ff]/90 to-transparent" />
-        <div className="flex items-start justify-between border-b border-white/10 p-5">
+        <div className="flex items-start justify-between border-b border-rule p-5">
           <div>
             <div className="flex items-center gap-2.5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#ddb7ff]">Arc settlement route</p>
-              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-[#94a3b8]">{arcChain.testnet ? 'Testnet' : 'Mainnet'}</span>
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-mark">Arc settlement route</p>
+              <span className="rounded-full border border-rule bg-sunken px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-3">{arcChain.testnet ? 'Testnet' : 'Mainnet'}</span>
             </div>
-            <h2 id="fund-usdc-title" className="mt-2 text-xl font-semibold tracking-[-0.02em] text-white">Fund your Arc wallet</h2>
-            <p id="fund-usdc-description" className="mt-1 text-sm text-[#94a3b8]">Move USDC to Arc through Circle&apos;s native infrastructure.</p>
+            <h2 id="fund-usdc-title" className="mt-2 text-xl font-semibold tracking-[-0.02em] text-ink">Fund your Arc wallet</h2>
+            <p id="fund-usdc-description" className="mt-1 text-sm text-ink-3">Move USDC to Arc through Circle&apos;s native infrastructure.</p>
           </div>
-          <button type="button" aria-label="Close funding modal" disabled={isBusy} onClick={handleClose} className="rounded-full border border-transparent p-2 text-[#94a3b8] transition hover:border-white/10 hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ddb7ff]/70 disabled:opacity-40">
+          <button type="button" aria-label="Close funding modal" disabled={isBusy} onClick={handleClose} className="rounded-full border border-transparent p-2 text-ink-3 transition hover:border-rule hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta/70 disabled:opacity-40">
             <X size={18} />
           </button>
         </div>
@@ -363,12 +362,12 @@ export default function FundUSDCModal({
         <div className="overflow-y-auto p-5">
           {!isCircleBridgeToArcEnabled ? (
             <div className="space-y-4">
-              <div className="rounded-xl border border-[#4FDBC8]/30 bg-[#4FDBC8]/10 p-4 text-sm text-[#f1eef4] space-y-2">
-                <div className="flex items-center gap-2 text-[#4FDBC8] font-bold">
+              <div className="rounded-xl border border-success/30 bg-success/10 p-4 text-sm text-ink space-y-2">
+                <div className="flex items-center gap-2 text-success font-bold">
                   <ShieldCheck size={18} />
                   <span>Arc Mainnet Bridge & Onramp</span>
                 </div>
-                <p className="text-xs text-[#b0abb5] leading-relaxed">
+                <p className="text-xs text-ink-2 leading-relaxed">
                   Arc Mainnet is live with native Circle CCTP bridging and direct Apple Pay / Card onramping via Arc Portal.
                 </p>
               </div>
@@ -377,7 +376,7 @@ export default function FundUSDCModal({
                 href="https://portal.arc.io"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#ddb7ff] text-[#240B35] font-bold text-xs uppercase tracking-wider font-mono hover:bg-[#ddb7ff]/90 transition-all shadow-lg"
+                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-cta text-on-cta font-bold text-xs uppercase tracking-wider font-mono hover:bg-cta/90 transition-all shadow-lg"
               >
                 <span>Open Arc Portal (Bridge & Onramp)</span>
                 <ExternalLink size={14} />
@@ -387,65 +386,65 @@ export default function FundUSDCModal({
                 href="https://faucet.circle.com"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/10 bg-white/[0.04] text-[#b0abb5] hover:text-white text-xs font-mono transition-all"
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-rule bg-sunken text-ink-2 hover:text-ink text-xs font-mono transition-all"
               >
                 <span>Circle Developer Faucet</span>
                 <ExternalLink size={12} />
               </a>
             </div>
           ) : !isConnected || !address ? (
-            <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-200">
+            <div className="rounded-xl border border-warning/20 bg-warning/10 p-4 text-sm text-amber-200">
               Connect a wallet before choosing a funding route.
             </div>
           ) : (
             <>
-              <label htmlFor="circle-source-chain" className="mb-2 block font-mono text-[10px] uppercase tracking-wider text-[#94a3b8]">From</label>
-              <select id="circle-source-chain" autoFocus value={sourceChain} disabled={isBusy || flow === 'complete'} onChange={(event) => { setSourceChain(event.target.value as FundingSourceChain); resetReview(); }} className="w-full rounded-xl border border-white/10 bg-[#1b1b1e] px-4 py-3 text-sm text-white outline-none transition focus:border-[#ddb7ff]/60 focus:ring-2 focus:ring-[#ddb7ff]/10">
+              <label htmlFor="circle-source-chain" className="mb-2 block font-mono text-[10px] uppercase tracking-wider text-ink-3">From</label>
+              <select id="circle-source-chain" autoFocus value={sourceChain} disabled={isBusy || flow === 'complete'} onChange={(event) => { setSourceChain(event.target.value as FundingSourceChain); resetReview(); }} className="w-full rounded-xl border border-rule bg-sunken px-4 py-3 text-sm text-ink outline-none transition focus:border-mark/60 focus:ring-2 focus:ring-cta/10">
                 {supportedFundingSourceChains.map((chain) => <option key={chain.id} value={chain.id}>{chain.name}</option>)}
               </select>
 
-              <div className="flex justify-center py-3 text-[#ddb7ff]"><ArrowDown size={18} /></div>
+              <div className="flex justify-center py-3 text-mark"><ArrowDown size={18} /></div>
 
-              <div className="rounded-xl border border-[#ddb7ff]/20 bg-gradient-to-br from-[#ddb7ff]/[0.08] to-transparent p-4">
+              <div className="rounded-xl border border-mark/20 bg-sunken p-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-mono text-[10px] uppercase tracking-wider text-[#94a3b8]">To</p>
-                    <p className="mt-1 font-semibold text-white">{arcChain.name}</p>
+                    <p className="font-mono text-[10px] uppercase tracking-wider text-ink-3">To</p>
+                    <p className="mt-1 font-semibold text-ink">{arcChain.name}</p>
                   </div>
-                  <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 font-mono text-[10px] text-emerald-300">{arcChain.id}</span>
+                  <span className="rounded-full border border-success/20 bg-success/10 px-2 py-1 font-mono text-[10px] text-success">{arcChain.id}</span>
                 </div>
-                <p className="mt-3 truncate font-mono text-xs text-[#94a3b8]">{recipient ?? address}</p>
+                <p className="mt-3 truncate font-mono text-xs text-ink-3">{recipient ?? address}</p>
               </div>
 
-              <label htmlFor="circle-bridge-amount" className="mb-2 mt-5 block font-mono text-[10px] uppercase tracking-wider text-[#94a3b8]">Amount</label>
-              <div className="flex items-center rounded-xl border border-white/10 bg-[#1b1b1e] px-4 transition focus-within:border-[#ddb7ff]/60 focus-within:ring-2 focus-within:ring-[#ddb7ff]/10">
-                <input id="circle-bridge-amount" inputMode="decimal" value={amount} disabled={isBusy || flow === 'complete'} onChange={(event) => { setAmount(event.target.value); resetReview(); }} placeholder="0.00" className="min-w-0 flex-1 bg-transparent py-3 text-lg font-semibold text-white outline-none" />
-                <span className="font-mono text-xs font-bold text-[#ddb7ff]">USDC</span>
+              <label htmlFor="circle-bridge-amount" className="mb-2 mt-5 block font-mono text-[10px] uppercase tracking-wider text-ink-3">Amount</label>
+              <div className="flex items-center rounded-xl border border-rule bg-sunken px-4 transition focus-within:border-mark/60 focus-within:ring-2 focus-within:ring-cta/10">
+                <input id="circle-bridge-amount" inputMode="decimal" value={amount} disabled={isBusy || flow === 'complete'} onChange={(event) => { setAmount(event.target.value); resetReview(); }} placeholder="0.00" className="min-w-0 flex-1 bg-transparent py-3 text-lg font-semibold text-ink outline-none" />
+                <span className="font-mono text-xs font-bold text-mark">USDC</span>
               </div>
-              <p className="mt-2 text-xs text-[#64748b]">Your wallet signs approval and burning on {source?.name}. Circle forwards the mint to Arc, so you do not need an existing Arc gas balance.</p>
+              <p className="mt-2 text-xs text-ink-3">Your wallet signs approval and burning on {source?.name}. Circle forwards the mint to Arc, so you do not need an existing Arc gas balance.</p>
 
               {fees && (
-                <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs">
-                  <div className="flex justify-between gap-4"><span className="text-[#94a3b8]">Protocol fee</span><span className="text-right text-white">{fees.protocol}</span></div>
-                  <div className="mt-2 flex justify-between gap-4"><span className="text-[#94a3b8]">Circle forwarding fee</span><span className="text-right text-white">{fees.forwarder}</span></div>
-                  <div className="mt-2 flex justify-between gap-4"><span className="text-[#94a3b8]">Application fee</span><span className="text-right text-white">{fees.kit}</span></div>
-                  <div className="mt-2 flex justify-between gap-4"><span className="text-[#94a3b8]">Network fee</span><span className="text-right text-white">{fees.gas}</span></div>
-                  <p className="mt-2 text-[10px] text-[#64748b]">Arc destination fees are paid in native USDC.</p>
+                <div className="mt-4 rounded-xl border border-rule bg-sunken p-4 text-xs">
+                  <div className="flex justify-between gap-4"><span className="text-ink-3">Protocol fee</span><span className="text-right text-ink">{fees.protocol}</span></div>
+                  <div className="mt-2 flex justify-between gap-4"><span className="text-ink-3">Circle forwarding fee</span><span className="text-right text-ink">{fees.forwarder}</span></div>
+                  <div className="mt-2 flex justify-between gap-4"><span className="text-ink-3">Application fee</span><span className="text-right text-ink">{fees.kit}</span></div>
+                  <div className="mt-2 flex justify-between gap-4"><span className="text-ink-3">Network fee</span><span className="text-right text-ink">{fees.gas}</span></div>
+                  <p className="mt-2 text-[10px] text-ink-3">Arc destination fees are paid in native USDC.</p>
                 </div>
               )}
 
               {(isBusy || flow === 'complete' || steps.length > 0) && (
-                <div aria-live="polite" className="mt-5 space-y-3 rounded-xl border border-white/10 bg-black/20 p-4">
+                <div aria-live="polite" className="mt-5 space-y-3 rounded-xl border border-rule bg-black/20 p-4">
                   {timeline.map((item, index) => {
                     const currentOrder = timeline.findIndex((entry) => entry.key === flow);
                     const done = flow === 'complete' || index < currentOrder;
                     const active = item.key === flow;
                     return (
                       <div key={item.key} className="flex items-center gap-3 text-sm">
-                        <span className={`flex h-6 w-6 items-center justify-center rounded-full border ${done ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-300' : active ? 'border-[#ddb7ff]/50 bg-[#ddb7ff]/10 text-[#ddb7ff]' : 'border-white/10 text-[#64748b]'}`}>
+                        <span className={`flex h-6 w-6 items-center justify-center rounded-full border ${done ? 'border-success/40 bg-success/10 text-success' : active ? 'border-mark/50 bg-cta/10 text-mark' : 'border-rule text-ink-3'}`}>
                           {done ? <Check size={13} /> : active ? <Loader2 size={13} className="animate-spin" /> : index + 1}
                         </span>
-                        <span className={done || active ? 'text-white' : 'text-[#64748b]'}>{item.label}</span>
+                        <span className={done || active ? 'text-ink' : 'text-ink-3'}>{item.label}</span>
                       </div>
                     );
                   })}
@@ -455,7 +454,7 @@ export default function FundUSDCModal({
               {steps.some((step) => step.explorerUrl) && (
                 <div className="mt-4 flex flex-wrap gap-2">
                   {steps.filter((step) => step.explorerUrl).map((step) => (
-                    <a key={`${step.name}-${step.txHash}`} href={step.explorerUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full border border-white/10 px-3 py-1.5 text-xs text-[#ddb7ff] hover:bg-white/5">
+                    <a key={`${step.name}-${step.txHash}`} href={step.explorerUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full border border-rule px-3 py-1.5 text-xs text-mark hover:bg-sunken">
                       {step.name} <ExternalLink size={11} />
                     </a>
                   ))}
@@ -463,7 +462,7 @@ export default function FundUSDCModal({
               )}
 
               {error && (
-                <div role="alert" className="mt-4 flex gap-3 rounded-xl border border-[#ddb7ff]/25 bg-[#ddb7ff]/[0.07] p-4 text-sm text-[#ead7ff]">
+                <div role="alert" className="mt-4 flex gap-3 rounded-xl border border-mark/25 bg-cta/[0.07] p-4 text-sm text-ink">
                   <AlertCircle size={17} className="mt-0.5 shrink-0" /><span>{error}</span>
                 </div>
               )}
@@ -471,22 +470,22 @@ export default function FundUSDCModal({
           )}
         </div>
 
-        <div className="border-t border-white/10 p-5">
+        <div className="border-t border-rule p-5">
           {flow === 'complete' ? (
-            <button type="button" onClick={handleClose} className="w-full rounded-xl bg-[#ddb7ff] py-3.5 text-sm font-bold text-[#121212] transition hover:bg-[#ead7ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ddb7ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121214]">Done</button>
+            <button type="button" onClick={handleClose} className="w-full rounded-xl bg-cta py-3.5 text-sm font-bold text-on-cta transition hover:bg-cta/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-page">Done</button>
           ) : flow === 'ready' ? (
-            <button type="submit" className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#ddb7ff] py-3.5 text-sm font-bold text-[#121212] transition hover:bg-[#ead7ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ddb7ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121214]">Bridge {amount} USDC to Arc <ArrowRight size={15} /></button>
+            <button type="submit" className="flex w-full items-center justify-center gap-2 rounded-xl bg-cta py-3.5 text-sm font-bold text-on-cta transition hover:bg-cta/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-page">Bridge {amount} USDC to Arc <ArrowRight size={15} /></button>
           ) : flow === 'error' ? (
-            <button type="submit" disabled={!validAmount || !isConnected} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#ddb7ff] py-3.5 text-sm font-bold text-[#121212] transition hover:bg-[#ead7ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ddb7ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121214] disabled:cursor-not-allowed disabled:opacity-40"><RefreshCw size={15} /> {failedResult ? 'Retry bridge' : 'Retry estimate'}</button>
+            <button type="submit" disabled={!validAmount || !isConnected} className="flex w-full items-center justify-center gap-2 rounded-xl bg-cta py-3.5 text-sm font-bold text-on-cta transition hover:bg-cta/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-40"><RefreshCw size={15} /> {failedResult ? 'Retry bridge' : 'Retry estimate'}</button>
           ) : (
-            <button type="submit" disabled={!validAmount || !isConnected || isBusy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#ddb7ff] py-3.5 text-sm font-bold text-[#121212] transition hover:bg-[#ead7ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ddb7ff] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121214] disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="submit" disabled={!validAmount || !isConnected || isBusy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-cta py-3.5 text-sm font-bold text-on-cta transition hover:bg-cta/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-40">
               {flow === 'estimating' ? <><Loader2 size={15} className="animate-spin" /> Estimating route...</> : 'Review bridge'}
             </button>
           )}
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] text-[#64748b]">
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] text-ink-3">
             <span className="inline-flex items-center gap-1.5"><ShieldCheck size={12} /> Circle CCTP settlement</span>
             {arcChain.testnet ? (
-              <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 transition hover:text-[#ddb7ff]">Get testnet USDC <ExternalLink size={11} /></a>
+              <a href="https://faucet.circle.com/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 transition hover:text-mark">Get testnet USDC <ExternalLink size={11} /></a>
             ) : (
               <span>Real USDC on Arc Mainnet via Circle CCTP v2.</span>
             )}

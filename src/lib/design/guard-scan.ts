@@ -8,6 +8,9 @@ export interface LegacyViolation {
 }
 
 const SCAN_DIRS = ['src/app', 'src/components'];
+
+/** Files that draw third-party brand marks in their own colors. Never add Probex UI here. */
+export const BRAND_ASSET_FILES: readonly string[] = ['src/components/wallet/WalletIcons.tsx'];
 const EXTENSIONS = new Set(['.ts', '.tsx', '.css']);
 
 const PATTERNS: RegExp[] = [
@@ -43,7 +46,7 @@ export function scanLegacyStyling(root: string, extra: Record<string, string> = 
   for (const dir of SCAN_DIRS) walk(path.join(root, dir), files);
   const results = files.flatMap(full => {
     const rel = path.relative(root, full).split(path.sep).join('/');
-    return scanText(rel, readFileSync(full, 'utf8'));
+    return BRAND_ASSET_FILES.includes(rel) ? [] : scanText(rel, readFileSync(full, 'utf8'));
   });
   for (const [file, text] of Object.entries(extra)) results.push(...scanText(file, text));
   return results;

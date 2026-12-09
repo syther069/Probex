@@ -27,7 +27,7 @@ const LAYOUTS: Record<OverlayLayout, { frame: string; panel: string }> = {
   },
   sheet: {
     frame: 'items-end justify-center sm:items-center sm:p-4',
-    panel: 'absolute inset-x-0 bottom-0 max-h-[88dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)] sm:static sm:w-full sm:max-w-md sm:rounded-2xl animate-[sheet-in_260ms_cubic-bezier(0.22,1,0.36,1)]',
+    panel: 'absolute inset-x-0 bottom-0 max-h-[88dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)] sm:relative sm:w-full sm:max-w-md sm:rounded-2xl animate-[sheet-in_260ms_cubic-bezier(0.22,1,0.36,1)]',
   },
   'drawer-right': {
     frame: 'justify-end',

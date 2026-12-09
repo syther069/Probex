@@ -1,9 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Copy, Loader2, LogOut, UserRound, Wallet } from 'lucide-react';
-import { tradingDesign } from '@/components/layout/TradingDesign';
+import Link from 'next/link';
+import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, Copy, Loader2, LogOut, UserRound, Wallet } from 'lucide-react';
 import WalletModal from '@/components/wallet/WalletModal';
+import Button from '@/components/ui/Button';
+import ThemeToggle from '@/components/ui/ThemeToggle';
+import { cx } from '@/components/ui/cx';
+import { formatUsdc as formatUsdcLabel } from '@/components/ui/format';
+import { activeArcNetworkId } from '@/lib/arc-network';
 import { formatUsdc, shortAddress } from '@/lib/account/format';
 import { OPEN_SIGNIN_EVENT } from '@/lib/account/quote';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
@@ -11,7 +16,70 @@ import DepositPanel from './DepositPanel';
 import SignInModal from './SignInModal';
 import WithdrawPanel from './WithdrawPanel';
 
-const pill = `${tradingDesign} flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-[140ms] focus:outline-none focus:ring-2 focus:ring-[#ddb7ff]/50 focus:ring-offset-2 focus:ring-offset-[#131313]`;
+const chip = 'inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta';
+const row = 'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-sunken hover:text-ink focus-visible:bg-sunken focus-visible:text-ink focus-visible:outline-none';
+
+/** Dropdown body for a signed-in account. Pure, so it can be rendered in tests. */
+export function AccountMenuPanel({
+  address, signedInWith, balance, copied, onCopy, onDeposit, onWithdraw, onSignOut, onNavigate,
+}: {
+  address: string;
+  signedInWith: string;
+  balance: bigint | null;
+  copied: boolean;
+  onCopy: () => void;
+  onDeposit: () => void;
+  onWithdraw: () => void;
+  onSignOut: () => void;
+  onNavigate: () => void;
+}) {
+  const testnet = activeArcNetworkId === 'testnet';
+  return (
+    <div className="flex w-[300px] flex-col">
+      <div className="px-2.5 pb-3 pt-2">
+        <p className="text-[13px] text-ink-3">Balance</p>
+        <p className="mt-0.5 font-mono text-xl font-semibold text-ink num">
+          {balance === null ? '—' : formatUsdcLabel(Number(balance) / 1e6, { test: testnet })}
+        </p>
+        {testnet && <p className="mt-1 text-xs text-ink-3">Test USDC on Arc Testnet. It has no real value.</p>}
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Button size="sm" onClick={onDeposit}><ArrowDownToLine aria-hidden className="h-3.5 w-3.5" />Deposit</Button>
+          <Button size="sm" variant="secondary" onClick={onWithdraw}><ArrowUpFromLine aria-hidden className="h-3.5 w-3.5" />Withdraw</Button>
+        </div>
+      </div>
+      <div className="border-t border-rule px-2.5 py-2.5">
+        <p className="text-[13px] text-ink-3">{signedInWith}</p>
+        <div className="mt-1 flex items-start gap-2">
+          <span className="min-w-0 flex-1 break-all font-mono text-xs leading-5 text-ink">{address}</span>
+          <button
+            type="button"
+            onClick={onCopy}
+            aria-label={copied ? 'Address copied' : 'Copy address'}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+          >
+            {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-success" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </div>
+      <div className="border-t border-rule p-1">
+        <Link href="/profile" onClick={onNavigate} className={row}>
+          <UserRound aria-hidden className="h-4 w-4" />
+          Profile
+        </Link>
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t border-rule px-2.5 py-2.5">
+        <span className="text-sm text-ink-2">Theme</span>
+        <ThemeToggle />
+      </div>
+      <div className="border-t border-rule p-1">
+        <button type="button" onClick={onSignOut} className={row}>
+          <LogOut aria-hidden className="h-4 w-4" />
+          Sign out
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /** Header control shown instead of the plain wallet button when Probex accounts are enabled. */
 export function AccountMenu() {
@@ -22,14 +90,23 @@ export function AccountMenu() {
   const [panel, setPanel] = useState<'deposit' | 'withdraw' | null>(null);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (!open) return;
     const onDown = (event: MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
     };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
+    };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, []);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
 
   // Trade, claim and dispute buttons ask for sign-in through this event when signed out.
   useEffect(() => {
@@ -40,8 +117,8 @@ export function AccountMenu() {
 
   if (status === 'restoring') {
     return (
-      <button type="button" disabled className={`${pill} border border-[#ddb7ff]/30 bg-[#1c1b1b] text-[#ddb7ff] opacity-80`}>
-        <Loader2 size={16} className="animate-spin" />
+      <button type="button" disabled className={cx(chip, 'border border-rule text-ink-2')}>
+        <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
         Signing in…
       </button>
     );
@@ -50,8 +127,8 @@ export function AccountMenu() {
   if (status === 'read-only') {
     return (
       <>
-        <button type="button" onClick={() => setWalletOpen(true)} className={`${pill} border border-[#f2c66d]/40 bg-[#f2c66d]/10 text-[#f2c66d] hover:bg-[#f2c66d]/20`}>
-          <Wallet size={16} />
+        <button type="button" onClick={() => setWalletOpen(true)} className={cx(chip, 'border border-warning/50 text-warning hover:bg-warning/10')}>
+          <Wallet aria-hidden className="h-4 w-4" />
           Reconnect wallet
         </button>
         <WalletModal isOpen={walletOpen} onClose={() => setWalletOpen(false)} />
@@ -67,43 +144,35 @@ export function AccountMenu() {
       });
     };
     return (
-      <div className={`${tradingDesign} relative`} ref={ref}>
+      <div className="relative" ref={ref}>
         <button
+          ref={trigger}
           type="button"
+          aria-haspopup="dialog"
           aria-expanded={open}
+          aria-label={`Account ${shortAddress(address)}`}
           onClick={() => setOpen((v) => !v)}
-          className={`${pill} border border-[#403947] bg-[#1c1b1b] px-3 text-[#f1eef4] hover:border-[#ddb7ff]/40 hover:bg-[#252229]`}
+          className={cx(chip, 'border border-rule text-ink hover:border-rule-strong hover:bg-sunken')}
         >
-          <UserRound size={16} className="text-[#4fdbc8]" />
-          <span className="font-mono font-bold">{balance === null ? '…' : `${formatUsdc(balance)} USDC`}</span>
-          <ChevronDown size={15} className={`text-[#b0abb5] transition-transform ${open ? 'rotate-180' : ''}`} />
+          <UserRound aria-hidden className="h-4 w-4 text-ink-3" />
+          <span className="font-mono num">{balance === null ? '—' : `${formatUsdc(balance)} USDC`}</span>
+          <ChevronDown aria-hidden className={cx('h-3.5 w-3.5 text-ink-3 transition-transform duration-150', open && 'rotate-180')} />
         </button>
         {open && (
-          <div className="absolute right-0 top-[50px] z-50 flex w-[280px] flex-col overflow-hidden rounded-[20px] border border-[#403947] bg-[#252229]/95 text-[#f1eef4] shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-xl">
-            <button type="button" onClick={copy} className="flex w-full items-center justify-between border-b border-white/[0.08] p-4 text-left hover:bg-white/[0.04]">
-              <span className="mr-2 min-w-0">
-                <span className="block font-mono text-[13px] uppercase tracking-wider text-[#b0abb5]">Probex account</span>
-                <span className="mt-0.5 block truncate font-mono text-xs">{address}</span>
-              </span>
-              {copied ? <Check size={15} className="shrink-0 text-[#4fdbc8]" /> : <Copy size={15} className="shrink-0 text-[#b0abb5]" />}
-            </button>
-            <div className="flex border-b border-white/[0.08]">
-              <button type="button" onClick={() => { setOpen(false); setPanel('deposit'); }} className="flex-1 p-4 text-sm font-semibold hover:bg-white/[0.04]">Deposit</button>
-              <button type="button" onClick={() => { setOpen(false); setPanel('withdraw'); }} className="flex-1 border-l border-white/[0.08] p-4 text-sm font-semibold hover:bg-white/[0.04]">Withdraw</button>
-            </div>
-            <p className="border-b border-white/[0.08] p-4 text-xs text-[#b0abb5]">
-              {account.owner === 'passkey'
+          <div className="absolute right-0 top-11 z-50 rounded-xl border border-rule bg-panel p-1.5 shadow-card animate-[overlay-in_160ms_cubic-bezier(0.22,1,0.36,1)]">
+            <AccountMenuPanel
+              address={address}
+              signedInWith={account.owner === 'passkey'
                 ? 'Signed in with passkey'
-                : `Signed in with wallet ${account.ownerAddress ? shortAddress(account.ownerAddress) : ''}`}
-            </p>
-            <button
-              type="button"
-              onClick={() => { setOpen(false); void signOut(); }}
-              className="flex w-full items-center gap-2.5 p-4 text-left text-[#ffb4ab] hover:bg-[#ffb4ab]/10"
-            >
-              <LogOut size={16} />
-              <span className="text-sm font-semibold">Sign out</span>
-            </button>
+                : `Signed in with wallet ${account.ownerAddress ? shortAddress(account.ownerAddress) : ''}`.trim()}
+              balance={balance}
+              copied={copied}
+              onCopy={copy}
+              onDeposit={() => { setOpen(false); setPanel('deposit'); }}
+              onWithdraw={() => { setOpen(false); setPanel('withdraw'); }}
+              onSignOut={() => { setOpen(false); void signOut(); }}
+              onNavigate={() => setOpen(false)}
+            />
           </div>
         )}
         <DepositPanel isOpen={panel === 'deposit'} onClose={() => setPanel(null)} />
@@ -114,9 +183,7 @@ export function AccountMenu() {
 
   return (
     <>
-      <button type="button" onClick={() => setSignInOpen(true)} className={`${pill} border border-white/[0.12] bg-[#ddb7ff] text-[#240b35] hover:bg-[#ddb7ff]/90`}>
-        Sign in
-      </button>
+      <Button size="sm" onClick={() => setSignInOpen(true)}>Sign in</Button>
       <SignInModal isOpen={signInOpen} onClose={() => setSignInOpen(false)} />
     </>
   );

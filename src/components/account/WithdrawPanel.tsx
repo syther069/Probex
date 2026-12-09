@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { formatUnits, type Address } from 'viem';
-import { ExternalLink, Loader2 } from 'lucide-react';
+import { Check, ExternalLink, Loader2 } from 'lucide-react';
 import { arcChain } from '@/lib/contracts';
 import { withdrawCalls } from '@/lib/account/calls';
 import { formatUsdc } from '@/lib/account/format';
@@ -53,9 +53,11 @@ function WithdrawBody({ onClose }: Readonly<{ onClose: () => void }>) {
   if (outcome) {
     return (
       <div className="mt-4">
-        <p role="status" className={`text-sm ${outcome.kind === 'success' ? 'text-[#4fdbc8]' : outcome.kind === 'error' ? 'text-[#ffb4ab]' : 'text-[#f1eef4]'}`}>{outcome.text}</p>
+        <p role="status" className={`flex items-center gap-2 text-sm ${outcome.kind === 'success' ? 'text-success' : outcome.kind === 'error' ? 'text-danger' : 'text-ink'}`}>
+          {outcome.kind === 'success' && <Check aria-hidden className="h-4 w-4" />}{outcome.text}
+        </p>
         {outcome.txHash && explorer && (
-          <a href={`${explorer}/tx/${outcome.txHash}`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-[#ddb7ff]">
+          <a href={`${explorer}/tx/${outcome.txHash}`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
             View on explorer <ExternalLink size={12} />
           </a>
         )}
@@ -71,12 +73,12 @@ function WithdrawBody({ onClose }: Readonly<{ onClose: () => void }>) {
   if (confirming) {
     return (
       <div className="mt-4">
-        <p className="text-sm text-[#b0abb5]">Check the details. A withdrawal cannot be undone.</p>
+        <p className="text-sm text-ink-2">Check the details. A withdrawal cannot be undone.</p>
         <span className={panelLabel}>Send</span>
-        <p className="font-mono text-lg font-semibold">{formatUnits(confirming.amount, 6)} USDC</p>
+        <p className="font-mono text-lg font-semibold num">{formatUnits(confirming.amount, 6)} USDC</p>
         <span className={panelLabel}>To</span>
         <p className="break-all font-mono text-xs">{confirming.to}</p>
-        <p className="mt-3 text-xs text-[#94a3b8]">A small network fee is paid from your account balance.</p>
+        <p className="mt-3 text-xs text-ink-3">A small network fee is paid from your account balance.</p>
         <div className="mt-5 space-y-2">
           <button type="button" disabled={busy} onClick={() => void confirm()} className={panelButton}>
             {busy && <Loader2 size={16} className="animate-spin" />}
@@ -90,17 +92,17 @@ function WithdrawBody({ onClose }: Readonly<{ onClose: () => void }>) {
 
   return (
     <div>
-      <p className="mt-1 text-sm text-[#b0abb5]">
-        Balance {balance === null ? '…' : `${formatUsdc(balance)} USDC`}. Probex keeps 0.05 USDC in your account for network fees.
+      <p className="text-sm text-ink-2">
+        Balance <span className="font-mono text-ink num">{balance === null ? '—' : `${formatUsdc(balance)} USDC`}</span>. Probex keeps 0.05 USDC in your account for network fees.
       </p>
       <label htmlFor="withdraw-to" className={panelLabel}>To (Arc address)</label>
       <input id="withdraw-to" value={to} onChange={(e) => setTo(e.target.value)} placeholder="0x…" spellCheck={false} className={`${panelInput} font-mono`} />
       <label htmlFor="withdraw-amount" className={panelLabel}>Amount</label>
       <div className="flex items-center gap-2">
-        <input id="withdraw-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" className={panelInput} />
-        <button type="button" onClick={() => setAmount(maxWithdrawAmount(bal))} className="rounded-xl border border-[#ddb7ff]/30 bg-[#ddb7ff]/10 px-3 py-3 font-mono text-xs font-bold uppercase text-[#ddb7ff]">Max</button>
+        <input id="withdraw-amount" inputMode="decimal" aria-invalid={showReason || undefined} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" className={`${panelInput} font-mono`} />
+        <button type="button" onClick={() => setAmount(maxWithdrawAmount(bal))} className="h-11 shrink-0 rounded-lg border border-rule-strong px-3 text-sm font-medium text-ink-2 hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta">Max</button>
       </div>
-      {showReason && !check.ok && <p role="alert" className="mt-3 text-sm text-[#ffb4ab]">{check.reason}</p>}
+      {showReason && !check.ok && <p role="alert" className="mt-3 text-sm text-danger">{check.reason}</p>}
       <button
         type="button"
         disabled={!check.ok}
