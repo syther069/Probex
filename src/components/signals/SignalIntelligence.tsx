@@ -153,7 +153,7 @@ export function TrackRecordNote({ entries }: { entries: TrackRecordEntry[] }) {
   return <p className="rounded-lg border border-[#403947] px-3 py-2 text-xs text-[#b0abb5]" role="note">
     <strong className="text-[#f1eef4]">AI track record: </strong>
     {record.accuracy !== null ? `${percent(record.accuracy)} correct${record.brierScore !== null ? `, Brier ${record.brierScore.toFixed(3)} (0.250 = coin flip, lower is better)` : ''}. ` : ''}
-    {record.caveat} <Link href="/ai-leaderboard" className="text-[#ddb7ff] underline">See the full record</Link>
+    {record.caveat}
   </p>;
 }
 
