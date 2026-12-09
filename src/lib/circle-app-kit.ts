@@ -88,9 +88,11 @@ type BridgeInput = {
   adapter: ViemAdapter;
   sourceChain: FundingSourceChain;
   amount: string;
+  /** Where the USDC lands on Arc. Defaults to the connected wallet. */
+  recipientAddress?: string;
 };
 
-function createBridgeParams({ adapter, sourceChain, amount }: BridgeInput) {
+function createBridgeParams({ adapter, sourceChain, amount, recipientAddress }: BridgeInput) {
   return {
     from: { adapter, chain: sourceChain },
     to: {
@@ -99,6 +101,7 @@ function createBridgeParams({ adapter, sourceChain, amount }: BridgeInput) {
       // Arc uses USDC for gas. Forwarding lets a new Arc wallet receive its
       // first USDC without already needing USDC to submit the destination mint.
       useForwarder: true,
+      ...(recipientAddress ? { recipientAddress } : {}),
     },
     amount,
     token: 'USDC' as const,
@@ -109,9 +112,10 @@ export async function estimateBridgeUsdc({
   adapter,
   sourceChain,
   amount,
+  recipientAddress,
 }: BridgeInput): Promise<BridgeEstimateResult> {
   return circleBridgeKit.estimate(
-    createBridgeParams({ adapter, sourceChain, amount }),
+    createBridgeParams({ adapter, sourceChain, amount, recipientAddress }),
   );
 }
 

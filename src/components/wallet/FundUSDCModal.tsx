@@ -63,6 +63,8 @@ export interface FundUSDCModalProps {
   onClose: () => void;
   onFunded?: () => void | Promise<void>;
   suggestedAmount?: string;
+  /** Arc address that receives the USDC; defaults to the connected wallet. */
+  recipient?: string;
 }
 
 function friendlyCircleError(error: unknown) {
@@ -119,6 +121,7 @@ export default function FundUSDCModal({
   onClose,
   onFunded,
   suggestedAmount = '',
+  recipient,
 }: FundUSDCModalProps) {
   const { address, connector, isConnected } = useAccount();
   const [sourceChain, setSourceChain] = useState<FundingSourceChain>(
@@ -193,6 +196,7 @@ export default function FundUSDCModal({
         adapter: walletAdapter,
         sourceChain,
         amount,
+        recipientAddress: recipient,
       });
       setFees(summarizeEstimate(estimate));
       setFlow('ready');
@@ -216,7 +220,7 @@ export default function FundUSDCModal({
       setFlow('preparing');
       const walletAdapter = adapter ?? await getAdapter();
       const result = await bridgeUsdcToArc(
-        { adapter: walletAdapter, sourceChain, amount },
+        { adapter: walletAdapter, sourceChain, amount, recipientAddress: recipient },
         updateProgress,
       );
       setSteps(result.steps);
@@ -410,7 +414,7 @@ export default function FundUSDCModal({
                   </div>
                   <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 font-mono text-[10px] text-emerald-300">{arcChain.id}</span>
                 </div>
-                <p className="mt-3 truncate font-mono text-xs text-[#94a3b8]">{address}</p>
+                <p className="mt-3 truncate font-mono text-xs text-[#94a3b8]">{recipient ?? address}</p>
               </div>
 
               <label htmlFor="circle-bridge-amount" className="mb-2 mt-5 block font-mono text-[10px] uppercase tracking-wider text-[#94a3b8]">Amount</label>

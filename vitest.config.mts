@@ -3,7 +3,7 @@ import path from 'path';
 
 export default defineConfig({
   test: {
-    include: ['src/__tests__/**/*.test.ts'],
+    include: ['src/__tests__/**/*.test.{ts,tsx}'],
     exclude: ['node_modules/**', 'lib/**', '.next/**'],
     testTimeout: 15_000,
     // Bound worker contention while Next's local server is running; keep test

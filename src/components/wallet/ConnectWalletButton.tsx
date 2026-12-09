@@ -9,8 +9,15 @@ import { arcChain } from '@/lib/contracts';
 import WalletModal from './WalletModal';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { formatUnits } from 'viem';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { AccountMenu } from '@/components/account/AccountMenu';
 
+/** With Probex accounts on, the header shows the account control; otherwise the plain wallet button, unchanged. */
 export default function ConnectWalletButton() {
+  return ACCOUNTS_ENABLED ? <AccountMenu /> : <WalletConnectButton />;
+}
+
+function WalletConnectButton() {
   const { 
     mounted,
     address,

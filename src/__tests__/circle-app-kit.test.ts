@@ -55,4 +55,16 @@ describe('Circle Arc bridge requests', () => {
       to: { adapter, chain: 'Arc', useForwarder: true },
     }));
   });
+
+  it('sends the mint to a custom recipient when one is given', async () => {
+    const recipientAddress = '0x1111111111111111111111111111111111111111';
+    await estimateBridgeUsdc({ ...input, recipientAddress });
+    await bridgeUsdcToArc({ ...input, recipientAddress });
+
+    for (const call of [sdk.estimate, sdk.bridge]) {
+      expect(call).toHaveBeenCalledWith(expect.objectContaining({
+        to: { adapter, chain: 'Arc', useForwarder: true, recipientAddress },
+      }));
+    }
+  });
 });

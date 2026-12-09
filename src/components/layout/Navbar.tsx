@@ -13,11 +13,14 @@ import { Bell, Menu, X, Plus } from 'lucide-react';
 import { useUnclaimedWinnings } from '@/hooks/useUnclaimedWinnings';
 import toast from 'react-hot-toast';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
 
 export default function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { address, isConnected } = useAccount();
+  const probex = useProbexAccount();
   const unclaimedCount = useUnclaimedWinnings();
   const { display: usdcBalance, refetch: refetchUsdc } = useArcUsdcBalance(address);
 
@@ -101,7 +104,7 @@ export default function Navbar() {
               <Plus className="w-3.5 h-3.5" />
               <span>Bridge USDC</span>
             </button>
-            {isConnected && (
+            {isConnected && !ACCOUNTS_ENABLED && (
               <div className="flex items-center gap-2 bg-[#1c1b1b] px-3 py-1.5 rounded-lg border border-[#403947]">
                 <span className="text-sm font-[family-name:var(--font-jetbrains-mono)] text-[#f1eef4]">
                   {usdcBalance ?? '…'} USDC
@@ -154,7 +157,8 @@ export default function Navbar() {
         <FundUSDCModal
           isOpen
           onClose={() => setFundingOpen(false)}
-          onFunded={async () => { await refetchUsdc(); }}
+          recipient={ACCOUNTS_ENABLED ? probex.address ?? undefined : undefined}
+          onFunded={async () => { await refetchUsdc(); await probex.refreshBalance(); }}
         />
       )}
     </header>
