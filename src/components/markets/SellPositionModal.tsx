@@ -13,7 +13,7 @@ import { planApproval, sellConfirmations } from '@/lib/approval-plan';
 import { routerSellArgs } from '@/lib/v2_1-trade';
 import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { useWallet } from '@/hooks/useWallet';
-import { useTradingDialog } from '@/components/layout/TradingDesign';
+import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
 
 type Token = 'YES' | 'NO';
 type Step = 'idle' | 'approving' | 'swapping' | 'merging' | 'success';
@@ -218,25 +218,25 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   const pricePerToken = plan && amountRaw > 0n ? Number(plan.pairs) / Number(amountRaw) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="sell-position-title" className="max-h-[calc(100dvh-24px)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#403947] bg-[#1C1B1B] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#403947]/70 p-5">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="sell-position-title" className="max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl w-full max-w-lg overflow-y-auto border border-rule bg-panel">
+        <div className="flex items-center justify-between border-b border-rule p-5">
           <div>
-            <div className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#DDB7FF]">Exit your position</div>
-            <h2 id="sell-position-title" className="mt-1 font-display text-xl font-bold text-[#F1EEF4]">Sell for USDC</h2>
+            <div className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-ink">Exit your position</div>
+            <h2 id="sell-position-title" className="mt-1 text-xl font-bold text-ink">Sell for USDC</h2>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-[#B0ABB5] hover:bg-white/5 hover:text-white" aria-label="Close sell dialog"><X size={20} /></button>
+          <button type="button" onClick={onClose} className="rounded-lg p-2 text-ink-2 hover:bg-sunken hover:text-ink" aria-label="Close sell dialog"><X size={20} /></button>
         </div>
 
         <div className="space-y-4 p-5">
-          <p className="text-sm text-[#F1EEF4]">{question}</p>
-          {loadError ? <p role="alert" className="text-sm text-[#FFB4AB]">{loadError}</p> : !chain ? (
-            <p role="status" className="animate-pulse text-sm text-[#B0ABB5]">Reading your position from Arc…</p>
+          <p className="text-sm text-ink">{question}</p>
+          {loadError ? <p role="alert" className="text-sm text-danger">{loadError}</p> : !chain ? (
+            <p role="status" className="animate-pulse text-sm text-ink-2">Reading your position from Arc…</p>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                <div className="rounded-lg border border-[#403947] bg-[#131313] p-3"><span className="block font-sans text-[#B0ABB5]">You hold YES</span><strong className="text-[#4FDBC8]">{formatUsdc(chain.balances.yes, 'YES')}</strong></div>
-                <div className="rounded-lg border border-[#403947] bg-[#131313] p-3"><span className="block font-sans text-[#B0ABB5]">You hold NO</span><strong className="text-[#F3A6C8]">{formatUsdc(chain.balances.no, 'NO')}</strong></div>
+                <div className="rounded-lg border border-rule bg-page p-3"><span className="block font-sans text-ink-2">You hold YES</span><strong className="text-yes">{formatUsdc(chain.balances.yes, 'YES')}</strong></div>
+                <div className="rounded-lg border border-rule bg-page p-3"><span className="block font-sans text-ink-2">You hold NO</span><strong className="text-no">{formatUsdc(chain.balances.no, 'NO')}</strong></div>
               </div>
 
               {chain.open ? (
@@ -246,49 +246,49 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
                       const bal = t === 'YES' ? chain.balances.yes : chain.balances.no;
                       return <button key={t} type="button" role="radio" aria-checked={token === t} disabled={bal === 0n || busy}
                         onClick={() => { setToken(t); setAmount(''); setError(null); }}
-                        className={`min-h-[44px] rounded-xl border text-sm font-bold disabled:opacity-40 ${token === t ? 'border-[#DDB7FF] bg-[#DDB7FF]/15 text-[#F1EEF4]' : 'border-[#403947] text-[#B0ABB5]'}`}>Sell {t}</button>;
+                        className={`min-h-[44px] rounded-xl border text-sm font-bold disabled:opacity-40 ${token === t ? 'border-ink bg-sunken text-ink' : 'border-rule text-ink-2'}`}>Sell {t}</button>;
                     })}
                   </div>
-                  <label htmlFor="sell-amount" className="block font-mono text-xs font-bold uppercase tracking-wider text-[#B0ABB5]">Tokens to sell</label>
-                  <div className="flex items-center rounded-xl border border-[#403947] bg-[#252229] p-3 focus-within:border-[#DDB7FF]">
-                    <input id="sell-amount" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); }} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-[#F1EEF4] outline-none placeholder:text-[#B0ABB5]/30" />
-                    <button type="button" onClick={() => setAmount(formatUnits(held, 6))} className="rounded-lg border border-[#DDB7FF]/30 bg-[#DDB7FF]/10 px-3 py-2 font-mono text-xs font-bold text-[#DDB7FF]">MAX</button>
+                  <label htmlFor="sell-amount" className="block font-mono text-xs font-bold text-ink-2">Tokens to sell</label>
+                  <div className="flex items-center rounded-xl border border-rule bg-sunken p-3 focus-within:border-ink">
+                    <input id="sell-amount" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); }} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-ink outline-none placeholder:text-ink-2/30" />
+                    <button type="button" onClick={() => setAmount(formatUnits(held, 6))} className="rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-xs font-bold text-ink">MAX</button>
                   </div>
                   {plan ? (
-                    <div className="rounded-xl border border-[#4FDBC8]/30 bg-[#4FDBC8]/10 p-3 text-sm" aria-live="polite">
-                      <strong className="text-[#4FDBC8]">You get at least ≈ {formatUsdc(plan.pairs)}</strong>
-                      <span className="block text-xs text-[#B0ABB5]">About {pricePerToken !== null ? (pricePerToken * 100).toFixed(1) : '—'}¢ per {token} token, after fees and a 2.5% price-move cushion. Any small leftover {token === 'YES' ? 'NO' : 'YES'} dust stays in your wallet.</span>
+                    <div className="rounded-xl border border-yes/40 bg-yes-subtle p-3 text-sm" aria-live="polite">
+                      <strong className="text-yes">You get at least ≈ {formatUsdc(plan.pairs)}</strong>
+                      <span className="block text-xs text-ink-2">About {pricePerToken !== null ? (pricePerToken * 100).toFixed(1) : '—'}¢ per {token} token, after fees and a 2.5% price-move cushion. Any small leftover {token === 'YES' ? 'NO' : 'YES'} dust stays in your wallet.</span>
                     </div>
                   ) : null}
-                  <label className="flex items-start gap-2 text-xs text-[#B0ABB5]">
+                  <label className="flex items-start gap-2 text-xs text-ink-2">
                     <input type="checkbox" checked={exactApproval} onChange={(e) => setExactApproval(e.target.checked)} disabled={busy} className="mt-0.5" />
                     <span>Approve this exact amount only. By default the app asks once for up to 5× this sale, so your next sales need fewer wallet confirmations.</span>
                   </label>
                   {plan ? (
-                    <p className="text-xs text-[#B0ABB5]" aria-live="polite">
+                    <p className="text-xs text-ink-2" aria-live="polite">
                       {confirmations === 1 ? 'This sale needs 1 wallet confirmation.' : `This sale needs ${confirmations} wallet confirmations.`}{' '}
                       {chain.v21
                         ? approvalNeeded ? 'First an approval, then the sale. Later sales of this token need only the sale.' : 'Your approval is already in place, so only the sale is needed.'
                         : approvalNeeded ? 'Approval, swap, then merge into USDC.' : 'Swap, then merge into USDC.'}
                     </p>
                   ) : (
-                    <p className="text-xs text-[#B0ABB5]">Enter an amount to see how many wallet confirmations the sale needs.</p>
+                    <p className="text-xs text-ink-2">Enter an amount to see how many wallet confirmations the sale needs.</p>
                   )}
                   <button type="button" onClick={() => void run('sell')} disabled={!plan || Boolean(validation) || busy || !walletClient}
-                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#DDB7FF] px-4 font-mono text-xs font-bold uppercase tracking-wider text-[#131313] disabled:cursor-not-allowed disabled:opacity-45">
+                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-cta px-4 font-mono text-xs font-bold text-on-cta disabled:cursor-not-allowed disabled:opacity-45">
                     {busy ? <Loader2 size={16} className="animate-spin" /> : null}
                     {step === 'approving' ? 'Approving…' : step === 'swapping' ? 'Swapping…' : step === 'merging' ? 'Merging into USDC…' : isWrongNetwork ? `Switch to ${arcChain.name}` : `Sell ${token}`}
                   </button>
                 </div>
               ) : (
-                <p className="rounded-xl border border-[#403947] p-3 text-sm text-[#B0ABB5]">
+                <p className="rounded-xl border border-rule p-3 text-sm text-ink-2">
                   Trading is closed, so tokens can no longer be swapped. You can still merge matching YES + NO pairs back into USDC. A one-sided position waits for the result.
                 </p>
               )}
 
               {pairsHeld > 0n ? (
                 <button type="button" onClick={() => void run('merge')} disabled={busy || !walletClient}
-                  className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#DDB7FF]/40 text-sm font-bold text-[#DDB7FF] disabled:opacity-45">
+                  className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-rule-strong text-sm font-bold text-ink disabled:opacity-45">
                   Merge {formatUsdc(pairsHeld, 'YES+NO pairs')} into {formatUsdc(pairsHeld)}
                 </button>
               ) : null}
@@ -296,12 +296,12 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
           )}
 
           {(validation || error) && (
-            <div role="alert" className="flex gap-2 rounded-xl border border-[#FFB4AB]/30 bg-[#FFB4AB]/10 p-3 text-sm text-[#FFB4AB]">
+            <div role="alert" className="flex gap-2 rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
               <AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{error ?? validation}</span>
             </div>
           )}
           {txHash && (
-            <a href={`${arcChain.blockExplorers.default.url}/tx/${txHash}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-[#4FDBC8]/30 bg-[#4FDBC8]/10 p-3 text-sm font-semibold text-[#4FDBC8]">
+            <a href={`${arcChain.blockExplorers.default.url}/tx/${txHash}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-yes/40 bg-yes-subtle p-3 text-sm font-semibold text-yes">
               <CheckCircle2 size={16} /> Done · View transaction
             </a>
           )}

@@ -15,7 +15,7 @@ import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-tra
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
-import { useTradingDialog } from '@/components/layout/TradingDesign';
+import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
 import { nowSeconds, randomNonce, receiveAuthorizationTypedData, routerBuyArgs } from '@/lib/v2_1-trade';
 import { approvalAmount as approvalAmountFor } from '@/lib/approval-plan';
@@ -162,8 +162,8 @@ export function ExternalV2PositionModal({
   const canSubmit = Boolean(walletClient && address && publicClient && tokenAddresses && amountRaw >= MIN_POSITION && !validation && !isWrongNetwork && step === 'idle' && !v21Blocked);
 
   const accent = side === 'FOLLOW'
-    ? { text: 'text-[#4FDBC8]', bg: 'bg-[#4FDBC8]', soft: 'bg-[#4FDBC8]/10', border: 'border-[#4FDBC8]/35' }
-    : { text: 'text-[#F3A6C8]', bg: 'bg-[#F3A6C8]', soft: 'bg-[#F3A6C8]/10', border: 'border-[#F3A6C8]/35' };
+    ? { text: 'text-yes', bg: 'bg-yes', soft: 'bg-yes-subtle', border: 'border-yes/40' }
+    : { text: 'text-no', bg: 'bg-no', soft: 'bg-no-subtle', border: 'border-no/40' };
 
   async function placePosition() {
     if (isWrongNetwork) {
@@ -315,30 +315,30 @@ export function ExternalV2PositionModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-        <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="external-v2-position-title" className="max-h-[calc(100dvh-24px)] w-full max-w-xl overflow-hidden rounded-2xl border border-[#403947] bg-[#1C1B1B] shadow-2xl">
-          <div className="flex items-center justify-between border-b border-[#403947]/70 p-5">
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="external-v2-position-title" className="max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl w-full max-w-xl overflow-hidden border border-rule bg-panel">
+          <div className="flex items-center justify-between border-b border-rule p-5">
             <div>
-              <div className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#DDB7FF]">External market · Arc V2 position</div>
-              <h2 id="external-v2-position-title" className="mt-1 font-display text-xl font-bold text-[#F1EEF4]">Place a position</h2>
+              <div className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-ink">External market · Arc V2 position</div>
+              <h2 id="external-v2-position-title" className="mt-1 text-xl font-bold text-ink">Place a position</h2>
             </div>
-            <button type="button" onClick={onClose} className="rounded-lg p-2 text-[#B0ABB5] hover:bg-white/5 hover:text-white" aria-label="Close position modal"><X size={20} /></button>
+            <button type="button" onClick={onClose} className="rounded-lg p-2 text-ink-2 hover:bg-sunken hover:text-ink" aria-label="Close position modal"><X size={20} /></button>
           </div>
 
           <div className="max-h-[calc(100dvh-150px)] overflow-y-auto p-5 space-y-4">
-            <div className="rounded-xl border border-[#403947] bg-[#252229] p-4">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wide">
-                <span className="rounded bg-[#DDB7FF]/10 px-2 py-1 font-bold text-[#DDB7FF]">{market.category}</span>
-                <span className="rounded bg-[#C0C1FF]/10 px-2 py-1 font-bold text-[#C0C1FF]">{market.source}</span>
-                <span className="rounded bg-[#4FDBC8]/10 px-2 py-1 font-bold text-[#4FDBC8]">Arc V2 mirrored</span>
+            <div className="rounded-xl border border-rule bg-sunken p-4">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase tracking-wide">
+                <span className="rounded bg-sunken px-2 py-1 font-bold text-ink">{market.category}</span>
+                <span className="rounded bg-info/10 px-2 py-1 font-bold text-info">{market.source}</span>
+                <span className="rounded bg-yes-subtle px-2 py-1 font-bold text-yes">Arc V2 mirrored</span>
               </div>
-              <p className="mt-3 text-sm font-semibold leading-relaxed text-[#F1EEF4]">{market.question}</p>
-              <p className="mt-2 text-xs leading-relaxed text-[#B0ABB5]">This position is placed on the Arc V2 mirrored market. Final payout follows the Arc V2 oracle settlement, using the committed external source as evidence.</p>
+              <p className="mt-3 text-sm font-semibold leading-relaxed text-ink">{market.question}</p>
+              <p className="mt-2 text-xs leading-relaxed text-ink-2">This position is placed on the Arc V2 mirrored market. Final payout follows the Arc V2 oracle settlement, using the committed external source as evidence.</p>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               {(['FOLLOW', 'FADE'] as const).map((value) => (
-                <button key={value} type="button" onClick={() => { setSide(value); setError(null); }} className={`min-h-[48px] rounded-xl border px-4 text-sm font-bold transition ${side === value ? `${value === 'FOLLOW' ? 'border-[#4FDBC8] bg-[#4FDBC8] text-[#131313]' : 'border-[#F3A6C8] bg-[#F3A6C8] text-[#240B35]'}` : 'border-[#403947] bg-[#252229] text-[#B0ABB5] hover:text-white'}`}>
+                <button key={value} type="button" onClick={() => { setSide(value); setError(null); }} className={`min-h-[48px] rounded-xl border px-4 text-sm font-bold transition ${side === value ? `${value === 'FOLLOW' ? 'border-yes bg-yes text-on-yes' : 'border-no bg-no text-on-cta'}` : 'border-rule bg-sunken text-ink-2 hover:text-ink'}`}>
                   Buy {sideBuysYes(value, market.aiSuggestedSide) ? 'YES' : 'NO'}
                 </button>
               ))}
@@ -346,44 +346,44 @@ export function ExternalV2PositionModal({
 
             <div className={`rounded-xl border ${accent.border} ${accent.soft} p-4`}>
               <div className="flex items-center justify-between text-sm">
-                <span className="text-[#B0ABB5]">Buying</span>
+                <span className="text-ink-2">Buying</span>
                 <strong className={accent.text}>{tokenLabel}</strong>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs">
-                <div className="rounded-lg border border-[#403947] bg-[#131313] p-3">
-                  <span className="block text-[#B0ABB5] font-sans">YES reserve</span>
-                  <strong className="text-[#F1EEF4]">{reserves ? formatUsdc(reserves.yes) : '…'}</strong>
+                <div className="rounded-lg border border-rule bg-page p-3">
+                  <span className="block text-ink-2 font-sans">YES reserve</span>
+                  <strong className="text-ink">{reserves ? formatUsdc(reserves.yes) : '…'}</strong>
                 </div>
-                <div className="rounded-lg border border-[#403947] bg-[#131313] p-3">
-                  <span className="block text-[#B0ABB5] font-sans">NO reserve</span>
-                  <strong className="text-[#F1EEF4]">{reserves ? formatUsdc(reserves.no) : '…'}</strong>
+                <div className="rounded-lg border border-rule bg-page p-3">
+                  <span className="block text-ink-2 font-sans">NO reserve</span>
+                  <strong className="text-ink">{reserves ? formatUsdc(reserves.no) : '…'}</strong>
                 </div>
               </div>
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="external-position-amount" className="font-mono text-xs font-bold uppercase tracking-wider text-[#B0ABB5]">Amount</label>
-              <div className="flex items-center rounded-xl border border-[#403947] bg-[#252229] p-3 focus-within:border-[#DDB7FF]">
-                <div className="mr-3 flex items-center gap-1.5 rounded border border-[#403947] bg-[#1C1B1B] px-2.5 py-1 font-mono text-xs font-bold text-[#DDB7FF]"><DollarSign size={13} /> USDC</div>
-                <input id="external-position-amount" value={amount} onChange={(event) => { setAmount(event.target.value); setError(null); }} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-[#F1EEF4] outline-none placeholder:text-[#B0ABB5]/30" />
-                <button type="button" onClick={() => setAmount(formatUnits(balance, 6))} className="rounded-lg border border-[#DDB7FF]/30 bg-[#DDB7FF]/10 px-3 py-2 font-mono text-xs font-bold text-[#DDB7FF] hover:bg-[#DDB7FF]/20">MAX</button>
+              <label htmlFor="external-position-amount" className="font-mono text-xs font-bold text-ink-2">Amount</label>
+              <div className="flex items-center rounded-xl border border-rule bg-sunken p-3 focus-within:border-ink">
+                <div className="mr-3 flex items-center gap-1.5 rounded border border-rule bg-panel px-2.5 py-1 font-mono text-xs font-bold text-ink"><DollarSign size={13} /> USDC</div>
+                <input id="external-position-amount" value={amount} onChange={(event) => { setAmount(event.target.value); setError(null); }} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-ink outline-none placeholder:text-ink-2/30" />
+                <button type="button" onClick={() => setAmount(formatUnits(balance, 6))} className="rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-xs font-bold text-ink hover:bg-sunken">MAX</button>
               </div>
-              <div className="flex items-center justify-between text-xs text-[#B0ABB5]">
-                <span>Wallet: <strong className="text-[#F1EEF4]">{erc20Raw === null ? '…' : formatUsdc(balance)}</strong></span>
+              <div className="flex items-center justify-between text-xs text-ink-2">
+                <span>Wallet: <strong className="text-ink">{erc20Raw === null ? '…' : formatUsdc(balance)}</strong></span>
                 <span>Slippage limit: 2.5%</span>
               </div>
-              <label className="flex items-start gap-2 text-xs text-[#B0ABB5]">
+              <label className="flex items-start gap-2 text-xs text-ink-2">
                 <input type="checkbox" checked={exactApproval} onChange={(e) => setExactApproval(e.target.checked)} className="mt-0.5" />
                 <span>Approve this exact amount only. By default the app asks once for up to 5× this trade, so your next trades need fewer wallet confirmations.</span>
               </label>
             </div>
 
-            <div className="rounded-xl border border-[#403947] bg-[#252229] p-4 font-mono text-xs space-y-2">
-              <div className="font-sans text-xs font-bold uppercase tracking-wider text-[#B0ABB5]">Position preview</div>
-              <div className="flex justify-between gap-3"><span className="text-[#B0ABB5]">Collateral used</span><strong className="text-[#F1EEF4]">{formatUsdc(amountRaw)}</strong></div>
-              <div className="flex justify-between gap-3"><span className="text-[#B0ABB5]">Estimated extra {tokenLabel} from swap</span><strong className={accent.text}>{formatUsdc(quote)}</strong></div>
-              <div className="flex justify-between gap-3 border-t border-[#403947]/70 pt-2"><span className="text-[#F1EEF4]">Estimated final {tokenLabel} exposure</span><strong className={accent.text}>{formatUsdc(finalExposure)}</strong></div>
-              {minOut > 0n && <div className="flex justify-between gap-3"><span className="text-[#B0ABB5]">Minimum swap output</span><strong className="text-[#F1EEF4]">{formatUsdc(minOut)}</strong></div>}
+            <div className="rounded-xl border border-rule bg-sunken p-4 font-mono text-xs space-y-2">
+              <div className="font-sans text-xs font-bold text-ink-2">Position preview</div>
+              <div className="flex justify-between gap-3"><span className="text-ink-2">Collateral used</span><strong className="text-ink">{formatUsdc(amountRaw)}</strong></div>
+              <div className="flex justify-between gap-3"><span className="text-ink-2">Estimated extra {tokenLabel} from swap</span><strong className={accent.text}>{formatUsdc(quote)}</strong></div>
+              <div className="flex justify-between gap-3 border-t border-rule pt-2"><span className="text-ink">Estimated final {tokenLabel} exposure</span><strong className={accent.text}>{formatUsdc(finalExposure)}</strong></div>
+              {minOut > 0n && <div className="flex justify-between gap-3"><span className="text-ink-2">Minimum swap output</span><strong className="text-ink">{formatUsdc(minOut)}</strong></div>}
             </div>
 
             {preview && (
@@ -396,27 +396,27 @@ export function ExternalV2PositionModal({
             )}
 
             {(validation || error) && (
-              <div className="flex gap-2 rounded-xl border border-[#FFB4AB]/30 bg-[#FFB4AB]/10 p-3 text-sm text-[#FFB4AB]">
+              <div className="flex gap-2 rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
                 <AlertCircle size={16} className="mt-0.5 shrink-0" />
                 <span>{error ?? validation}</span>
               </div>
             )}
 
             {needsFunding && (
-              <button type="button" onClick={() => { void loadFundUSDCModal().then(() => setFundingOpen(true)); }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#DDB7FF]/30 bg-[#DDB7FF]/10 text-sm font-bold text-[#DDB7FF] hover:bg-[#DDB7FF]/20">
+              <button type="button" onClick={() => { void loadFundUSDCModal().then(() => setFundingOpen(true)); }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rule-strong bg-sunken text-sm font-bold text-ink hover:bg-sunken">
                 Fund USDC on Arc <ArrowRight size={14} />
               </button>
             )}
 
             {txHash && (
-              <a href={`${arcChain.blockExplorers.default.url}/tx/${txHash}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-[#4FDBC8]/30 bg-[#4FDBC8]/10 p-3 text-sm font-semibold text-[#4FDBC8] hover:bg-[#4FDBC8]/15">
+              <a href={`${arcChain.blockExplorers.default.url}/tx/${txHash}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-yes/40 bg-yes-subtle p-3 text-sm font-semibold text-yes hover:bg-yes/15">
                 <CheckCircle2 size={16} /> Position confirmed · View transaction
               </a>
             )}
           </div>
 
-          <div className="border-t border-[#403947]/70 bg-[#1C1B1B] p-5">
-            <button type="button" onClick={() => void placePosition()} disabled={!canSubmit} className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 font-mono text-xs font-bold uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-45 ${accent.bg} text-[#131313]`}>
+          <div className="border-t border-rule bg-panel p-5">
+            <button type="button" onClick={() => void placePosition()} disabled={!canSubmit} className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 font-mono text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${accent.bg} ${side === 'FOLLOW' ? 'text-on-yes' : 'text-on-no'}`}>
               {step !== 'idle' && step !== 'success' ? <Loader2 size={16} className="animate-spin" /> : null}
               {step === 'signing' ? 'Sign the USDC authorization...' : step === 'approving-usdc' ? 'Approving USDC...' : step === 'minting' ? 'Minting outcome tokens...' : step === 'approving-outcome' ? 'Approving swap...' : step === 'swapping' ? 'Swapping into position...' : step === 'success' ? 'Position placed' : isWrongNetwork ? `Switch to ${arcChain.name} (${arcChain.id})` : copy.submit}
             </button>

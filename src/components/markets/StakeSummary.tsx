@@ -24,14 +24,14 @@ export function StakeSummary(props: {
     : priceDisplay({ kind: 'ai-forecast', yesProbability: props.forecastYesPercent / 100 });
 
   return (
-    <div className="flex flex-col gap-0.5 font-mono text-[13px] text-[#b0abb5]">
+    <div className="flex flex-col gap-0.5 font-mono text-[13px] text-ink-2">
       <span>
         <span className="font-semibold">Pool share</span>{' '}
-        <span className="text-[#f1eef4] tabular-nums">{pool ? pool.text : 'No stakes yet'}</span>
+        <span className="text-ink tabular-nums">{pool ? pool.text : 'No stakes yet'}</span>
       </span>
       {aiPick && (
         <span>
-          <span className="font-semibold text-[#ddb7ff]">AI: {aiPick}</span>
+          <span className="font-semibold text-ink">AI: {aiPick}</span>
           {forecast && <span className="tabular-nums">{' · '}{forecast.label} {forecast.text}</span>}
         </span>
       )}

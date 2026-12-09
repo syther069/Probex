@@ -20,7 +20,7 @@ import {
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
-import { useTradingDialog } from '@/components/layout/TradingDesign';
+import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
 import { StakeSummary } from '@/components/markets/StakeSummary';
 import { aiPickLabel, positionLabel, tradeButton, type Token } from '@/lib/market-display';
 import { aiPicksYes } from '@/lib/market-insight';
@@ -175,29 +175,10 @@ export function MarketDetailStakeModal({
   const isFollow = selectedSide === 0;
 
   // Visual accent styles based on palette
-  const accent = isFollow
-    ? {
-        dot: 'bg-[#4FDBC8]',
-        text: 'text-[#4FDBC8]',
-        badgeBg: 'bg-[#4FDBC8]/10',
-        badgeBorder: 'border-[#4FDBC8]/30',
-        border: 'border-[#4FDBC8]/40',
-        bg: 'bg-[#4FDBC8]/5',
-        focus: 'focus-within:border-[#4FDBC8]',
-        ring: 'shadow-[0_0_25px_rgba(79,219,200,0.12)]',
-        btnActive: 'bg-[#4FDBC8] text-[#131313]',
-      }
-    : {
-        dot: 'bg-[#F3A6C8]',
-        text: 'text-[#F3A6C8]',
-        badgeBg: 'bg-[#F3A6C8]/10',
-        badgeBorder: 'border-[#F3A6C8]/30',
-        border: 'border-[#F3A6C8]/40',
-        bg: 'bg-[#F3A6C8]/5',
-        focus: 'focus-within:border-[#F3A6C8]',
-        ring: 'shadow-[0_0_25px_rgba(243,166,200,0.12)]',
-        btnActive: 'bg-[#F3A6C8] text-[#240B35]',
-      };
+  const selectedIsYes = (selectedSide === 0) === aiPicksYes(market.agentPick);
+  const accent = selectedIsYes
+    ? { dot: 'bg-yes', text: 'text-yes', badgeBg: 'bg-yes-subtle', badgeBorder: 'border-yes/40', border: 'border-yes/40', bg: 'bg-yes-subtle', focus: 'focus-within:border-yes', ring: '', btnActive: 'bg-yes text-on-yes', pillActive: 'bg-yes text-on-yes' }
+    : { dot: 'bg-no', text: 'text-no', badgeBg: 'bg-no-subtle', badgeBorder: 'border-no/40', border: 'border-no/40', bg: 'bg-no-subtle', focus: 'focus-within:border-no', ring: '', btnActive: 'bg-no text-on-no', pillActive: 'bg-no text-on-no' };
 
   const confidenceValue = market.confidence ?? 50;
   const currentFollowPoolRaw = BigInt(market.followPoolRaw ?? parseUnits(String(market.followPool || 0), 6));
@@ -539,7 +520,7 @@ export function MarketDetailStakeModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-140">
+      <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-140">
         {/* Modal Card */}
         <div
           ref={dialogRef}
@@ -550,23 +531,20 @@ export function MarketDetailStakeModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="market-stake-modal-title"
-          className="bg-[#1C1B1B] border border-[#403947] shadow-2xl w-full max-w-lg rounded-2xl relative overflow-hidden flex flex-col max-h-[calc(100dvh-24px)]"
+          className="bg-panel border border-rule w-full max-w-lg relative overflow-hidden flex flex-col max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl"
         >
-          {/* Top Brand Accent Line */}
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#DDB7FF] to-transparent" />
 
           {/* Modal Header */}
-          <div className="px-6 py-4 border-b border-[#403947]/70 flex justify-between items-center bg-[#1C1B1B]">
+          <div className="px-6 py-4 border-b border-rule flex justify-between items-center bg-panel">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#DDB7FF] animate-pulse" />
-              <span id="market-stake-modal-title" className="font-display text-xl font-bold text-[#F1EEF4]">
+              <span id="market-stake-modal-title" className=" text-xl font-bold text-ink">
                 Stake Position
               </span>
             </div>
             <button
               onClick={handleClose}
               disabled={step === 'approving' || step === 'staking' || step === 'confirming'}
-              className="min-h-[44px] min-w-[44px] rounded-lg p-2 text-[#B0ABB5] hover:text-[#F1EEF4] hover:bg-[#252229] transition-colors disabled:opacity-40 flex items-center justify-center"
+              className="min-h-[44px] min-w-[44px] rounded-lg p-2 text-ink-2 hover:text-ink hover:bg-sunken transition-colors disabled:opacity-40 flex items-center justify-center"
               aria-label="Close modal"
             >
               <X size={18} />
@@ -576,19 +554,19 @@ export function MarketDetailStakeModal({
           {/* 3-Step Progress Stepper */}
           <ol
             aria-label="Stake progress"
-            className="grid grid-cols-3 gap-2 border-b border-[#403947]/70 px-6 py-3 font-sans text-xs font-semibold"
+            className="grid grid-cols-3 gap-2 border-b border-rule px-6 py-3 font-sans text-xs font-semibold"
           >
-            <li className={`flex items-center gap-1.5 ${step === 'idle' ? 'text-[#DDB7FF]' : 'text-[#B0ABB5]'}`}>
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-mono font-bold ${
-                step === 'idle' ? 'bg-[#DDB7FF] text-[#240B35]' : 'bg-[#252229] text-[#B0ABB5]'
+            <li className={`flex items-center gap-1.5 ${step === 'idle' ? 'text-ink' : 'text-ink-2'}`}>
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-mono font-bold ${
+                step === 'idle' ? 'bg-cta text-on-cta' : 'bg-sunken text-ink-2'
               }`}>
                 1
               </span>
               <span>Position & Amount</span>
             </li>
-            <li className={`flex items-center gap-1.5 ${step === 'review' ? 'text-[#DDB7FF]' : 'text-[#B0ABB5]'}`}>
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-mono font-bold ${
-                step === 'review' ? 'bg-[#DDB7FF] text-[#240B35]' : 'bg-[#252229] text-[#B0ABB5]'
+            <li className={`flex items-center gap-1.5 ${step === 'review' ? 'text-ink' : 'text-ink-2'}`}>
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-mono font-bold ${
+                step === 'review' ? 'bg-cta text-on-cta' : 'bg-sunken text-ink-2'
               }`}>
                 2
               </span>
@@ -598,18 +576,18 @@ export function MarketDetailStakeModal({
               aria-live="polite"
               className={`flex items-center gap-1.5 ${
                 step === 'success'
-                  ? 'text-[#4FDBC8]'
+                  ? 'text-yes'
                   : step === 'confirming' || step === 'staking' || step === 'approving'
-                  ? 'text-[#F2C66D]'
-                  : 'text-[#B0ABB5]'
+                  ? 'text-warning'
+                  : 'text-ink-2'
               }`}
             >
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-mono font-bold ${
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-mono font-bold ${
                 step === 'success'
-                  ? 'bg-[#4FDBC8] text-[#131313]'
+                  ? 'bg-yes text-on-yes'
                   : step === 'confirming' || step === 'staking' || step === 'approving'
-                  ? 'bg-[#F2C66D] text-[#131313]'
-                  : 'bg-[#252229] text-[#B0ABB5]'
+                  ? 'bg-warning text-page'
+                  : 'bg-sunken text-ink-2'
               }`}>
                 3
               </span>
@@ -622,30 +600,30 @@ export function MarketDetailStakeModal({
             {step === 'success' && txHash ? (
               /* ── 3. SUCCESS STATE ── */
               <div className="py-6 flex flex-col items-center justify-center text-center gap-4">
-                <div className="w-16 h-16 rounded-full bg-[#4FDBC8]/15 border border-[#4FDBC8]/40 flex items-center justify-center mb-1 shadow-[0_0_30px_rgba(79,219,200,0.2)]">
-                  <CheckCircle2 size={32} className="text-[#4FDBC8]" />
+                <div className="w-16 h-16 rounded-full bg-yes/15 border border-yes/40 flex items-center justify-center mb-1">
+                  <CheckCircle2 size={32} className="text-yes" />
                 </div>
 
-                <h3 className="font-display text-2xl font-bold text-[#F1EEF4] tracking-tight">
+                <h3 className=" text-2xl font-bold text-ink tracking-tight">
                   Position Confirmed
                 </h3>
 
-                <p className="font-sans text-sm text-[#B0ABB5] max-w-sm leading-relaxed">
+                <p className="font-sans text-sm text-ink-2 max-w-sm leading-relaxed">
                   Your{' '}
-                  <strong className={isFollow ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'}>
+                  <strong className={isFollow ? 'text-yes' : 'text-no'}>
                     {selectedPosition}
                   </strong>{' '}
                   position of{' '}
-                  <strong className="font-mono text-[#F1EEF4]">{formatMarketDetailUSDC(parsedAmount)}</strong> has been executed and confirmed on the Arc network.
+                  <strong className="font-mono text-ink">{formatMarketDetailUSDC(parsedAmount)}</strong> has been executed and confirmed on the Arc network.
                 </p>
 
-                <div className="bg-[#252229] w-full p-4 rounded-xl border border-[#403947] flex flex-col gap-1.5 text-left font-mono">
-                  <span className="text-xs text-[#B0ABB5] uppercase tracking-wider">
+                <div className="bg-sunken w-full p-4 rounded-xl border border-rule flex flex-col gap-1.5 text-left font-mono">
+                  <span className="text-xs text-ink-2">
                     Transaction Hash
                   </span>
                   <Link
                     href={`/transaction/${txHash}`}
-                    className="text-[#DDB7FF] text-xs break-all hover:underline"
+                    className="text-ink text-xs break-all hover:underline"
                   >
                     {txHash}
                   </Link>
@@ -653,7 +631,7 @@ export function MarketDetailStakeModal({
 
                 <button
                   onClick={handleClose}
-                  className="w-full min-h-[46px] mt-2 bg-[#DDB7FF] hover:bg-[#DDB7FF]/90 text-[#240B35] font-bold py-3 rounded-xl transition-colors font-mono text-xs tracking-wider uppercase shadow-lg flex items-center justify-center"
+                  className="w-full min-h-[46px] mt-2 bg-cta hover:bg-cta/90 text-on-cta font-bold py-3 rounded-xl transition-colors font-mono text-xs tracking-wider uppercase flex items-center justify-center"
                 >
                   Done & View Position
                 </button>
@@ -665,76 +643,76 @@ export function MarketDetailStakeModal({
                   <p className={`font-mono text-xs font-bold ${accent.text} uppercase tracking-widest mb-1`}>
                     Step 2: Review Parameters
                   </p>
-                  <h3 className="font-display text-xl font-bold text-[#F1EEF4] tracking-tight leading-snug">
+                  <h3 className=" text-xl font-bold text-ink tracking-tight leading-snug">
                     Confirm Position Before Signing
                   </h3>
-                  <p className="font-sans text-xs text-[#B0ABB5] mt-1 leading-relaxed">
+                  <p className="font-sans text-xs text-ink-2 mt-1 leading-relaxed">
                     Verify the market side, amount, pool shares, and payout estimates.
                   </p>
                 </div>
 
                 {/* Review Specifications Card */}
-                <div className="rounded-xl border border-[#403947] bg-[#252229] p-4 space-y-3 font-mono text-xs">
+                <div className="rounded-xl border border-rule bg-sunken p-4 space-y-3 font-mono text-xs">
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Market</span>
-                    <span className="text-[#F1EEF4] text-right max-w-[220px] truncate font-sans font-semibold">
+                    <span className="text-ink-2 font-sans">Market</span>
+                    <span className="text-ink text-right max-w-[220px] truncate font-sans font-semibold">
                       {market.title}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Position</span>
+                    <span className="text-ink-2 font-sans">Position</span>
                     <span className={`${accent.text} font-bold`}>{selectedPosition}</span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Pool share (your side)</span>
-                    <span className="text-[#F1EEF4] tabular-nums">{poolSplitText}</span>
+                    <span className="text-ink-2 font-sans">Pool share (your side)</span>
+                    <span className="text-ink tabular-nums">{poolSplitText}</span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Current Pool Payout Estimate</span>
-                    <span className="text-[#F1EEF4] tabular-nums font-bold">{formatMultiplier(payoutMultiplier)}</span>
+                    <span className="text-ink-2 font-sans">Current Pool Payout Estimate</span>
+                    <span className="text-ink tabular-nums font-bold">{formatMultiplier(payoutMultiplier)}</span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Your Stake</span>
-                    <span className="text-[#F1EEF4] font-bold tabular-nums">{formatMarketDetailUSDC(parsedAmount)}</span>
+                    <span className="text-ink-2 font-sans">Your Stake</span>
+                    <span className="text-ink font-bold tabular-nums">{formatMarketDetailUSDC(parsedAmount)}</span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Protocol Contract Fee</span>
-                    <span className="text-[#4FDBC8] tabular-nums font-bold">0.00 USDC (0%)</span>
+                    <span className="text-ink-2 font-sans">Protocol Contract Fee</span>
+                    <span className="text-yes tabular-nums font-bold">0.00 USDC (0%)</span>
                   </div>
                   <div className="space-y-1">
                     <div className="flex justify-between gap-4">
-                      <span className="text-[#B0ABB5] font-sans">Arc Network Fee</span>
-                      <span className="text-[#F1EEF4] tabular-nums">{estimatedGas ?? '< $0.01'}</span>
+                      <span className="text-ink-2 font-sans">Arc Network Fee</span>
+                      <span className="text-ink tabular-nums">{estimatedGas ?? '< $0.01'}</span>
                     </div>
-                    <p className="text-[11px] text-[#B0ABB5]/80 font-sans">{ARC_NETWORK_FEE_HELPER}</p>
+                    <p className="text-xs text-ink-2/80 font-sans">{ARC_NETWORK_FEE_HELPER}</p>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Estimated Pool Share</span>
-                    <span className="text-[#F1EEF4] tabular-nums">{formatPercentage(poolShare, 2)}</span>
+                    <span className="text-ink-2 font-sans">Estimated Pool Share</span>
+                    <span className="text-ink tabular-nums">{formatPercentage(poolShare, 2)}</span>
                   </div>
-                  <div className="h-px bg-[#403947]/70 w-full" />
+                  <div className="h-px bg-rule/70 w-full" />
                   <div className="flex justify-between gap-4 text-sm">
-                    <span className="text-[#B0ABB5] font-sans font-medium">Estimated Win (If Resolved)</span>
+                    <span className="text-ink-2 font-sans font-medium">Estimated Win (If Resolved)</span>
                     <span className={`${accent.text} font-bold tabular-nums`}>
                       ~{formatMarketDetailUSDC(estimatedWin)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-[#B0ABB5] font-sans">Estimated Net Profit</span>
-                    <span className={`font-bold tabular-nums ${isFollow ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'}`}>
+                    <span className="text-ink-2 font-sans">Estimated Net Profit</span>
+                    <span className={`font-bold tabular-nums ${isFollow ? 'text-yes' : 'text-no'}`}>
                       {profit >= 0 ? '+' : ''}{formatMarketDetailUSDC(profit)}
                     </span>
                   </div>
                 </div>
 
-                <p className="font-sans text-xs text-[#B0ABB5]/90 leading-relaxed">
+                <p className="font-sans text-xs text-ink-2/90 leading-relaxed">
                   Payouts are non-custodial estimates calculated from current liquidity shares. The contract charges 0% platform fee. Final payout is determined upon oracle settlement.
                 </p>
 
                 {isWrongNetwork && (
                   <button
                     onClick={() => switchChain({ chainId: arcChain.id })}
-                    className="w-full min-h-[44px] rounded-xl border border-[#F2C66D]/50 bg-[#F2C66D]/10 text-[#F2C66D] text-xs font-semibold font-sans flex items-center justify-center"
+                    className="w-full min-h-[44px] rounded-xl border border-warning/50 bg-warning/10 text-warning text-xs font-semibold font-sans flex items-center justify-center"
                   >
                     Switch to {arcChain.name} ({arcChain.id})
                   </button>
@@ -743,14 +721,14 @@ export function MarketDetailStakeModal({
                 <div className="grid grid-cols-2 gap-3 pt-2 font-sans">
                   <button
                     onClick={() => setStep('idle')}
-                    className="min-h-[46px] rounded-xl border border-[#403947] bg-[#252229] hover:bg-[#403947]/40 text-[#F1EEF4] text-xs font-semibold transition-colors flex items-center justify-center"
+                    className="min-h-[46px] rounded-xl border border-rule bg-sunken hover:bg-rule/40 text-ink text-xs font-semibold transition-colors flex items-center justify-center"
                   >
                     Back
                   </button>
                   <button
                     onClick={handleStake}
                     disabled={isWrongNetwork || !hasAmount || !!validationMessage}
-                    className="min-h-[46px] rounded-xl bg-[#DDB7FF] hover:bg-[#DDB7FF]/90 text-[#240B35] text-xs font-bold transition-all disabled:opacity-40 shadow-lg flex items-center justify-center"
+                    className="min-h-[46px] rounded-xl bg-cta hover:bg-cta/90 text-on-cta text-xs font-bold transition-all disabled:opacity-40 flex items-center justify-center"
                   >
                     Confirm & Sign
                   </button>
@@ -761,7 +739,7 @@ export function MarketDetailStakeModal({
               <div className="space-y-5">
                 {/* Market Title Summary */}
                 <div>
-                  <h3 className="font-display text-[16px] leading-[22px] font-bold text-[#F1EEF4] mb-1.5 leading-snug">
+                  <h3 className=" text-[16px] leading-[22px] font-bold text-ink mb-1.5 leading-snug">
                     {market.title}
                   </h3>
                   <StakeSummary
@@ -771,24 +749,24 @@ export function MarketDetailStakeModal({
                     followPoolRaw={currentFollowPoolRaw}
                     fadePoolRaw={currentFadePoolRaw}
                   />
-                  <div className="font-mono text-xs text-[#B0ABB5] tabular-nums">Closes {closesLabel}</div>
+                  <div className="font-mono text-xs text-ink-2 tabular-nums">Closes {closesLabel}</div>
                 </div>
 
                 {/* Follow / Fade Direction Dual Selector */}
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#131313] p-1.5 border border-[#403947]">
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-page p-1.5 border border-rule">
                   {/* Follow AI */}
                   <button
                     type="button"
                     onClick={() => setSelectedSide(0)}
                     className={`min-h-[44px] rounded-lg font-sans text-xs font-bold transition-all flex items-center justify-center gap-2 ${
                       isFollow
-                        ? 'bg-[#4FDBC8] text-[#131313] shadow-md'
-                        : 'text-[#B0ABB5] hover:text-[#F1EEF4] hover:bg-white/[0.04]'
+                        ? (followToken === 'YES' ? 'bg-yes text-on-yes' : 'bg-no text-on-no')
+                        : 'text-ink-2 hover:text-ink hover:bg-sunken'
                     }`}
                   >
-                    <CheckCircle2 size={16} className={isFollow ? 'text-[#131313]' : 'text-[#4FDBC8]'} />
+                    <CheckCircle2 size={16} className={isFollow ? '' : followToken === 'YES' ? 'text-yes' : 'text-no'} />
                     <span>{followButton.label}</span>
-                    {followButton.hint && <span className="text-[11px] font-normal opacity-80">({followButton.hint.toLowerCase()})</span>}
+                    {followButton.hint && <span className="text-xs font-normal opacity-80">({followButton.hint.toLowerCase()})</span>}
                   </button>
 
                   {/* Fade AI */}
@@ -797,25 +775,25 @@ export function MarketDetailStakeModal({
                     onClick={() => setSelectedSide(1)}
                     className={`min-h-[44px] rounded-lg font-sans text-xs font-bold transition-all flex items-center justify-center gap-2 ${
                       !isFollow
-                        ? 'bg-[#F3A6C8] text-[#240B35] shadow-md'
-                        : 'text-[#B0ABB5] hover:text-[#F1EEF4] hover:bg-white/[0.04]'
+                        ? (fadeToken === 'YES' ? 'bg-yes text-on-yes' : 'bg-no text-on-no')
+                        : 'text-ink-2 hover:text-ink hover:bg-sunken'
                     }`}
                   >
-                    <X size={16} className={!isFollow ? 'text-[#240B35]' : 'text-[#F3A6C8]'} />
+                    <X size={16} className={!isFollow ? '' : fadeToken === 'YES' ? 'text-yes' : 'text-no'} />
                     <span>{fadeButton.label}</span>
-                    {fadeButton.hint && <span className="text-[11px] font-normal opacity-80">({fadeButton.hint.toLowerCase()})</span>}
+                    {fadeButton.hint && <span className="text-xs font-normal opacity-80">({fadeButton.hint.toLowerCase()})</span>}
                   </button>
                 </div>
 
                 {/* Live Direction Spec Indicator */}
                 <div className="flex items-center justify-between text-xs font-sans px-0.5">
-                  <span className="inline-flex items-center gap-2 text-[#F1EEF4] font-medium">
+                  <span className="inline-flex items-center gap-2 text-ink font-medium">
                     <span className={`h-2 w-2 rounded-full ${accent.dot} animate-pulse`} />
                     Selected: <strong className={accent.text}>{selectedPosition}</strong>
                   </span>
                   {aiPick && (
-                    <span className="font-mono text-xs text-[#B0ABB5]">
-                      Self-rated confidence: <strong className="text-[#F1EEF4]">{confidenceValue}%</strong>
+                    <span className="font-mono text-xs text-ink-2">
+                      Self-rated confidence: <strong className="text-ink">{confidenceValue}%</strong>
                     </span>
                   )}
                 </div>
@@ -823,7 +801,7 @@ export function MarketDetailStakeModal({
                 {/* Pool & Payout Specifications Box */}
                 <div className={`rounded-xl border ${accent.border} ${accent.bg} ${accent.ring} p-4 space-y-2.5 transition-all`}>
                   <div className="flex items-center justify-between font-mono">
-                    <span className="text-xs uppercase tracking-wider text-[#B0ABB5] font-bold font-sans">
+                    <span className="text-xs text-ink-2 font-bold font-sans">
                       Current Pool Payout Estimate
                     </span>
                     <span className={`text-xs font-bold ${accent.text} tabular-nums`}>
@@ -833,15 +811,15 @@ export function MarketDetailStakeModal({
 
                   <div className="flex items-baseline justify-between gap-4">
                     <div>
-                      <div className="text-3xl font-bold font-mono text-[#F1EEF4] tabular-nums tracking-tight">
+                      <div className="text-3xl font-bold font-mono text-ink tabular-nums tracking-tight">
                         {formatMultiplier(payoutMultiplier)}
                       </div>
-                      <div className="text-xs text-[#B0ABB5] font-sans mt-0.5">Estimated return multiplier</div>
+                      <div className="text-xs text-ink-2 font-sans mt-0.5">Estimated return multiplier</div>
                     </div>
 
-                    <div className="text-right text-xs font-mono text-[#B0ABB5] space-y-0.5">
-                      <div>Pool share (your side): <strong className="text-[#F1EEF4]">{poolSplitText}</strong></div>
-                      <div className="text-[11px] opacity-75 font-sans">Payout = stake share × total pool</div>
+                    <div className="text-right text-xs font-mono text-ink-2 space-y-0.5">
+                      <div>Pool share (your side): <strong className="text-ink">{poolSplitText}</strong></div>
+                      <div className="text-xs opacity-75 font-sans">Payout = stake share × total pool</div>
                     </div>
                   </div>
                 </div>
@@ -849,17 +827,17 @@ export function MarketDetailStakeModal({
                 {/* Amount to Stake Input Box */}
                 <div className="space-y-2 font-sans">
                   <div className="flex justify-between items-end">
-                    <label htmlFor="market-stake-amount" className="font-mono text-xs font-bold uppercase tracking-wider text-[#B0ABB5]">
+                    <label htmlFor="market-stake-amount" className="font-mono text-xs font-bold text-ink-2">
                       Amount to Stake
                     </label>
                     <div className="text-right font-mono text-xs">
-                      <span className="text-[#B0ABB5]">
+                      <span className="text-ink-2">
                         ERC-20:{' '}
-                        <strong className="text-[#F1EEF4] tabular-nums">
+                        <strong className="text-ink tabular-nums">
                           {usdcBalanceKnown ? formatMarketDetailUSDC(usdcBalanceBigInt) : '…'}
                         </strong>{' '}
                         · Gas:{' '}
-                        <strong className="text-[#F1EEF4] tabular-nums">
+                        <strong className="text-ink tabular-nums">
                           {nativeBalanceKnown ? Number(formatUnits(nativeGasBalanceRaw, 18)).toFixed(4) : '…'}
                         </strong>{' '}
                         native
@@ -868,9 +846,9 @@ export function MarketDetailStakeModal({
                   </div>
 
                   {/* Input Field with Focus Ring */}
-                  <div className={`relative flex items-center bg-[#252229] border border-[#403947] ${accent.focus} rounded-xl p-3.5 transition-all focus-within:ring-2 focus-within:ring-[#DDB7FF]`}>
-                    <div className="flex items-center gap-1.5 mr-3 px-2.5 py-1 rounded bg-[#1C1B1B] font-mono text-xs font-bold text-[#DDB7FF] border border-[#403947]/60">
-                      <DollarSign size={13} className="text-[#DDB7FF]" />
+                  <div className={`relative flex items-center bg-sunken border border-rule ${accent.focus} rounded-xl p-3.5 transition-all focus-within:ring-2 focus-within:ring-cta/40`}>
+                    <div className="flex items-center gap-1.5 mr-3 px-2.5 py-1 rounded bg-panel font-mono text-xs font-bold text-ink border border-rule">
+                      <DollarSign size={13} className="text-ink" />
                       <span>USDC</span>
                     </div>
 
@@ -884,14 +862,14 @@ export function MarketDetailStakeModal({
                         setAmount(e.target.value);
                         setError(null);
                       }}
-                      className="w-full min-w-0 bg-transparent outline-none text-2xl sm:text-3xl font-mono font-bold text-[#F1EEF4] placeholder:text-[#B0ABB5]/30 tabular-nums"
+                      className="w-full min-w-0 bg-transparent outline-none text-2xl sm:text-3xl font-mono font-bold text-ink placeholder:text-ink-2/30 tabular-nums"
                       placeholder="0.00"
                     />
 
                     <button
                       type="button"
                       onClick={() => void handleMax()}
-                      className="min-h-[36px] px-3 py-1 rounded-lg bg-[#DDB7FF]/15 hover:bg-[#DDB7FF]/25 border border-[#DDB7FF]/30 text-[#DDB7FF] font-mono text-xs font-bold transition-colors shrink-0 flex items-center justify-center"
+                      className="min-h-[36px] px-3 py-1 rounded-lg bg-sunken hover:bg-rule border border-rule text-ink font-mono text-xs font-bold transition-colors shrink-0 flex items-center justify-center"
                     >
                       MAX
                     </button>
@@ -904,7 +882,7 @@ export function MarketDetailStakeModal({
                         key={preset}
                         type="button"
                         onClick={() => handleQuickAdd(preset)}
-                        className="min-h-[44px] flex-1 py-1 rounded-lg bg-[#252229] hover:bg-[#403947]/50 border border-[#403947] text-[#F1EEF4] text-xs font-semibold transition-colors flex items-center justify-center"
+                        className="min-h-[44px] flex-1 py-1 rounded-lg bg-sunken hover:bg-rule/50 border border-rule text-ink text-xs font-semibold transition-colors flex items-center justify-center"
                       >
                         +${preset}
                       </button>
@@ -912,15 +890,15 @@ export function MarketDetailStakeModal({
                   </div>
 
                   <div className="flex items-center justify-between text-xs pt-0.5 font-mono">
-                    <span className="text-[#B0ABB5]">≈ {formatMarketDetailUSDC(parsedAmount)}</span>
+                    <span className="text-ink-2">≈ {formatMarketDetailUSDC(parsedAmount)}</span>
                     {validationMessage && !marketClosed && (
-                      <span className="text-[#FFB4AB] font-medium text-right font-sans">
+                      <span className="text-danger font-medium text-right font-sans">
                         {validationMessage}
                       </span>
                     )}
                   </div>
 
-                  <p className="font-sans text-[11px] text-[#B0ABB5]/80">
+                  <p className="font-sans text-xs text-ink-2/80">
                     Arc gas is paid from native USDC. Keep at least {formatMarketDetailUSDC(gasReserve)} native USDC available.
                   </p>
 
@@ -930,7 +908,7 @@ export function MarketDetailStakeModal({
                       onClick={() => {
                         void loadFundUSDCModal().then(() => setFundingOpen(true));
                       }}
-                      className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border border-[#DDB7FF]/30 bg-[#DDB7FF]/10 py-2.5 text-xs font-bold text-[#DDB7FF] transition-colors hover:bg-[#DDB7FF]/20 font-sans"
+                      className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border border-rule-strong bg-sunken py-2.5 text-xs font-bold text-ink transition-colors hover:bg-sunken font-sans"
                     >
                       Fund USDC on Arc <ArrowRight size={14} />
                     </button>
@@ -938,38 +916,38 @@ export function MarketDetailStakeModal({
                 </div>
 
                 {/* Payout Breakdown Specifications */}
-                <div className="rounded-xl border border-[#403947] bg-[#252229] p-4 space-y-2.5 font-mono text-xs">
-                  <div className="text-xs font-bold uppercase tracking-wider text-[#B0ABB5] mb-1 font-sans">
+                <div className="rounded-xl border border-rule bg-sunken p-4 space-y-2.5 font-mono text-xs">
+                  <div className="text-xs font-bold text-ink-2 mb-1 font-sans">
                     Payout Breakdown Specifications
                   </div>
 
                   <div className="flex justify-between items-center">
-                    <span className="text-[#B0ABB5] font-sans">Your Stake</span>
-                    <span className="text-[#F1EEF4] font-semibold tabular-nums">{formatMarketDetailUSDC(parsedAmount)}</span>
+                    <span className="text-ink-2 font-sans">Your Stake</span>
+                    <span className="text-ink font-semibold tabular-nums">{formatMarketDetailUSDC(parsedAmount)}</span>
                   </div>
 
                   <div className="flex justify-between items-center">
-                    <span className="text-[#B0ABB5] font-sans">Contract Trading Fee</span>
-                    <span className="text-[#4FDBC8] font-semibold tabular-nums">0.00 USDC (0%)</span>
+                    <span className="text-ink-2 font-sans">Contract Trading Fee</span>
+                    <span className="text-yes font-semibold tabular-nums">0.00 USDC (0%)</span>
                   </div>
 
                   <div className="flex justify-between items-center">
-                    <span className="text-[#B0ABB5] font-sans">Estimated Pool Share</span>
-                    <span className="text-[#F1EEF4] tabular-nums">{formatPercentage(poolShare, 2)}</span>
+                    <span className="text-ink-2 font-sans">Estimated Pool Share</span>
+                    <span className="text-ink tabular-nums">{formatPercentage(poolShare, 2)}</span>
                   </div>
 
-                  <div className="h-px bg-[#403947]/70 w-full" />
+                  <div className="h-px bg-rule/70 w-full" />
 
                   <div className="flex justify-between items-center">
-                    <span className="text-[#F1EEF4] font-sans font-medium">Potential Payout (If Win)</span>
+                    <span className="text-ink font-sans font-medium">Potential Payout (If Win)</span>
                     <span className={`${accent.text} font-bold text-sm tabular-nums`}>
                       ~{formatMarketDetailUSDC(estimatedWin)}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-center">
-                    <span className="text-[#B0ABB5] font-sans">Estimated Net Profit</span>
-                    <span className={`font-bold tabular-nums ${isFollow ? 'text-[#4FDBC8]' : 'text-[#F3A6C8]'}`}>
+                    <span className="text-ink-2 font-sans">Estimated Net Profit</span>
+                    <span className={`font-bold tabular-nums ${isFollow ? 'text-yes' : 'text-no'}`}>
                       {profit >= 0 ? '+' : ''}{formatMarketDetailUSDC(profit)}
                     </span>
                   </div>
@@ -977,35 +955,35 @@ export function MarketDetailStakeModal({
 
                 {/* Error Message */}
                 {error && (
-                  <div className="p-3 bg-[#FFB4AB]/10 border border-[#FFB4AB]/30 rounded-xl text-[#FFB4AB] text-xs font-sans flex items-center gap-2">
+                  <div className="p-3 bg-danger/10 border border-danger/30 rounded-xl text-danger text-xs font-sans flex items-center gap-2">
                     <AlertCircle size={14} className="shrink-0" />
                     <span>{error}</span>
                   </div>
                 )}
 
                 {/* Smart Contract Transparency */}
-                <details className="group rounded-xl border border-[#403947] bg-[#252229] p-3 text-xs font-mono">
-                  <summary className="min-h-[36px] cursor-pointer list-none text-xs font-bold uppercase tracking-wider text-[#B0ABB5] flex items-center justify-between font-sans">
+                <details className="group rounded-xl border border-rule bg-sunken p-3 text-xs font-mono">
+                  <summary className="min-h-[36px] cursor-pointer list-none text-xs font-bold text-ink-2 flex items-center justify-between font-sans">
                     <span>Protocol Contract & Gas Info</span>
-                    <ChevronRight size={14} className="transition-transform group-open:rotate-90 text-[#B0ABB5]" />
+                    <ChevronRight size={14} className="transition-transform group-open:rotate-90 text-ink-2" />
                   </summary>
-                  <div className="mt-3 space-y-2 text-xs text-[#B0ABB5] border-t border-[#403947]/60 pt-2">
+                  <div className="mt-3 space-y-2 text-xs text-ink-2 border-t border-rule pt-2">
                     <div className="flex justify-between gap-3">
                       <span>Contract</span>
-                      <span className="text-[#F1EEF4] truncate max-w-[200px]">{ARCSIGNAL_ADDRESS}</span>
+                      <span className="text-ink truncate max-w-[200px]">{ARCSIGNAL_ADDRESS}</span>
                     </div>
                     {estimatedGas && (
                       <div className="space-y-0.5">
                         <div className="flex justify-between gap-3">
                           <span>Network Fee</span>
-                          <span className="text-[#F1EEF4] tabular-nums">{estimatedGas}</span>
+                          <span className="text-ink tabular-nums">{estimatedGas}</span>
                         </div>
-                        <p className="text-[11px] text-[#B0ABB5]/80 font-sans">{ARC_NETWORK_FEE_HELPER}</p>
+                        <p className="text-xs text-ink-2/80 font-sans">{ARC_NETWORK_FEE_HELPER}</p>
                       </div>
                     )}
                     <div className="flex justify-between gap-3">
                       <span>Market ID</span>
-                      <span className="text-[#F1EEF4] truncate max-w-[200px]">{market.marketId}</span>
+                      <span className="text-ink truncate max-w-[200px]">{market.marketId}</span>
                     </div>
                   </div>
                 </details>
@@ -1015,12 +993,12 @@ export function MarketDetailStakeModal({
 
           {/* Modal Footer CTA */}
           {step !== 'success' && step !== 'review' && (
-            <div className="p-6 pt-3 border-t border-[#403947]/70 bg-[#1C1B1B]">
+            <div className="p-6 pt-3 border-t border-rule bg-panel">
               {currentAllowance < amountBigInt ? (
                 <button
                   onClick={handleApprove}
                   disabled={!canContinue}
-                  className="w-full min-h-[48px] bg-[#DDB7FF] hover:bg-[#DDB7FF]/90 text-[#240B35] font-mono text-xs font-bold py-3 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-lg flex items-center justify-center gap-2 uppercase tracking-wider"
+                  className="w-full min-h-[48px] bg-cta hover:bg-cta/90 text-on-cta font-mono text-xs font-bold py-3 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {step === 'approving' ? (
                     <>
@@ -1035,7 +1013,7 @@ export function MarketDetailStakeModal({
                 <button
                   onClick={() => setStep('review')}
                   disabled={!canContinue}
-                  className="w-full min-h-[48px] bg-[#DDB7FF] hover:bg-[#DDB7FF]/90 text-[#240B35] font-mono text-xs font-bold py-3 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-lg flex items-center justify-center gap-2 uppercase tracking-wider"
+                  className="w-full min-h-[48px] bg-cta hover:bg-cta/90 text-on-cta font-mono text-xs font-bold py-3 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {step === 'staking' || step === 'confirming' ? (
                     <>

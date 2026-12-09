@@ -56,24 +56,24 @@ export default function SlippageGuardModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="slippage-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-200"
     >
-      <div className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#16151a] p-6 shadow-2xl text-white">
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
+      <div className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-rule bg-panel p-6 text-ink sm:rounded-xl">
+        <div className="flex items-center justify-between border-b border-rule pb-4">
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ddb7ff]/10 text-[#ddb7ff]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sunken text-ink">
               <Settings2 size={18} />
             </span>
             <div>
-              <h3 id="slippage-title" className="text-base font-semibold tracking-tight text-white">
+              <h3 id="slippage-title" className="text-base font-semibold tracking-tight text-ink">
                 Slippage & Protection
               </h3>
-              <p className="text-xs text-[#94a3b8]">Arc Mainnet Real-Value Trade Guard</p>
+              <p className="text-xs text-ink-3">Arc Mainnet Real-Value Trade Guard</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/5 hover:text-white transition"
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-sunken hover:text-ink transition"
           >
             <X size={18} />
           </button>
@@ -81,7 +81,7 @@ export default function SlippageGuardModal({
 
         <div className="mt-5 space-y-4">
           <div>
-            <label className="block text-xs font-mono uppercase tracking-wider text-[#94a3b8] mb-2">
+            <label className="block text-xs font-mono text-ink-3 mb-2">
               Slippage Tolerance
             </label>
             <div className="grid grid-cols-4 gap-2">
@@ -98,8 +98,8 @@ export default function SlippageGuardModal({
                     }}
                     className={`rounded-xl py-2.5 text-xs font-mono font-semibold transition border ${
                       active
-                        ? 'border-[#ddb7ff] bg-[#ddb7ff]/15 text-[#ddb7ff] shadow-[0_0_15px_rgba(221,183,255,0.15)]'
-                        : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/20 hover:bg-white/[0.06]'
+                        ? 'border-ink bg-sunken text-ink'
+                        : 'border-rule bg-sunken text-zinc-300 hover:border-rule hover:bg-sunken'
                     }`}
                   >
                     {preset.label}
@@ -109,8 +109,8 @@ export default function SlippageGuardModal({
               <div
                 className={`relative flex items-center rounded-xl border px-2 transition ${
                   isCustom
-                    ? 'border-[#ddb7ff] bg-[#ddb7ff]/10'
-                    : 'border-white/10 bg-white/[0.03]'
+                    ? 'border-ink bg-sunken'
+                    : 'border-rule bg-sunken'
                 }`}
               >
                 <input
@@ -120,9 +120,9 @@ export default function SlippageGuardModal({
                   value={customInput}
                   onFocus={() => setIsCustom(true)}
                   onChange={handleCustomChange}
-                  className="w-full bg-transparent text-center text-xs font-mono font-semibold text-white outline-none placeholder:text-zinc-500"
+                  className="w-full bg-transparent text-center text-xs font-mono font-semibold text-ink outline-none placeholder:text-zinc-500"
                 />
-                <span className="text-[10px] font-mono text-zinc-400">%</span>
+                <span className="text-xs font-mono text-zinc-400">%</span>
               </div>
             </div>
           </div>
@@ -136,16 +136,16 @@ export default function SlippageGuardModal({
             </div>
           )}
 
-          <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-xs space-y-1.5 text-zinc-400">
-            <div className="flex justify-between font-mono text-[11px]">
+          <div className="rounded-xl border border-rule bg-sunken p-3 text-xs space-y-1.5 text-zinc-400">
+            <div className="flex justify-between font-mono text-xs">
               <span>Active Tolerance</span>
-              <span className="text-white font-semibold">{selectedBps / 100}%</span>
+              <span className="text-ink font-semibold">{selectedBps / 100}%</span>
             </div>
-            <div className="flex justify-between font-mono text-[11px]">
+            <div className="flex justify-between font-mono text-xs">
               <span>Simulated Minimum Output</span>
               <span className="text-emerald-400">Guaranteed onchain</span>
             </div>
-            <div className="flex justify-between font-mono text-[11px]">
+            <div className="flex justify-between font-mono text-xs">
               <span>Gas Accounting</span>
               <span className="text-zinc-300">Native USDC (18 dec)</span>
             </div>
@@ -156,14 +156,14 @@ export default function SlippageGuardModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-xl border border-white/10 bg-white/[0.04] py-3 text-xs font-semibold text-zinc-300 hover:bg-white/[0.08] transition"
+            className="flex-1 rounded-xl border border-rule bg-sunken py-3 text-xs font-semibold text-zinc-300 hover:bg-sunken transition"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-[#ddb7ff] py-3 text-xs font-bold text-[#1a0e28] hover:bg-[#e7cdff] transition shadow-lg"
+            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-cta py-3 text-xs font-bold text-on-cta hover:bg-cta/90 transition"
           >
             <Check size={14} />
             <span>Apply Settings</span>
