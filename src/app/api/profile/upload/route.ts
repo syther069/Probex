@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isAddress, verifyMessage } from 'viem';
 import { getSql } from '@/lib/db';
+import { accountsEnabled, getSessionSecret, readSessionAddressFromRequest } from '@/lib/account-session';
 import {
   PROFILE_UPLOAD_MAX_AGE_MS,
   profileUploadMessage,
@@ -33,6 +34,19 @@ export async function POST(req: Request) {
       );
     }
 
+    // Accounts flag on: the address comes only from the signed session cookie.
+    const useSession = accountsEnabled();
+    let sessionAddress: string | null = null;
+    if (useSession) {
+      if (!getSessionSecret()) {
+        return NextResponse.json({ error: 'Sign-in is temporarily unavailable' }, { status: 503 });
+      }
+      sessionAddress = readSessionAddressFromRequest(req);
+      if (!sessionAddress) {
+        return NextResponse.json({ error: 'Sign in to upload a profile image' }, { status: 401 });
+      }
+    }
+
     const contentLength = Number(req.headers.get('content-length') ?? 0);
     if (!Number.isSafeInteger(contentLength) || contentLength <= 0) {
       return NextResponse.json({ error: 'Content-Length is required' }, { status: 411 });
@@ -59,18 +73,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Image must be 2 MB or smaller' }, { status: 413 });
     }
 
-    const walletAddress = req.headers.get('x-wallet-address')?.trim() ?? '';
+    const walletAddress = sessionAddress ?? req.headers.get('x-wallet-address')?.trim() ?? '';
     const timestamp = req.headers.get('x-upload-timestamp')?.trim() ?? '';
-    const signature = req.headers.get('x-upload-signature')?.trim() ?? '';
-    const timestampMs = Number(timestamp);
-    if (
-      !isAddress(walletAddress)
-      || !/^0x(?:[a-fA-F0-9]{128}|[a-fA-F0-9]{130})$/.test(signature)
-      || !Number.isSafeInteger(timestampMs)
-      || timestampMs > Date.now() + 30_000
-      || Date.now() - timestampMs > PROFILE_UPLOAD_MAX_AGE_MS
-    ) {
-      return NextResponse.json({ error: 'A fresh wallet signature is required' }, { status: 401 });
+    let signature = '';
+    if (sessionAddress) {
+      // The daily limit table keys on a unique value; a session upload has no signature, so use a random id.
+      signature = `session:${crypto.randomUUID()}`;
+    } else {
+      signature = req.headers.get('x-upload-signature')?.trim() ?? '';
+      const timestampMs = Number(timestamp);
+      if (
+        !isAddress(walletAddress)
+        || !/^0x(?:[a-fA-F0-9]{128}|[a-fA-F0-9]{130})$/.test(signature)
+        || !Number.isSafeInteger(timestampMs)
+        || timestampMs > Date.now() + 30_000
+        || Date.now() - timestampMs > PROFILE_UPLOAD_MAX_AGE_MS
+      ) {
+        return NextResponse.json({ error: 'A fresh wallet signature is required' }, { status: 401 });
+      }
     }
 
     const imageBuffer = await image.arrayBuffer();
@@ -78,14 +98,16 @@ export async function POST(req: Request) {
     if (!hasValidImageSignature(image.type, imageBytes)) {
       return NextResponse.json({ error: 'File content does not match its image type' }, { status: 415 });
     }
-    const fileHash = await sha256Hex(imageBuffer);
-    const verified = await verifyMessage({
-      address: walletAddress,
-      message: profileUploadMessage(walletAddress, timestamp, fileHash),
-      signature: signature as `0x${string}`,
-    });
-    if (!verified) {
-      return NextResponse.json({ error: 'Invalid wallet signature' }, { status: 401 });
+    if (!sessionAddress) {
+      const fileHash = await sha256Hex(imageBuffer);
+      const verified = await verifyMessage({
+        address: walletAddress as `0x${string}`,
+        message: profileUploadMessage(walletAddress, timestamp, fileHash),
+        signature: signature as `0x${string}`,
+      });
+      if (!verified) {
+        return NextResponse.json({ error: 'Invalid wallet signature' }, { status: 401 });
+      }
     }
 
     const sql = getSql();
