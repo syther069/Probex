@@ -1,26 +1,22 @@
+import { buttonClasses } from '@/components/ui/Button';
+import PageContainer from '@/components/layout/PageContainer';
+
+/** Shown instead of a page when its data source is down, so missing data is never shown as zero. */
 export default function DataUnavailable() {
   return (
-    <main className="flex min-h-[60vh] items-center justify-center px-6 py-16">
-      <section
-        className="w-full max-w-lg rounded-2xl border border-white/10 bg-surface p-8 text-center shadow-2xl"
-        role="alert"
-      >
-        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">
-          Data temporarily unavailable
+    <PageContainer className="flex min-h-[60vh] items-center py-16">
+      <section role="alert" className="max-w-reading">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Market data is unavailable right now</h1>
+        <p className="mt-3 text-[15px] leading-relaxed text-ink-2">
+          Probex could not reach its data service. Nothing on this page is shown until it can load real figures.
+          Try again in a minute.
         </p>
-        <h1 className="mt-3 text-2xl font-bold text-white">
-          Probex could not load live market data
-        </h1>
-        <p className="mt-3 text-sm leading-6 text-slate-400">
-          The data service is unavailable right now. No empty or zero values are being shown as live metrics.
-        </p>
-        <a
-          href="/markets"
-          className="mt-6 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-black transition hover:brightness-110"
-        >
-          Try again
-        </a>
+        <div className="mt-6 flex gap-3">
+          {/* A plain link reloads the server page, which retries the data source. */}
+          <a href="" className={buttonClasses('primary')}>Try again</a>
+          <a href="/status" className={buttonClasses('secondary')}>Service status</a>
+        </div>
       </section>
-    </main>
+    </PageContainer>
   );
 }

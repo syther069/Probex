@@ -1,15 +1,20 @@
 'use client';
 
-import { tradingDesign, useTradingMotion } from '@/components/layout/TradingDesign';
-
 import React, { useMemo, useState } from 'react';
-import PageContainer from '@/components/layout/PageContainer';
 import Link from 'next/link';
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  LineChart, Line
-} from 'recharts';
+import PageContainer from '@/components/layout/PageContainer';
+import ChartPanel from '@/components/ui/ChartPanel';
+import { BarSeriesChart, LineSeriesChart } from '@/components/ui/SimpleChart';
+import Chip from '@/components/ui/Chip';
+import EmptyState from '@/components/ui/EmptyState';
+import Segmented from '@/components/ui/Segmented';
+import { StatCard } from '@/components/ui/StatCard';
+import { Table, Td, Th, Tr } from '@/components/ui/Table';
+import { formatUsd, formatUsdc } from '@/components/ui/format';
 import { arcChain } from '@/lib/contracts';
+import { activeArcNetworkId } from '@/lib/arc-network';
+
+const testnet = activeArcNetworkId === 'testnet';
 
 interface AnalyticsClientProps {
   agentWinRates: { category: string; rate: number }[];
@@ -34,89 +39,19 @@ interface AnalyticsClientProps {
     dataAsOf?: string;
     dataSource?: string;
   };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   resolvedMarkets?: any[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   markets?: any[];
 }
 
-const StatCardCustom = React.memo(function StatCardCustom({ title, value, subtext, icon, emptyMsg, accent }: any) {
-  const accentColor = accent?.color || '#ddb7ff';
-  const accentBg = accent?.bg || 'rgba(221,183,255,0.08)';
-  return (
-    <div
-      className="bg-surface-charcoal border border-border-subtle relative overflow-hidden flex flex-col h-full rounded"
-      style={{ borderTop: `2px solid ${accentColor}` }}
-    >
-      {/* Top accent bar is via borderTop above */}
-      <div className="p-5 flex flex-col h-full">
-        {/* Header row */}
-        <div className="flex items-start justify-between mb-auto">
-          <span className="stat-card-title">{title}</span>
-          <span
-            className="material-symbols-outlined stat-card-icon"
-            style={{ color: accentColor, background: accentBg }}
-          >
-            {icon}
-          </span>
-        </div>
-        {/* Value */}
-        <div className="mt-4">
-          {value === null || value === undefined || value === '0 USDC' ? (
-            <div className="stat-card-empty">{emptyMsg}</div>
-          ) : (
-            <>
-              <div className="stat-card-value" style={{ color: accentColor }}>{value}</div>
-              {subtext && <div className="stat-card-subtext">{subtext}</div>}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-});
-
 export default function AnalyticsClient({
-  agentWinRates,
-  volumeData,
-  ratioData,
-  topMarketsData,
   stats,
   resolvedMarkets,
-  markets
+  markets,
 }: AnalyticsClientProps) {
-  const animateCharts = useTradingMotion();
   const [range, setRange] = useState<'7d' | '30d' | 'all'>('all');
 
-  const {
-    totalStakedUsdc,
-    pendingCount,
-    totalMarkets,
-    aiAccuracy,
-    resolvedCount,
-    followPercent,
-    fadePercent,
-  } = useMemo(() => {
-    const totalStakedUsdcVal = stats.totalStakedUsdc ?? stats.totalVolume ?? 0;
-    const pendingCountVal = stats.pendingCount ?? stats.activeMarkets ?? 0;
-    const totalMarketsVal = stats.totalMarkets ?? stats.activeMarkets ?? 0;
-    const aiAccuracyVal = stats.aiAccuracy ?? (agentWinRates.length > 0 ? agentWinRates[0].rate : null);
-    const resolvedCountVal = stats.resolvedCount ?? 0;
-    
-    const followVal = ratioData[0]?.value || 0;
-    const fadeVal = ratioData[1]?.value || 0;
-    const totalRatio = followVal + fadeVal;
-    const followPercentVal = stats.followPercent ?? (totalRatio > 0 ? Math.round((followVal / totalRatio) * 100) : 0);
-    const fadePercentVal = stats.fadePercent ?? (totalRatio > 0 ? Math.round((fadeVal / totalRatio) * 100) : 0);
-
-    return {
-      totalStakedUsdc: totalStakedUsdcVal,
-      pendingCount: pendingCountVal,
-      totalMarkets: totalMarketsVal,
-      aiAccuracy: aiAccuracyVal,
-      resolvedCount: resolvedCountVal,
-      followPercent: followPercentVal,
-      fadePercent: fadePercentVal,
-    };
-  }, [stats, agentWinRates, ratioData]);
 
   const rangeStart = useMemo(() => {
     if (range === 'all') return 0;
@@ -154,306 +89,144 @@ export default function AnalyticsClient({
     return [...filteredMarkets].sort((a, b) => (Number(b.followPool) + Number(b.fadePool)) - (Number(a.followPool) + Number(a.fadePool)));
   }, [filteredMarkets]);
 
+  const byDay = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const group = <T,>(rows: T[], time: (r: T) => number, value: (r: T) => number) => {
+      const map = new Map<number, number>();
+      for (const r of rows) {
+        const t = Number(time(r));
+        if (!Number.isFinite(t) || t <= 0) continue;
+        const day = Math.floor(t / 86_400);
+        map.set(day, (map.get(day) ?? 0) + value(r));
+      }
+      return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([day, v]) => ({ label: fmt.format(new Date(day * 86_400_000)), value: Math.round(v * 100) / 100 }));
+    };
+    return {
+      volume: group(filteredMarkets, (m) => m.resolutionTime, (m) => Number(m.followPool ?? 0) + Number(m.fadePool ?? 0)),
+      settled: group(filteredResolvedMarkets, (m) => m.resolutionTime, () => 1),
+    };
+  }, [filteredMarkets, filteredResolvedMarkets]);
+
+  const followSum = filteredMarkets.reduce((sum, m) => sum + Number(m.followPool ?? 0), 0);
+  const fadeSum = filteredMarkets.reduce((sum, m) => sum + Number(m.fadePool ?? 0), 0);
+  const totalSide = followSum + fadeSum;
+  const followPercent = totalSide > 0 ? Math.round((followSum / totalSide) * 100) : 0;
+  const fadePercent = totalSide > 0 ? 100 - followPercent : 0;
+  const accuracySeries = filteredResolvedMarkets.filter((m) => m.cryptoAccuracy !== null || m.footballAccuracy !== null);
+  const usdc = (n: number) => formatUsdc(n, { test: testnet });
+
   return (
-    <div data-trading-analytics className={`${tradingDesign} flex min-h-screen bg-[#131313]`}>
-      <style dangerouslySetInnerHTML={{ __html: `
-        .{
-          background-image: linear-gradient(to right, #403947 1px, transparent 1px),
-                            linear-gradient(to bottom, #403947 1px, transparent 1px);
-          background-size: 24px 24px;
-        }
-        [data-trading-analytics] .bg-surface-charcoal { background-color: #1c1b1b; }
-        [data-trading-analytics] .border-border-subtle { border-color: #403947; }
-        [data-trading-analytics] .text-primary { color: #ddb7ff; }
-        [data-trading-analytics] .text-tertiary { color: #4fdbc8; }
-        [data-trading-analytics] .text-error { color: #ffb4ab; }
-        [data-trading-analytics] .text-text-muted { color: #b0abb5; }
-        [data-trading-analytics] .font-code-sm { font-family: var(--font-jetbrains-mono), monospace; font-size: 0.875rem; }
-        [data-trading-analytics] .font-label-caps { font-family: var(--font-inter), sans-serif; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
-        [data-trading-analytics] .font-headline-md { font-family: var(--font-hanken), sans-serif; font-size: 1.125rem; font-weight: 600; }
-        [data-trading-analytics] .font-headline-lg { font-family: var(--font-hanken), sans-serif; font-size: 1.5rem; font-weight: 600; }
-
-        /* Stat card system */
-        [data-trading-analytics] .stat-card-title {
-          font-family: var(--font-inter), sans-serif;
-          font-size: 13px;
-          font-weight: 500;
-          text-transform: uppercase;
-          letter-spacing: 0.1em;
-          color: #b0abb5;
-        }
-        [data-trading-analytics] .stat-card-icon {
-          font-size: 16px;
-          width: 32px;
-          height: 32px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 6px;
-          font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
-          flex-shrink: 0;
-          line-height: 1.3;
-          padding: 0;
-          text-align: center;
-        }
-        [data-trading-analytics] .stat-card-value {
-          font-family: var(--font-jetbrains-mono), monospace;
-          font-size: 28px;
-          font-weight: 600;
-          letter-spacing: -0.02em;
-          line-height: 1.3;
-        }
-        [data-trading-analytics] .stat-card-subtext {
-          font-family: var(--font-inter), sans-serif;
-          font-size: 13px;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-          color: #b0abb5;
-          margin-top: 6px;
-        }
-        [data-trading-analytics] .stat-card-empty {
-          font-family: var(--font-jetbrains-mono), monospace;
-          font-size: 1.5rem;
-          font-weight: 600;
-          color: #b0abb5;
-          letter-spacing: -0.02em;
-        }
-      `}} />
-      
-
-      <PageContainer padded={false} className="flex-1 pt-8 pb-28 min-w-0 min-h-screen">
-        <div className="max-w-[1440px] mx-auto w-full px-4 lg:px-8">
-
-        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <h1 className="text-[#f1eef4]">Analytics</h1>
-            <p className="mt-1 text-xs text-text-muted">Metrics are based on indexed on-chain activity.</p>
-          </div>
-          <div className="flex items-center gap-1 rounded-full border border-border-subtle bg-surface-charcoal p-1" aria-label="Analytics time range">
-            {([['7d', '7D'], ['30d', '30D'], ['all', 'All time']] as const).map(([value, label]) => (
-              <button key={value} onClick={() => setRange(value)} aria-pressed={range === value} className={`min-h-[40px] rounded-full px-4 text-xs font-medium transition-colors ${range === value ? 'bg-[#ddb7ff] text-[#131313]' : 'text-text-muted hover:text-[#f1eef4]'}`}>{label}</button>
-            ))}
-          </div>
+    <PageContainer className="pt-8 pb-24 md:pb-16">
+      <header className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h1 className="text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">Analytics</h1>
+          <p className="mt-1 text-sm text-ink-2">Platform activity from indexed Arc events. Pool markets only.</p>
         </div>
-        
-        {/* Section 1: Stat Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4 mb-8 min-h-[160px]">
-          <StatCardCustom
-            title="Total Volume Staked"
-            value={rangeStats.totalVolume ? `${rangeStats.totalVolume.toFixed(2)} USDC` : null}
-            emptyMsg="—"
-            icon="monitoring"
-            accent={{ color: '#ddb7ff', bg: 'rgba(221,183,255,0.09)' }}
-          />
-          <StatCardCustom
-            title="Active Markets"
-            value={rangeStats.activeMarkets}
-            subtext={`of ${filteredMarkets.length} in range`}
-            icon="query_stats"
-            emptyMsg="—"
-            accent={{ color: '#4fdbc8', bg: 'rgba(79,219,200,0.09)' }}
-          />
-          <StatCardCustom
-            title="AI Win Rate"
-            value={rangeStats.accuracy !== null ? `${rangeStats.accuracy}%` : null}
-            emptyMsg="—"
-            icon="psychology"
-            accent={{ color: '#f2c66d', bg: 'rgba(242,198,109,0.09)' }}
-          />
-          <StatCardCustom
-            title="Markets Resolved"
-            value={rangeStats.resolvedMarkets}
-            emptyMsg="—"
-            icon="done_all"
-            accent={{ color: '#4fdbc8', bg: 'rgba(79,219,200,0.09)' }}
-          />
-          <StatCardCustom
-            title="Cancelled"
-            value={rangeStats.cancelledMarkets}
-            emptyMsg="0"
-            icon="block"
-            accent={{ color: '#f2c66d', bg: 'rgba(242,198,109,0.09)' }}
-          />
-          <StatCardCustom
-            title="Avg Liquidity"
-            value={`${rangeStats.averageLiquidity.toFixed(2)} USDC`}
-            emptyMsg="0 USDC"
-            icon="waterfall_chart"
-            accent={{ color: '#ddb7ff', bg: 'rgba(221,183,255,0.09)' }}
-          />
-        </div>
+        <Segmented
+          label="Time range"
+          value={range}
+          onChange={setRange}
+          items={[{ id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: 'all', label: 'All time' }]}
+        />
+      </header>
 
-        {/* Section 2: Bento Grid top */}
-        <div className="grid grid-cols-12 gap-6 mb-6">
-          <div className="col-span-12 lg:col-span-8 bg-surface-charcoal border border-border-subtle p-5 sm:p-6 rounded-xl relative overflow-hidden min-h-[360px] flex flex-col">
-            <h3 className="font-headline-lg text-primary mb-6">AI Performance Accuracy</h3>
-            <div className="h-[280px] min-w-0 w-full">
-              {filteredResolvedMarkets.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-text-muted font-code-sm">
-                  No resolved markets in this range
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={filteredResolvedMarkets} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <XAxis dataKey="resolutionDate" stroke="#b0abb5" tick={{ fontSize: 12 }} label={{ value: 'Resolution date', position: 'insideBottom', offset: -4, fill: '#b0abb5', fontSize: 10 }} />
-                    <YAxis domain={[0, 100]} stroke="#b0abb5" tick={{ fontSize: 12 }} unit="%" />
-                    <Tooltip contentStyle={{ backgroundColor: '#1c1b1b', borderColor: '#403947' }} formatter={(value, name) => [`${value ?? '—'}%`, name === 'cryptoAccuracy' ? 'Crypto accuracy' : 'Football accuracy']} />
-                    <Line isAnimationActive={animateCharts} animationDuration={250} animationEasing="ease-out" type="monotone" dataKey="cryptoAccuracy" stroke="#ddb7ff" strokeWidth={2} dot={false} />
-                    <Line isAnimationActive={animateCharts} animationDuration={250} animationEasing="ease-out" type="monotone" dataKey="footballAccuracy" stroke="#4fdbc8" strokeWidth={2} strokeDasharray="5 5" dot={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+        <StatCard label="Volume" value={rangeStats.totalVolume ? usdc(rangeStats.totalVolume) : '—'} hint="USDC staked in markets that close in this range." />
+        <StatCard label="Open markets" value={String(rangeStats.activeMarkets)} hint={`Not yet settled, of ${filteredMarkets.length} markets in this range.`} />
+        <StatCard label="AI accuracy" value={rangeStats.accuracy !== null ? `${rangeStats.accuracy}%` : '—'} tone={rangeStats.accuracy !== null ? 'ai' : 'neutral'} hint="Share of settled, scored markets where the AI's pick won. Shown only when there is a settled sample." />
+        <StatCard label="Settled" value={String(rangeStats.resolvedMarkets)} hint="Markets with a recorded result." />
+        <StatCard label="Cancelled" value={String(rangeStats.cancelledMarkets)} hint="Markets closed without a YES or NO result." />
+        <StatCard label="Average pool" value={filteredMarkets.length ? usdc(rangeStats.averageLiquidity) : '—'} hint="Average USDC staked per market in this range." />
+      </div>
+
+      <div className="mt-6 grid gap-4 lg:grid-cols-3">
+        <ChartPanel
+          className="lg:col-span-2"
+          title="AI accuracy over time"
+          description="Running share of scored markets the AI called correctly."
+          empty={accuracySeries.length < 2}
+          emptyText="Not enough settled markets yet"
+        >
+          <LineSeriesChart
+            label="AI accuracy over time"
+            data={accuracySeries.map((m) => ({ label: String(m.resolutionDate), crypto: m.cryptoAccuracy, football: m.footballAccuracy }))}
+            series={[{ key: 'crypto', name: 'Crypto', color: 'ai' }, { key: 'football', name: 'Football', color: 'ai', alpha: 0.55, dashed: true }]}
+            yMax={100}
+            unit="%"
+          />
+        </ChartPanel>
+
+        <ChartPanel
+          title="With or against the AI"
+          description="Where staked USDC went in this range."
+          empty={totalSide === 0}
+          emptyText="No stakes yet"
+          height={200}
+        >
+          <div className="flex h-full flex-col justify-center gap-4">
+            <div className="flex h-3 overflow-hidden rounded-full bg-sunken" role="img" aria-label={`${followPercent}% with the AI, ${fadePercent}% against`}>
+              <div className="bg-ai" style={{ width: `${followPercent}%` }} />
+              <div className="bg-ink-3" style={{ width: `${fadePercent}%` }} />
             </div>
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <div><dt className="text-ink-2">With the AI</dt><dd className="mt-0.5 font-mono text-xl text-ai num">{followPercent}%</dd></div>
+              <div><dt className="text-ink-2">Against the AI</dt><dd className="mt-0.5 font-mono text-xl text-ink num">{fadePercent}%</dd></div>
+            </dl>
           </div>
+        </ChartPanel>
 
-          <div className="col-span-12 lg:col-span-4 bg-surface-charcoal border border-border-subtle p-5 sm:p-6 rounded-xl flex flex-col items-center min-h-[360px]">
-            <h3 className="font-headline-lg text-primary w-full text-left mb-auto">Follow vs Fade</h3>
-            {(stats.totalStakes === 0 && !totalStakedUsdc) ? (
-              <div className="flex-1 flex items-center justify-center text-text-muted font-code-sm">
-                No positions placed yet
-              </div>
-            ) : (
-              <>
-                <div className="relative w-48 h-48 my-auto">
-                  <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
-                    <path
-                      className="text-[#f3a6c8]"
-                      strokeDasharray={`${fadePercent}, 100`}
-                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="text-primary"
-                      strokeDasharray={`${followPercent}, 100`}
-                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                      strokeDashoffset={-fadePercent}
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="font-code-sm text-3xl text-primary">{followPercent > fadePercent ? followPercent : fadePercent}%</span>
-                  </div>
-                </div>
-                <div className="flex gap-6 w-full justify-center mt-auto font-label-caps">
-                  <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-primary"></div> FOLLOW {followPercent}%</div>
-                  <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-[#f3a6c8]"></div> FADE {fadePercent}%</div>
-                </div>
-              </>
-            )}
+        <ChartPanel title="Volume by close date" description="USDC staked, grouped by the day each market closes." empty={byDay.volume.every((d) => d.value === 0)} emptyText="No stakes in this range yet" className="lg:col-span-2">
+          <BarSeriesChart label="Volume by close date" data={byDay.volume} color="cta" format={(v) => formatUsd(v, true)} />
+        </ChartPanel>
+
+        <ChartPanel title="Markets settled" description="Results recorded per day." empty={byDay.settled.length === 0} emptyText="No markets settled in this range">
+          <BarSeriesChart label="Markets settled per day" data={byDay.settled} color="ink-2" />
+        </ChartPanel>
+      </div>
+
+      <section aria-labelledby="activity-heading" className="mt-10 space-y-3">
+        <h2 id="activity-heading" className="text-lg font-semibold text-ink">Markets in this range</h2>
+        {filteredMarkets.length === 0 ? (
+          <EmptyState title="No markets in this range" body="Pick a longer range to see more." />
+        ) : (
+          <div className="rounded-xl border border-rule bg-panel">
+            <Table>
+              <thead className="border-b border-rule">
+                <tr>
+                  <Th>Market</Th>
+                  <Th className="hidden md:table-cell">Category</Th>
+                  <Th numeric>Staked</Th>
+                  <Th className="hidden sm:table-cell">Result</Th>
+                  <Th numeric className="hidden md:table-cell">Closes</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...topMarketsByVolume].slice(0, 25).map((m) => (
+                  <Tr key={m.marketId}>
+                    <Td className="min-w-[180px] max-w-[520px]">
+                      <Link href={`/market/${m.marketId}`} className="line-clamp-2 break-words font-medium text-ink hover:underline">{m.title}</Link>
+                    </Td>
+                    <Td className="hidden md:table-cell"><Chip>{String(m.category).charAt(0) + String(m.category).slice(1).toLowerCase()}</Chip></Td>
+                    <Td numeric>{formatUsd(Number(m.followPool ?? 0) + Number(m.fadePool ?? 0))}</Td>
+                    <Td className="hidden sm:table-cell">
+                      {!m.resolved ? <span className="text-ink-3">Open</span>
+                        : m.outcome === 'FOLLOW' ? <Chip tone="ai">AI was right</Chip>
+                        : m.outcome === 'FADE' ? <Chip>AI was wrong</Chip>
+                        : <Chip tone="warning">Cancelled</Chip>}
+                    </Td>
+                    <Td numeric className="hidden md:table-cell text-ink-2">
+                      {Number.isFinite(m.resolutionTime) ? new Date(m.resolutionTime * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'}
+                    </Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
           </div>
-        </div>
-
-        {/* Section 3: Bento Grid bottom */}
-        <div className="grid grid-cols-12 gap-6 mb-6">
-          <div className="col-span-12 lg:col-span-8 bg-surface-charcoal border border-border-subtle p-5 sm:p-6 rounded-xl min-h-[320px] flex flex-col">
-            <h3 className="font-headline-lg text-primary mb-6">Top Markets by Volume</h3>
-            <div className="h-[280px] min-w-0 w-full">
-              {(filteredMarkets.length === 0 || filteredMarkets.every(m => (Number(m.followPool) + Number(m.fadePool)) === 0)) ? (
-                <div className="h-full flex items-center justify-center text-text-muted font-code-sm">
-                  No stakes placed yet
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topMarketsByVolume} layout="vertical" margin={{ left: 0 }}>
-                    <XAxis type="number" hide />
-                    <YAxis type="category" dataKey={(m) => m.title?.length > 40 ? m.title.substring(0, 40) + '...' : m.title} width={180} tick={{ fill: '#f1eef4', fontSize: 11 }} />
-                    <Tooltip contentStyle={{ backgroundColor: '#1c1b1b', borderColor: '#403947' }} formatter={(val) => `${val} USDC`} />
-                    <Bar isAnimationActive={animateCharts} animationDuration={250} animationEasing="ease-out" dataKey={(m) => m.followPool + m.fadePool} fill="#ddb7ff" radius={[0, 4, 4, 0]} barSize={24} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-
-          <div className="col-span-12 lg:col-span-4 bg-surface-charcoal border border-border-subtle p-5 sm:p-6 rounded-xl min-h-[320px] flex flex-col">
-            <h3 className="font-headline-lg text-primary mb-6">Recent Resolved</h3>
-            <div className="flex flex-col gap-4 flex-1">
-              {filteredResolvedMarkets.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center text-text-muted font-code-sm">
-                  No resolved markets yet
-                </div>
-              ) : (
-                filteredResolvedMarkets.slice(0, 5).map((rm, i) => (
-                  <div key={i} className="flex justify-between items-center border-b border-border-subtle pb-3 last:border-0">
-                    <div className="flex items-center gap-3">
-                      <span className="font-code-sm text-text-muted">#{i + 1}</span>
-                      <Link href={`/market/${rm.marketId}`} className="text-sm truncate w-[140px] hover:text-primary transition-colors" title={rm.title}>{rm.title?.length > 40 ? rm.title.substring(0, 40) + '...' : rm.title}</Link>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`font-label-caps px-2 py-1 rounded ${rm.outcome === 'FOLLOW' ? 'bg-[#ddb7ff]/10 text-primary' : 'bg-[#4fdbc8]/10 text-tertiary'}`}>
-                        {rm.outcome}
-                      </span>
-                      {rm.aiCorrect ? <span className="text-tertiary material-symbols-outlined text-sm">check_circle</span> : <span className="text-error material-symbols-outlined text-sm">cancel</span>}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Section 4: Market Activity */}
-        <div className="col-span-12 bg-surface-charcoal border border-border-subtle p-5 sm:p-6 rounded-xl mt-6">
-          <h3 className="font-headline-lg text-primary mb-6">Market Activity</h3>
-          {(filteredMarkets.length === 0) ? (
-            <div className="w-full py-12 flex items-center justify-center text-text-muted font-code-sm">
-              No market activity found
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[800px]">
-                <thead>
-                  <tr className="border-b border-border-subtle text-text-muted font-label-caps">
-                    <th className="py-3 font-normal">Market Title</th>
-                    <th className="py-3 font-normal">Category</th>
-                    <th className="py-3 font-normal">AI Signal</th>
-                    <th className="py-3 font-normal">Total Staked</th>
-                    <th className="py-3 font-normal">Outcome</th>
-                    <th className="py-3 font-normal">Resolution Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredMarkets.map((m, i) => (
-                    <tr key={i} className="border-b border-border-subtle/50 last:border-0 text-sm hover:bg-white/[0.02] transition-colors">
-                      <td className="py-4 font-medium pr-4"><Link href={`/market/${m.marketId}`} className="hover:text-primary transition-colors">{m.title}</Link></td>
-                      <td className="py-4"><span className="bg-[#403947] text-text-muted px-2 py-1 rounded text-xs uppercase tracking-wider">{m.category}</span></td>
-                      <td className="py-4 font-code-sm text-primary">{m.aiSignal || 'PENDING'}</td>
-                      <td className="py-4 font-code-sm">{(m.followPool + m.fadePool).toLocaleString()} USDC</td>
-                      <td className="py-4"><span className="font-label-caps px-2 py-1 bg-[#403947] rounded">{m.outcome || 'PENDING'}</span></td>
-                      <td className="py-4 font-code-sm text-text-muted">{m.resolutionDate || '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="mt-6 flex flex-col gap-2 border border-border-subtle bg-surface-charcoal px-4 py-3 text-[13px] font-label-caps text-text-muted md:flex-row md:items-center md:justify-between">
-          <span>DATA SOURCE: {stats.dataSource ?? 'ON-CHAIN INDEX'}</span>
-          <span>{stats.dataAsOf ? `UPDATED ${new Date(stats.dataAsOf).toLocaleString()}` : 'LIVE DATA'}</span>
-        </div>
-
-        {/* Footer */}
-        <footer className="mt-12 flex justify-between items-center py-6 border-t border-border-subtle text-xs font-label-caps text-text-muted">
-          <div className="flex items-center gap-2">
-            NETWORK: {arcChain.name.toUpperCase()} (CHAIN {arcChain.id})
-            <div className="w-2 h-2 rounded-full bg-tertiary animate-pulse"></div>
-            SYNCHRONIZED
-          </div>
-          <div className="flex gap-4">
-            <Link href="/docs" className="hover:text-primary transition-colors">DOCS</Link>
-            <Link href="/privacy" className="hover:text-primary transition-colors">PRIVACY</Link>
-            <Link href="/terms" className="hover:text-primary transition-colors">TERMS</Link>
-          </div>
-        </footer>
-
-        </div>
-      </PageContainer>
-    </div>
+        )}
+        <p className="text-xs text-ink-3">
+          Source: {stats.dataSource ?? 'on-chain index'}{stats.dataAsOf ? `. Updated ${new Date(stats.dataAsOf).toLocaleString()}` : ''}. {arcChain.name}, chain {arcChain.id}.
+        </p>
+      </section>
+    </PageContainer>
   );
 }

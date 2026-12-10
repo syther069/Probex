@@ -31,7 +31,7 @@ export default function Segmented<T extends string>({
             onClick={() => onChange(item.id)}
             onKeyDown={e => onKeyDown(e, index)}
             className={cx(
-              'inline-flex flex-1 items-center justify-center rounded-md font-medium transition-colors duration-150',
+              'inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-md font-medium transition-colors duration-150',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta',
               size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
               checked ? 'bg-panel text-ink shadow-sm' : 'text-ink-2 hover:text-ink',

@@ -13,15 +13,17 @@ export default function PageContainer({
   padded = true,
   className,
   children,
+  'aria-busy': busy,
 }: {
   width?: keyof typeof WIDTHS;
   /** Horizontal gutters. Off for pages whose own content still sets them. */
   padded?: boolean;
   className?: string;
   children: ReactNode;
+  'aria-busy'?: boolean | 'true' | 'false';
 }) {
   return (
-    <main id="main" className={cx('mx-auto w-full min-w-0', WIDTHS[width], padded && 'px-4 sm:px-6 lg:px-8', className)}>
+    <main id="main" aria-busy={busy} className={cx('mx-auto w-full min-w-0', WIDTHS[width], padded && 'px-4 sm:px-6 lg:px-8', className)}>
       {children}
     </main>
   );

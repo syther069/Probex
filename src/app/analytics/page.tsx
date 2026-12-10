@@ -1,12 +1,13 @@
 import nextDynamic from 'next/dynamic';
 import DataUnavailable from '@/components/DataUnavailable';
+import AnalyticsLoading from './loading';
 import { buildMarketAnalytics } from '@/lib/market-analytics';
 import { getMarketSnapshot } from '@/lib/market-source';
 import { getIndexedTotals } from '@/lib/indexed-markets';
 import { arcChain } from '@/lib/contracts';
 
 const AnalyticsClient = nextDynamic(() => import('./AnalyticsClient'), {
-  loading: () => <div className="min-h-screen bg-background" aria-busy="true" />,
+  loading: () => <AnalyticsLoading />,
 });
 
 export const dynamic = 'force-dynamic';
