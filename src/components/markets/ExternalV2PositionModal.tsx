@@ -48,7 +48,7 @@ export function ExternalV2PositionModal({
   onClose: () => void;
 }) {
   const amountCap = quickBetLimit;
-  const dialogRef = useTradingDialog(true);
+  const dialogRef = useTradingDialog(true, onClose);
   const [amount, setAmount] = useState(quickBetLimit ? String(quickBetLimit) : '');
   const [side, setSide] = useState<PositionSide>(initialSide);
   const [step, setStep] = useState<Step>('idle');

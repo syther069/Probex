@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import MarketHeader from '@/app/market/[id]/sections/MarketHeader';
 import PriceBlock from '@/app/market/[id]/sections/PriceBlock';
 import ForecastSection from '@/app/market/[id]/sections/ForecastSection';
-import ResearchSection, { ChatMessage } from '@/app/market/[id]/sections/ResearchSection';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MarketResearch } from '@/app/market/[id]/sections/ResearchSection';
+import { AskGrokMessage } from '@/components/markets/AskGrok';
 import TradePanel from '@/components/markets/TradePanel';
 import MobileTradeBar from '@/components/markets/MobileTradeBar';
 
@@ -50,11 +52,29 @@ describe('forecast section', () => {
 });
 
 describe('research section', () => {
-  it('wraps long message bodies and keeps a readable measure', () => {
-    const html = renderToStaticMarkup(<ResearchSection><ChatMessage author="grok">{'x'.repeat(300)}</ChatMessage></ResearchSection>);
-    expect(html).toMatch(/class="[^"]*break-words[^"]*"[^>]*>x{300}/);
-    expect(html).toContain('max-w-[70ch]');
+  it('wraps a 2,000-character Grok answer and keeps a readable measure', () => {
+    const answer = 'word '.repeat(400).trim();
+    const html = renderToStaticMarkup(<AskGrokMessage message={{ id: 1, role: 'assistant', content: answer, citations: [], state: 'done' }} />);
+    expect(html).toMatch(/class="[^"]*break-words[^"]*"[^>]*>word word/);
+    expect(html).toContain('max-w-[70ch] min-w-0');
     expect(html).toMatch(/text-ai[^"]*"[^>]*>Grok</);
+  });
+
+  it('lets a long unbroken question wrap inside its bubble', () => {
+    const html = renderToStaticMarkup(<AskGrokMessage message={{ id: 2, role: 'user', content: '0x'.padEnd(140, 'a'), citations: [], state: 'done' }} />);
+    expect(html).toMatch(/class="[^"]*min-w-0[^"]*break-words[^"]*"[^>]*>0xa/);
+  });
+
+  it('does not advertise Ask Grok when it is turned off', () => {
+    const client = new QueryClient();
+    const render = (el: React.ReactElement) => renderToStaticMarkup(<QueryClientProvider client={client}>{el}</QueryClientProvider>);
+    const off = render(<MarketResearch askGrok={false} isOpen={false} marketId="m" yesPrice={0.5} />);
+    expect(off).not.toContain('Ask Grok');
+    expect(off).not.toContain('id="research"');
+    expect(render(<MarketResearch askGrok={false} isOpen marketId="m" yesPrice={0.5} />)).toBe('');
+    const on = render(<MarketResearch askGrok isOpen marketId="m" yesPrice={0.5} />);
+    expect(on).toContain('id="research"');
+    expect(on).toContain('Research with Grok');
   });
 });
 

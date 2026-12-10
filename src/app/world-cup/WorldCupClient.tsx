@@ -126,7 +126,7 @@ export default function WorldCupClient({ upcomingFixtures, liveMatches, football
             </li>
           ))}
         </ol>
-        <p className="mt-6 text-xs text-ink-3">AI forecasts are generated with xAI&apos;s Grok and can be wrong. Not financial advice.</p>
+        <p className="mt-6 text-xs text-ink-3">Some AI forecasts and Ask Grok answers use xAI&apos;s Grok. AI output can be wrong. Not financial advice.</p>
       </section>
     </PageContainer>
   );

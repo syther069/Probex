@@ -8,7 +8,7 @@ import {
 import { createSseParser } from '@/lib/sse';
 
 type Citation = { url: string; title: string | null; kind: 'x' | 'web' };
-type Message = {
+export type Message = {
   id: number;
   role: 'user' | 'assistant';
   content: string;
@@ -154,27 +154,7 @@ export default function AskGrok({ marketId, yesPrice = null }: { marketId: strin
     </div>
 
     {messages.length ? <div ref={listRef} role="log" aria-live="polite" aria-busy={busy} className="max-h-[28rem] space-y-3 overflow-y-auto pr-1">
-      {messages.map((m) => m.role === 'user'
-        ? <div key={m.id} className="flex justify-end">
-          <p className="max-w-[70ch] whitespace-pre-wrap break-words rounded-xl bg-sunken px-4 py-3 text-base leading-[1.6] text-ink">{m.content}</p>
-        </div>
-        : <div key={m.id} className="flex justify-start">
-          <article className="max-w-[70ch] min-w-0 rounded-xl border border-rule bg-panel px-4 py-3 text-base leading-[1.6] text-ink">
-            <p className="mb-1 text-[13px] font-medium text-ai">Grok</p>
-            {m.content ? <p className="whitespace-pre-wrap break-words">{cleanStreamingAnswer(m.content)}</p> : null}
-            {m.state === 'streaming' ? <p role="status" className="flex items-center gap-1.5 text-xs text-ink-2">
-              <Loader2 size={13} className="animate-spin" /> {m.content ? 'Writing…' : 'Searching X and the web…'}
-            </p> : null}
-            {m.state === 'stopped' ? <p className="mt-1 text-xs text-ink-2">{m.content ? 'Stopped.' : 'Stopped before an answer.'}</p> : null}
-            {m.state === 'error' ? <p role="alert" className="mt-1 text-sm text-danger">{m.error ?? FALLBACK_ERROR}</p> : null}
-            {m.citations.length ? <ol className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs" aria-label="Sources">
-              {m.citations.map((c, j) => {
-                const href = safeUrl(c.url);
-                return href ? <li key={c.url}><a href={href} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-ink underline">[{j + 1}] {citationLabel(c)}</a></li> : null;
-              })}
-            </ol> : null}
-          </article>
-        </div>)}
+      {messages.map((m) => <AskGrokMessage key={m.id} message={m} />)}
     </div> : null}
 
     <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void ask(input); }}>
@@ -194,4 +174,29 @@ export default function AskGrok({ marketId, yesPrice = null }: { marketId: strin
     </form>
     <p className="text-xs text-ink-2">{ASK_DISCLAIMER} Grok can be wrong. Your conversation stays in this browser tab and is not saved.</p>
   </section>;
+}
+
+/** One message in the Ask Grok log. Long answers and long unbroken questions wrap inside their bubble. */
+export function AskGrokMessage({ message: m }: { message: Message }) {
+  return m.role === 'user'
+    ? <div className="flex justify-end">
+          <p className="max-w-[70ch] min-w-0 whitespace-pre-wrap break-words rounded-xl bg-sunken px-4 py-3 text-base leading-[1.6] text-ink">{m.content}</p>
+        </div>
+    : <div className="flex justify-start">
+          <article className="max-w-[70ch] min-w-0 rounded-xl border border-rule bg-panel px-4 py-3 text-base leading-[1.6] text-ink">
+            <p className="mb-1 text-[13px] font-medium text-ai">Grok</p>
+            {m.content ? <p className="whitespace-pre-wrap break-words">{cleanStreamingAnswer(m.content)}</p> : null}
+            {m.state === 'streaming' ? <p role="status" className="flex items-center gap-1.5 text-xs text-ink-2">
+              <Loader2 size={13} className="animate-spin" /> {m.content ? 'Writing…' : 'Searching X and the web…'}
+            </p> : null}
+            {m.state === 'stopped' ? <p className="mt-1 text-xs text-ink-2">{m.content ? 'Stopped.' : 'Stopped before an answer.'}</p> : null}
+            {m.state === 'error' ? <p role="alert" className="mt-1 text-sm text-danger">{m.error ?? FALLBACK_ERROR}</p> : null}
+            {m.citations.length ? <ol className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs" aria-label="Sources">
+              {m.citations.map((c, j) => {
+                const href = safeUrl(c.url);
+                return href ? <li key={c.url}><a href={href} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-ink underline">[{j + 1}] {citationLabel(c)}</a></li> : null;
+              })}
+            </ol> : null}
+          </article>
+        </div>;
 }

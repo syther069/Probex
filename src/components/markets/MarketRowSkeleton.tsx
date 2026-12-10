@@ -1,6 +1,6 @@
 import Skeleton from '@/components/ui/Skeleton';
 import { cx } from '@/components/ui/cx';
-import { MARKET_ROW_GRID } from './MarketRow';
+import { MARKET_ROW_GRID } from './marketRowGrid';
 
 /** Placeholder row with the same columns as MarketRow. */
 export function MarketRowSkeleton() {

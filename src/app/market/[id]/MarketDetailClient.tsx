@@ -58,8 +58,6 @@ function toLiveMarketFromV2(m: Market, yesPrice: number | null): ArcSignalLiveMa
 }
 import { MarketProbabilityChart } from '@/components/markets/MarketProbabilityChart';
 import PriceMoveNote from '@/components/markets/PriceMoveNote';
-import AskGrok from '@/components/markets/AskGrok';
-import EvidencePack from '@/components/markets/EvidencePack';
 import TrendingBadge from '@/components/markets/TrendingBadge';
 import SettlementStatus from '@/components/markets/SettlementStatus';
 import ShareOnX from '@/components/markets/ShareOnX';
@@ -91,7 +89,7 @@ import toast from 'react-hot-toast';
 import MarketHeader from './sections/MarketHeader';
 import PriceBlock from './sections/PriceBlock';
 import ForecastSection from './sections/ForecastSection';
-import ResearchSection from './sections/ResearchSection';
+import { MarketResearch } from './sections/ResearchSection';
 import IntentSection from './sections/IntentSection';
 import TimelineSection from './sections/TimelineSection';
 import TradePanel from '@/components/markets/TradePanel';
@@ -903,12 +901,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   </div>
               </ForecastSection>
 
-              {process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true' || !isOpen ? (
-                <ResearchSection>
-              {process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true' ? <AskGrok marketId={market.marketId} yesPrice={v2YesProb} /> : null}
-              {!isOpen ? <EvidencePack marketId={market.marketId} /> : null}
-                </ResearchSection>
-              ) : null}
+              <MarketResearch askGrok={process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true'} isOpen={isOpen} marketId={market.marketId} yesPrice={v2YesProb} />
 
               {xIntent ? (
                 <IntentSection>

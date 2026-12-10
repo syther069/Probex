@@ -20,7 +20,8 @@ describe('Landing page', () => {
   it('says it is built on Arc and keeps the Arc and xAI disclaimers', () => {
     expect(html).toContain('Built on Arc');
     expect(html).toContain('It is not made or endorsed by Circle or Arc.');
-    expect(html).toContain('AI forecasts are generated with xAI&#x27;s Grok and can be wrong. Not financial advice.');
+    expect(html).toContain('Some AI forecasts and Ask Grok answers use xAI&#x27;s Grok. AI output can be wrong. Not financial advice.');
+    expect(html).not.toContain('built with xAI');
   });
 
   it('links to markets and docs', () => {

@@ -79,7 +79,7 @@ export default function Footer() {
 
         <div className="mt-12 flex flex-col gap-3 border-t border-rule pt-6 text-xs leading-5 text-ink-3 sm:flex-row sm:items-start sm:justify-between">
           <p className="max-w-3xl">
-            Probex is built on Arc. It is not made or endorsed by Circle or Arc. Arc is a trademark of Circle Internet Group, Inc. and/or its affiliates. AI forecasts are generated with xAI&apos;s Grok and can be wrong. Not financial advice.
+            Probex is built on Arc. It is not made or endorsed by Circle or Arc. Arc is a trademark of Circle Internet Group, Inc. and/or its affiliates. Some AI forecasts and Ask Grok answers use xAI&apos;s Grok. AI output can be wrong. Not financial advice.
           </p>
           <p className="shrink-0 font-mono num">
             {activeArcNetwork.name} · Chain {activeArcNetwork.chainId}

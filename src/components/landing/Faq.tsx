@@ -10,7 +10,7 @@ export default function Faq() {
     testnet
       ? { q: 'Is this real money?', a: 'No. Probex runs on Arc Testnet with test USDC, which has no real value. Mainnet comes after the contracts are audited.' }
       : { q: 'What money does Probex use?', a: 'USDC on Arc. Network fees are paid in USDC too.' },
-    { q: 'Where do the AI forecasts come from?', a: "AI agents built with xAI's Grok read the question and its sources and each give a chance of YES. Probex shows the middle answer and how many agents agree." },
+    { q: 'Where do the AI forecasts come from?', a: "Several AI agents, some using xAI's Grok, read the question and its sources and each give a chance of YES. Probex shows the middle answer and how many agents agree." },
     { q: 'Should I trade with the AI?', a: 'Only if you agree with it. Forecasts can be wrong and are not financial advice. The price shows what other traders think; the forecast is a second opinion.' },
     { q: 'How does a market settle?', a: 'After the close, a result is proposed from the source named in the rules and a dispute window runs. Then each winning share pays 1 USDC. If a market cannot be settled it is voided, and both YES and NO shares redeem at half value.' },
     { q: 'Can I sell before the market closes?', a: 'Yes. You can sell your shares back to the market at the current price until trading stops, shortly before the close.' },

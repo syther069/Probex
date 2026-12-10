@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
 const subscribeMotion = (notify: () => void) => {
@@ -16,6 +16,40 @@ export function useMotionOk() {
 
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
 
+type Focusable = object;
+
+/**
+ * Where focus goes when a dialog opens: stay where React's autoFocus put it, else an element marked
+ * autofocus, else the first focusable element, else the dialog itself.
+ */
+export function initialFocusTarget<T extends Focusable>(
+  dialog: T & { contains(node: unknown): boolean },
+  active: unknown,
+  items: T[],
+  marked: T | null,
+): T {
+  if (active && active !== dialog && dialog.contains(active)) return active as T;
+  return marked ?? items[0] ?? dialog;
+}
+
+/** What a key press inside an open dialog does: close it, move focus to an element, or nothing. */
+export function dialogKeyAction<T extends Focusable>(
+  event: { key: string; shiftKey: boolean },
+  active: unknown,
+  items: T[],
+  dialog: T,
+  canClose: boolean,
+): 'close' | T | null {
+  if (event.key === 'Escape') return canClose ? 'close' : null;
+  if (event.key !== 'Tab') return null;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first) return dialog;
+  if (event.shiftKey && (active === first || active === dialog)) return last;
+  if (!event.shiftKey && (active === last || active === dialog)) return first;
+  return null;
+}
+
 /**
  * Moves focus into an open dialog, traps Tab inside it, closes on Escape and returns focus to
  * whatever was focused before it opened.
@@ -23,34 +57,39 @@ const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:
 export function useDialogFocus(isOpen: boolean, onClose?: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
+  // Noted during render, before React applies autoFocus inside the dialog, so focus can go back there on close.
+  const activeNow = () => (typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  const [returnTo, setReturnTo] = useState<HTMLElement | null>(() => (isOpen ? activeNow() : null));
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) setReturnTo(activeNow());
+  }
   useEffect(() => {
     closeRef.current = onClose;
   });
   useEffect(() => {
     const dialog = ref.current;
     if (!isOpen || !dialog) return;
-    const previous = document.activeElement as HTMLElement | null;
     const targets = () => Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => el.getClientRects().length > 0);
-    (targets()[0] ?? dialog).focus();
+    const marked = dialog.querySelector<HTMLElement>('[data-autofocus], [autofocus]');
+    initialFocusTarget(dialog, document.activeElement, targets(), marked).focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && closeRef.current) {
+      const action = dialogKeyAction(event, document.activeElement, targets(), dialog, Boolean(closeRef.current));
+      if (action === null) return;
+      if (action === 'close') {
         event.stopPropagation();
-        closeRef.current();
+        closeRef.current?.();
         return;
       }
-      if (event.key !== 'Tab') return;
-      const items = targets();
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first) { event.preventDefault(); dialog.focus(); return; }
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
-        event.preventDefault(); last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog)) {
-        event.preventDefault(); first.focus();
-      }
+      event.preventDefault();
+      action.focus();
     };
     dialog.addEventListener('keydown', onKey);
-    return () => { dialog.removeEventListener('keydown', onKey); previous?.focus(); };
-  }, [isOpen]);
+    return () => {
+      dialog.removeEventListener('keydown', onKey);
+      if (returnTo && returnTo !== document.body && returnTo.isConnected) returnTo.focus();
+    };
+  }, [isOpen, returnTo]);
   return ref;
 }

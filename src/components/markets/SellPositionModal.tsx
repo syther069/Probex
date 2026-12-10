@@ -34,7 +34,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   question: string;
   onClose: () => void;
 }) {
-  const dialogRef = useTradingDialog(true);
+  const dialogRef = useTradingDialog(true, onClose);
   const { address } = useAccount();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: arcChain.id });

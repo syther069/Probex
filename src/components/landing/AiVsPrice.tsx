@@ -10,7 +10,7 @@ export default function AiVsPrice({ markets }: { markets: LandingMarket[] }) {
         <h2 id="ai-heading" className="text-2xl font-semibold tracking-tight text-ink">The AI sits next to the price</h2>
         <div className="mt-4 space-y-4 text-[15px] leading-relaxed text-ink-2">
           <p>
-            Several AI agents, built with xAI&apos;s Grok, read each question and its sources and give a chance of YES.
+            Several AI agents read each question and its sources and give a chance of YES. Some of them use xAI&apos;s Grok.
             Probex shows the middle of their answers and how many agree. Forecasts are shown in gold everywhere, so you
             never mistake one for a price.
           </p>
