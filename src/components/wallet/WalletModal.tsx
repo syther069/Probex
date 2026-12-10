@@ -264,7 +264,7 @@ export default function WalletModal({ isOpen, onClose }: WalletModalProps) {
             disabled={!!pendingUid}
             onClick={onClose}
             aria-label="Close modal"
-            className="flex h-11 w-11 items-center justify-center rounded-full border border-rule bg-sunken text-ink-2 transition-all hover:bg-white/10 hover:text-ink disabled:opacity-50"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-rule bg-sunken text-ink-2 transition-all hover:bg-rule/60 hover:text-ink disabled:opacity-50"
           >
             <X size={15} />
           </button>

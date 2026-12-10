@@ -16,6 +16,8 @@ const EXTENSIONS = new Set(['.ts', '.tsx', '.css']);
 const PATTERNS: RegExp[] = [
   /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b/g,
   /\b(?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|shadow)-(?:primary|secondary|tertiary|surface(?:-[\w-]+)?|on-(?!(?:cta|yes|no|ai)\b)[\w-]+|outline(?:-variant)?|error(?:-container)?|inverse-[\w-]+|background(?:-deep)?|text-muted|text-vibrant|border-subtle|code-highlight)\b/g,
+  // Tailwind's default palette is the same in light and dark, so it breaks one of the two themes.
+  /\b(?:bg|text|border|ring|fill|stroke|from|to|via|outline|divide|placeholder|shadow|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g,
   /material-symbols|font-hanken|font-jetbrains|font-display|glass-card|glass-panel|mesh-gradient|network-mesh|tradingDesign/g,
 ];
 

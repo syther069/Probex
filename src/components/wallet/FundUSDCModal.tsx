@@ -393,7 +393,7 @@ export default function FundUSDCModal({
               </a>
             </div>
           ) : !isConnected || !address ? (
-            <div className="rounded-xl border border-warning/20 bg-warning/10 p-4 text-sm text-amber-200">
+            <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm text-ink">
               Connect a wallet before choosing a funding route.
             </div>
           ) : (
@@ -434,7 +434,7 @@ export default function FundUSDCModal({
               )}
 
               {(isBusy || flow === 'complete' || steps.length > 0) && (
-                <div aria-live="polite" className="mt-5 space-y-3 rounded-xl border border-rule bg-black/20 p-4">
+                <div aria-live="polite" className="mt-5 space-y-3 rounded-xl border border-rule bg-sunken p-4">
                   {timeline.map((item, index) => {
                     const currentOrder = timeline.findIndex((entry) => entry.key === flow);
                     const done = flow === 'complete' || index < currentOrder;

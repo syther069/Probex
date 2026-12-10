@@ -499,7 +499,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
 
   return (
     <>
-    <div className={`fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-[140ms]`}>
+    <div className={`fixed inset-0 z-[100] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-[140ms]`}>
       {/* Modal Card */}
       <div ref={dialogRef} tabIndex={-1} onKeyDown={event => { if (event.key === 'Escape') handleClose(); }} role="dialog" aria-modal="true" aria-labelledby="stake-modal-title" className="bg-panel border border-rule w-full max-w-lg relative overflow-hidden flex flex-col max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl">
 

@@ -137,7 +137,7 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
   return (
     <div
       role="presentation"
-      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/80 px-4 pt-16 sm:pt-24 backdrop-blur-md transition-all duration-200"
+      className="fixed inset-0 z-[100] flex items-start justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 px-4 pt-16 sm:pt-24 transition-all duration-200"
       onClick={(event) => {
         if (event.target === event.currentTarget) handleClose();
       }}

@@ -14,7 +14,7 @@ const VOLUME_LABEL: Record<XPulse['volume'], string> = { quiet: 'Few posts', act
 /** "What X is saying": Grok's latest read of live posts, next to the price and the AI. */
 export function XPulseCard({ pulse, marketYes, aiYes }: { pulse: XPulse; marketYes: number | null; aiYes: number | null }) {
   const tone = pulse.mood === 'YES' ? 'text-yes' : pulse.mood === 'NO' ? 'text-no' : 'text-ink';
-  return <div className="rounded-xl border border-rule bg-black/10 p-4" role="note" aria-label="X Pulse">
+  return <div className="rounded-xl border border-rule bg-sunken p-4" role="note" aria-label="X Pulse">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-xs text-ink-2">X Pulse · by Grok</p>
       <p className="text-xs text-ink-2">Updated {pulseAgeLabel(pulse.createdAt)}</p>
@@ -128,7 +128,7 @@ export function SignalCard({ signal: s, anchor }: { signal: AISignal; anchor?: S
       <p className="mt-2 break-all text-ink-2">Signal ID: {s.id}</p>
       {s.systemFingerprint ? <p className="mt-2 break-all text-ink-2">Provider serving fingerprint: {s.systemFingerprint}</p> : null}
       {s.providerResponseId ? <p className="mt-2 break-all text-ink-2">Provider response ID: {s.providerResponseId}</p> : null}
-      <pre className="mt-3 whitespace-pre-wrap break-words rounded bg-black/20 p-3">{s.originalAnalysis}</pre>
+      <pre className="mt-3 whitespace-pre-wrap break-words rounded bg-sunken p-3">{s.originalAnalysis}</pre>
       <details className="mt-3"><summary className="cursor-pointer">Original data snapshot</summary><pre className="mt-2 whitespace-pre-wrap break-words">{JSON.stringify(s.snapshot, null, 2)}</pre></details>
     </details>
   </article>;
@@ -178,12 +178,12 @@ export default function SignalIntelligence({ marketId, initialSignals, initialCo
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="signal-intelligence-title" className="text-lg font-semibold">Signal Intelligence</h2></div>
     <p className="text-sm text-ink-2">Independent reasoning perspectives on the same YES/NO question. Ranges express the model’s uncertainty and are not validated statistical intervals.</p>
     {record.data ? <TrackRecordNote entries={record.data} /> : null}
-    {consensus ? <div className="rounded-xl border border-rule bg-black/10 p-4">
+    {consensus ? <div className="rounded-xl border border-rule bg-sunken p-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div><p className="text-xs text-ink-2">Median estimate</p><p className="mt-1 text-2xl font-semibold text-ai">{percent(consensus.median)} YES</p></div>
         <div><p className="text-xs text-ink-2">Agent disagreement</p><p className="mt-1 text-sm">{percent(consensus.minimum)}–{percent(consensus.maximum)}</p></div>
       </div>
-      <ul aria-label="Agent probability estimates" className="mt-3 flex flex-wrap gap-2">{consensus.estimates.map(estimate => <li key={estimate.name} className="rounded-lg border border-white/[0.08] px-3 py-2 text-xs"><span className="text-ink-2">{estimate.name.replace(' Agent', '')}</span> <strong className="ml-1 text-ink">{percent(estimate.probability)}</strong></li>)}</ul>
+      <ul aria-label="Agent probability estimates" className="mt-3 flex flex-wrap gap-2">{consensus.estimates.map(estimate => <li key={estimate.name} className="rounded-lg border border-rule px-3 py-2 text-xs"><span className="text-ink-2">{estimate.name.replace(' Agent', '')}</span> <strong className="ml-1 text-ink">{percent(estimate.probability)}</strong></li>)}</ul>
       {typeof marketYesProbability === 'number' ? <AiVsMarket aiMedian={consensus.median} marketProbability={marketYesProbability} /> : null}
     </div> : null}
     {query.data?.pulse ? <XPulseCard pulse={query.data.pulse} marketYes={typeof marketYesProbability === 'number' ? marketYesProbability : null} aiYes={consensus?.median ?? null} /> : null}

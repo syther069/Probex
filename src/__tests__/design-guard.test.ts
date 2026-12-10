@@ -37,6 +37,12 @@ describe('design migration guard', () => {
     expect(found.map(v => v.match)).toEqual(['#ddb7ff', 'bg-surface-container', 'material-symbols']);
   });
 
+  it("flags Tailwind's default colour palette, which ignores the light and dark roles", () => {
+    const sample = "className='text-amber-200 bg-zinc-900/50 border-emerald-500/30 text-slate-400 text-warning bg-yes/10'";
+    const found = scanLegacyStyling(root, { 'virtual.tsx': sample }).filter(v => v.file === 'virtual.tsx');
+    expect(found.map(v => v.match)).toEqual(['text-amber-200', 'bg-zinc-900', 'border-emerald-500', 'text-slate-400']);
+  });
+
   it('exempts only third-party brand marks, and they exist', () => {
     expect(BRAND_ASSET_FILES).toEqual(['src/components/wallet/WalletIcons.tsx']);
     for (const file of BRAND_ASSET_FILES) expect(existsSync(path.join(root, file))).toBe(true);

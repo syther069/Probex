@@ -56,7 +56,7 @@ export default function SlippageGuardModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="slippage-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-200"
     >
       <div className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-rule bg-panel p-6 text-ink sm:rounded-xl">
         <div className="flex items-center justify-between border-b border-rule pb-4">
@@ -73,7 +73,7 @@ export default function SlippageGuardModal({
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-sunken hover:text-ink transition"
+            className="rounded-lg p-1.5 text-ink-3 hover:bg-sunken hover:text-ink transition"
           >
             <X size={18} />
           </button>
@@ -99,7 +99,7 @@ export default function SlippageGuardModal({
                     className={`rounded-xl py-2.5 text-xs font-mono font-semibold transition border ${
                       active
                         ? 'border-ink bg-sunken text-ink'
-                        : 'border-rule bg-sunken text-zinc-300 hover:border-rule hover:bg-sunken'
+                        : 'border-rule bg-sunken text-ink-2 hover:border-rule hover:bg-sunken'
                     }`}
                   >
                     {preset.label}
@@ -120,34 +120,34 @@ export default function SlippageGuardModal({
                   value={customInput}
                   onFocus={() => setIsCustom(true)}
                   onChange={handleCustomChange}
-                  className="w-full bg-transparent text-center text-xs font-mono font-semibold text-ink outline-none placeholder:text-zinc-500"
+                  className="w-full bg-transparent text-center text-xs font-mono font-semibold text-ink outline-none placeholder:text-ink-3"
                 />
-                <span className="text-xs font-mono text-zinc-400">%</span>
+                <span className="text-xs font-mono text-ink-3">%</span>
               </div>
             </div>
           </div>
 
           {isHighSlippage && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-400" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-ink">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-warning" />
               <span>
                 High slippage tolerance ({selectedBps / 100}%). Your transaction may be front-run or execute at an unfavorable odds ratio.
               </span>
             </div>
           )}
 
-          <div className="rounded-xl border border-rule bg-sunken p-3 text-xs space-y-1.5 text-zinc-400">
+          <div className="rounded-xl border border-rule bg-sunken p-3 text-xs space-y-1.5 text-ink-3">
             <div className="flex justify-between font-mono text-xs">
               <span>Active Tolerance</span>
               <span className="text-ink font-semibold">{selectedBps / 100}%</span>
             </div>
             <div className="flex justify-between font-mono text-xs">
               <span>Simulated Minimum Output</span>
-              <span className="text-emerald-400">Guaranteed onchain</span>
+              <span className="text-success">Guaranteed onchain</span>
             </div>
             <div className="flex justify-between font-mono text-xs">
               <span>Gas Accounting</span>
-              <span className="text-zinc-300">Native USDC (18 dec)</span>
+              <span className="text-ink-2">Native USDC (18 dec)</span>
             </div>
           </div>
         </div>
@@ -156,7 +156,7 @@ export default function SlippageGuardModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-xl border border-rule bg-sunken py-3 text-xs font-semibold text-zinc-300 hover:bg-sunken transition"
+            className="flex-1 rounded-xl border border-rule bg-sunken py-3 text-xs font-semibold text-ink-2 hover:bg-sunken transition"
           >
             Cancel
           </button>
