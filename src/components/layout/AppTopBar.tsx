@@ -64,11 +64,10 @@ function TopBarActions() {
   );
 }
 
-/** Site header. Docs keep their own header until the docs redesign. */
+/** Site header, on every page including docs. */
 export default function AppTopBar() {
   const pathname = usePathname() ?? '/';
   const unclaimed = useUnclaimedWinnings();
-  if (pathname.startsWith('/docs')) return null;
   const variant = topBarVariant(pathname);
   return (
     <AppTopBarView

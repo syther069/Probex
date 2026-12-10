@@ -1,5 +1,6 @@
+import Chip from '@/components/ui/Chip';
 import Link from 'next/link';
-import { Activity, AlertTriangle, CheckCircle2, Database, Shield } from 'lucide-react';
+import { Activity, AlertTriangle, Database, Shield } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, CANCELLATION_REFUNDS_ENABLED, publicClient, arcChain } from '@/lib/contracts';
 import { getMarketIndexHealth, MARKET_INDEX_MAX_AGE_MS, MARKET_INDEX_MAX_LAG_BLOCKS } from '@/lib/indexed-markets';
@@ -101,13 +102,11 @@ export default async function StatusPage() {
   const indexHealthy = lag != null && lag >= 0n && lag <= MARKET_INDEX_MAX_LAG_BLOCKS && indexAgeMs != null && indexAgeMs <= MARKET_INDEX_MAX_AGE_MS;
 
   return (
-    <div className="flex min-h-screen bg-[#131313] text-[#f1eef4]">
-      <PageContainer padded={false} className="pt-8 pb-20 flex-1 min-w-0">
-        <div className="max-w-5xl mx-auto px-4 md:px-8 space-y-8">
+      <PageContainer className="space-y-8 pt-8 pb-24 md:pb-16">
+        <div className="space-y-8">
           <div>
-            <p className="font-mono text-xs uppercase tracking-widest text-[#ddb7ff]">Public operational view</p>
-            <h1 className="mt-2 font-[family-name:var(--font-hanken)] text-3xl font-semibold">System status</h1>
-            <p className="mt-2 text-sm text-[#b0abb5]">Live chain and index signals for the configured {networkLabel(activeArcNetwork)} deployment. This page does not prove oracle correctness or contract safety.</p>
+            <h1 className="text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">System status</h1>
+            <p className="mt-2 text-sm text-ink-2">Live chain and index signals for the configured {networkLabel(activeArcNetwork)} deployment. This page does not prove oracle correctness or contract safety.</p>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -143,8 +142,8 @@ export default async function StatusPage() {
 
           <section className="space-y-4">
             <div>
-              <h2 className="font-[family-name:var(--font-hanken)] text-xl font-semibold">V2 readiness</h2>
-              <p className="mt-1 text-sm text-[#b0abb5]">V2 is shown only after a verified factory address and deployment block are configured.</p>
+              <h2 className="text-xl font-semibold">V2 readiness</h2>
+              <p className="mt-1 text-sm text-ink-2">V2 is shown only after a verified factory address and deployment block are configured.</p>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <StatusCard
@@ -166,29 +165,28 @@ export default async function StatusPage() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-[#403947] bg-[#1c1b1b] p-5 space-y-3">
-            <h2 className="font-[family-name:var(--font-hanken)] text-lg font-semibold">Deployment facts</h2>
+          <section className="rounded-xl border border-rule bg-panel p-5 space-y-3">
+            <h2 className="text-lg font-semibold">Deployment facts</h2>
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-[#b0abb5]">Contract owner</dt><dd className="mt-1 font-mono text-xs break-all">{ownerLabel(owner ? String(owner) : null, typeof paused === 'boolean' ? paused : null)}</dd></div>
-              <div><dt className="text-[#b0abb5]">Cancellation refunds</dt><dd className="mt-1">{CANCELLATION_REFUNDS_ENABLED ? 'Enabled for the configured revision' : 'Disabled for the legacy deployment'}</dd></div>
+              <div><dt className="text-ink-2">Contract owner</dt><dd className="mt-1 font-mono text-xs break-all">{ownerLabel(owner ? String(owner) : null, typeof paused === 'boolean' ? paused : null)}</dd></div>
+              <div><dt className="text-ink-2">Cancellation refunds</dt><dd className="mt-1">{CANCELLATION_REFUNDS_ENABLED ? 'Enabled for the configured revision' : 'Disabled for the legacy deployment'}</dd></div>
             </dl>
-            <Link href="/docs/security-and-risks" className="inline-flex min-h-[44px] items-center text-sm text-[#ddb7ff] hover:text-white">Read security and trust assumptions →</Link>
+            <Link href="/docs/security-and-risks" className="inline-flex min-h-[44px] items-center text-sm text-ink hover:text-ink">Read security and trust assumptions →</Link>
           </section>
         </div>
       </PageContainer>
-    </div>
   );
 }
 
 function StatusCard({ title, healthy, value, detail, icon }: { title: string; healthy: boolean; value: string; detail: string; icon: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-[#403947] bg-[#1c1b1b] p-5">
+    <section className="rounded-xl border border-rule bg-panel p-5">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-[#ddb7ff]">{icon}<h2 className="font-mono text-xs uppercase tracking-widest">{title}</h2></div>
-        {healthy ? <CheckCircle2 size={17} className="text-[#4fdbc8]" /> : <AlertTriangle size={17} className="text-[#f2c66d]" />}
+        <div className="flex items-center gap-2 text-ink">{icon}<h2 className="text-sm font-medium">{title}</h2></div>
+        <Chip tone={healthy ? 'success' : 'warning'}>{healthy ? 'Healthy' : 'Check'}</Chip>
       </div>
-      <p className="mt-4 font-[family-name:var(--font-hanken)] text-xl font-semibold">{value}</p>
-      <p className="mt-2 text-xs leading-5 text-[#b0abb5] break-words">{detail}</p>
+      <p className="mt-4 font-mono text-xl font-semibold text-ink num">{value}</p>
+      <p className="mt-2 text-xs leading-5 text-ink-2 break-words">{detail}</p>
     </section>
   );
 }

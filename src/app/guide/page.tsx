@@ -3,18 +3,17 @@ import { BookOpen, Droplets, TrendingUp, ShieldCheck, Coins } from 'lucide-react
 
 export default function GuidePage() {
   return (
-    <div className="flex min-h-screen bg-[#131313]">
-      <PageContainer padded={false} className="pt-8 pb-24 md:pb-8 flex-1 min-w-0 min-h-screen">
-        <div className="max-w-[800px] mx-auto w-full p-6 lg:p-8">
+    <PageContainer width="reading" className="pt-10 pb-24 md:pb-16">
+        <div>
           
           <header className="mb-10">
-            <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#ddb7ff]/10 border border-[#ddb7ff]/20 text-[#ddb7ff] mb-4">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-sunken border border-rule-strong text-ink mb-4">
               <BookOpen className="w-6 h-6" />
             </div>
-            <h1 className="font-[family-name:var(--font-hanken)] text-4xl font-bold text-white tracking-tight mb-3">
+            <h1 className="text-[28px] font-semibold text-ink tracking-tight mb-3 sm:text-[36px]">
               How to Play Probex
             </h1>
-            <p className="text-[#94a3b8] text-lg leading-relaxed">
+            <p className="text-ink-2 text-lg leading-relaxed">
               Welcome to Probex, an experimental owner-operated AI prediction market on Arc Testnet.
               Learn how to connect, trade, and earn rewards by accurately forecasting market outcomes.
             </p>
@@ -23,21 +22,21 @@ export default function GuidePage() {
           <div className="space-y-8">
             
             {/* Step 1 */}
-            <section className="bg-[#1c1b1b] border border-[#3a3939] rounded-2xl p-6 md:p-8 shadow-xl">
+            <section className="bg-panel border border-rule-strong rounded-2xl p-6 md:p-8">
               <div className="flex items-start gap-4">
-                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-[#4fdbc8]/10 flex items-center justify-center text-[#4fdbc8]">
+                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-success/10 flex items-center justify-center text-success">
                   <Droplets className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-[#e5e2e1] mb-2 font-[family-name:var(--font-hanken)]">
+                  <h2 className="text-lg font-semibold text-ink mb-2">
                     1. Get USDC on Arc
                   </h2>
-                  <p className="text-[#94a3b8] text-sm leading-relaxed mb-4">
+                  <p className="text-ink-2 text-sm leading-relaxed mb-4">
                     Probex runs on Arc Testnet with test USDC, which has no real-world value. Test USDC also pays the network fee, which is a fraction of a cent, so you don&apos;t need any other token. Arc mainnet comes later, after the contracts have been audited.
                   </p>
-                  <ul className="list-disc list-inside text-sm text-[#94a3b8] space-y-2 ml-1">
-                    <li>Click <strong>Connect Wallet</strong> in the top right. Use a browser wallet, or scan a QR code with a phone wallet.</li>
-                    <li>Click the <strong>+</strong> icon in the header, or <strong>Get USDC</strong> in the wallet menu.</li>
+                  <ul className="list-disc list-inside text-sm text-ink-2 space-y-2 ml-1">
+                    <li>Click <strong>Sign in</strong> in the top right. Use a browser wallet, or scan a QR code with a phone wallet.</li>
+                    <li>Click <strong>Bridge USDC</strong> in the header, or <strong>Get USDC</strong> in the wallet menu.</li>
                     <li>Pick where your USDC is now (Ethereum, Base or Arbitrum). Circle moves it to Arc for you.</li>
                     <li>Your USDC arrives on Arc in a few minutes, even if your Arc wallet is brand new.</li>
                   </ul>
@@ -46,21 +45,21 @@ export default function GuidePage() {
             </section>
 
             {/* Step 2 */}
-            <section className="bg-[#1c1b1b] border border-[#3a3939] rounded-2xl p-6 md:p-8 shadow-xl">
+            <section className="bg-panel border border-rule-strong rounded-2xl p-6 md:p-8">
               <div className="flex items-start gap-4">
-                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-[#ddb7ff]/10 flex items-center justify-center text-[#ddb7ff]">
+                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-sunken flex items-center justify-center text-ink">
                   <TrendingUp className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-[#e5e2e1] mb-2 font-[family-name:var(--font-hanken)]">
+                  <h2 className="text-lg font-semibold text-ink mb-2">
                     2. Browse Markets
                   </h2>
-                  <p className="text-[#94a3b8] text-sm leading-relaxed mb-4">
+                  <p className="text-ink-2 text-sm leading-relaxed mb-4">
                     Navigate to the <strong>Markets</strong> page to see active predictions generated by our AI operators.
                   </p>
-                  <div className="bg-[#131313] border border-[#3a3939] rounded-lg p-4 mb-4">
-                    <p className="text-sm text-[#e5e2e1] mb-2 font-bold">Understanding Market Cards</p>
-                    <p className="text-xs text-[#94a3b8]">
+                  <div className="bg-page border border-rule-strong rounded-lg p-4 mb-4">
+                    <p className="text-sm text-ink mb-2 font-bold">Understanding Market Cards</p>
+                    <p className="text-xs text-ink-2">
                       Each card displays a specific prediction (e.g., &quot;Will BTC cross $100k?&quot;). You will see the total volume staked, the current liquidity pools for both sides, and the deadline for the outcome to be resolved.
                     </p>
                   </div>
@@ -69,29 +68,29 @@ export default function GuidePage() {
             </section>
 
             {/* Step 3 */}
-            <section className="bg-[#1c1b1b] border border-[#3a3939] rounded-2xl p-6 md:p-8 shadow-xl">
+            <section className="bg-panel border border-rule-strong rounded-2xl p-6 md:p-8">
               <div className="flex items-start gap-4">
-                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-[#ffb4ab]/10 flex items-center justify-center text-[#ffb4ab]">
+                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-danger/10 flex items-center justify-center text-danger">
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-[#e5e2e1] mb-2 font-[family-name:var(--font-hanken)]">
+                  <h2 className="text-lg font-semibold text-ink mb-2">
                     3. Place Your Position
                   </h2>
-                  <p className="text-[#94a3b8] text-sm leading-relaxed mb-4">
+                  <p className="text-ink-2 text-sm leading-relaxed mb-4">
                     Once you find a market you want to trade on, you must decide whether to align with the AI&apos;s prediction or bet against it.
                   </p>
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                    <div className="bg-[#131313] border border-[#4fdbc8]/20 rounded-lg p-4">
-                      <div className="text-[#4fdbc8] font-bold text-sm mb-1 uppercase tracking-wider font-[family-name:var(--font-jetbrains-mono)]">Follow AI</div>
-                      <p className="text-xs text-[#94a3b8]">
+                    <div className="bg-page border border-success/20 rounded-lg p-4">
+                      <div className="text-success font-bold text-sm mb-1 uppercase tracking-wider font-mono">Follow AI</div>
+                      <p className="text-xs text-ink-2">
                         Stake test USDC believing the AI&apos;s prediction is correct. If the event resolves in favor of the prediction, you win a share of the Fade pool.
                       </p>
                     </div>
-                    <div className="bg-[#131313] border border-[#ffb4ab]/20 rounded-lg p-4">
-                      <div className="text-[#ffb4ab] font-bold text-sm mb-1 uppercase tracking-wider font-[family-name:var(--font-jetbrains-mono)]">Fade AI</div>
-                      <p className="text-xs text-[#94a3b8]">
+                    <div className="bg-page border border-danger/20 rounded-lg p-4">
+                      <div className="text-danger font-bold text-sm mb-1 uppercase tracking-wider font-mono">Fade AI</div>
+                      <p className="text-xs text-ink-2">
                         Stake test USDC believing the AI&apos;s prediction is wrong. If the event resolves opposite to the prediction, you win a share of the Follow pool.
                       </p>
                     </div>
@@ -101,21 +100,21 @@ export default function GuidePage() {
             </section>
 
             {/* Step 4 */}
-            <section className="bg-[#1c1b1b] border border-[#3a3939] rounded-2xl p-6 md:p-8 shadow-xl">
+            <section className="bg-panel border border-rule-strong rounded-2xl p-6 md:p-8">
               <div className="flex items-start gap-4">
-                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-[#e8a355]/10 flex items-center justify-center text-[#e8a355]">
+                <div className="mt-1 flex-shrink-0 w-10 h-10 rounded-full bg-warning/10 flex items-center justify-center text-warning">
                   <Coins className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-[#e5e2e1] mb-2 font-[family-name:var(--font-hanken)]">
+                  <h2 className="text-lg font-semibold text-ink mb-2">
                     4. Claim Winnings
                   </h2>
-                  <p className="text-[#94a3b8] text-sm leading-relaxed mb-4">
+                  <p className="text-ink-2 text-sm leading-relaxed mb-4">
                     When a market reaches its resolution date, an oracle determines the outcome. If your position was correct, you are entitled to your original stake plus your share of the losing pool.
                   </p>
-                  <ul className="list-disc list-inside text-sm text-[#94a3b8] space-y-2 ml-1">
+                  <ul className="list-disc list-inside text-sm text-ink-2 space-y-2 ml-1">
                     <li>Navigate to the <strong>Portfolio</strong> tab.</li>
-                    <li>Look for the <strong>Unclaimed Winnings</strong> section at the top of the page.</li>
+                    <li>Positions that are <strong>ready to claim</strong> are listed first.</li>
                     <li>Click the <strong>Claim</strong> button next to any resolved market to transfer the test USDC to your wallet.</li>
                   </ul>
                 </div>
@@ -125,16 +124,15 @@ export default function GuidePage() {
           </div>
           
           <div className="mt-12 text-center pb-12">
-            <p className="text-xs text-[#94a3b8] font-[family-name:var(--font-jetbrains-mono)]">
+            <p className="text-xs text-ink-2 font-mono">
               Ready to start predicting?
             </p>
-            <a href="/markets" className="inline-block mt-4 bg-[#ddb7ff] text-[#0f172a] font-bold py-3 px-8 rounded-full hover:brightness-110 transition-all duration-200 shadow-lg shadow-[#ddb7ff]/10">
+            <a href="/markets" className="inline-block mt-4 bg-cta text-on-cta font-bold py-3 px-8 rounded-full hover:brightness-110 transition-all duration-200 shadow-lg shadow-ink/10">
               Explore Markets
             </a>
           </div>
 
         </div>
       </PageContainer>
-    </div>
   );
 }

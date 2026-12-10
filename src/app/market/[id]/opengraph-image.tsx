@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { ROLES } from '@/lib/design/tokens';
 import { getIndexedMarketById } from '@/lib/indexed-markets';
 import { getSignals } from '@/lib/signal-intelligence/repository';
 import { validMarketId } from '@/lib/v2-api';
@@ -36,22 +37,26 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const median = medianValue === null ? null : `${(medianValue * 100).toFixed(0)}%`;
   const consensus = median !== null;
 
+  const c = ROLES.dark;
   return new ImageResponse(
     (
-      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', width: '100%', height: '100%', background: '#131313', color: '#F1EEF4', padding: 64 }}>
-        <div style={{ display: 'flex', fontSize: 30, color: '#DDB7FF', fontWeight: 700 }}>Probex · Follow or Fade the AI</div>
-        <div style={{ display: 'flex', fontSize: 58, lineHeight: 1.15, fontWeight: 700 }}>
-          {(question ?? 'AI-forecast prediction market on Arc').slice(0, 140)}
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', width: '100%', height: '100%', background: c.page, color: c.ink, padding: 64 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 28, color: c['ink-2'] }}>
+          <span style={{ color: c.ink, fontWeight: 600 }}>Probex</span>
+          <span>AI-guided prediction market on Arc</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 32, fontSize: 32 }}>
+        <div style={{ display: 'flex', fontSize: 58, lineHeight: 1.15, fontWeight: 600, letterSpacing: -1 }}>
+          {(question ?? 'Every market comes with an AI forecast.').slice(0, 140)}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 48, borderTop: `2px solid ${c.rule}`, paddingTop: 28 }}>
           {median ? (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontSize: 22, color: '#B0ABB5' }}>AI median forecast</span>
-              <span style={{ color: '#4FDBC8', fontWeight: 700 }}>{median} YES</span>
+              <span style={{ fontSize: 22, color: c['ink-2'] }}>AI forecast</span>
+              <span style={{ fontSize: 56, color: c.ai, fontWeight: 600 }}>{median} YES</span>
             </div>
           ) : null}
-          <div style={{ display: 'flex', color: '#B0ABB5', fontSize: 24 }}>
-            {consensus ? `${aiSignals.length} AI analysts · scored in public` : 'Every AI call is hashed and scored in public'}
+          <div style={{ display: 'flex', color: c['ink-2'], fontSize: 24, paddingBottom: 10 }}>
+            {consensus ? `Median of ${aiSignals.length} AI forecasts, scored in public` : 'AI forecasts are scored in public'}
           </div>
         </div>
       </div>

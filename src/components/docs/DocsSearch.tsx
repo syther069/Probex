@@ -4,6 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, useCallback } f
 import { useRouter } from 'next/navigation';
 import { Search, X, ArrowRight, CornerDownLeft, FileText, Sparkles } from 'lucide-react';
 import type { DocsSearchRecord } from '@/lib/docs-content';
+import { cx } from '@/components/ui/cx';
 
 export function openDocsSearch() {
   if (typeof window !== 'undefined') {
@@ -11,12 +12,27 @@ export function openDocsSearch() {
   }
 }
 
+/** Opens docs search (also Ctrl or Cmd + K). */
+export function DocsSearchButton({ className = '' }: { className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={openDocsSearch}
+      aria-label="Search documentation"
+      className={cx('flex h-9 w-full items-center gap-2 rounded-lg border border-rule bg-panel px-3 text-left text-sm text-ink-2 transition-colors hover:border-rule-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink', className)}
+    >
+      <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="truncate">Search docs</span>
+    </button>
+  );
+}
+
 const statusBadgeStyles: Record<string, string> = {
-  implemented: 'border-white/10 bg-white/5 text-[#e5e2e1]',
-  planned: 'border-[#3a3939] bg-[#1c1b1b] text-[#94a3b8]',
-  testnet: 'border-[#ddb7ff]/30 bg-[#ddb7ff]/10 text-[#ddb7ff]',
-  risk: 'border-[#ddb7ff]/30 bg-[#ddb7ff]/10 text-[#ddb7ff]',
-  reference: 'border-white/10 bg-white/5 text-[#94a3b8]',
+  implemented: 'border-rule bg-sunken text-ink',
+  planned: 'border-rule-strong bg-panel text-ink-2',
+  testnet: 'border-rule-strong bg-sunken text-ink',
+  risk: 'border-rule-strong bg-sunken text-ink',
+  reference: 'border-rule bg-sunken text-ink-2',
 };
 
 export default function DocsSearch({ records }: { records: DocsSearchRecord[] }) {
@@ -37,9 +53,7 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      const isTyping = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
-      if ((event.key === '/' && !isTyping) || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setOpen((prev) => !prev);
       }
@@ -132,26 +146,26 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
         role="dialog"
         aria-modal="true"
         aria-labelledby="docs-search-title"
-        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#3a3939] bg-[#1c1b1b] shadow-2xl shadow-black/90 font-[family-name:var(--font-inter)]"
+        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-rule-strong bg-panel shadow-2xl shadow-black/90 "
       >
         <h2 id="docs-search-title" className="sr-only">Search documentation</h2>
 
         {/* Input bar */}
-        <div className="flex items-center gap-3 border-b border-[#1e293b] px-4 sm:px-5">
-          <Search className="h-5 w-5 text-[#ddb7ff] shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-3 border-b border-rule px-4 sm:px-5">
+          <Search className="h-5 w-5 text-ink shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
             placeholder="Search docs, contracts, guides, formulas..."
-            className="h-14 min-w-0 flex-1 bg-transparent text-base text-[#e5e2e1] outline-none placeholder:text-[#94a3b8]/60 font-[family-name:var(--font-inter)]"
+            className="h-14 min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-2/60 "
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="rounded-md p-1.5 text-[#94a3b8] hover:bg-white/5 hover:text-white"
+              className="rounded-md p-1.5 text-ink-2 hover:bg-sunken hover:text-ink"
               aria-label="Clear search query"
             >
               <X className="h-4 w-4" />
@@ -160,7 +174,7 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-lg border border-[#1e293b] px-2 py-1 text-xs font-[family-name:var(--font-jetbrains-mono)] text-[#94a3b8] hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ddb7ff]"
+            className="rounded-lg border border-rule px-2 py-1 text-xs font-mono text-ink-2 hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
             aria-label="Close search"
           >
             ESC
@@ -177,8 +191,8 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
           {results.length > 0 ? (
             <div className="space-y-1">
               {!deferredQuery && (
-                <div className="px-3 py-1.5 font-[family-name:var(--font-jetbrains-mono)] text-[10px] uppercase tracking-wider text-[#94a3b8]/70 flex items-center gap-1.5">
-                  <Sparkles className="h-3 w-3 text-[#ddb7ff]" />
+                <div className="px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-ink-2/70 flex items-center gap-1.5">
+                  <Sparkles className="h-3 w-3 text-ink" />
                   Quick Navigation
                 </div>
               )}
@@ -195,37 +209,37 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
                     onMouseEnter={() => setSelectedIndex(idx)}
                     className={`group flex w-full items-start justify-between gap-3 rounded-xl px-4 py-3 text-left transition-colors ${
                       isSelected
-                        ? 'bg-[#ddb7ff]/10 border border-[#ddb7ff]/30 text-white'
-                        : 'border border-transparent text-[#94a3b8] hover:bg-white/[0.04]'
+                        ? 'bg-sunken border border-rule-strong text-ink'
+                        : 'border border-transparent text-ink-2 hover:bg-sunken'
                     }`}
                     role="option"
                     aria-selected={isSelected}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-1">
-                        <FileText className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'text-[#ddb7ff]' : 'text-[#94a3b8]'}`} />
-                        <span className="font-medium text-sm text-[#e5e2e1] group-hover:text-white transition-colors truncate">
+                        <FileText className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'text-ink' : 'text-ink-2'}`} />
+                        <span className="font-medium text-sm text-ink group-hover:text-ink transition-colors truncate">
                           {result.title}
                         </span>
                         {result.status && (
-                          <span className={`rounded px-1.5 py-0.5 text-[9px] font-[family-name:var(--font-jetbrains-mono)] uppercase tracking-wider border ${statusStyle}`}>
+                          <span className={`rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider border ${statusStyle}`}>
                             {result.status}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#94a3b8] line-clamp-1 leading-relaxed">
+                      <p className="text-xs text-ink-2 line-clamp-1 leading-relaxed">
                         {result.description}
                       </p>
                     </div>
 
                     <div className="shrink-0 pt-0.5 flex items-center">
                       {isSelected ? (
-                        <div className="flex items-center gap-1 text-xs font-[family-name:var(--font-jetbrains-mono)] text-[#ddb7ff] bg-[#ddb7ff]/10 px-2 py-0.5 rounded border border-[#ddb7ff]/20">
+                        <div className="flex items-center gap-1 text-xs font-mono text-ink bg-sunken px-2 py-0.5 rounded border border-rule-strong">
                           <span>Select</span>
                           <CornerDownLeft className="h-3 w-3" />
                         </div>
                       ) : (
-                        <ArrowRight className="h-3.5 w-3.5 text-[#94a3b8]/50 group-hover:text-[#94a3b8] transition-colors" />
+                        <ArrowRight className="h-3.5 w-3.5 text-ink-2/50 group-hover:text-ink-2 transition-colors" />
                       )}
                     </div>
                   </button>
@@ -234,28 +248,28 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
             </div>
           ) : (
             <div className="px-6 py-12 text-center">
-              <p className="text-sm font-semibold text-[#e5e2e1]">No documentation found for &ldquo;{query}&rdquo;</p>
-              <p className="mt-2 text-xs text-[#94a3b8] max-w-sm mx-auto">
-                Try searching for concepts like <code className="text-[#ddb7ff] font-[family-name:var(--font-jetbrains-mono)]">follow vs fade</code>, <code className="text-[#ddb7ff] font-[family-name:var(--font-jetbrains-mono)]">claimWinnings</code>, <code className="text-[#ddb7ff] font-[family-name:var(--font-jetbrains-mono)]">contracts</code>, or <code className="text-[#ddb7ff] font-[family-name:var(--font-jetbrains-mono)]">security</code>.
+              <p className="text-sm font-semibold text-ink">No documentation found for &ldquo;{query}&rdquo;</p>
+              <p className="mt-2 text-xs text-ink-2 max-w-sm mx-auto">
+                Try searching for concepts like <code className="text-ink font-mono">follow vs fade</code>, <code className="text-ink font-mono">claimWinnings</code>, <code className="text-ink font-mono">contracts</code>, or <code className="text-ink font-mono">security</code>.
               </p>
             </div>
           )}
         </div>
 
         {/* Footer shortcuts */}
-        <div className="flex items-center justify-between border-t border-[#1e293b] px-4 py-2.5 bg-[#131313] font-[family-name:var(--font-jetbrains-mono)] text-[11px] text-[#94a3b8]">
+        <div className="flex items-center justify-between border-t border-rule px-4 py-2.5 bg-page font-mono text-[11px] text-ink-2">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
-              <kbd className="rounded border border-[#1e293b] bg-[#1c1b1b] px-1 py-0.5 text-[10px]">↑</kbd>
-              <kbd className="rounded border border-[#1e293b] bg-[#1c1b1b] px-1 py-0.5 text-[10px]">↓</kbd>
+              <kbd className="rounded border border-rule bg-panel px-1 py-0.5 text-[10px]">↑</kbd>
+              <kbd className="rounded border border-rule bg-panel px-1 py-0.5 text-[10px]">↓</kbd>
               Navigate
             </span>
             <span className="flex items-center gap-1">
-              <kbd className="rounded border border-[#1e293b] bg-[#1c1b1b] px-1 py-0.5 text-[10px]">↵</kbd>
+              <kbd className="rounded border border-rule bg-panel px-1 py-0.5 text-[10px]">↵</kbd>
               Select
             </span>
           </div>
-          <span className="text-[#94a3b8]/60">Probex Docs</span>
+          <span className="text-ink-2/60">Probex Docs</span>
         </div>
       </div>
     </div>

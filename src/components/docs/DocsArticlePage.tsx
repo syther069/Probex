@@ -10,23 +10,23 @@ import DocsTableOfContents from './DocsTableOfContents';
 const statusBadgeStyles: Record<DocsArticle['status'], { label: string; classes: string }> = {
   implemented: {
     label: 'Live on Testnet',
-    classes: 'border-white/10 bg-white/5 text-[#e5e2e1]',
+    classes: 'border-rule bg-sunken text-ink',
   },
   planned: {
     label: 'Planned Architecture',
-    classes: 'border-[#3a3939] bg-[#1c1b1b] text-[#94a3b8]',
+    classes: 'border-rule-strong bg-panel text-ink-2',
   },
   testnet: {
     label: 'Arc Testnet Only',
-    classes: 'border-[#ddb7ff]/30 bg-[#ddb7ff]/10 text-[#ddb7ff]',
+    classes: 'border-rule-strong bg-sunken text-ink',
   },
   risk: {
     label: 'Security & Trust Notice',
-    classes: 'border-[#ddb7ff]/30 bg-[#ddb7ff]/10 text-[#ddb7ff]',
+    classes: 'border-rule-strong bg-sunken text-ink',
   },
   reference: {
     label: 'Protocol Reference',
-    classes: 'border-white/10 bg-white/5 text-[#94a3b8]',
+    classes: 'border-rule bg-sunken text-ink-2',
   },
 };
 
@@ -67,28 +67,28 @@ export default function DocsArticlePage({
   return (
     <div className="mx-auto flex w-full max-w-7xl justify-center px-4 py-8 sm:px-8 sm:py-12 lg:px-12 xl:gap-14">
       {/* Central Article Column (~720-760px wide) */}
-      <article id="main-content" className="w-full max-w-[760px] min-w-0 font-[family-name:var(--font-inter)]">
+      <article id="main-content" className="w-full max-w-[760px] min-w-0 ">
         <DocsBreadcrumbs title={article.title} isOverview={isOverview} />
 
         {/* Article Header */}
-        <header className="mb-10 border-b border-[#1e293b] pb-8">
+        <header className="mb-10 border-b border-rule pb-8">
           <div className="mb-4 flex flex-wrap items-center gap-2.5">
-            <span className="font-[family-name:var(--font-jetbrains-mono)] text-[10px] font-semibold uppercase tracking-[0.16em] text-[#ddb7ff]">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-ink">
               Protocol Documentation
             </span>
-            <span className="text-[#94a3b8]/50 font-[family-name:var(--font-jetbrains-mono)] text-xs">•</span>
+            <span className="text-ink-2/50 font-mono text-xs">•</span>
             <span
-              className={`rounded-full border px-2.5 py-0.5 font-[family-name:var(--font-jetbrains-mono)] text-[10px] font-semibold uppercase tracking-wider ${statusMeta.classes}`}
+              className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${statusMeta.classes}`}
             >
               {statusMeta.label}
             </span>
           </div>
 
-          <h1 className="font-[family-name:var(--font-hanken)] text-3xl font-extrabold tracking-tight text-white sm:text-4xl lg:text-[42px] lg:leading-[1.15]">
+          <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-ink sm:text-[36px]">
             {article.title}
           </h1>
 
-          <p className="mt-4 text-base sm:text-lg leading-relaxed text-[#94a3b8] font-[family-name:var(--font-inter)]">
+          <p className="mt-4 text-base sm:text-lg leading-relaxed text-ink-2 ">
             {article.description}
           </p>
         </header>
@@ -100,10 +100,10 @@ export default function DocsArticlePage({
         {isOverview ? (
           <section aria-labelledby="choose-path" className="mb-12">
             <div className="mb-4">
-              <h2 id="choose-path" className="font-[family-name:var(--font-hanken)] text-xl font-bold text-white">
+              <h2 id="choose-path" className="text-xl font-bold text-ink">
                 Choose your path
               </h2>
-              <p className="mt-1 text-sm text-[#94a3b8] font-[family-name:var(--font-inter)]">
+              <p className="mt-1 text-sm text-ink-2 ">
                 Probex establishes distinct boundaries for market participants, researchers, and developers. Select your primary journey:
               </p>
             </div>

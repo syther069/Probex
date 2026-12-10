@@ -18,7 +18,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   return <section className="space-y-3">
     <div>
       <h2 className="text-lg font-semibold">{title}</h2>
-      {note ? <p className="mt-1 text-sm text-[#b0abb5]">{note}</p> : null}
+      {note ? <p className="mt-1 text-sm text-ink-2">{note}</p> : null}
     </div>
     {children}
   </section>;
@@ -26,10 +26,10 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 
 function EditFields({ intent, value, onChange }: { intent: XIntent; value: IntentEditInput; onChange: (v: IntentEditInput) => void }) {
   const field = (key: keyof IntentEditInput, label: string, rows: number) => <label className="block">
-    <span className="text-xs text-[#b0abb5]">{label}</span>
+    <span className="text-xs text-ink-2">{label}</span>
     <textarea rows={rows} maxLength={EDIT_LIMITS[key]} value={value[key] ?? intent[key]}
       onChange={(e) => onChange({ ...value, [key]: e.target.value })}
-      className="mt-1 w-full rounded-lg border border-[#403947] bg-[#252229] px-3 py-2 text-sm outline-none focus:border-[#ddb7ff]" />
+      className="mt-1 w-full rounded-lg border border-rule bg-sunken px-3 py-2 text-sm outline-none focus:border-ink" />
   </label>;
   return <div className="mt-3 space-y-2">
     {field('question', 'Question', 2)}
@@ -92,18 +92,18 @@ export default function IntentReview() {
 
   const ladderNote = (g: IntentCardGroup) => (g.ladderId ? ` all ${g.steps.length} steps` : '');
 
-  const renderGroup = (g: IntentCardGroup, actions: boolean) => <div key={g.key} className={g.ladderId ? 'space-y-2 rounded-2xl border border-[#ddb7ff]/25 p-3' : ''}>
-    {g.ladderId ? <p className="text-xs uppercase tracking-wider text-[#ddb7ff]">Ladder of {g.steps.length} steps: decided as one unit</p> : null}
+  const renderGroup = (g: IntentCardGroup, actions: boolean) => <div key={g.key} className={g.ladderId ? 'space-y-2 rounded-2xl border border-rule-strong p-3' : ''}>
+    {g.ladderId ? <p className="text-xs uppercase tracking-wider text-ink">Ladder of {g.steps.length} steps: decided as one unit</p> : null}
     {g.steps.map((i) => <IntentCard key={i.id} intent={i}>
       {i.status === 'published' && (i.kind === 'event' || i.kind === 'word_watch') && i.publishedMarketId ? <SettlePanel intent={i} call={call} /> : null}
       {actions && !g.ladderId ? <EditFields intent={i} value={edits[i.id] ?? {}} onChange={(v) => setEdits((all) => ({ ...all, [i.id]: v }))} /> : null}
     </IntentCard>)}
     {actions ? <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} onClick={() => void decide(g, 'approved')}
-        className="rounded-lg bg-[#4fdbc8] px-3 py-1.5 text-xs font-bold text-[#131313] disabled:opacity-40">Approve{ladderNote(g)}</button>
+        className="rounded-lg bg-success px-3 py-1.5 text-xs font-bold text-on-cta disabled:opacity-40">Approve{ladderNote(g)}</button>
       <button type="button" disabled={busy} onClick={() => void decide(g, 'rejected')}
-        className="rounded-lg border border-[#403947] px-3 py-1.5 text-xs font-bold text-[#b0abb5] disabled:opacity-45">Reject{ladderNote(g)}</button>
-      {g.ladderId ? <p className="self-center text-xs text-[#b0abb5]">Ladder wording cannot be edited here; reject it if a step is wrong.</p> : null}
+        className="rounded-lg border border-rule px-3 py-1.5 text-xs font-bold text-ink-2 disabled:opacity-45">Reject{ladderNote(g)}</button>
+      {g.ladderId ? <p className="self-center text-xs text-ink-2">Ladder wording cannot be edited here; reject it if a step is wrong.</p> : null}
     </div> : null}
   </div>;
 
@@ -111,35 +111,35 @@ export default function IntentReview() {
     <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); saveSecret(secret); void load(); }}>
       <label htmlFor="ops-secret" className="sr-only">Operator secret</label>
       <input id="ops-secret" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Operator secret"
-        className="min-w-0 flex-1 rounded-xl border border-[#403947] bg-[#252229] px-3 py-2 text-sm outline-none focus:border-[#ddb7ff]" />
-      <button type="submit" className="rounded-xl border border-[#ddb7ff]/40 px-4 py-2 text-sm font-bold text-[#ddb7ff]">Load</button>
+        className="min-w-0 flex-1 rounded-xl border border-rule bg-sunken px-3 py-2 text-sm outline-none focus:border-ink" />
+      <button type="submit" className="rounded-xl border border-ink-3 px-4 py-2 text-sm font-bold text-ink">Load</button>
     </form>
-    {data && !data.testnet ? <p role="note" className="rounded-xl border border-[#f2c66d]/40 bg-[#f2c66d]/10 px-4 py-3 text-sm text-[#f2c66d]">
+    {data && !data.testnet ? <p role="note" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
       Mainnet: drafts only. Publishing is off until the V2.1 audit.
     </p> : null}
-    {message ? <p role="status" className="text-sm text-[#b0abb5]">{message}</p> : null}
+    {message ? <p role="status" className="text-sm text-ink-2">{message}</p> : null}
     {view ? <>
       <Section title="Waiting for review" note="Drafts expire 12 hours after Grok writes them.">
-        {view.waiting.length ? view.waiting.map((g) => renderGroup(g, true)) : <p className="text-sm text-[#b0abb5]">Nothing waiting.</p>}
+        {view.waiting.length ? view.waiting.map((g) => renderGroup(g, true)) : <p className="text-sm text-ink-2">Nothing waiting.</p>}
       </Section>
       {proposals.length ? <Section title="Waiting for your proposal"
         note="These markets settle by hand. Check the named source, then propose with the proposer keystore (docs/v2-settlement-runbook.md, section 4b). Nothing is sent from this page.">
-        {proposals.map((i) => <div key={i.id} className="rounded-xl border border-[#f2c66d]/30 bg-[#1c1b1b] p-4 text-sm">
+        {proposals.map((i) => <div key={i.id} className="rounded-xl border border-warning/30 bg-panel p-4 text-sm">
           <p className="font-semibold">{i.question}</p>
-          <p className="mt-1 text-[#b0abb5]">Deadline {i.deadline}{i.deadlineTime ? ` ${i.deadlineTime.slice(11, 16)} UTC` : ''} · Source{' '}
-            <a href={i.sourceUrl} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">{i.sourceName}</a>
-            {i.publishedMarketId ? <> · <a href={`/market/${i.publishedMarketId}`} className="text-[#ddb7ff] underline">Market</a></> : null}
+          <p className="mt-1 text-ink-2">Deadline {i.deadline}{i.deadlineTime ? ` ${i.deadlineTime.slice(11, 16)} UTC` : ''} · Source{' '}
+            <a href={i.sourceUrl} target="_blank" rel="noreferrer nofollow" className="text-ink underline">{i.sourceName}</a>
+            {i.publishedMarketId ? <> · <a href={`/market/${i.publishedMarketId}`} className="text-ink underline">Market</a></> : null}
           </p>
-          <p className="mt-1 text-xs text-[#b0abb5]">Rule: {i.rule} If unclear: {i.ifUnclear}</p>
-          <pre className="mt-2 overflow-x-auto rounded-lg bg-[#252229] p-2 text-xs text-[#f1eef4]">{PROPOSE_COMMAND}</pre>
-          <p className="mt-1 text-xs text-[#b0abb5]">Price 1e18 for YES, 0 for NO, 5e17 for UNDETERMINED (void and refund).</p>
+          <p className="mt-1 text-xs text-ink-2">Rule: {i.rule} If unclear: {i.ifUnclear}</p>
+          <pre className="mt-2 overflow-x-auto rounded-lg bg-sunken p-2 text-xs text-ink">{PROPOSE_COMMAND}</pre>
+          <p className="mt-1 text-xs text-ink-2">Price 1e18 for YES, 0 for NO, 5e17 for UNDETERMINED (void and refund).</p>
         </div>)}
       </Section> : null}
       <Section title="Approved" note="Queued for the publish job.">
-        {view.approved.length ? view.approved.map((g) => renderGroup(g, false)) : <p className="text-sm text-[#b0abb5]">None.</p>}
+        {view.approved.length ? view.approved.map((g) => renderGroup(g, false)) : <p className="text-sm text-ink-2">None.</p>}
       </Section>
       <Section title="Published">
-        {view.published.length ? view.published.map((g) => renderGroup(g, false)) : <p className="text-sm text-[#b0abb5]">None.</p>}
+        {view.published.length ? view.published.map((g) => renderGroup(g, false)) : <p className="text-sm text-ink-2">None.</p>}
       </Section>
       <details className="space-y-3">
         <summary className="cursor-pointer text-lg font-semibold">Rejected, expired and failed ({view.closed.length})</summary>

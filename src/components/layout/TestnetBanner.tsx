@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
@@ -43,10 +43,7 @@ export function TestnetBannerView({ onDismiss }: { onDismiss?: () => void }) {
   );
 }
 
-/**
- * The banner scrolls away with the page. The app header is sticky and needs nothing; the docs header is fixed and docks
- * under whatever part of the banner is still visible, through --banner-offset (0px when hidden or scrolled off).
- */
+/** The banner scrolls away with the page; the sticky site header needs no offset. */
 export default function TestnetBanner() {
   const pathname = usePathname() ?? '/';
   const dismissed = useSyncExternalStore(subscribeDismissed, readDismissed, () => false);
@@ -55,33 +52,6 @@ export default function TestnetBanner() {
     try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* storage blocked */ }
     window.dispatchEvent(new Event(DISMISS_EVENT));
   };
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const node = ref.current;
-    if (!visible || !node) {
-      root.style.removeProperty('--banner-offset');
-      return;
-    }
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const offset = Math.max(0, node.offsetHeight - window.scrollY);
-      root.style.setProperty('--banner-offset', `${offset}px`);
-    };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
-    update();
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    return () => {
-      window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-      if (frame) cancelAnimationFrame(frame);
-      root.style.removeProperty('--banner-offset');
-    };
-  }, [visible]);
-
   if (!visible) return null;
-  return <div ref={ref}><TestnetBannerView onDismiss={dismiss} /></div>;
+  return <TestnetBannerView onDismiss={dismiss} />;
 }

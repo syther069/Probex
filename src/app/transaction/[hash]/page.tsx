@@ -1,4 +1,7 @@
 import Link from 'next/link';
+import PageContainer from '@/components/layout/PageContainer';
+import Chip from '@/components/ui/Chip';
+import { buttonClasses } from '@/components/ui/Button';
 import { ARCSIGNAL_ADDRESS, publicClient, arcChain } from '@/lib/contracts';
 
 export const dynamic = 'force-dynamic';
@@ -17,39 +20,46 @@ export default async function TransactionPage({
   const successful = receipt?.status === 'success';
 
   return (
-    <main className="min-h-screen bg-[#121212] px-6 py-24 text-[#e5e2e1]">
-      <section className="mx-auto max-w-2xl rounded-2xl border border-white/10 bg-[#1c1b1b] p-6 md:p-8">
-        <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#ddb7ff]">ARC RPC verification</p>
-        <h1 className="mt-3 text-2xl font-bold">Transaction receipt</h1>
-        {!validHash ? (
-          <p className="mt-5 rounded-xl border border-red-400/30 bg-red-400/5 p-4 text-red-200">Invalid transaction hash.</p>
-        ) : !receipt ? (
-          <div className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-amber-200">
-            Receipt not available from ARC RPC yet. Wait a few seconds and refresh.
-          </div>
-        ) : (
-          <div className="mt-6 space-y-4">
-            <div className={`rounded-xl border p-4 ${successful && isArcSignal ? 'border-emerald-400/30 bg-emerald-400/5 text-emerald-200' : 'border-red-400/30 bg-red-400/5 text-red-200'}`}>
-              {successful && isArcSignal
-                ? 'Confirmed successfully on the Probex contract'
-                : successful
-                  ? 'Confirmed, but not sent to the Probex contract'
-                  : 'Transaction reverted on-chain'}
-            </div>
-            <dl className="grid gap-4 text-sm sm:grid-cols-2">
-              <div><dt className="text-slate-400">Network</dt><dd className="mt-1 font-mono">{arcChain.name} · {arcChain.id}</dd></div>
-              <div><dt className="text-slate-400">Block</dt><dd className="mt-1 font-mono">{receipt.blockNumber.toString()}</dd></div>
-              <div><dt className="text-slate-400">Status</dt><dd className="mt-1 font-mono uppercase">{receipt.status}</dd></div>
-              <div><dt className="text-slate-400">Contract</dt><dd className="mt-1 font-mono">{isArcSignal ? 'Probex verified' : 'Other address'}</dd></div>
-            </dl>
-          </div>
-        )}
-        <div className="mt-6 break-all rounded-xl bg-black/30 p-4 font-mono text-xs text-slate-300">{hash}</div>
-        <div className="mt-6 flex gap-3">
-          <Link href="/portfolio" className="rounded-lg bg-[#ddb7ff] px-4 py-2 text-sm font-bold text-black">Open portfolio</Link>
-          <Link href={`/transaction/${hash}`} className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300">Refresh receipt</Link>
+    <PageContainer width="reading" className="pt-10 pb-24 md:pb-16">
+      <h1 className="text-[28px] font-semibold tracking-tight text-ink">Transaction receipt</h1>
+      <p className="mt-1 text-sm text-ink-2">Read directly from the {arcChain.name} RPC.</p>
+
+      {!validHash ? (
+        <p role="alert" className="mt-6 rounded-xl border border-danger/40 bg-panel p-4 text-sm text-danger">This is not a valid transaction hash.</p>
+      ) : !receipt ? (
+        <p role="status" className="mt-6 rounded-xl border border-warning/40 bg-panel p-4 text-sm text-ink-2">
+          The receipt is not available yet. Wait a few seconds and refresh.
+        </p>
+      ) : (
+        <div className="mt-6 flex items-center gap-3 rounded-xl border border-rule bg-panel p-4">
+          <Chip tone={successful && isArcSignal ? 'success' : successful ? 'warning' : 'danger'}>
+            {successful ? 'Confirmed' : 'Reverted'}
+          </Chip>
+          <span className="text-sm text-ink">
+            {successful && isArcSignal
+              ? 'Confirmed on the Probex contract.'
+              : successful
+                ? 'Confirmed, but not sent to the Probex contract.'
+                : 'The transaction reverted on chain.'}
+          </span>
         </div>
-      </section>
-    </main>
+      )}
+
+      <details className="group mt-4 rounded-xl border border-rule bg-panel">
+        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-ink marker:hidden">Technical details</summary>
+        <dl className="grid gap-4 border-t border-rule p-4 text-sm sm:grid-cols-2">
+          <div className="sm:col-span-2"><dt className="text-ink-2">Hash</dt><dd className="mt-1 break-all font-mono text-xs text-ink">{hash}</dd></div>
+          <div><dt className="text-ink-2">Network</dt><dd className="mt-1 font-mono text-ink">{arcChain.name} · {arcChain.id}</dd></div>
+          {receipt && <div><dt className="text-ink-2">Block</dt><dd className="mt-1 font-mono text-ink">{receipt.blockNumber.toString()}</dd></div>}
+          {receipt && <div><dt className="text-ink-2">Status</dt><dd className="mt-1 font-mono text-ink">{receipt.status}</dd></div>}
+          {receipt && <div><dt className="text-ink-2">Contract</dt><dd className="mt-1 text-ink">{isArcSignal ? 'Probex contract' : 'Another address'}</dd></div>}
+        </dl>
+      </details>
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Link href="/portfolio" className={buttonClasses('primary')}>Open portfolio</Link>
+        <Link href={`/transaction/${hash}`} className={buttonClasses('secondary')}>Refresh receipt</Link>
+      </div>
+    </PageContainer>
   );
 }

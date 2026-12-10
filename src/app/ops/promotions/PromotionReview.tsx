@@ -53,16 +53,16 @@ export default function PromotionReview() {
     <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); saveSecret(secret); void load(); }}>
       <label htmlFor="ops-secret" className="sr-only">Operator secret</label>
       <input id="ops-secret" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Operator secret"
-        className="min-w-0 flex-1 rounded-xl border border-[#403947] bg-[#252229] px-3 py-2 text-sm outline-none focus:border-[#ddb7ff]" />
-      <button type="submit" className="rounded-xl border border-[#ddb7ff]/40 px-4 py-2 text-sm font-bold text-[#ddb7ff]">Load</button>
+        className="min-w-0 flex-1 rounded-xl border border-rule bg-sunken px-3 py-2 text-sm outline-none focus:border-ink" />
+      <button type="submit" className="rounded-xl border border-ink-3 px-4 py-2 text-sm font-bold text-ink">Load</button>
       <button type="button" disabled={busy || !secret} onClick={() => void act(async () => {
         const r = await call('/api/ops/promotions', { method: 'POST', body: JSON.stringify({ action: 'refresh' }) });
         return `Queued or refreshed ${r.queued} candidate(s); ${r.expired} expired.`;
-      })} className="rounded-xl bg-[#ddb7ff] px-4 py-2 text-sm font-bold text-[#131313] disabled:opacity-45">{busy ? 'Working…' : 'Refresh from venues'}</button>
+      })} className="rounded-xl bg-cta px-4 py-2 text-sm font-bold text-on-cta disabled:opacity-45">{busy ? 'Working…' : 'Refresh from venues'}</button>
     </form>
-    {message ? <p role="status" className="text-sm text-[#b0abb5]">{message}</p> : null}
-    {candidates ? <p className="text-xs text-[#b0abb5]">{waiting} waiting for review · biggest odds gap first</p> : null}
-    {candidates && candidates.length === 0 ? <p className="text-sm text-[#b0abb5]">No candidates yet.</p> : null}
+    {message ? <p role="status" className="text-sm text-ink-2">{message}</p> : null}
+    {candidates ? <p className="text-xs text-ink-2">{waiting} waiting for review · biggest odds gap first</p> : null}
+    {candidates && candidates.length === 0 ? <p className="text-sm text-ink-2">No candidates yet.</p> : null}
     {candidates?.map((c) => (
       <PromotionCard key={c.id} candidate={c} busy={busy} confirmMatch={confirmed[c.id] === true}
         onConfirmMatch={(value) => setConfirmed((prev) => ({ ...prev, [c.id]: value }))}

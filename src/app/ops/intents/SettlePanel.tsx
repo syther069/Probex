@@ -47,34 +47,34 @@ export default function SettlePanel({ intent, call }: { intent: XIntent; call: C
   }
 
   if (off) return null;
-  if (error) return <p className="mt-2 text-xs text-[#ffb4ab]">Settlement state unavailable: {error}</p>;
+  if (error) return <p className="mt-2 text-xs text-danger">Settlement state unavailable: {error}</p>;
   if (!state) return null;
   const can = (a: string) => state.actions.includes(a);
   const typed = confirm.trim().toLowerCase() === state.market.toLowerCase();
   const button = 'rounded-lg border px-3 py-1.5 text-xs font-bold disabled:opacity-40';
 
-  return <div className="mt-3 space-y-2 rounded-lg border border-[#f2c66d]/30 bg-[#252229] p-3 text-xs text-[#b0abb5]">
-    <p><span className="text-[#f1eef4]">Settlement: {state.label}</span> · closes {utc(state.closeTime)} · trading stops {utc(state.tradingCutoffAt)}
+  return <div className="mt-3 space-y-2 rounded-lg border border-warning/30 bg-sunken p-3 text-xs text-ink-2">
+    <p><span className="text-ink">Settlement: {state.label}</span> · closes {utc(state.closeTime)} · trading stops {utc(state.tradingCutoffAt)}
       {state.closedEarlyAt ? ` · closed early ${utc(state.closedEarlyAt)}` : ''}</p>
-    <p>Source: <a href={state.source.url} target="_blank" rel="noreferrer nofollow" className="text-[#ddb7ff] underline">{state.source.name}</a>
+    <p>Source: <a href={state.source.url} target="_blank" rel="noreferrer nofollow" className="text-ink underline">{state.source.name}</a>
       {' '}· Proposals accepted until {utc(state.proposalDeadline)} · Market bond {usdc(state.proposerBond)} · Operator {usdc(state.balance)}
       {state.signer && !state.isProposer ? ' · the configured key is not the oracle proposer' : ''}</p>
     {state.actions.length ? <>
       <label className="block">
-        <span>To act, type the market address <code className="text-[#f1eef4]">{state.market}</code></span>
+        <span>To act, type the market address <code className="text-ink">{state.market}</code></span>
         <input value={confirm} onChange={(e) => setConfirm(e.target.value)} spellCheck={false} autoComplete="off"
-          className="mt-1 w-full rounded-lg border border-[#403947] bg-[#1c1b1b] px-3 py-2 font-mono text-xs text-[#f1eef4] outline-none focus:border-[#ddb7ff]" />
+          className="mt-1 w-full rounded-lg border border-rule bg-panel px-3 py-2 font-mono text-xs text-ink outline-none focus:border-ink" />
       </label>
       <div className="flex flex-wrap gap-2">
         {can('close') ? <button type="button" disabled={busy || !typed} onClick={() => void send({ action: 'close' }, 'Close trading')}
-          className={`${button} border-[#f2c66d]/50 text-[#f2c66d]`}>Close trading now</button> : null}
+          className={`${button} border-warning/50 text-warning`}>Close trading now</button> : null}
         {can('request') ? <button type="button" disabled={busy || !typed} onClick={() => void send({ action: 'request' }, 'Request resolution')}
-          className={`${button} border-[#ddb7ff]/50 text-[#ddb7ff]`}>Request resolution</button> : null}
+          className={`${button} border-ink-3 text-ink`}>Request resolution</button> : null}
         {can('propose') ? (['YES', 'NO', 'VOID'] as const).map((r) => <button key={r} type="button" disabled={busy || !typed}
           onClick={() => void send({ action: 'propose', result: r }, `Propose ${r === 'VOID' ? 'void' : r}`)}
-          className={`${button} border-[#4fdbc8]/50 text-[#4fdbc8]`}>Propose {r === 'VOID' ? 'Void' : r}</button>) : null}
+          className={`${button} border-success/50 text-success`}>Propose {r === 'VOID' ? 'Void' : r}</button>) : null}
       </div>
     </> : <p>No action available in this state.</p>}
-    {result ? <p role="status" className="break-all text-[#f1eef4]">{result}</p> : null}
+    {result ? <p role="status" className="break-all text-ink">{result}</p> : null}
   </div>;
 }
