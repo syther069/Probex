@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { activeArcNetworkId } from '@/lib/arc-network';
+import { usdcUnit } from '@/components/ui/format';
 
 // Dynamically load heavy interactive modals to reduce initial bundle size
 const StakeModal = dynamic(() => import('@/components/markets/StakeModal').then((mod) => mod.StakeModal), {
@@ -374,7 +376,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                         <div className="min-w-0 flex-1">
                           <p className="mb-1 flex items-center gap-2 text-xs text-ink-3">
                             <span className="capitalize">{m.category.toLowerCase()}</span>
-                            <span className="font-mono num">{m.totalLiquidityNum.toFixed(2)} USDC</span>
+                            <span className="font-mono num">{m.totalLiquidityNum.toFixed(2)} {usdcUnit(activeArcNetworkId === 'testnet')}</span>
                           </p>
                           <h3 className="line-clamp-2 break-words text-sm font-medium leading-snug text-ink">{m.question || m.marketId}</h3>
                         </div>

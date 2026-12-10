@@ -9,6 +9,8 @@ import { formatUsdc } from '@/lib/account/format';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { maxWithdrawAmount, validateWithdraw } from '@/lib/account/withdraw';
 import PanelShell, { panelButton, panelGhost, panelInput, panelLabel } from './PanelShell';
+import { activeArcNetworkId } from '@/lib/arc-network';
+import { usdcUnit } from '@/components/ui/format';
 
 export default function WithdrawPanel({ isOpen, onClose }: Readonly<{ isOpen: boolean; onClose: () => void }>) {
   return (
@@ -75,7 +77,7 @@ function WithdrawBody({ onClose }: Readonly<{ onClose: () => void }>) {
       <div className="mt-4">
         <p className="text-sm text-ink-2">Check the details. A withdrawal cannot be undone.</p>
         <span className={panelLabel}>Send</span>
-        <p className="font-mono text-lg font-semibold num">{formatUnits(confirming.amount, 6)} USDC</p>
+        <p className="font-mono text-lg font-semibold num">{formatUnits(confirming.amount, 6)} {usdcUnit(activeArcNetworkId === 'testnet')}</p>
         <span className={panelLabel}>To</span>
         <p className="break-all font-mono text-xs">{confirming.to}</p>
         <p className="mt-3 text-xs text-ink-3">A small network fee is paid from your account balance.</p>
@@ -93,7 +95,7 @@ function WithdrawBody({ onClose }: Readonly<{ onClose: () => void }>) {
   return (
     <div>
       <p className="text-sm text-ink-2">
-        Balance <span className="font-mono text-ink num">{balance === null ? '—' : `${formatUsdc(balance)} USDC`}</span>. Probex keeps 0.05 USDC in your account for network fees.
+        Balance <span className="font-mono text-ink num">{balance === null ? '—' : `${formatUsdc(balance)} ${usdcUnit(activeArcNetworkId === 'testnet')}`}</span>. Probex keeps 0.05 USDC in your account for network fees.
       </p>
       <label htmlFor="withdraw-to" className={panelLabel}>To (Arc address)</label>
       <input id="withdraw-to" value={to} onChange={(e) => setTo(e.target.value)} placeholder="0x…" spellCheck={false} className={`${panelInput} font-mono`} />

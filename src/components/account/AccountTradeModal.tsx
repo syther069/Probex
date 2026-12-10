@@ -15,6 +15,8 @@ import { buyCalls } from '@/lib/account/calls';
 import { checkUserOp, type CallResult } from '@/lib/account/circle';
 import { spendable } from '@/lib/account/reserve';
 import { describeSendResult, requestSignIn, tradeButtonState, type SendMessage } from '@/lib/account/quote';
+import { activeArcNetworkId } from '@/lib/arc-network';
+import { usdcUnit } from '@/components/ui/format';
 
 /** Result line for a user operation; while `pending` it re-checks the bundler every 10 s. */
 export function SendOutcome({ result, onSettled }: { result: CallResult | 'cancelled'; onSettled?: () => void }) {
@@ -107,7 +109,7 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, onCl
   const maxRaw = balance !== null ? spendable(balance) : 0n;
 
   return (
-    <Sheet open onClose={() => { if (!busy) onClose(); }} title="Place a position" description="From your Probex account">
+    <Sheet open onClose={onClose} title="Place a position" description="From your Probex account">
         <div className="space-y-4">
           <p className="text-sm text-ink">{question}</p>
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Side">
@@ -116,7 +118,7 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, onCl
                 className={`min-h-[44px] rounded-lg border text-sm font-semibold transition-colors duration-150 ${buyYes === yes ? (yes ? 'border-yes bg-yes-subtle text-yes' : 'border-no bg-no-subtle text-no') : 'border-rule text-ink-2 hover:bg-sunken'}`}>{yes ? 'YES' : 'NO'}</button>
             ))}
           </div>
-          <label htmlFor="account-trade-amount" className="block text-[13px] font-medium text-ink-2">Amount in USDC</label>
+          <label htmlFor="account-trade-amount" className="block text-[13px] font-medium text-ink-2">Amount in {usdcUnit(activeArcNetworkId === 'testnet')}</label>
           <div className="flex items-center gap-2 rounded-lg border border-rule-strong bg-sunken px-3 py-2 focus-within:border-ink-2 focus-within:ring-2 focus-within:ring-cta/40">
             <input id="account-trade-amount" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); setResult(null); }} inputMode="decimal" placeholder="0.00"
               className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-semibold text-ink outline-none placeholder:text-ink-3 num" />

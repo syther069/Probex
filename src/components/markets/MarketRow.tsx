@@ -14,6 +14,8 @@ import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-
 import Chip, { type ChipTone } from '@/components/ui/Chip';
 import { cx } from '@/components/ui/cx';
 import { MARKET_ROW_GRID } from './marketRowGrid';
+import { activeArcNetworkId } from '@/lib/arc-network';
+import { usdcUnit } from '@/components/ui/format';
 
 export interface MarketRowProps {
   market: SerializableMarket;
@@ -182,7 +184,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
       {/* Volume (2xl) */}
       <div className="hidden min-w-0 text-sm 2xl:block">
         <span className="font-mono text-[13px] text-ink num">{formatUsdc(totalPool)}</span>{' '}
-        <span className="text-xs text-ink-3">USDC</span>
+        <span className="text-xs text-ink-3">{usdcUnit(activeArcNetworkId === 'testnet')}</span>
       </div>
 
       {/* Trade */}

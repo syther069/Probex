@@ -59,3 +59,11 @@ describe('every dialog closes on Escape', () => {
     expect(missing.map(f => path.relative(root, f).split(path.sep).join('/'))).toEqual([]);
   });
 });
+
+describe('trade sheets can always be closed', () => {
+  // Before the redesign the X always closed these; a send that never settles must not trap the user.
+  it.each(['src/components/account/AccountTradeModal.tsx', 'src/components/account/AccountSellModal.tsx'])('%s closes while busy', (file) => {
+    const src = readFileSync(path.resolve(import.meta.dirname, '../..', file), 'utf8');
+    expect(src).toMatch(/<Sheet open onClose=\{onClose\}/);
+  });
+});

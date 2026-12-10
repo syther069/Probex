@@ -125,7 +125,7 @@ export function AccountSellModal({ marketAddress, ammAddress, question, onClose 
   const enabled = !signedIn ? status !== 'restoring' : Boolean(plan) && !validation && !noFeeFunds;
 
   return (
-    <Sheet open onClose={() => { if (!busy) onClose(); }} title="Sell for USDC" description="From your Probex account">
+    <Sheet open onClose={onClose} title="Sell for USDC" description="From your Probex account">
         <div className="space-y-4">
           <p className="text-sm text-ink">{question}</p>
           {!address ? (

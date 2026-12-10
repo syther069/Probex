@@ -7,7 +7,7 @@ import WalletModal from '@/components/wallet/WalletModal';
 import Button from '@/components/ui/Button';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import { cx } from '@/components/ui/cx';
-import { formatUsdc as formatUsdcLabel } from '@/components/ui/format';
+import { formatUsdc as formatUsdcLabel, usdcUnit } from '@/components/ui/format';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { formatUsdc, shortAddress } from '@/lib/account/format';
 import { OPEN_SIGNIN_EVENT } from '@/lib/account/quote';
@@ -155,7 +155,7 @@ export function AccountMenu() {
           className={cx(chip, 'border border-rule text-ink hover:border-rule-strong hover:bg-sunken')}
         >
           <UserRound aria-hidden className="h-4 w-4 text-ink-3" />
-          <span className="font-mono num">{balance === null ? '—' : `${formatUsdc(balance)} USDC`}</span>
+          <span className="font-mono num">{balance === null ? '—' : `${formatUsdc(balance)} ${usdcUnit(activeArcNetworkId === 'testnet')}`}</span>
           <ChevronDown aria-hidden className={cx('h-3.5 w-3.5 text-ink-3 transition-transform duration-150', open && 'rotate-180')} />
         </button>
         {open && (

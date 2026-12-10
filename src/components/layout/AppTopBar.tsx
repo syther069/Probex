@@ -15,6 +15,8 @@ import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import MarketSearch from './MarketSearch';
 import MoreMenu from './MoreMenu';
 import { AppTopBarView, NAV_PRIMARY, topBarVariant } from './AppTopBarView';
+import { activeArcNetworkId } from '@/lib/arc-network';
+import { usdcUnit } from '@/components/ui/format';
 
 function TopBarActions() {
   const { address, isConnected } = useAccount();
@@ -29,7 +31,7 @@ function TopBarActions() {
     const current = parseFloat(usdcBalance);
     if (!Number.isFinite(current)) return;
     if (previous.current !== null && current - previous.current > 0.01) {
-      toast.success(`Received ${(current - previous.current).toFixed(2)} USDC`);
+      toast.success(`Received ${(current - previous.current).toFixed(2)} ${usdcUnit(activeArcNetworkId === 'testnet')}`);
     }
     previous.current = current;
   }, [usdcBalance]);

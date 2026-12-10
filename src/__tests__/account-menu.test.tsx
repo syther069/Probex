@@ -48,9 +48,13 @@ describe('header account button', () => {
     expect(render()).toContain('Sign in');
   });
 
-  it('signed in shows the USDC balance', () => {
+  it('signed in shows the balance as test USDC on testnet and USDC on mainnet', () => {
     h.account = api({ status: 'signed-in', account: ACCT, address: ADDRESS, balance: 12_340_000n });
+    expect(render()).toContain('12.34 test USDC');
+    h.network = 'mainnet';
     expect(render()).toContain('12.34 USDC');
+    expect(render()).not.toContain('test USDC');
+    h.network = 'testnet';
   });
 
   it('signed in before the first balance read does not show a number', () => {

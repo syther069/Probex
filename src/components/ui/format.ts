@@ -26,6 +26,11 @@ export function formatUsdc(n: number | null | undefined, { test, compact = false
   return `${(compact ? usdCompact : usd).format(n)} ${test ? 'test USDC' : 'USDC'}`;
 }
 
+/** The unit for USDC amounts: "test USDC" on testnet, "USDC" on mainnet. */
+export function usdcUnit(test: boolean): string {
+  return test ? 'test USDC' : 'USDC';
+}
+
 /** Plain dollar amount without the currency label, for dense tables. */
 export function formatUsd(n: number | null | undefined, compact = false): string {
   if (!valid(n)) return DASH;

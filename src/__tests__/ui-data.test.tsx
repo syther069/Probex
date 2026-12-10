@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { formatCents, formatPct, formatUsdc } from '@/components/ui/format';
+import { formatCents, formatPct, formatUsdc, usdcUnit } from '@/components/ui/format';
 import Price from '@/components/ui/Price';
 import AiValue from '@/components/ui/AiValue';
 import ProbabilityBar from '@/components/ui/ProbabilityBar';
@@ -32,6 +32,8 @@ describe('format helpers', () => {
   it('labels test USDC only on testnet', () => {
     expect(formatUsdc(1234.5, { test: true })).toBe('$1,234.50 test USDC');
     expect(formatUsdc(10, { test: false })).toBe('$10.00 USDC');
+    expect(usdcUnit(true)).toBe('test USDC');
+    expect(usdcUnit(false)).toBe('USDC');
     expect(formatUsdc(null, { test: true })).toBe('—');
   });
 });
