@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import Logo from '@/components/ui/Logo';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
-import { GITHUB_URL } from './MoreMenu';
+import { GITHUB_URL } from '@/lib/links';
 
 const columns = [
   {

@@ -27,7 +27,6 @@ export const LEGACY_ALLOWLIST: readonly string[] = [
   'src/app/ops/promotions/PromotionCard.tsx',
   'src/app/ops/promotions/PromotionReview.tsx',
   'src/app/ops/promotions/page.tsx',
-  'src/app/page.tsx',
   'src/app/privacy/page.tsx',
   'src/app/status/page.tsx',
   'src/app/terms/page.tsx',

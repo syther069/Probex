@@ -4,7 +4,8 @@ import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import Menu, { type MenuItem } from '@/components/ui/Menu';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 
-export const GITHUB_URL = 'https://github.com/syther069/ArcSignal-';
+import { GITHUB_URL } from '@/lib/links';
+export { GITHUB_URL };
 
 export const NAV_MORE: MenuItem[] = [
   { label: 'Profile', href: '/profile' },
