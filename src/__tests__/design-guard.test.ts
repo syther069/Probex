@@ -17,6 +17,10 @@ describe('design migration guard', () => {
     expect(offending).toEqual([]);
   });
 
+  it('allowlist is empty: the legacy theme is gone', () => {
+    expect(LEGACY_ALLOWLIST.length).toBe(0);
+  });
+
   it('allowlist has no stale entries', () => {
     const withViolations = new Set(violations.map(v => v.file));
     const stale = LEGACY_ALLOWLIST.filter(file => !existsSync(path.join(root, file)) || !withViolations.has(file));

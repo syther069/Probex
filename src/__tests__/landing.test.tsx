@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/components/layout/TradingDesign', () => ({ tradingDesign: '' }));
 import LandingView from '@/components/landing/LandingView';
 import type { SerializableMarket } from '@/lib/markets';
 

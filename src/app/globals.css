@@ -70,6 +70,10 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 1ms !important;
@@ -95,7 +99,6 @@
   to { opacity: 1; transform: none; }
 }
 
-/* Legacy theme, removed in redesign Task 15. */
 body {
   background-color: rgb(var(--c-page));
   color: rgb(var(--c-ink));
@@ -106,80 +109,15 @@ body {
   overflow-x: hidden;
 }
 
-/* ── Typography & Figure Settings ─────────────────────── */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-}
-
-.font-display {
-  font-family: var(--font-hanken), "Hanken Grotesk", sans-serif;
-  letter-spacing: -0.015em;
-}
-
-.font-mono {
-  font-family: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
-  font-feature-settings: "zero" 1, "tnum" 1;
-}
-
-/* ── Stitch design system animations ─────────────────── */
-@keyframes pulse-dot {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.3; }
-}
-
-.animate-pulse-dot {
-  animation: pulse-dot 2s ease-in-out infinite;
-}
-
-@keyframes marquee {
-  0%   { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
-}
-
-.animate-marquee {
-  animation: marquee 40s linear infinite;
-}
-
-/* ── Utility classes ──────────────────────────────────── */
-.glass-card {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(40px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
-}
-
-.top-lit-border {
-  border-top: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-.mesh-gradient {
-  background-image:
-    radial-gradient(at 0% 0%, rgba(221, 183, 255, 0.05) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(79, 219, 200, 0.03) 0px, transparent 50%);
-}
-
-.network-mesh {
-  background-image: radial-gradient(circle, rgba(255,255,255,0.05) 1px, transparent 1px);
-  background-size: 32px 32px;
-}
-
+/* Thin scrollbars for panels that scroll inside the page (docs rails, code, modals). */
 .custom-scrollbar::-webkit-scrollbar {
   width: 4px;
+  height: 4px;
 }
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: rgba(0,0,0,0.1);
+  background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(221, 183, 255, 0.2);
-}
-
-.glass-panel {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(40px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.scrollbar-hide::-webkit-scrollbar {
-  display: none;
+  background: rgb(var(--c-rule-strong));
+  border-radius: 9999px;
 }

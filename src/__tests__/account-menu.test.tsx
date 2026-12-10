@@ -17,7 +17,6 @@ vi.mock('@/lib/account/useProbexAccount', async (orig) => ({
   ...(await orig<typeof import('@/lib/account/useProbexAccount')>()),
   useProbexAccount: () => h.account,
 }));
-vi.mock('@/components/layout/TradingDesign', () => ({ tradingDesign: '', useTradingDialog: () => ({ current: null }) }));
 vi.mock('@/components/wallet/WalletModal', () => ({ default: () => null }));
 vi.mock('@/hooks/useFundUSDCModalLoader', () => ({ useFundUSDCModalLoader: () => ({ FundUSDCModal: null, loadFundUSDCModal: async () => null }) }));
 vi.mock('@/hooks/useWallet', () => ({

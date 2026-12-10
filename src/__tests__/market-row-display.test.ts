@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 // next/font (used by the design tokens module) cannot run under vitest; the class string is irrelevant here.
-vi.mock('@/components/layout/TradingDesign', () => ({ tradingDesign: '' }));
 import { MarketRow } from '@/components/markets/MarketRow';
 import type { SerializableMarket } from '@/lib/markets';
 
