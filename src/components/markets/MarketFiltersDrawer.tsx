@@ -6,6 +6,7 @@ import Sheet from '@/components/ui/Sheet';
 import Button from '@/components/ui/Button';
 import { cx } from '@/components/ui/cx';
 import { MARKET_SORT_LABELS, type MarketSortKey } from '@/lib/market-sort';
+import type { MarketCategoryKey, MarketCategoryOption } from '@/lib/market-categories';
 
 export type MarketView = 'live' | 'closingSoon' | 'resolved' | 'all';
 export type MarketSort = MarketSortKey;
@@ -13,8 +14,12 @@ export type MarketSort = MarketSortKey;
 interface MarketFiltersDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  selectedCategory: string;
-  onSelectCategory: (cat: string) => void;
+  /** Only the categories that have markets (see availableCategories). */
+  categories: MarketCategoryOption[];
+  selectedCategory: MarketCategoryKey;
+  onSelectCategory: (cat: MarketCategoryKey) => void;
+  /** Only the timeframes a loaded market has; the group is hidden when empty. */
+  timeframes: string[];
   selectedView: MarketView;
   onSelectView: (view: MarketView) => void;
   selectedTimeframe: string | null;
@@ -30,8 +35,6 @@ interface MarketFiltersDrawerProps {
   };
 }
 
-const CATEGORIES = ['All Markets', 'Crypto', 'Football', 'Sports', 'Politics', 'Technology', 'Economics', 'Culture'];
-const TIMEFRAMES = ['5m', '15m', '1h', '4h', '24h'];
 
 const SORT_HINTS: Record<MarketSort, string> = {
   closingSoon: 'Nearest close first',
@@ -61,8 +64,10 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 export function MarketFiltersDrawer({
   isOpen,
   onClose,
+  categories,
   selectedCategory,
   onSelectCategory,
+  timeframes,
   selectedView,
   onSelectView,
   selectedTimeframe,
@@ -105,20 +110,21 @@ export function MarketFiltersDrawer({
 
         <Group title="Category">
           <div className="grid grid-cols-2 gap-2">
-            {CATEGORIES.map((cat) => (
-              <button key={cat} type="button" aria-pressed={selectedCategory === cat} onClick={() => onSelectCategory(cat)} className={option(selectedCategory === cat)}>
-                {cat === 'All Markets' ? 'All' : cat}
+            {categories.map(({ key, label }) => (
+              <button key={key} type="button" aria-pressed={selectedCategory === key} onClick={() => onSelectCategory(key)} className={option(selectedCategory === key)}>
+                {label}
               </button>
             ))}
           </div>
         </Group>
 
+        {timeframes.length > 0 && (
         <Group title="Timeframe">
           <div className="flex flex-wrap gap-2">
             <button type="button" aria-pressed={selectedTimeframe === null} onClick={() => onSelectTimeframe(null)} className={option(selectedTimeframe === null)}>
               Any
             </button>
-            {TIMEFRAMES.map((tf) => (
+            {timeframes.map((tf) => (
               <button
                 key={tf}
                 type="button"
@@ -131,6 +137,7 @@ export function MarketFiltersDrawer({
             ))}
           </div>
         </Group>
+        )}
 
         <Group title="Sort">
           <div className="space-y-2" role="radiogroup" aria-label="Sort markets">

@@ -38,8 +38,8 @@ describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
     const out = html(v1AiNo);
     expect(out).toContain('Buy YES');
     expect(out).toContain('Buy NO');
-    expect(out).toMatch(/Buy NO[\s\S]{0,200}Follows the AI/);
-    expect(out).toMatch(/Buy YES[\s\S]{0,200}Against the AI/);
+    expect(out).toMatch(/title="Follows the AI"[^>]*>Buy NO</);
+    expect(out).toMatch(/title="Against the AI"[^>]*>Buy YES</);
   });
 
   it('never shows a V2 market as 50/50 from equal liability pools', () => {
@@ -88,6 +88,26 @@ describe('MarketRow: redesigned row cells', () => {
     const cell = out.match(/data-cell="ai"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
     expect(cell).toContain('—');
     expect(cell).not.toMatch(/NaN|0%/);
+  });
+
+  it('marks an X Intent market with its own chip next to the topic', () => {
+    const out = html(market({ protocolVersion: 2, followPool: '0', fadePool: '0', category: 'ECONOMICS', analysis: { source: 'x-intent' } }));
+    expect(out).toContain('X Intent');
+    expect(out).toContain('economics');
+  });
+
+  it('keeps each trade button on one line, with the AI hint as a tooltip', () => {
+    const out = html(market({ protocolVersion: 1, followPool: '30000000', fadePool: '70000000', analysis: { prediction: 'NO', probability: 30, confidence: 70 } }));
+    expect(out).not.toMatch(/<span[^>]*>(Follows|Against) the AI<\/span>/);
+    expect(out).toMatch(/title="Follows the AI"/);
+  });
+
+  it('shows the live V2 price when the reserves are known', () => {
+    const v2 = market({ protocolVersion: 2, followPool: '25000000', fadePool: '0', analysis: { prediction: 'YES', probability: 60, confidence: 60 } });
+    const out = renderToStaticMarkup(createElement(MarketRow, { market: v2, onFollow: () => {}, onFade: () => {}, v2YesPrice: 0.52 }));
+    const cell = out.match(/data-cell="price"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+    expect(cell).toContain('YES 52¢ · NO 48¢');
+    expect(cell).toContain('Market price');
   });
 
   it('clamps the title to two lines and wraps long words', () => {

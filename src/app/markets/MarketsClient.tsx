@@ -30,6 +30,11 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { activeArcNetworkId } from '@/lib/arc-network';
+import { useReadContracts } from 'wagmi';
+import { arcChain } from '@/lib/contracts';
+import { PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
+import { v2YesProbability } from '@/lib/market-insight';
+import { availableCategories, liveMarketCategory, MARKET_CATEGORIES, probexMarketCategory, type MarketCategoryKey } from '@/lib/market-categories';
 import { usdcUnit } from '@/components/ui/format';
 
 // Dynamically load heavy interactive modals to reduce initial bundle size
@@ -57,32 +62,17 @@ interface MarketsClientProps {
 }
 
 const TIMEFRAMES = ['5m', '15m', '1h', '4h', '24h'];
-const CATEGORIES = ['All Markets', 'Crypto', 'Football', 'Sports', 'Politics', 'Technology', 'Economics', 'Culture'];
-const CATEGORY_LABEL_TO_CANONICAL: Record<string, string> = {
-  Crypto: 'CRYPTO',
-  Football: 'FOOTBALL',
-  Sports: 'SPORTS',
-  Politics: 'POLITICS',
-  Technology: 'TECHNOLOGY',
-  Economics: 'ECONOMICS',
-  Culture: 'CULTURE',
-};
-const CATEGORY_LABEL_TO_LIVE: Record<string, ArcSignalLiveMarket['category'] | 'all' | null> = {
-  'All Markets': 'all',
-  Crypto: 'crypto',
-  Politics: 'politics',
-  Technology: 'technology',
-  Economics: 'economics',
-  Football: null,
-  Sports: null,
-  Culture: null,
-};
+/** External venue cards shown at first and per "Show more"; there can be about a hundred. */
+const EXTERNAL_PAGE = 6;
+const timeframeOf =(marketId: string) => marketId.match(/-PRICE-(5m|15m|1h|4h|24h)-/)?.[1] ?? null;
+const categoryLabel = (key: MarketCategoryKey) => MARKET_CATEGORIES.find((c) => c.key === key)?.label ?? key;
 
 interface EnrichedMarket extends SerializableMarket {
   totalLiquidityNum: number;
   /** V1 YES-side pool share (0–1); null for V2 or empty pools. */
   yesShare: number | null;
   searchString: string;
+  categoryKey: MarketCategoryKey;
 }
 
 function useMarketBoundaryTime(markets: SerializableMarket[]): number {
@@ -133,7 +123,7 @@ function useMarketBoundaryTime(markets: SerializableMarket[]): number {
 
 export default function MarketsClient({ markets, signalCoverage, liveMarkets, liveMarketStatuses }: MarketsClientProps) {
   const router = useRouter();
-  const [selectedCategory, setSelectedCategory] = useState('All Markets');
+  const [selectedCategory, setSelectedCategory] = useState<MarketCategoryKey>('all');
   const [selectedTimeframe, setSelectedTimeframe] = useState<string | null>(null);
   const [selectedView, setSelectedView] = useState<MarketView>('live');
   const [sortBy, setSortBy] = useState<MarketSort>('closingSoon');
@@ -141,6 +131,12 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
   const debouncedSearchQuery = useDebounce(searchQuery, 150);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [externalLimit, setExternalLimit] = useState(EXTERNAL_PAGE);
+  const selectCategory = useCallback((key: MarketCategoryKey) => {
+    setSelectedCategory(key);
+    setExternalLimit(EXTERNAL_PAGE);
+    if (key !== 'crypto' && key !== 'all') setSelectedTimeframe(null);
+  }, []);
   const [stakeModal, setStakeModal] = useState<{
     market: Market;
     side: StakeSide;
@@ -159,7 +155,8 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
   }, []);
 
   const handleResetFilters = useCallback(() => {
-    setSelectedCategory('All Markets');
+    setSelectedCategory('all');
+    setExternalLimit(EXTERNAL_PAGE);
     setSelectedTimeframe(null);
     setSelectedView('live');
     setSortBy('closingSoon');
@@ -203,6 +200,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
         totalLiquidityNum: total,
         yesShare: marketYesShare({ ...m, totalLiquidityNum: total }),
         searchString: `${m.question || ''} ${m.marketId} ${m.category}`.toLowerCase(),
+        categoryKey: probexMarketCategory(m),
       };
     });
   }, [markets]);
@@ -250,7 +248,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
       if (selectedView === 'resolved' && !isResolved) return false;
 
       // 2. Category Filter
-      if (selectedCategory !== 'All Markets' && m.category !== CATEGORY_LABEL_TO_CANONICAL[selectedCategory]) return false;
+      if (selectedCategory !== 'all' && m.categoryKey !== selectedCategory) return false;
 
       // 3. Timeframe Filter
       if (selectedTimeframe && !m.marketId.includes(`-PRICE-${selectedTimeframe}-`)) return false;
@@ -267,24 +265,50 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
     return [...filteredMarkets].sort(compareMarkets(sortBy));
   }, [filteredMarkets, sortBy]);
 
-  const selectedLiveCategory = CATEGORY_LABEL_TO_LIVE[selectedCategory] ?? null;
-  const isExternalFocusedCategory =
-    selectedLiveCategory === 'politics' ||
-    selectedLiveCategory === 'technology' ||
-    selectedLiveCategory === 'economics';
+  // Categories offered as filters: only those with at least one loaded market (Probex or external).
+  const categories = useMemo(() => availableCategories(
+    [...enrichedMarkets.map((m) => m.categoryKey), ...liveMarkets.map(liveMarketCategory)],
+    selectedCategory,
+  ), [enrichedMarkets, liveMarkets, selectedCategory]);
+  // Timeframes offered only when a loaded price market has them.
+  const timeframes = useMemo(() => {
+    const present = new Set(enrichedMarkets.map((m) => timeframeOf(m.marketId)));
+    return TIMEFRAMES.filter((tf) => present.has(tf));
+  }, [enrichedMarkets]);
+  const showTimeframes = timeframes.length > 0 && (selectedCategory === 'all' || selectedCategory === 'crypto');
+
+  // Live V2 prices for the open V2 rows, read from the AMM reserves in one batched call.
+  const v2Amms = useMemo(() => sortedMarkets
+    .filter((m) => m.protocolVersion === 2 && !m.resolved && /^0x[a-fA-F0-9]{40}$/.test(m.proof?.ammAddress ?? ''))
+    .map((m) => ({ marketId: m.marketId, amm: m.proof!.ammAddress as `0x${string}` })), [sortedMarkets]);
+  const { data: v2Reserves } = useReadContracts({
+    contracts: v2Amms.map(({ amm }) => ({ address: amm, abi: PREDICTION_MARKET_AMM_V2_ABI, functionName: 'reserves', chainId: arcChain.id }) as const),
+    query: { enabled: v2Amms.length > 0, staleTime: 15_000, refetchInterval: 30_000 },
+  });
+  const v2Prices = useMemo(() => {
+    const prices: Record<string, number | null> = {};
+    v2Amms.forEach(({ marketId }, i) => {
+      const result = v2Reserves?.[i];
+      const r = result?.status === 'success' ? (result.result as readonly [bigint, bigint]) : null;
+      prices[marketId] = r ? v2YesProbability(r[0], r[1]) : null;
+    });
+    return prices;
+  }, [v2Amms, v2Reserves]);
+
   const liveSourceUnavailable = liveMarketStatuses.length > 0 && liveMarketStatuses.every((status) => !status.ok);
+  const showExternal = selectedCategory !== 'x-intents' && selectedView !== 'resolved' && selectedView !== 'closingSoon';
   const filteredLiveMarkets = useMemo(() => {
-    if (selectedView === 'resolved' || selectedView === 'closingSoon' || !selectedLiveCategory) return [];
+    if (!showExternal) return [];
     const q = debouncedSearchQuery.trim().toLowerCase();
     return liveMarkets.filter((market) => {
-      if (selectedLiveCategory !== 'all' && market.category !== selectedLiveCategory) return false;
+      if (selectedCategory !== 'all' && liveMarketCategory(market) !== selectedCategory) return false;
       if (!q) return true;
       return `${market.question} ${market.title} ${market.category} ${market.source}`.toLowerCase().includes(q);
     }).sort((a, b) => {
       if (Boolean(a.arcSettlement) !== Boolean(b.arcSettlement)) return a.arcSettlement ? -1 : 1;
       return externalMarketScore(b) - externalMarketScore(a);
     });
-  }, [debouncedSearchQuery, liveMarkets, selectedLiveCategory, selectedView]);
+  }, [debouncedSearchQuery, liveMarkets, selectedCategory, showExternal]);
 
   // Featured / Trending markets (Top 2 high conviction or active markets)
   const trendingMarkets = useMemo(() => {
@@ -311,7 +335,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
   // Contextual empty state message
   const emptyStateContent = useMemo(() => {
-    if (debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'All Markets') {
+    if (debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'all') {
       return {
         title: 'No markets found',
         message: 'No markets match your active filters or search query — try changing your filters.',
@@ -351,7 +375,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
               <div>
                 <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">Markets</h1>
                 <p className="mt-1 max-w-reading text-sm text-ink-2">
-                  Arc-native markets with AI forecasts, plus read-only prices from external venues.
+                  Buy YES or NO on Probex markets that settle on Arc. Prices from other venues are shown read only.
                 </p>
               </div>
               <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-2">
@@ -361,7 +385,8 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
               </p>
             </header>
 
-            {trendingMarkets.length > 0 && selectedView !== 'resolved' && !searchQuery && (
+            {/* Trending only helps once the list is long enough that two cards are not a repeat of it. */}
+            {trendingMarkets.length > 0 && counts.live > 4 && selectedView !== 'resolved' && !searchQuery && (
               <section aria-labelledby="trending-title" className="space-y-2">
                 <h2 id="trending-title" className="text-sm font-medium text-ink-2">Trending</h2>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -375,18 +400,21 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                       >
                         <div className="min-w-0 flex-1">
                           <p className="mb-1 flex items-center gap-2 text-xs text-ink-3">
-                            <span className="capitalize">{m.category.toLowerCase()}</span>
-                            <span className="font-mono num">{m.totalLiquidityNum.toFixed(2)} {usdcUnit(activeArcNetworkId === 'testnet')}</span>
+                            <span>{categoryLabel(m.categoryKey)}</span>
+                            <span aria-hidden>·</span>
+                            <span><span className="font-mono num">{m.totalLiquidityNum.toFixed(2)}</span> {usdcUnit(activeArcNetworkId === 'testnet')} volume</span>
                           </p>
                           <h3 className="line-clamp-2 break-words text-sm font-medium leading-snug text-ink">{m.question || m.marketId}</h3>
                         </div>
-                        <div className="shrink-0 text-right text-xs">
-                          <p className="font-mono text-ink-2 num">
-                            {m.yesShare !== null ? `YES side ${Math.round(m.yesShare * 100)}%` : m.protocolVersion === 2 ? 'YES/NO shares' : 'No stakes yet'}
-                          </p>
-                          <p className="mt-0.5 text-ai">
-                            {ai.pick ? <>AI: {ai.pick}{ai.forecast && <span className="num"> · {ai.forecast}</span>}</> : <span className="text-ink-3">No Probex forecast</span>}
-                          </p>
+                        <div className="shrink-0 text-right">
+                          {ai.forecast ? (
+                            <>
+                              <p className="font-mono text-base font-medium text-ai num">{ai.forecast}</p>
+                              <p className="text-xs text-ink-3">AI forecast</p>
+                            </>
+                          ) : (
+                            <p className="text-xs text-ink-3">No Probex forecast</p>
+                          )}
                         </div>
                         <ArrowRight aria-hidden size={14} className="shrink-0 text-ink-3 transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
                       </Link>
@@ -463,22 +491,19 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Category">
-                  {CATEGORIES.map((cat) => (
+                  {categories.map(({ key, label }) => (
                     <button
-                      key={cat}
+                      key={key}
                       type="button"
-                      onClick={() => {
-                        setSelectedCategory(cat);
-                        if (cat !== 'Crypto' && cat !== 'All Markets') setSelectedTimeframe(null);
-                      }}
-                      aria-pressed={selectedCategory === cat}
-                      className={`whitespace-nowrap rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta ${selectedCategory === cat ? 'border-ink bg-ink text-page' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink'}`}
+                      onClick={() => selectCategory(key)}
+                      aria-pressed={selectedCategory === key}
+                      className={`whitespace-nowrap rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta ${selectedCategory === key ? 'border-ink bg-ink text-page' : key === 'x-intents' ? 'border-ai/40 text-ai hover:border-ai' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink'}`}
                     >
-                      {cat === 'All Markets' ? 'All' : cat}
+                      {label}
                     </button>
                   ))}
                 </div>
-                {(selectedCategory === 'Crypto' || selectedCategory === 'All Markets') && (
+                {showTimeframes && (
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Timeframe">
                     <span className="mr-1 text-xs text-ink-3">Timeframe</span>
                     <button
@@ -489,7 +514,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                     >
                       Any
                     </button>
-                    {TIMEFRAMES.map((tf) => (
+                    {timeframes.map((tf) => (
                       <button
                         key={tf}
                         type="button"
@@ -505,6 +530,8 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
               </div>
             </div>
 
+            {/* Polymarket is mostly read-only venue prices: skip the empty Probex block there. */}
+            {!(selectedCategory === 'polymarket' && sortedMarkets.length === 0 && filteredLiveMarkets.length > 0) && (
             <section aria-label="Probex markets" className="space-y-2">
               <p className="text-xs text-ink-3">
                 Showing <span className="font-mono text-ink-2 num">{sortedMarkets.length}</span> market{sortedMarkets.length !== 1 ? 's' : ''}
@@ -517,38 +544,42 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                       key={market.marketId}
                       market={market}
                       signalCoverage={signalCoverage[market.marketId]}
+                      v2YesPrice={v2Prices[market.marketId]}
                       onFollow={() => handleOpenPosition(market, 0)}
                       onFade={() => handleOpenPosition(market, 1)}
                     />
                   ))}
                 </div>
-              ) : isExternalFocusedCategory ? (
+              ) : filteredLiveMarkets.length > 0 && !debouncedSearchQuery.trim() ? (
                 <p className="rounded-xl border border-rule bg-panel p-6 text-sm text-ink-2">
-                  No Arc-native markets are deployed in this category yet. External market prices are shown below.
+                  No Probex markets in {selectedCategory === 'all' ? 'this view' : categoryLabel(selectedCategory)} yet. Prices from other venues are shown below.
                 </p>
               ) : (
                 <EmptyState
                   icon={<Search size={20} />}
                   title={emptyStateContent.title}
                   body={emptyStateContent.message}
-                  action={(debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'All Markets' || selectedView !== 'live')
+                  action={(debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'all' || selectedView !== 'live')
                     ? <Button variant="secondary" size="sm" onClick={handleResetFilters}>Clear filters</Button>
                     : undefined}
                 />
               )}
             </section>
+            )}
 
-            {(selectedLiveCategory === 'all' || selectedLiveCategory === 'politics' || selectedLiveCategory === 'technology' || selectedLiveCategory === 'economics') && selectedView !== 'resolved' && selectedView !== 'closingSoon' && (
+            {showExternal && (filteredLiveMarkets.length > 0 || (liveSourceUnavailable && (selectedCategory === 'all' || selectedCategory === 'polymarket'))) && (
               <section aria-labelledby="external-title" className="space-y-3">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                   <div>
-                    <h2 id="external-title" className="text-lg font-semibold tracking-[-0.01em] text-ink">External markets</h2>
+                    <h2 id="external-title" className="text-lg font-semibold tracking-[-0.01em] text-ink">
+                      {selectedCategory === 'polymarket' ? 'Polymarket' : 'External markets'}
+                    </h2>
                     <p className="mt-0.5 max-w-reading text-sm text-ink-2">
-                      Prices from other prediction venues, read only. They do not settle on Arc.
+                      {selectedCategory === 'polymarket' ? 'Polymarket prices, read only. They do not settle on Arc.' : 'Prices from other prediction venues, read only. They do not settle on Arc.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {liveMarketStatuses.map((status) => (
+                    {liveMarketStatuses.filter((status) => selectedCategory !== 'polymarket' || status.source === 'polymarket').map((status) => (
                       <Chip key={status.source} tone={status.ok ? 'neutral' : 'warning'} className="capitalize">
                         {status.source} · {status.ok ? status.count : 'unavailable'}
                       </Chip>
@@ -562,13 +593,20 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                   </p>
                 ) : filteredLiveMarkets.length > 0 ? (
                   <div className="space-y-2.5">
-                    {filteredLiveMarkets.map((market) => (
+                    {filteredLiveMarkets.slice(0, externalLimit).map((market) => (
                       <ExternalLiveMarketCard
                         key={market.id}
                         market={market}
                         onTrade={(side) => setExternalPositionModal({ market, side })}
                       />
                     ))}
+                    {filteredLiveMarkets.length > externalLimit && (
+                      <div className="flex justify-center pt-2">
+                        <Button variant="secondary" size="sm" onClick={() => setExternalLimit((n) => n + EXTERNAL_PAGE)}>
+                          Show more ({filteredLiveMarkets.length - externalLimit} left)
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="rounded-xl border border-rule bg-panel p-6 text-sm text-ink-2">No external markets in this category right now.</p>
@@ -589,8 +627,10 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
       <MarketFiltersDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
+        categories={categories}
         selectedCategory={selectedCategory}
-        onSelectCategory={setSelectedCategory}
+        onSelectCategory={selectCategory}
+        timeframes={timeframes}
         selectedView={selectedView}
         onSelectView={setSelectedView}
         selectedTimeframe={selectedTimeframe}

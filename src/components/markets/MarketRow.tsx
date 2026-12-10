@@ -8,7 +8,7 @@ import { versionBadge } from '@/lib/market-honesty';
 import type { SerializableMarket } from '@/lib/markets';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { CountdownTimer } from './CountdownTimer';
-import { aiForecastYes, aiPickLabel, followSideOf, hasArcSignalForecast, priceDisplay, sideForToken, tradeButton, winningToken } from '@/lib/market-display';
+import { aiForecastYes, aiPickLabel, followSideOf, hasArcSignalForecast, priceDisplay, sideForToken, tradeButton, winningToken, X_INTENT_SOURCE } from '@/lib/market-display';
 import { aiPicksYes } from '@/lib/market-insight';
 import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
@@ -22,6 +22,8 @@ export interface MarketRowProps {
   onFollow: () => void;
   onFade: () => void;
   signalCoverage?: SignalCoverageRecord;
+  /** V2 only: the YES price (0–1) from the live AMM reserves, read by the list. Absent until the read returns. */
+  v2YesPrice?: number | null;
 }
 
 
@@ -59,7 +61,7 @@ export function MarketRowHeader() {
 
 const cellLabel = 'mb-0.5 block text-xs text-ink-3 lg:hidden';
 
-export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFade, signalCoverage }: MarketRowProps) {
+export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFade, signalCoverage, v2YesPrice }: MarketRowProps) {
   const isV2 = market.protocolVersion === 2;
 
   const followPool = asRawUsdc(market.followPool);
@@ -70,7 +72,10 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const followBacksYes = aiPicksYes(followSideOf(market.analysis));
   const yesPool = followBacksYes ? followPool : fadePool;
   const v1YesShare = totalPool > 0n ? Number((yesPool * 1000n) / totalPool) / 1000 : null;
-  const poolDisplay = !isV2 && v1YesShare !== null ? priceDisplay({ kind: 'v1-pool', yesShare: v1YesShare }) : null;
+  const poolDisplay = isV2
+    ? (v2YesPrice != null ? priceDisplay({ kind: 'v2-price', yesProbability: v2YesPrice }) : null)
+    : v1YesShare !== null ? priceDisplay({ kind: 'v1-pool', yesShare: v1YesShare }) : null;
+  const isXIntent = market.analysis?.source === X_INTENT_SOURCE;
   const priceLabel = isV2 ? 'Market price' : 'Pool share';
   const timeframe = getTimeframe(market.marketId);
 
@@ -111,6 +116,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
       {/* Market */}
       <div className="col-span-3 min-w-0 space-y-1.5 lg:col-span-1">
         <div className="flex flex-wrap items-center gap-1.5">
+          {isXIntent && <Chip tone="ai">X Intent</Chip>}
           <Chip className="capitalize">{market.category.toLowerCase()}</Chip>
           <Chip tone={isV2 ? 'info' : 'neutral'}>{versionBadge(isV2, market.proof?.tradingCutoff)}</Chip>
           {timeframe && <Chip>{timeframe}</Chip>}
@@ -134,7 +140,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
       <div data-cell="price" className="min-w-0 text-sm">
         <span className={cellLabel}>{priceLabel}</span>
         {poolDisplay ? (
-          <span className="font-mono text-[13px] leading-snug text-ink num" title={`${priceLabel}: how stakes are split, not a probability`}>{poolDisplay.text}</span>
+          <span className="font-mono text-[13px] leading-snug text-ink num" title={isV2 ? `${priceLabel}: cost of one share in cents` : `${priceLabel}: how stakes are split, not a probability`}>{poolDisplay.text}</span>
         ) : (
           <>
             <span aria-hidden className="font-mono text-ink-3">—</span>
@@ -194,20 +200,20 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
             <button
               type="button"
               onClick={onBuy('YES')}
-              className="flex min-h-10 flex-1 flex-col items-center justify-center rounded-md border border-yes/40 bg-yes-subtle px-2 text-xs font-medium text-yes transition-colors hover:bg-yes hover:text-on-yes focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+              className="inline-flex h-9 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-yes/40 bg-yes-subtle px-2 text-xs font-medium text-yes transition-colors hover:bg-yes hover:text-on-yes focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+              title={buyYes.hint ?? undefined}
               aria-label={`${buyYes.label}${buyYes.hint ? ` (${buyYes.hint.toLowerCase()})` : ''}: ${market.question || market.marketId}`}
             >
-              <span>{buyYes.label}</span>
-              {buyYes.hint && <span className="text-xs font-normal opacity-80">{buyYes.hint}</span>}
+              {buyYes.label}
             </button>
             <button
               type="button"
               onClick={onBuy('NO')}
-              className="flex min-h-10 flex-1 flex-col items-center justify-center rounded-md border border-no/40 bg-no-subtle px-2 text-xs font-medium text-no transition-colors hover:bg-no hover:text-on-no focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+              className="inline-flex h-9 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-no/40 bg-no-subtle px-2 text-xs font-medium text-no transition-colors hover:bg-no hover:text-on-no focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+              title={buyNo.hint ?? undefined}
               aria-label={`${buyNo.label}${buyNo.hint ? ` (${buyNo.hint.toLowerCase()})` : ''}: ${market.question || market.marketId}`}
             >
-              <span>{buyNo.label}</span>
-              {buyNo.hint && <span className="text-xs font-normal opacity-80">{buyNo.hint}</span>}
+              {buyNo.label}
             </button>
           </>
         ) : (
