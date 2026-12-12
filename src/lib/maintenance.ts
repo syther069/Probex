@@ -1,11 +1,15 @@
 /**
  * Maintenance mode: every page request gets one standalone notice page (no app shell, no wallet code).
  * API routes, Next.js assets and public files are left alone so scheduled jobs and the logo keep working.
- * On with MAINTENANCE_MODE=true. Pure functions, used by src/proxy.ts.
+ * On by default for the live production deploy (VERCEL_ENV=production); MAINTENANCE_MODE=false turns it off there.
+ * Localhost and preview deploys show the app unless MAINTENANCE_MODE=true. Pure functions, used by src/proxy.ts.
  */
 
 export function maintenanceEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env.MAINTENANCE_MODE?.trim().toLowerCase() === 'true';
+  const mode = env.MAINTENANCE_MODE?.trim().toLowerCase();
+  if (mode === 'true') return true;
+  if (mode === 'false') return false;
+  return env.VERCEL_ENV === 'production';
 }
 
 /** True for requests that should get the notice: pages only. */
@@ -23,7 +27,7 @@ export const MAINTENANCE_HTML = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Probex is being upgraded</title>
+<title>Probex is under development</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -45,9 +49,9 @@ export const MAINTENANCE_HTML = `<!DOCTYPE html>
 <body>
 <main>
   <img src="/logo.svg" alt="Probex logo">
-  <div class="tag">Upgrade in progress</div>
-  <h1>Probex is being upgraded</h1>
-  <p>We have taken the site offline while we rebuild it. It will come back with a new name and a new concept.</p>
+  <div class="tag">Under development</div>
+  <h1>Probex is under development</h1>
+  <p>Probex is a prediction market with AI forecasts, built on Arc. The site is offline while we finish building and testing it.</p>
   <p>Thank you for your patience. We will share the launch date when it is ready.</p>
   <div class="card">
     <p>For updates, or questions about anything you used on Probex, follow and message
