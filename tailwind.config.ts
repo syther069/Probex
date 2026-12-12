@@ -53,7 +53,7 @@ const config: Config = {
         "full": "9999px"
       },
       boxShadow: {
-        "card": "0 1px 2px rgb(14 14 12 / 0.06), 0 8px 24px -12px rgb(14 14 12 / 0.12)"
+        "card": "0 1px 2px rgb(10 31 23 / 0.06), 0 8px 24px -12px rgb(10 31 23 / 0.12)"
       },
       transitionTimingFunction: {
         "out-expo": "cubic-bezier(0.22, 1, 0.36, 1)",

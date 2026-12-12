@@ -49,7 +49,7 @@ export default function DocsMobileMenu() {
         <div className="fixed inset-0 z-[90] lg:hidden">
           <button
             type="button"
-            className="absolute inset-0 bg-ink/40 backdrop-blur-[2px] dark:bg-black/60"
+            className="absolute inset-0 bg-ink/40 backdrop-blur-[2px] dark:bg-page/80"
             onClick={() => setOpen(false)}
             aria-label="Dismiss documentation menu"
           />

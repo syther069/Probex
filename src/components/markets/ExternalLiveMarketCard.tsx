@@ -87,7 +87,7 @@ export function ExternalLiveMarketCard({ market, onTrade }: { market: ArcSignalL
               </div>
               <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-rule">
                 <div className="bg-yes" style={{ width: `${yesPercentNumber}%` }} />
-                <div className="bg-no" style={{ width: `${noPercentNumber}%` }} />
+                <div className="bg-no/35" style={{ width: `${noPercentNumber}%` }} />
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 [&>*]:min-w-0 [&>*]:break-words">
                 <div>

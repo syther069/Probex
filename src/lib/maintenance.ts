@@ -28,23 +28,23 @@ export const MAINTENANCE_HTML = `<!DOCTYPE html>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
-    background: radial-gradient(ellipse at top, #1a1530 0%, #0b0a10 60%); color: #e7e4ec;
+    background: #0A1F17; color: #F2EFE6;
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 560px; width: 100%; text-align: center; }
   img { display: block; margin: 0 auto; width: 64px; height: 64px; border-radius: 14px; }
-  .tag { display: inline-block; margin: 20px 0 8px; padding: 4px 12px; border: 1px solid #3b3550; border-radius: 999px;
-    font: 600 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: #b9a6ff; }
-  h1 { margin: 8px 0 12px; font-size: clamp(26px, 5vw, 36px); line-height: 1.2; color: #fff; }
-  p { margin: 0 0 14px; font-size: 16px; line-height: 1.6; color: #b0abb5; }
-  .card { margin-top: 24px; padding: 16px 18px; border: 1px solid #2a2638; border-radius: 12px; background: #12101a; text-align: left; }
+  .tag { display: inline-block; margin: 20px 0 8px; padding: 4px 12px; border: 1px solid #2A4A3A; border-radius: 999px;
+    font: 600 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: #B8D8C8; }
+  h1 { margin: 8px 0 12px; font-size: clamp(26px, 5vw, 36px); line-height: 1.2; color: #F2EFE6; }
+  p { margin: 0 0 14px; font-size: 16px; line-height: 1.6; color: #B8D8C8; }
+  .card { margin-top: 24px; padding: 16px 18px; border: 1px solid #2A4A3A; border-radius: 12px; background: transparent; text-align: left; }
   .card p { margin: 0; font-size: 14px; }
-  a { color: #c8b8ff; }
-  footer { margin-top: 28px; font-size: 12px; color: #6f6a78; }
+  a { color: #B8D8C8; }
+  footer { margin-top: 28px; font-size: 12px; color: #B8D8C8; }
 </style>
 </head>
 <body>
 <main>
-  <img src="/logo.webp" alt="Probex logo">
+  <img src="/logo.svg" alt="Probex logo">
   <div class="tag">Upgrade in progress</div>
   <h1>Probex is being upgraded</h1>
   <p>We have taken the site offline while we rebuild it. It will come back with a new name and a new concept.</p>

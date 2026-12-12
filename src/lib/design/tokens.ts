@@ -1,15 +1,13 @@
 /**
  * Probex design tokens: the single source of truth for color.
  * globals.css emits these as CSS variables; tailwind.config.ts exposes them as classes.
- * Brand palette carried over from Notara. Gold is reserved for AI (and the logo).
+ * Four brand colors only. Every other shade is a blend of two of them, so nothing here adds a new hue.
  */
 export const BRAND = {
   canopy: '#0A1F17',
   moss: '#2A4A3A',
   mint: '#B8D8C8',
   cream: '#F2EFE6',
-  ink: '#0E0E0C',
-  gold: '#C8A96A',
 } as const;
 
 export const ROLE_NAMES = [
@@ -33,63 +31,67 @@ function mix(fg: string, bg: string, amount: number): string {
   return `#${a.map((c, i) => Math.round(c * amount + b[i] * (1 - amount)).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-const darkPanel = '#11291F';
-const lightPanel = '#FFFFFF';
+const { canopy, moss, mint, cream } = BRAND;
+
+const darkPanel = mix(moss, canopy, 0.3);
+const lightPanel = mix(mint, cream, 0.15);
+const darkNo = mix(cream, moss, 0.55);
+const lightNo = mix(moss, cream, 0.8);
 
 export const ROLES: Record<ThemeMode, Record<RoleName, string>> = {
   dark: {
-    page: BRAND.canopy,
+    page: canopy,
     panel: darkPanel,
-    sunken: '#0D241B',
-    rule: '#24402F',
-    'rule-strong': BRAND.moss,
-    ink: '#EEF2EE',
-    'ink-2': '#A9BDB2',
-    'ink-3': '#7E968A',
-    cta: BRAND.mint,
-    'on-cta': BRAND.canopy,
-    yes: '#4CC38A',
-    'yes-subtle': mix('#4CC38A', darkPanel, 0.14),
-    'on-yes': '#062015',
-    no: '#E5735F',
-    'no-subtle': mix('#E5735F', darkPanel, 0.14),
-    'on-no': '#2A0D07',
-    ai: BRAND.gold,
-    'ai-subtle': mix(BRAND.gold, darkPanel, 0.14),
-    'on-ai': '#1E1708',
-    mark: BRAND.mint,
-    select: BRAND.moss,
-    success: '#8FCFA8',
-    warning: '#E3B55B',
-    danger: '#F08A7B',
-    info: '#8FB7D9',
+    sunken: mix(moss, canopy, 0.15),
+    rule: mix(moss, canopy, 0.75),
+    'rule-strong': moss,
+    ink: cream,
+    'ink-2': mix(mint, canopy, 0.82),
+    'ink-3': mix(mint, canopy, 0.67),
+    cta: mint,
+    'on-cta': canopy,
+    yes: mint,
+    'yes-subtle': mix(mint, darkPanel, 0.14),
+    'on-yes': canopy,
+    no: darkNo,
+    'no-subtle': mix(cream, darkPanel, 0.08),
+    'on-no': canopy,
+    ai: mint,
+    'ai-subtle': mix(mint, darkPanel, 0.14),
+    'on-ai': canopy,
+    mark: mint,
+    select: moss,
+    success: mint,
+    warning: cream,
+    danger: cream,
+    info: mix(mint, canopy, 0.82),
   },
   light: {
-    page: BRAND.cream,
+    page: cream,
     panel: lightPanel,
-    sunken: '#E9E5DA',
-    rule: '#DAD5C8',
-    'rule-strong': '#C7C1B2',
-    ink: BRAND.ink,
-    'ink-2': '#4B4A44',
-    'ink-3': '#6F6C63',
-    cta: BRAND.ink,
-    'on-cta': BRAND.cream,
-    yes: '#1A7350',
-    'yes-subtle': mix('#1A7350', lightPanel, 0.1),
-    'on-yes': '#FFFFFF',
-    no: '#B8452F',
-    'no-subtle': mix('#B8452F', lightPanel, 0.1),
-    'on-no': '#FFFFFF',
-    ai: '#7D5F22',
-    'ai-subtle': mix(BRAND.gold, lightPanel, 0.18),
-    'on-ai': '#FFFFFF',
-    mark: BRAND.moss,
-    select: '#E3EDE6',
-    success: '#2E6B4F',
-    warning: '#8A5A12',
-    danger: '#A33A2A',
-    info: '#2F5F8A',
+    sunken: mix(mint, cream, 0.35),
+    rule: mix(moss, cream, 0.16),
+    'rule-strong': mix(moss, cream, 0.3),
+    ink: canopy,
+    'ink-2': moss,
+    'ink-3': mix(moss, cream, 0.85),
+    cta: canopy,
+    'on-cta': cream,
+    yes: canopy,
+    'yes-subtle': mix(mint, lightPanel, 0.5),
+    'on-yes': cream,
+    no: lightNo,
+    'no-subtle': mix(moss, lightPanel, 0.08),
+    'on-no': cream,
+    ai: moss,
+    'ai-subtle': mix(mint, lightPanel, 0.5),
+    'on-ai': cream,
+    mark: moss,
+    select: mix(mint, cream, 0.6),
+    success: moss,
+    warning: canopy,
+    danger: canopy,
+    info: moss,
   },
 };
 
