@@ -25,7 +25,7 @@ async function run(request: Request) {
   const authorization = authorizeCronRequest(request);
   if (!authorization.ok) return authorization.response;
   if (process.env.ENABLE_X_INTENTS !== 'true') return NextResponse.json({ skipped: true, reason: 'ENABLE_X_INTENTS is not true' });
-  if (!xaiConfigured()) return NextResponse.json({ error: 'XAI_API_KEY is not configured' }, { status: 503 });
+  if (!xaiConfigured(true)) return NextResponse.json({ error: 'XAI_API_KEY is not configured' }, { status: 503 });
   try {
     const result = await runXIntents({
       chainId: arcChain.id,

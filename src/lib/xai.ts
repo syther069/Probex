@@ -27,9 +27,19 @@ export function xaiModel(): string {
   return process.env.XAI_MODEL?.trim() || DEFAULT_XAI_MODEL;
 }
 
-export function xaiConfigured(): boolean {
-  return Boolean(process.env.XAI_API_KEY);
+/** `allowBackup`: also true when only XAI_API_KEY_BACKUP is set (market creation may use the backup key). */
+export function xaiConfigured(allowBackup = false): boolean {
+  return Boolean(process.env.XAI_API_KEY || (allowBackup && process.env.XAI_API_KEY_BACKUP));
 }
+
+/** Main key first, then the backup key (a separate xAI account) when the caller may use it. */
+function xaiKeys(useBackupKey = false): string[] {
+  const keys = [process.env.XAI_API_KEY, useBackupKey ? process.env.XAI_API_KEY_BACKUP : undefined];
+  return keys.filter((k): k is string => Boolean(k?.trim()));
+}
+
+/** Out of credits (402) or a rejected key (401, 403): the next key may still work. */
+const KEY_PROBLEM = new Set([401, 402, 403]);
 
 /** Waits, but wakes early (and throws) when the signal aborts. */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -51,12 +61,29 @@ export type XaiCallOptions = {
   signal?: AbortSignal;
   /** Called once per HTTP attempt, retries included, so callers can count every billed call. */
   onAttempt?: () => void;
+  /** Market creation only: when the main key is out of credits or rejected, try XAI_API_KEY_BACKUP. */
+  useBackupKey?: boolean;
 };
 
-/** POST with retries on network errors, 429 and 5xx. 4xx (bad request, auth) fail at once. */
+/**
+ * POST with retries on network errors, 429 and 5xx. 4xx (bad request, auth) fail at once, except that with
+ * `useBackupKey` a key problem (401, 402, 403) on the main key moves on to the backup key.
+ */
 export async function xaiPost(path: string, body: unknown, retries = RETRY_DELAYS.length, options: XaiCallOptions = {}): Promise<any> {
-  const key = process.env.XAI_API_KEY;
-  if (!key) throw new XaiError('XAI_API_KEY is not configured');
+  const keys = xaiKeys(options.useBackupKey);
+  if (!keys.length) throw new XaiError('XAI_API_KEY is not configured');
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      return await xaiPostWithKey(keys[i], path, body, retries, options);
+    } catch (error) {
+      const keyProblem = error instanceof XaiError && error.status !== undefined && KEY_PROBLEM.has(error.status);
+      if (!keyProblem || i === keys.length - 1) throw error;
+    }
+  }
+  throw new XaiError('no xAI key worked');
+}
+
+async function xaiPostWithKey(key: string, path: string, body: unknown, retries: number, options: XaiCallOptions): Promise<any> {
   const { signal, onAttempt } = options;
   let lastError: unknown;
   for (let attempt = 0; attempt < Math.max(1, retries); attempt++) {
@@ -140,6 +167,7 @@ type GrokSearchInput = {
   now?: Date;
   signal?: AbortSignal;
   onAttempt?: () => void;
+  useBackupKey?: boolean;
 };
 
 function searchRequestBody(input: GrokSearchInput): Record<string, unknown> {
@@ -163,7 +191,9 @@ function searchRequestBody(input: GrokSearchInput): Record<string, unknown> {
  * `maxTurns` caps how many search rounds the model may run, which caps cost.
  */
 export async function grokSearch(input: GrokSearchInput): Promise<GrokSearchResult> {
-  const json = await xaiPost('/responses', searchRequestBody(input), RETRY_DELAYS.length, { signal: input.signal, onAttempt: input.onAttempt });
+  const json = await xaiPost('/responses', searchRequestBody(input), RETRY_DELAYS.length, {
+    signal: input.signal, onAttempt: input.onAttempt, useBackupKey: input.useBackupKey,
+  });
   const { text, citations } = parseResponsesOutput(json);
   if (!text) throw new XaiError('Grok returned no answer text');
   return { text, citations, model: String(json?.model ?? xaiModel()), responseId: json?.id ? String(json.id) : null, usage: json?.usage ?? null };

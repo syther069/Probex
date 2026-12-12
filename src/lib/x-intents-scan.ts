@@ -34,7 +34,7 @@ const GROUP_BRIEF: Record<IntentGroup, string> = {
 
 type GrokSearchFn = (input: {
   prompt: string; sources?: ('x' | 'web')[]; lookbackDays?: number; maxTurns?: number; now?: Date;
-  signal?: AbortSignal; onAttempt?: () => void;
+  signal?: AbortSignal; onAttempt?: () => void; useBackupKey?: boolean;
 }) => Promise<GrokSearchResult>;
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -282,7 +282,7 @@ export async function scanGroup(group: IntentGroup, deps: ScanDeps = {}): Promis
   const now = deps.now ?? new Date();
   try {
     const result = await search({
-      prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt,
+      prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt, useBackupKey: true,
     });
     return { group, ...parseScan(group, result.text, result.citations), model: result.model };
   } catch (error) {
@@ -317,7 +317,7 @@ export async function writeCounterCase(candidate: RawIntentCandidate, deps: Scan
   try {
     const result = await search({
       prompt: counterCasePrompt(candidate), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 2, now: deps.now,
-      signal: deps.signal, onAttempt: deps.onAttempt,
+      signal: deps.signal, onAttempt: deps.onAttempt, useBackupKey: true,
     });
     const words = String(result.text ?? '')
       .replace(/\[\[\d+\]\]\([^)]*\)/g, '')
