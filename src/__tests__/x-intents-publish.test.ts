@@ -541,3 +541,35 @@ describe('intentFundingPlan: operator USDC for a unit', () => {
       .toEqual({ ok: true, total: 10_000_000n, needsApprove: true });
   });
 });
+
+describe('buildIntentMarket with X_INTENTS_V2 (outcome window checked again at publication)', () => {
+  const event = (deadlineTime: string) => intent({ deadline: deadlineTime.slice(0, 10), deadlineTime });
+  it('refuses an approved intent now under 24 hours away or a year or more away; accepts exactly 24 hours', () => {
+    vi.stubEnv('X_INTENTS_V2', 'true');
+    try {
+      expect(buildIntentMarket(event('2026-12-06T11:59:00Z'), NOW, { target, initialLiquidity: 0n }))
+        .toEqual({ ok: false, error: expect.stringContaining('at least 24 hours') });
+      expect(buildIntentMarket(event('2026-12-06T12:00:00Z'), NOW, { target, initialLiquidity: 0n }).ok).toBe(true);
+      expect(buildIntentMarket(event('2027-12-05T12:00:00Z'), NOW, { target, initialLiquidity: 0n }))
+        .toEqual({ ok: false, error: expect.stringContaining('under one year') });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('pins the on-chain terms of a sample intent', () => {
+    const built = buildIntentMarket(intent(), NOW, { target, initialLiquidity: 0n });
+    expect(built.ok && { termsHash: built.market.termsHash, sourceHash: built.market.resolutionSourceHash, ancillary: built.market.ancillaryData }).toMatchSnapshot();
+  });
+
+  it('keeps the terms hash of an already approved intent unchanged by the V2 code (retries publish the same terms)', () => {
+    const before = buildIntentMarket(intent(), NOW, { target, initialLiquidity: 0n });
+    vi.stubEnv('X_INTENTS_V2', 'true');
+    try {
+      const after = buildIntentMarket(intent(), NOW, { target, initialLiquidity: 0n });
+      expect(before.ok && after.ok && after.market.termsHash === before.market.termsHash && after.market.marketId === before.market.marketId).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

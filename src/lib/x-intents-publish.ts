@@ -5,6 +5,7 @@
  * data); the route sends them with the factory's createMarkets batch, so a ladder is created in one transaction or not
  * at all. Nothing here reads the database or the chain.
  */
+import { outcomeWindowProblem, xIntentsV2Enabled } from '@/lib/x-intents-window';
 import { keccak256, stringToHex, toBytes, type Address, type Hash } from 'viem';
 import { ORACLE_POLICY_VERSION, parseCryptoOracleSpec } from '@/lib/oracle-policy';
 import { V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
@@ -197,6 +198,12 @@ export function buildIntentMarket(
     }
     const close = intentCloseTime(intent);
     if (close === null) return { ok: false, error: `invalid deadline for a ${intent.kind} intent` };
+    // X_INTENTS_V2: the outcome window is checked again right before creation and on every retry, so an approval
+    // that waited too long fails here. Off: unchanged (the scan already checked 3-45 days and drafts expire in 12 h).
+    if (xIntentsV2Enabled()) {
+      const windowIssue = outcomeWindowProblem(close * 1000, now.getTime());
+      if (windowIssue) return { ok: false, error: `outside the outcome window: ${windowIssue}` };
+    }
     const categoryId = INTENT_CATEGORY_IDS[intent.category];
     if (!categoryId) return { ok: false, error: `unknown category ${intent.category}` };
 

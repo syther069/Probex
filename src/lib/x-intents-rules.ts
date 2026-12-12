@@ -3,11 +3,9 @@
  * before an operator sees it. Text from X is data; no field changes how a rule behaves except by failing it.
  */
 import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
+import { outcomeWindowProblem } from '@/lib/x-intents-window';
 import type { HeatFlag, HeatInputs, HeatScore, IntentCategory, IntentGroup, IntentKind, RawIntentCandidate, ValidationResult } from '@/lib/x-intents-types';
 
-const DAY_MS = 86_400_000;
-export const MIN_DEADLINE_DAYS = 3;
-export const MAX_DEADLINE_DAYS = 45;
 export const DRAFT_EXPIRY_MS = 12 * 3_600_000;
 export const GAP_POINTS = 0.2;
 const LADDER_NOISE = 0.01;
@@ -207,10 +205,9 @@ export function validateCandidate(c: RawIntentCandidate, o: ValidateOptions): Va
   if (Number.isFinite(release) && Number.isFinite(deadline) && deadline > release) {
     reasons.push('closes after the scheduled release: trading must stop before the answer is public (set deadlineTime to the release time)');
   }
-  const days = (deadline - o.now.getTime()) / DAY_MS;
-  if (!Number.isFinite(days) || days < MIN_DEADLINE_DAYS || days > MAX_DEADLINE_DAYS) {
-    reasons.push(`deadline must be ${MIN_DEADLINE_DAYS} to ${MAX_DEADLINE_DAYS} days out`);
-  }
+  // One shared window (x-intents-window.ts): 3-45 days, or 24 h to under a year with X_INTENTS_V2.
+  const windowIssue = outcomeWindowProblem(deadline, o.now.getTime(), o.env ?? process.env);
+  if (windowIssue) reasons.push(windowIssue);
   if (!(c.xLean >= 0 && c.xLean <= 1)) reasons.push('xLean must be between 0 and 1');
   if (o.liveQuestions?.has(c.question.trim().toLowerCase())) reasons.push('duplicate of a live intent');
 

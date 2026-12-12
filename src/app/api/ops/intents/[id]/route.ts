@@ -5,6 +5,8 @@ import { activeArcNetwork } from '@/lib/arc-network';
 import { decideIntent, getIntent } from '@/lib/x-intents-store';
 import { validateWording } from '@/lib/x-intents-rules';
 import { applyEdits, editRefusal, isIntentId, parseDecideBody } from '@/app/ops/intents/intent-view';
+import { intentCloseTime } from '@/lib/x-intents-publish';
+import { outcomeWindowProblem, xIntentsV2Enabled } from '@/lib/x-intents-window';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -22,6 +24,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const NOT_WAITING = 'Intent not found, already decided, or older than 12 hours';
   try {
+    // X_INTENTS_V2: every approval re-checks the outcome window against the stored row, so a draft that waited too
+    // long (or was edited) cannot be approved outside it. Publication checks it once more.
+    if (parsed.decision === 'approved' && xIntentsV2Enabled()) {
+      const intent = await getIntent(arcChain.id, id);
+      if (!intent) return NextResponse.json({ error: NOT_WAITING }, { status: 409 });
+      const close = intentCloseTime(applyEdits(intent, parsed.edits));
+      const issue = outcomeWindowProblem(close === null ? Number.NaN : close * 1000, Date.now());
+      if (issue) return NextResponse.json({ error: 'This intent is outside the outcome window', reasons: [issue] }, { status: 400 });
+    }
     if (parsed.decision === 'approved' && Object.keys(parsed.edits).length) {
       // Edited wording goes into termsHash, so it must pass the same text checks as a scanned draft.
       const intent = await getIntent(arcChain.id, id);

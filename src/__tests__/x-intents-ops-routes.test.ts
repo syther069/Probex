@@ -172,3 +172,33 @@ describe('POST /api/ops/intents/[id]', () => {
     expect(JSON.stringify(await res.json())).not.toContain('secret-host');
   });
 });
+
+describe('POST /api/ops/intents/[id] with X_INTENTS_V2: the outcome window is checked again on every approval', () => {
+  afterEach(() => vi.useRealTimers());
+  it('refuses approving an intent whose outcome is now under 24 hours away, edited or not', async () => {
+    vi.stubEnv('X_INTENTS_V2', 'true');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T00:00:00Z'));
+    store.getIntent.mockResolvedValue(stored({ deadline: '2026-12-12', deadlineTime: null })); // closes 23:59:59Z, under 24 h
+    const res = await POST(post({ decision: 'approved' }), ctx());
+    expect(res.status).toBe(400);
+    expect((await res.json()).reasons).toEqual([expect.stringContaining('at least 24 hours')]);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('approves when the outcome is inside the window, and rejecting never needs the check', async () => {
+    vi.stubEnv('X_INTENTS_V2', 'true');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T00:00:00Z'));
+    store.decideIntent.mockResolvedValue(1);
+    expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
+    store.getIntent.mockResolvedValue(stored({ deadline: '2026-12-01' }));
+    expect((await POST(post({ decision: 'rejected' }), ctx())).status).toBe(200);
+  });
+
+  it('without the switch an unedited approval does not read the row (unchanged behaviour)', async () => {
+    store.decideIntent.mockResolvedValue(1);
+    expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
+    expect(store.getIntent).not.toHaveBeenCalled();
+  });
+});

@@ -8,14 +8,13 @@
  *
  * Server-only through `grokSearch`; the prompt builders and parser are pure.
  */
+import { outcomeWindow } from '@/lib/x-intents-window';
 import { citationKind, grokSearch as defaultGrokSearch, type GrokCitation, type GrokSearchResult } from '@/lib/xai';
 import type {
   HeatInputs, IntentCitation, IntentGroup, IntentKind, RawIntentCandidate,
 } from '@/lib/x-intents-types';
 
 export const MAX_TOPICS = 6;
-export const MIN_DAYS_OUT = 3;
-export const MAX_DAYS_OUT = 45;
 export const COUNTER_CASE_MAX_WORDS = 80;
 export const DEFAULT_IF_UNCLEAR = 'UNDETERMINED: if the source is silent or contradictory by the deadline, the market voids and refunds.';
 /** For a market that closes at a scheduled release: the source is silent at the close by design, so the result is read after the release. */
@@ -41,11 +40,12 @@ const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const addDays = (day: string, days: number) => isoDay(new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000));
 const toDay = (today: Date | string) => (typeof today === 'string' ? today.slice(0, 10) : isoDay(today));
 
-/** The scan prompt for one group. `today` is a Date or YYYY-MM-DD (UTC). */
-export function scanPrompt(group: IntentGroup, today: Date | string): string {
+/** The scan prompt for one group. `today` is a Date or YYYY-MM-DD (UTC). The deadline range comes from x-intents-window. */
+export function scanPrompt(group: IntentGroup, today: Date | string, env: Record<string, string | undefined> = process.env): string {
   const day = toDay(today);
-  const earliest = addDays(day, MIN_DAYS_OUT);
-  const latest = addDays(day, MAX_DAYS_OUT);
+  const window = outcomeWindow(typeof today === 'string' ? Date.parse(`${day}T00:00:00Z`) : today.getTime(), env);
+  const earliest = isoDay(new Date(window.earliestMs));
+  const latest = isoDay(new Date(window.latestExclusiveMs - 1));
   return `You help a prediction market turn what people on X are debating into clean YES/NO questions.
 Today is ${day} (UTC). Topic group: ${GROUP_BRIEF[group]}.
 
@@ -56,7 +56,7 @@ source to use. Skip giveaways, paid promotion and obvious bot networks.
 For each topic write ONE binary question that:
 - settles from ONE official source: a page published by the institution itself (central bank, regulator, government,
   exchange, league, the company's own filing or press page). Never an X post, a news article or a blog.
-- has a deadline from ${earliest} to ${latest} (3 to 45 days out).
+- has a deadline from ${earliest} to ${latest} (${window.label} out).
 - if the answer comes from a scheduled publication (central bank statement, statistics release, earnings report,
   scheduled vote), gives releaseTime: the exact scheduled UTC moment the result becomes public, as ISO 8601 with a
   "Z" (e.g. a 2:00 pm ET FOMC statement is 19:00Z). Trading closes at that moment, so deadline is the release date
