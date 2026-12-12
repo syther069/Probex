@@ -39,7 +39,7 @@ describe('GET /api/x-intents/by-market/[marketId]', () => {
     nextResult = [{ heat: 31.5, peak_heat: 72, heat_flags: ['coordinated'], status: 'published' }];
     const response = await call(MARKET);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ live: { heat: 31.5, peakHeat: 72, heatFlags: ['coordinated'], status: 'published' } });
+    expect(await response.json()).toEqual({ live: { heat: 31.5, peakHeat: 72, heatFlags: ['coordinated'], status: 'published', activityState: null } });
   });
 
   it('returns live null when no intent was published as this market', async () => {
@@ -62,6 +62,11 @@ describe('GET /api/x-intents/by-market/[marketId]', () => {
 
   it('drops unknown flags and coerces numeric strings', async () => {
     nextResult = [{ heat: '40', peak_heat: '50', heat_flags: ['spike', 7, 'other'], status: 'published' }];
-    expect(await (await call(MARKET)).json()).toEqual({ live: { heat: 40, peakHeat: 50, heatFlags: ['spike'], status: 'published' } });
+    expect(await (await call(MARKET)).json()).toEqual({ live: { heat: 40, peakHeat: 50, heatFlags: ['spike'], status: 'published', activityState: null } });
+  });
+
+  it('passes the activity state through when migration 016 has stored one', async () => {
+    nextResult = [{ heat: 20, peak_heat: 60, heat_flags: [], status: 'published', activity_state: 'stale' }];
+    expect((await (await call(MARKET)).json()).live.activityState).toBe('stale');
   });
 });

@@ -29,7 +29,7 @@ function intent(over: Partial<XIntent> = {}): XIntent {
     question: 'Will the G20 leaders\' communique published by Dec 16, 2026 contain the word "ceasefire"?',
     rule: 'YES if the official communique contains "ceasefire".', ifUnclear: 'NO', deadline: '2026-12-16', deadlineTime: null,
     sourceName: 'G20 host site', sourceUrl: 'https://g20.org', symbol: null, threshold: null, watchWord: null, heat: 62,
-    heatFlags: [], peakHeat: 70, xLean: 0.4, approxPosts: 1200, venue: null, counterCase: 'Communiques avoid the word.',
+    heatFlags: [], peakHeat: 70, xLean: 0.4, xLeanState: 'available', counterCitations: [], evidence: null, activityState: null, lastObservedAt: null, lastVerifiedAt: null, lastVerifyFailedAt: null, heatHistory: [], approxPosts: 1200, venue: null, counterCase: 'Communiques avoid the word.',
     citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }], model: 'grok-4.7',
     createdAt: '2026-12-05T08:00:00Z', decidedAt: '2026-12-05T09:00:00Z', publishedMarketId: null, error: null,
     ...over,
@@ -137,7 +137,7 @@ describe('buildIntentMarket', () => {
     expect(a.oracle).toBeUndefined();
     expect(a.xIntent).toEqual({
       id: '11111111-2222-3333-4444-555555555555', kind: 'event', rule: 'YES if the official communique contains "ceasefire".',
-      ifUnclear: 'NO', sourceName: 'G20 host site', sourceUrl: 'https://g20.org', watchWord: null, xLean: 0.4,
+      ifUnclear: 'NO', sourceName: 'G20 host site', sourceUrl: 'https://g20.org', watchWord: null, xLean: 0.4, xLeanState: 'available',
       counterCase: 'Communiques avoid the word.', venue: { venue: 'kalshi', url: 'https://kalshi.com/x', title: 't', yesPrice: 0.3 },
       ladderId: 'L1', ladderStep: 2, heatAtPublish: 62, group: 'world',
       citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],

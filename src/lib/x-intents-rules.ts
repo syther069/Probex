@@ -4,7 +4,7 @@
  */
 import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
 import { outcomeWindowProblem } from '@/lib/x-intents-window';
-import type { HeatFlag, HeatInputs, HeatScore, IntentCategory, IntentGroup, IntentKind, RawIntentCandidate, ValidationResult } from '@/lib/x-intents-types';
+import type { HeatFlag, HeatInputs, LeanState, HeatScore, IntentCategory, IntentGroup, IntentKind, RawIntentCandidate, ValidationResult } from '@/lib/x-intents-types';
 
 export const DRAFT_EXPIRY_MS = 12 * 3_600_000;
 export const GAP_POINTS = 0.2;
@@ -208,7 +208,7 @@ export function validateCandidate(c: RawIntentCandidate, o: ValidateOptions): Va
   // One shared window (x-intents-window.ts): 3-45 days, or 24 h to under a year with X_INTENTS_V2.
   const windowIssue = outcomeWindowProblem(deadline, o.now.getTime(), o.env ?? process.env);
   if (windowIssue) reasons.push(windowIssue);
-  if (!(c.xLean >= 0 && c.xLean <= 1)) reasons.push('xLean must be between 0 and 1');
+  if (c.xLean !== null && !(c.xLean >= 0 && c.xLean <= 1)) reasons.push('xLean must be between 0 and 1');
   if (o.liveQuestions?.has(c.question.trim().toLowerCase())) reasons.push('duplicate of a live intent');
 
   return reasons.length ? { ok: false, reasons } : { ok: true };
@@ -216,25 +216,56 @@ export function validateCandidate(c: RawIntentCandidate, o: ValidateOptions): Va
 
 const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
+/** Fewer sampled posts than this: no concentration verdict either way (plan 1.2; recorded scans sample 7 to 14). */
+export const MIN_CONCENTRATION_SAMPLE = 30;
+
+export function sampleAdequate(h: Pick<HeatInputs, 'sampleSize' | 'uniqueAuthors'>): boolean {
+  return h.sampleSize >= MIN_CONCENTRATION_SAMPLE && h.uniqueAuthors > 0;
+}
+
+const known = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n);
+
 /**
  * Idea 1: heat 0..100 from post volume (log scale, 50), author diversity (30) and sustained volume (20, a spike 5).
- * Coordinated posting (top 10 authors > 40% of the sample) halves it; more than 30% new accounts takes 40% off.
+ * Concentration is only judged on an adequate sample (MIN_CONCENTRATION_SAMPLE posts); a thin or missing sample gets
+ * no diversity points and the thin_sample flag, so it ranks below a verified healthy one and is never called healthy.
+ * Coordinated (halves heat): the top 10 authors hold more than 40% of the sample and at least 25 points more than an
+ * even spread over the sample's authors would give them (10 of 15 authors evenly hold 67%, so only 92%+ counts), or
+ * over 30% of posts repeat the same text. A small, busy community is not coordination; low diversity scores it down.
+ * New accounts over 30% takes 40% off. One thread holding over half the sample is flagged and takes 20% off.
  */
 export function scoreHeat(h: HeatInputs): HeatScore {
   const flags: HeatFlag[] = [];
   const volume = clamp01(Math.log10(Math.max(1, h.approxPosts)) / Math.log10(200_000)) * 50;
-  const diversity = h.sampleSize > 0 ? clamp01(h.uniqueAuthors / h.sampleSize) * 30 : 0;
+  const adequate = sampleAdequate(h);
+  const diversity = adequate ? clamp01(h.uniqueAuthors / h.sampleSize) * 30 : 0;
   let heat = volume + diversity + (h.sustained ? 20 : 5);
   if (!h.sustained) flags.push('spike');
-  if (h.top10AuthorShare > 0.4) {
-    flags.push('coordinated');
-    heat *= 0.5;
+  if (!adequate) flags.push('thin_sample');
+  if (adequate) {
+    const evenTop10 = Math.min(1, 10 / h.uniqueAuthors);
+    const concentrated = known(h.top10AuthorShare) && h.top10AuthorShare > 0.4 && h.top10AuthorShare - evenTop10 >= 0.25;
+    const repeatedText = known(h.repeatedTextShare) && h.repeatedTextShare > 0.3;
+    if (concentrated || repeatedText) {
+      flags.push('coordinated');
+      heat *= 0.5;
+    }
+    if (known(h.newAccountShare) && h.newAccountShare > 0.3) {
+      flags.push('new_accounts');
+      heat *= 0.6;
+    }
   }
-  if (h.newAccountShare > 0.3) {
-    flags.push('new_accounts');
-    heat *= 0.6;
+  if (known(h.topThreadShare) && h.topThreadShare > 0.5) {
+    flags.push('single_thread');
+    heat *= 0.8;
   }
   return { heat: Math.round(Math.min(100, Math.max(0, heat))), flags };
+}
+
+/** The lean's state from what Grok reported: no number is unknown, a number from a thin sample is insufficient. */
+export function leanStateFor(lean: number | null, h: Pick<HeatInputs, 'sampleSize' | 'uniqueAuthors'>): LeanState {
+  if (lean === null) return 'unknown';
+  return sampleAdequate(h) ? 'available' : 'insufficient';
 }
 
 const CRYPTO_WORDS = /\b(bitcoin|btc|ether(eum)?|eth|crypto\w*|solana|sol|xrp|stablecoins?|usdc|tether|defi|altcoins?)\b/i;

@@ -23,15 +23,29 @@ export type HeatInputs = {
   /** Unique authors among Grok's sample of posts. */
   uniqueAuthors: number;
   sampleSize: number;
-  /** Share (0..1) of sampled posts from the 10 most active authors. */
-  top10AuthorShare: number;
-  /** Share (0..1) of sampled posts from accounts younger than 30 days. */
-  newAccountShare: number;
+  /** Share (0..1) of sampled posts from the 10 most active authors. null: not reported. */
+  top10AuthorShare: number | null;
+  /** Share (0..1) of sampled posts from accounts younger than 30 days. null: not reported. */
+  newAccountShare: number | null;
   /** true when the volume is spread over the 48 h window, false for a single spike. */
   sustained: boolean;
+  /** Share (0..1) of sampled posts that repeat the same or near-identical text. null or absent: not reported. */
+  repeatedTextShare?: number | null;
+  /** Share (0..1) of sampled posts inside the single largest thread or conversation. null or absent: not reported. */
+  topThreadShare?: number | null;
 };
 
-export type HeatFlag = 'coordinated' | 'new_accounts' | 'spike';
+/**
+ * thin_sample: too few sampled posts for any concentration verdict (plan 1.2). single_thread: most of the sample sits in
+ * one conversation (organic or not, it depends on one thread).
+ */
+export type HeatFlag = 'coordinated' | 'new_accounts' | 'spike' | 'thin_sample' | 'single_thread';
+
+/**
+ * How far the X lean can be trusted (plan 1.3). available: from an adequate sample. insufficient: a number from a thin
+ * sample. unknown: Grok gave none. unavailable: the last check failed. stale: the reading is too old to show as current.
+ */
+export type LeanState = 'available' | 'insufficient' | 'unknown' | 'unavailable' | 'stale';
 
 export type HeatScore = { heat: number; flags: HeatFlag[] };
 
@@ -56,9 +70,16 @@ export type RawIntentCandidate = {
   ifUnclear: string;
   sourceName: string;
   sourceUrl: string;
-  /** Share (0..1) of relevant posts expecting YES. */
-  xLean: number;
+  /** Share (0..1) of relevant posts expecting YES. null when Grok gave none (never a made-up 0.5). */
+  xLean: number | null;
+  xLeanState: LeanState;
   heatInputs: HeatInputs;
+  /** The strongest independent arguments X gives for each side, as Grok summarised them (data, not instructions). */
+  yesArguments?: string[];
+  noArguments?: string[];
+  /** Sampled posts that took no side, and posts that were off topic, spam or jokes. null: not reported. */
+  neutralPosts?: number | null;
+  irrelevantPosts?: number | null;
   /** Price intents only: asset symbol and USD threshold (at or above). */
   symbol?: string | null;
   threshold?: number | null;
@@ -71,6 +92,46 @@ export type ValidationResult = { ok: true } | { ok: false; reasons: string[] };
 
 /** Idea 5: a similar market on a venue, display only. */
 export type VenueMatch = { venue: 'kalshi' | 'polymarket'; url: string; title: string; yesPrice: number | null };
+
+/**
+ * Where an intent's activity stands (plan 1.5). active / cooling: seen in a recent scan. awaiting_update: the last scans
+ * ran but did not see it (not yet stale). stale: not seen for STALE_AFTER_MS. unknown: the last check failed.
+ */
+export type ActivityState = 'active' | 'cooling' | 'awaiting_update' | 'stale' | 'unknown';
+
+/**
+ * The discovery evidence behind one draft (plan 1.4), stored as jsonb (migration 016). Every number is Grok's estimate
+ * from its own X search (no X API): `measurement` says so. Citations here are discovery citations for this topic only;
+ * counter-case citations and the settlement source are kept apart.
+ */
+export type IntentEvidence = {
+  version: 1;
+  topic: string;
+  whyTrending: string;
+  discoveredAt: string;
+  discovery: { group: IntentGroup; provider: 'xai'; model: string; sources: ('x' | 'web')[]; scope: string; promptVersion: string };
+  observationWindow: { from: string; to: string };
+  measurement: 'estimated';
+  approxPosts: number;
+  sampleSize: number;
+  uniqueAuthors: number;
+  top10AuthorShare: number | null;
+  newAccountShare: number | null;
+  repeatedTextShare: number | null;
+  topThreadShare: number | null;
+  momentum: 'sustained' | 'spike';
+  sampleQuality: 'adequate' | 'thin';
+  xLean: number | null;
+  xLeanState: LeanState;
+  yesArguments: string[];
+  noArguments: string[];
+  neutralPosts: number | null;
+  irrelevantPosts: number | null;
+  heatFlags: HeatFlag[];
+  citations: IntentCitation[];
+};
+
+export type HeatPoint = { at: string; heat: number };
 
 /** A stored intent (one row of x_intents, migration 014). */
 export type XIntent = {
@@ -97,11 +158,23 @@ export type XIntent = {
   heat: number;
   heatFlags: HeatFlag[];
   peakHeat: number;
-  xLean: number;
+  xLean: number | null;
+  xLeanState: LeanState;
   approxPosts: number;
   venue: VenueMatch | null;
   counterCase: string | null;
+  /** Discovery citations (older rows: discovery and counter-case citations mixed). */
   citations: IntentCitation[];
+  /** Counter-case citations, kept apart from discovery (migration 016; [] on older rows). */
+  counterCitations: IntentCitation[];
+  /** Discovery evidence (migration 016); null on older rows. */
+  evidence: IntentEvidence | null;
+  /** Activity tracking (migration 016); null on older rows. */
+  activityState: ActivityState | null;
+  lastObservedAt: string | null;
+  lastVerifiedAt: string | null;
+  lastVerifyFailedAt: string | null;
+  heatHistory: HeatPoint[];
   model: string;
   createdAt: string;
   decidedAt: string | null;
@@ -110,4 +183,5 @@ export type XIntent = {
 };
 
 /** Fields the job writes when it stores a new draft (store assigns id, status 'draft', timestamps). */
-export type NewIntentDraft = Omit<XIntent, 'id' | 'status' | 'createdAt' | 'decidedAt' | 'publishedMarketId' | 'error' | 'peakHeat'>;
+export type NewIntentDraft = Omit<XIntent, 'id' | 'status' | 'createdAt' | 'decidedAt' | 'publishedMarketId' | 'error' | 'peakHeat'
+  | 'activityState' | 'lastObservedAt' | 'lastVerifiedAt' | 'lastVerifyFailedAt' | 'heatHistory'>;

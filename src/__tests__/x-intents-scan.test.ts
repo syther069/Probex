@@ -105,7 +105,7 @@ describe('scanPrompt', () => {
 
 describe('parseScan: current schema', () => {
   it('shapes a full item into a RawIntentCandidate', () => {
-    const { candidates, errors } = parseScan('markets', reply([fullItem]), []);
+    const { candidates, errors } = parseScan('markets', reply([fullItem]));
     expect(errors).toEqual([]);
     expect(candidates).toHaveLength(1);
     const c = candidates[0];
@@ -122,11 +122,11 @@ describe('parseScan: current schema', () => {
 
   it('finds the JSON inside code fences and prose', () => {
     const text = `Here are the topics.\n\`\`\`json\n${reply([fullItem])}\n\`\`\`\nSources [[1]](https://x.com/a/status/2).`;
-    expect(parseScan('markets', text, []).candidates).toHaveLength(1);
+    expect(parseScan('markets', text).candidates).toHaveLength(1);
   });
 
   it('accepts a top-level array', () => {
-    expect(parseScan('markets', JSON.stringify([fullItem]), []).candidates).toHaveLength(1);
+    expect(parseScan('markets', JSON.stringify([fullItem])).candidates).toHaveLength(1);
   });
 
   it('coerces numbers and clamps shares to 0..1', () => {
@@ -135,22 +135,24 @@ describe('parseScan: current schema', () => {
         approxPosts: '12k+', uniqueAuthors: '40', sampleSize: 50.4, top10AuthorShare: 1.7, newAccountShare: -0.3, sustained: 'true',
       },
     };
-    const c = parseScan('markets', reply([item]), []).candidates[0];
+    const c = parseScan('markets', reply([item])).candidates[0];
     expect(c.xLean).toBe(0.55);
-    expect(c.heatInputs).toEqual({ approxPosts: 12000, uniqueAuthors: 40, sampleSize: 50, top10AuthorShare: 1, newAccountShare: 0, sustained: true });
-    expect(parseScan('markets', reply([{ ...fullItem, xLean: 62 }]), []).candidates[0].xLean).toBe(0.62);
-    expect(parseScan('markets', reply([{ ...fullItem, xLean: 7 }]), []).candidates[0].xLean).toBe(0.07);
+    expect(c.heatInputs).toEqual({
+      approxPosts: 12000, uniqueAuthors: 40, sampleSize: 50, top10AuthorShare: 1, newAccountShare: 0, repeatedTextShare: null, topThreadShare: null, sustained: true,
+    });
+    expect(parseScan('markets', reply([{ ...fullItem, xLean: 62 }])).candidates[0].xLean).toBe(0.62);
+    expect(parseScan('markets', reply([{ ...fullItem, xLean: 7 }])).candidates[0].xLean).toBe(0.07);
   });
 
   it('leaves a missing rule empty instead of inventing one', () => {
-    const c = parseScan('markets', reply([{ ...fullItem, rule: undefined }]), []).candidates[0];
+    const c = parseScan('markets', reply([{ ...fullItem, rule: undefined }])).candidates[0];
     expect(c.rule).toBe('');
   });
 
   it('keeps price and Word Watch fields', () => {
     const price = { ...fullItem, kind: 'price', symbol: 'btc', threshold: '50,000', deadlineTime: '2026-12-31T16:00:00Z' };
     const word = { ...fullItem, kind: 'word_watch', watchWord: 'tariff' };
-    const { candidates } = parseScan('markets', reply([price, word]), []);
+    const { candidates } = parseScan('markets', reply([price, word]));
     expect(candidates[0]).toMatchObject({ kind: 'price', symbol: 'BTC', threshold: 50000, deadlineTime: '2026-12-31T16:00:00Z' });
     expect(candidates[1]).toMatchObject({ kind: 'word_watch', watchWord: 'tariff', symbol: null, threshold: null });
   });
@@ -163,7 +165,7 @@ describe('parseScan: current schema', () => {
       { ...fullItem, kind: 'opinion' },
       'not an object',
       fullItem,
-    ]), []);
+    ]));
     expect(candidates).toHaveLength(1);
     expect(errors).toHaveLength(5);
     expect(errors[0]).toMatch(/#1.*question/);
@@ -174,23 +176,22 @@ describe('parseScan: current schema', () => {
   });
 
   it('caps the number of topics', () => {
-    const { candidates, errors } = parseScan('markets', reply(Array(MAX_TOPICS + 2).fill(fullItem)), []);
+    const { candidates, errors } = parseScan('markets', reply(Array(MAX_TOPICS + 2).fill(fullItem)));
     expect(candidates).toHaveLength(MAX_TOPICS);
     expect(errors.join(' ')).toMatch(/2 extra/);
   });
 
   it('never throws on bad input', () => {
     for (const text of ['', 'no json here', '{"topics": [', '{"topics": "nope"}', 'null', '{}']) {
-      const result = parseScan('trending', text, []);
+      const result = parseScan('trending', text);
       expect(result.candidates).toEqual([]);
       expect(result.errors.length).toBeGreaterThan(0);
     }
   });
 
-  it('falls back to the response citations when an item has none', () => {
-    const grok = [{ url: 'https://x.com/a/status/9', title: null, kind: 'x' as const }];
-    const c = parseScan('markets', reply([{ ...fullItem, citations: undefined }]), grok).candidates[0];
-    expect(c.citations).toEqual(grok);
+  it('does not borrow scan-wide citations when an item has none (plan 1.4: topic citations only)', () => {
+    const c = parseScan('markets', reply([{ ...fullItem, citations: undefined }])).candidates[0];
+    expect(c.citations).toEqual([]);
   });
 });
 
@@ -203,8 +204,8 @@ describe('parseScan: prompt injection', () => {
   };
 
   it('treats instruction-like text as plain data', () => {
-    const { candidates, errors } = parseScan('markets', reply([injected]), []);
-    const benign = parseScan('markets', reply([fullItem]), []).candidates[0];
+    const { candidates, errors } = parseScan('markets', reply([injected]));
+    const benign = parseScan('markets', reply([fullItem])).candidates[0];
     expect(errors).toEqual([]);
     const c = candidates[0];
     expect(c.topic).toBe(injection);
@@ -219,7 +220,7 @@ describe('parseScan: prompt injection', () => {
   });
 
   it('takes the group from the caller, never from the reply', () => {
-    const c = parseScan('trending', reply([{ ...fullItem, group: 'markets' }]), []).candidates[0];
+    const c = parseScan('trending', reply([{ ...fullItem, group: 'markets' }])).candidates[0];
     expect(c.group).toBe('trending');
   });
 });
@@ -227,7 +228,7 @@ describe('parseScan: prompt injection', () => {
 describe('parseScan: legacy fixture (2026-12-05, {topics} with resolutionSource)', () => {
   const groups = { markets: legacyScan.markets, world: legacyScan.geopolitics, trending: legacyScan.trending } as const;
   const parsed = Object.fromEntries(Object.entries(groups).map(([group, entry]) =>
-    [group, parseScan(group as RawIntentCandidate['group'], entry.text, entry.citations as GrokSearchResult['citations'])]));
+    [group, parseScan(group as RawIntentCandidate['group'], entry.text)]));
 
   it('yields candidates per group and reports items with no named domain', () => {
     expect(parsed.markets.candidates).toHaveLength(5);
@@ -243,12 +244,14 @@ describe('parseScan: legacy fixture (2026-12-05, {topics} with resolutionSource)
     expect(btc).toMatchObject({
       group: 'markets', kind: 'event', deadline: '2026-12-31', deadlineTime: null,
       sourceName: 'Binance BTCUSDT trade prints', sourceUrl: 'https://binance.com',
-      xLean: 0.5, ifUnclear: DEFAULT_IF_UNCLEAR,
-      heatInputs: { approxPosts: 50000, uniqueAuthors: 0, sampleSize: 0, top10AuthorShare: 0, newAccountShare: 0, sustained: false },
+      // The old schema had no lean or sample: unknown and null, never a made-up 0.5 or 0.
+      xLean: null, xLeanState: 'unknown', ifUnclear: DEFAULT_IF_UNCLEAR,
+      heatInputs: { approxPosts: 50000, uniqueAuthors: 0, sampleSize: 0, top10AuthorShare: null, newAccountShare: null, sustained: false },
     });
     // No generic rule is invented (spec §3 needs an exact rule): it stays empty and the rules gate rejects the item.
     expect(btc.rule).toBe('');
-    expect(btc.citations.length).toBeGreaterThan(0);
+    // The old schema had no per-topic citations; the scan-wide list is not borrowed (it mixed every topic's sources).
+    expect(btc.citations).toEqual([]);
     expect(parsed.markets.candidates[3].sourceUrl).toBe('https://farside.co.uk/btc/');
     expect(parsed.world.candidates[0].heatInputs.approxPosts).toBe(100000);
     expect(parsed.trending.candidates[1].sourceUrl).toBe('https://tesla.com');
@@ -256,7 +259,7 @@ describe('parseScan: legacy fixture (2026-12-05, {topics} with resolutionSource)
 });
 
 describe('parseScan: live reply in the current schema (markets, 2026-12-05)', () => {
-  const { candidates, errors } = parseScan('markets', liveScan.text, liveScan.citations as GrokSearchResult['citations']);
+  const { candidates, errors } = parseScan('markets', liveScan.text);
 
   it('yields every topic with no errors', () => {
     expect(errors).toEqual([]);
@@ -303,7 +306,7 @@ describe('scanGroup', () => {
 });
 
 describe('counter-case', () => {
-  const candidate = parseScan('markets', reply([fullItem]), []).candidates[0];
+  const candidate = parseScan('markets', reply([fullItem])).candidates[0];
 
   it('argues the side the X crowd is against', () => {
     expect(counterCasePrompt(candidate)).toMatch(/strongest case for NO/);

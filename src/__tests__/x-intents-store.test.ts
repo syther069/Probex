@@ -20,7 +20,7 @@ vi.mock('@/lib/db', () => ({
 
 import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, listIntents, liveIntentQuestions,
-  markIntentFailed, markIntentPublished, updateHeat, getIntent,
+  markIntentFailed, markIntentPublished, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
 } from '@/lib/x-intents-store';
 
@@ -33,8 +33,8 @@ const draft = (over: Partial<NewIntentDraft> = {}): NewIntentDraft => ({
   topic: 'Shutdown talks', question: 'Will OPM report federal offices closed on 2026-12-12?',
   rule: 'YES if the OPM operating status page shows closed for 2026-12-12.', ifUnclear: 'NO',
   deadline: '2026-12-12', deadlineTime: null, sourceName: 'OPM', sourceUrl: 'https://www.opm.gov/policy-data-oversight/snow-dismissal-procedures/current-status/',
-  symbol: null, threshold: null, watchWord: null, heat: 62.5, heatFlags: ['spike'], xLean: 0.4, approxPosts: 1200,
-  venue: null, counterCase: null, citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }], model: 'grok-4',
+  symbol: null, threshold: null, watchWord: null, heat: 62.5, heatFlags: ['spike'], xLean: 0.4, xLeanState: 'available', approxPosts: 1200,
+  venue: null, counterCase: null, citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }], counterCitations: [], evidence: null, model: 'grok-4',
   ...over,
 });
 
@@ -58,7 +58,8 @@ describe('row mapping', () => {
       topic: 'BTC 100k', question: 'Will BTC be at or above $100,000?', rule: 'r', ifUnclear: 'NO', deadline: '2026-12-31',
       deadlineTime: '2026-12-31T16:00:00.000Z', sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com', symbol: 'BTC',
       threshold: 100000, watchWord: null, heat: 71.2, heatFlags: ['coordinated'], peakHeat: 80, xLean: 0.55, approxPosts: 3400,
-      venue: { venue: 'kalshi', url: 'https://kalshi.com/x', title: 't', yesPrice: 0.4 }, counterCase: 'c', citations: [],
+      xLeanState: 'available', venue: { venue: 'kalshi', url: 'https://kalshi.com/x', title: 't', yesPrice: 0.4 }, counterCase: 'c', citations: [],
+      counterCitations: [], evidence: null, activityState: null, lastObservedAt: null, lastVerifiedAt: null, lastVerifyFailedAt: null, heatHistory: [],
       model: 'grok-4', createdAt: '2026-12-05T10:00:00.000Z', decidedAt: null, publishedMarketId: null, error: null,
     });
   });
@@ -207,12 +208,42 @@ describe('expireOldDrafts', () => {
   });
 });
 
-describe('updateHeat', () => {
-  it('sets heat and flags and only ever raises peak_heat', async () => {
+describe('activity (plan 1.5)', () => {
+  it('records an observation: heat, flags, state, observed and verified now, peak_heat only up, trimmed history', async () => {
     results = [[{ id: 'a' }]];
-    expect(await updateHeat(CHAIN, 'a', 40, ['coordinated', 'new_accounts'])).toBe(true);
-    expect(calls[0].text).toMatch(/set heat = \?, heat_flags = \?::jsonb, peak_heat = greatest\(peak_heat, \?\) where chain_id = \? and id = \?/);
-    expect(calls[0].values).toEqual([40, JSON.stringify(['coordinated', 'new_accounts']), 40, CHAIN, 'a']);
+    const at = '2026-12-05T10:00:00.000Z';
+    const history = Array.from({ length: 25 }, (_, n) => ({ at, heat: n }));
+    expect(await recordObservation(CHAIN, 'a', { heat: 40, flags: ['coordinated'], state: 'cooling', at, history })).toBe(true);
+    expect(calls[0].text).toMatch(/set heat = \?, heat_flags = \?::jsonb, peak_heat = greatest\(peak_heat, \?\), activity_state = \?, last_observed_at = \?, last_verified_at = \?/);
+    expect(calls[0].values.slice(0, 6)).toEqual([40, JSON.stringify(['coordinated']), 40, 'cooling', at, at]);
+    expect(JSON.parse(calls[0].values[6] as string)).toHaveLength(20);
+    expect(calls[0].values.slice(-2)).toEqual([CHAIN, 'a']);
+  });
+
+  it('sets the activity state without touching heat, and keeps the last failure time unless a new one is given', async () => {
+    await recordActivityState(CHAIN, 'a', 'awaiting_update', null);
+    expect(calls[0].text).not.toMatch(/heat/);
+    expect(calls[0].text).toMatch(/last_verify_failed_at = coalesce\(\?::timestamptz, last_verify_failed_at\)/);
+    expect(calls[0].values).toEqual(['awaiting_update', null, CHAIN, 'a']);
+  });
+
+  it('reports migration 016 as applied only when all five columns exist', async () => {
+    results = [[{ n: 5 }], [{ n: 3 }]];
+    expect(await xIntentsSchemaReady()).toBe(true);
+    expect(await xIntentsSchemaReady()).toBe(false);
+  });
+});
+
+describe('leanOf', () => {
+  it('reads a stored state as given', () => {
+    expect(leanOf({ x_lean: 0.62, x_lean_state: 'insufficient' })).toEqual({ xLean: 0.62, xLeanState: 'insufficient' });
+    expect(leanOf({ x_lean: null, x_lean_state: 'unknown' })).toEqual({ xLean: null, xLeanState: 'unknown' });
+  });
+
+  it('reads an older row\'s 0.5 (the old fallback for no lean) as unknown, and any other number as available', () => {
+    expect(leanOf({ x_lean: '0.5' })).toEqual({ xLean: null, xLeanState: 'unknown' });
+    expect(leanOf({ x_lean: 0.7 })).toEqual({ xLean: 0.7, xLeanState: 'available' });
+    expect(leanOf({ x_lean: null })).toEqual({ xLean: null, xLeanState: 'unknown' });
   });
 });
 
@@ -235,9 +266,10 @@ describe('every call is chain scoped', () => {
     await markIntentPublished(CHAIN, 'a', 'm');
     await markIntentFailed(CHAIN, 'a', 'e');
     await expireOldDrafts(CHAIN);
-    await updateHeat(CHAIN, 'a', 1, []);
+    await recordObservation(CHAIN, 'a', { heat: 1, flags: [], state: 'active', at: '2026-12-05T10:00:00.000Z', history: [] });
+    await recordActivityState(CHAIN, 'a', 'stale', null);
     await liveIntentQuestions(CHAIN);
-    expect(calls).toHaveLength(10);
+    expect(calls).toHaveLength(11);
     for (const c of calls) {
       expect(c.text).toMatch(/chain_id/);
       expect(c.values).toContain(CHAIN);
@@ -282,6 +314,31 @@ describe('migration 014: x_intents', () => {
   });
 });
 
+describe('migration 016: x_intents evidence and activity', () => {
+  const sql = statements('016_x_intents_evidence.sql').map(flat);
+
+  it('adds every column the store writes, idempotently', () => {
+    for (const col of ['x_lean_state text', 'evidence jsonb', "counter_citations jsonb not null default '[]'::jsonb", 'activity_state text',
+      'last_observed_at timestamptz', 'last_verified_at timestamptz', 'last_verify_failed_at timestamptz',
+      "heat_history jsonb not null default '[]'::jsonb"]) {
+      expect(sql.some((s) => s.startsWith(`alter table x_intents add column if not exists ${col}`))).toBe(true);
+    }
+    expect(sql).toContain('alter table x_intents alter column x_lean drop not null');
+  });
+
+  it('only adds columns and relaxes one NOT NULL: no data is dropped, deleted or rewritten', () => {
+    for (const s of sql) {
+      expect(s).not.toMatch(/\b(delete|update|truncate|drop table|drop column|rename)\b/);
+      if (/\bdrop\b/.test(s)) expect(s).toBe('alter table x_intents alter column x_lean drop not null');
+    }
+  });
+
+  it('checks the two state columns against the values the app writes', () => {
+    expect(sql.join(' ')).toContain("check (x_lean_state in ('available', 'insufficient', 'unknown', 'unavailable', 'stale'))");
+    expect(sql.join(' ')).toContain("check (activity_state in ('active', 'cooling', 'awaiting_update', 'stale', 'unknown'))");
+  });
+});
+
 describe('job runs (T5)', () => {
   it('starts a run only when none started within the interval, under a per-chain lock, recording planned calls', async () => {
     results = [[], [{ id: 'r1' }]];
@@ -316,8 +373,12 @@ describe('job runs (T5)', () => {
   });
 
   it('lists approved and published intents for re-scoring', async () => {
-    results = [[{ id: 'a', topic: 't', question: 'q?', heat: '40', heat_flags: null }]];
-    expect(await liveIntentsForRescore(CHAIN)).toEqual([{ id: 'a', topic: 't', question: 'q?', heat: 40, heatFlags: [] }]);
+    results = [[{ id: 'a', grp: 'world', topic: 't', question: 'q?', heat: '40', peak_heat: '55', heat_flags: null, last_observed_at: null, created_at: '2026-12-05T10:00:00Z', heat_history: null }]];
+    expect(await liveIntentsForRescore(CHAIN)).toEqual([{
+      id: 'a', group: 'world', topic: 't', question: 'q?', heat: 40, peakHeat: 55, heatFlags: [],
+      // An older row never observed falls back to when it was created.
+      lastObservedAt: '2026-12-05T10:00:00.000Z', heatHistory: [],
+    }]);
     expect(calls[0].text).toMatch(/status in \('approved', 'published'\)/);
   });
 

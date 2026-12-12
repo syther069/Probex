@@ -8,9 +8,9 @@ import {
   searchKalshi, searchPolymarket, venueQueries, venueQuery, venueTokens, type VenueFetch, type VenueMarket,
 } from '@/lib/x-intents-venue';
 
-const markets = parseScan('markets', legacyScan.markets.text, []).candidates;
-const world = parseScan('world', legacyScan.geopolitics.text, []).candidates;
-const trending = parseScan('trending', legacyScan.trending.text, []).candidates;
+const markets = parseScan('markets', legacyScan.markets.text).candidates;
+const world = parseScan('world', legacyScan.geopolitics.text).candidates;
+const trending = parseScan('trending', legacyScan.trending.text).candidates;
 const fed = markets[1];
 const btc = markets[0];
 const shutdown = world[1];

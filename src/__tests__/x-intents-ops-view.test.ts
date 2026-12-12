@@ -14,7 +14,7 @@ const intent = (over: Partial<XIntent> = {}): XIntent => ({
   id: '11111111-1111-4111-8111-111111111111', chainId: 5042002, status: 'draft', group: 'world', kind: 'event', category: 'POLITICS',
   ladderId: null, ladderStep: null, topic: 'Shutdown', question: 'Will OPM report offices closed?', rule: 'YES if the OPM page says closed.',
   ifUnclear: 'NO', deadline: '2026-12-12', deadlineTime: null, sourceName: 'OPM', sourceUrl: 'https://www.opm.gov/status',
-  symbol: null, threshold: null, watchWord: null, heat: 50, heatFlags: [], peakHeat: 50, xLean: 0.42, approxPosts: 1200,
+  symbol: null, threshold: null, watchWord: null, heat: 50, heatFlags: [], peakHeat: 50, xLean: 0.42, xLeanState: 'available', counterCitations: [], evidence: null, activityState: null, lastObservedAt: null, lastVerifiedAt: null, lastVerifyFailedAt: null, heatHistory: [], approxPosts: 1200,
   venue: null, counterCase: null, citations: [], model: 'grok-4', createdAt: hoursAgo(1), decidedAt: null, publishedMarketId: null, error: null,
   ...over,
 });

@@ -6,12 +6,12 @@
  * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
  */
 import { randomUUID } from 'node:crypto';
-import { categoryFor, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
-import type { CounterCase, ScanResult } from '@/lib/x-intents-scan';
+import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
+import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
 import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
 import { matchScore, MIN_OVERLAP } from '@/lib/x-intents-venue';
 import {
-  INTENT_GROUPS, type HeatScore, type IntentCitation, type IntentGroup, type NewIntentDraft, type RawIntentCandidate,
+  INTENT_GROUPS, type ActivityState, type HeatPoint, type IntentEvidence, type HeatScore, type IntentCitation, type IntentGroup, type NewIntentDraft, type RawIntentCandidate,
   type VenueMatch, type XIntent,
 } from '@/lib/x-intents-types';
 
@@ -62,9 +62,12 @@ export type XIntentsJobDeps = {
     finishRun(chainId: number, id: string, summary: IntentRunSummary): Promise<void>;
     expireOldDrafts(chainId: number): Promise<number>;
     liveIntentQuestions(chainId: number): Promise<string[]>;
-    insertIntentDrafts(chainId: number, drafts: NewIntentDraft[]): Promise<XIntent[]>;
+    insertIntentDrafts(chainId: number, drafts: NewIntentDraft[], now?: Date): Promise<XIntent[]>;
     liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]>;
-    updateHeat(chainId: number, id: string, heat: number, flags: HeatScore['flags']): Promise<boolean>;
+    recordObservation(chainId: number, id: string, o: { heat: number; flags: HeatScore['flags']; state: ActivityState; at: string; history: HeatPoint[] }): Promise<boolean>;
+    recordActivityState(chainId: number, id: string, state: ActivityState, failedAt: string | null): Promise<boolean>;
+    /** Migration 016 is applied (Stage A columns exist). */
+    xIntentsSchemaReady(): Promise<boolean>;
     draftsMissingCounterCase(chainId: number, limit: number): Promise<XIntent[]>;
     setCounterCase(chainId: number, id: string, text: string, citations: IntentCitation[]): Promise<boolean>;
   };
@@ -103,7 +106,12 @@ export type XIntentsRunResult = {
   rescored: number;
   /** Live intents no scan saw this run: their heat is kept as it was (not re-seen is not the same as cooling). */
   unseen: number;
+  /** Live intents whose group's scan failed this run: activity unknown, not inactive. */
+  verifyFailed: number;
 };
+
+/** A live intent not seen by any scan for this long is stale (its last heat is no longer current). */
+export const STALE_AFTER_MS = 24 * 3_600_000;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Ladders (spec idea 4)
@@ -179,18 +187,30 @@ async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T, index: num
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const short = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}...` : text);
 
-function mergeCitations(a: IntentCitation[], b: IntentCitation[]): IntentCitation[] {
-  const seen = new Set<string>();
-  return [...a, ...b].filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)));
-}
-
 /** A stored draft in the shape writeCounterCase takes (it reads the question, rule, source, topic and lean). */
 function intentAsCandidate(x: XIntent): RawIntentCandidate {
   return {
     group: x.group, topic: x.topic, whyTrending: '', question: x.question, kind: x.kind, deadline: x.deadline,
     deadlineTime: x.deadlineTime, rule: x.rule, ifUnclear: x.ifUnclear, sourceName: x.sourceName, sourceUrl: x.sourceUrl,
-    xLean: x.xLean, heatInputs: { approxPosts: x.approxPosts, uniqueAuthors: 0, sampleSize: 0, top10AuthorShare: 0, newAccountShare: 0, sustained: false },
+    xLean: x.xLean, xLeanState: x.xLeanState,
+    heatInputs: { approxPosts: x.approxPosts, uniqueAuthors: 0, sampleSize: 0, top10AuthorShare: null, newAccountShare: null, sustained: false },
     symbol: x.symbol, threshold: x.threshold, watchWord: x.watchWord, citations: x.citations,
+  };
+}
+
+/** The discovery evidence stored with a draft (plan 1.4). Every number is Grok's estimate (no X API). */
+export function buildEvidence(c: RawIntentCandidate, heat: HeatScore, model: string, now: Date): IntentEvidence {
+  const h = c.heatInputs;
+  return {
+    version: 1, topic: c.topic, whyTrending: c.whyTrending, discoveredAt: now.toISOString(),
+    discovery: { group: c.group, provider: 'xai', model, sources: ['x', 'web'], scope: 'worldwide, any language', promptVersion: SCAN_PROMPT_VERSION },
+    observationWindow: { from: new Date(now.getTime() - SCAN_LOOKBACK_HOURS * 3_600_000).toISOString(), to: now.toISOString() },
+    measurement: 'estimated', approxPosts: h.approxPosts, sampleSize: h.sampleSize, uniqueAuthors: h.uniqueAuthors,
+    top10AuthorShare: h.top10AuthorShare, newAccountShare: h.newAccountShare, repeatedTextShare: h.repeatedTextShare ?? null,
+    topThreadShare: h.topThreadShare ?? null, momentum: h.sustained ? 'sustained' : 'spike',
+    sampleQuality: sampleAdequate(h) ? 'adequate' : 'thin', xLean: c.xLean, xLeanState: c.xLeanState,
+    yesArguments: c.yesArguments ?? [], noArguments: c.noArguments ?? [], neutralPosts: c.neutralPosts ?? null,
+    irrelevantPosts: c.irrelevantPosts ?? null, heatFlags: heat.flags, citations: c.citations,
   };
 }
 
@@ -207,7 +227,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   const now = deps.now();
   const result: XIntentsRunResult = {
     chainId, network, runId: null, groups: emptyGroups(), drafted: 0, stored: 0, rejected: [], errors: [],
-    grokCalls: 0, counterCases: 0, backfilled: 0, skippedForTime: 0, callsToday: 0, expired: 0, rescored: 0, unseen: 0,
+    grokCalls: 0, counterCases: 0, backfilled: 0, skippedForTime: 0, callsToday: 0, expired: 0, rescored: 0, unseen: 0, verifyFailed: 0,
   };
   const started = now.getTime();
   const timeBudget = deps.timeBudgetMs ?? COUNTER_CASE_TIME_BUDGET_MS;
@@ -224,6 +244,10 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     };
   };
 
+  // Stage A writes the columns of migration 016: without them the run would fail at the insert, so it does not start.
+  if (!(await store.xIntentsSchemaReady())) {
+    return { ...result, skipped: 'Database migration 016 (x_intents evidence) is not applied yet' };
+  }
   const last = await store.lastRunStartedAt(chainId);
   if (last && now.getTime() - Date.parse(last) < config.intervalHours * 3_600_000) {
     return { ...result, skipped: `A run started within the last ${config.intervalHours} hours (${last})` };
@@ -245,12 +269,16 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     result.grokCalls += SCAN_CALLS;
     const scans = await Promise.allSettled(INTENT_GROUPS.map((group) => deps.scanGroup(group, control(SCAN_TIME_BUDGET_MS))));
     const scanned: { candidate: RawIntentCandidate; model: string }[] = [];
+    /** Groups whose scan failed (or returned nothing usable): their live intents cannot be verified this run. */
+    const failedGroups = new Set<IntentGroup>();
     scans.forEach((outcome, i) => {
       const group = INTENT_GROUPS[i];
       if (outcome.status === 'rejected') {
         result.errors.push(`${group}: scan failed: ${message(outcome.reason)}`);
+        failedGroups.add(group);
         return;
       }
+      if (!outcome.value.model && !outcome.value.candidates.length) failedGroups.add(group);
       result.errors.push(...outcome.value.errors);
       result.groups[group].scanned = outcome.value.candidates.length;
       for (const candidate of outcome.value.candidates) scanned.push({ candidate: { ...candidate, group }, model: outcome.value.model ?? 'unknown' });
@@ -342,12 +370,13 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         topic: c.topic, question: c.question, rule: c.rule, ifUnclear: c.ifUnclear, deadline: c.deadline,
         deadlineTime: c.deadlineTime ?? null, sourceName: c.sourceName, sourceUrl: c.sourceUrl, symbol: c.symbol ?? null,
         threshold: c.threshold ?? null, watchWord: c.watchWord ?? null, heat: d.heat.heat, heatFlags: d.heat.flags,
-        xLean: c.xLean, approxPosts: c.heatInputs.approxPosts, venue: d.venue, counterCase: d.counter?.text ?? null,
-        citations: mergeCitations(c.citations, d.counter?.citations ?? []), model: d.model,
+        xLean: c.xLean, xLeanState: c.xLeanState, approxPosts: c.heatInputs.approxPosts, venue: d.venue, counterCase: d.counter?.text ?? null,
+        // Discovery and counter-case citations stay apart (plan 1.4); the settlement source is its own field.
+        citations: c.citations, counterCitations: d.counter?.citations ?? [], evidence: buildEvidence(c, d.heat, d.model, now), model: d.model,
       };
     });
     result.drafted = rows.length;
-    const stored = rows.length ? await store.insertIntentDrafts(chainId, rows) : [];
+    const stored = rows.length ? await store.insertIntentDrafts(chainId, rows, now) : [];
     result.stored = stored.length;
     for (const s of stored) if (result.groups[s.group]) result.groups[s.group].stored += 1;
 
@@ -360,15 +389,18 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         await mapLimit(missing, CONCURRENCY, async (intent) => {
           const counter = await counterCase(intentAsCandidate(intent));
           if (!counter) return;
-          if (await store.setCounterCase(chainId, intent.id, counter.text, mergeCitations(intent.citations, counter.citations))) result.backfilled += 1;
+          if (await store.setCounterCase(chainId, intent.id, counter.text, counter.citations)) result.backfilled += 1;
         });
       } catch (error) {
         result.errors.push(`counter-case backfill: ${message(error)}`);
       }
     }
 
-    // 8. Re-score live intents from this run's scans (idea 8). Never fails the run.
+    // 8. Re-score live intents from this run's scans (idea 8, plan 1.5). Never fails the run. Seen: new heat, active or
+    // cooling. Not seen: heat kept, awaiting_update, then stale after STALE_AFTER_MS. Its group's scan failed: unknown.
+    // Not being seen never makes an intent inactive; a targeted recheck (a paid call) comes with the Stage B budget.
     try {
+      const at = now.toISOString();
       const fresh = scanned.map((s) => ({ c: s.candidate, heat: scoreHeat(s.candidate.heatInputs) }));
       for (const intent of await store.liveIntentsForRescore(chainId)) {
         let best: { score: number; heat: HeatScore } | null = null;
@@ -377,9 +409,18 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
           if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && f.heat.heat > best.heat.heat))) best = { score, heat: f.heat };
         }
         if (best) {
-          await store.updateHeat(chainId, intent.id, best.heat.heat, best.heat.flags);
+          const peak = Math.max(intent.peakHeat, best.heat.heat);
+          await store.recordObservation(chainId, intent.id, {
+            heat: best.heat.heat, flags: best.heat.flags, state: isCooling(best.heat.heat, peak) ? 'cooling' : 'active', at,
+            history: [...intent.heatHistory, { at, heat: best.heat.heat }],
+          });
           result.rescored += 1;
+        } else if (failedGroups.has(intent.group)) {
+          await store.recordActivityState(chainId, intent.id, 'unknown', at);
+          result.verifyFailed += 1;
         } else {
+          const stale = now.getTime() - Date.parse(intent.lastObservedAt) >= STALE_AFTER_MS;
+          await store.recordActivityState(chainId, intent.id, stale ? 'stale' : 'awaiting_update', null);
           result.unseen += 1;
         }
       }

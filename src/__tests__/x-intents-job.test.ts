@@ -15,7 +15,7 @@ const base = (over: Partial<RawIntentCandidate> = {}): RawIntentCandidate => ({
   group: 'markets', topic: 'Fed December decision', whyTrending: 'w',
   question: 'Will the FOMC statement on December 9, 2026 raise the federal funds target range?', kind: 'event',
   deadline: '2026-12-09', deadlineTime: null, rule: 'YES if the FOMC statement raises the target range.', ifUnclear: 'UNDETERMINED',
-  sourceName: 'Federal Reserve', sourceUrl: 'https://www.federalreserve.gov/monetarypolicy.htm', xLean: 0.7,
+  sourceName: 'Federal Reserve', sourceUrl: 'https://www.federalreserve.gov/monetarypolicy.htm', xLean: 0.7, xLeanState: 'available',
   heatInputs: { approxPosts: 20000, uniqueAuthors: 40, sampleSize: 50, top10AuthorShare: 0.2, newAccountShare: 0, sustained: true },
   symbol: null, threshold: null, watchWord: null, citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
   ...over,
@@ -40,7 +40,9 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
       return drafts.map((d, i) => ({ ...d, id: `i${i}` }) as unknown as XIntent);
     }),
     liveIntentsForRescore: vi.fn(async () => []),
-    updateHeat: vi.fn(async () => true),
+    recordObservation: vi.fn(async () => true),
+    recordActivityState: vi.fn(async () => true),
+    xIntentsSchemaReady: vi.fn(async () => true),
     draftsMissingCounterCase: vi.fn(async () => []),
     setCounterCase: vi.fn(async () => true),
     ...over.store,
@@ -120,7 +122,15 @@ describe('a run', () => {
       venue, counterCase: 'against Fed December decision', model: 'grok-test', approxPosts: 20000, xLean: 0.7,
     });
     expect(inserted[0].heat).toBeGreaterThan(0);
-    expect(inserted[0].citations.map((c) => c.url)).toEqual(['https://x.com/a/status/1', 'https://www.bls.gov/x']);
+    // Discovery and counter-case citations are stored apart (plan 1.4).
+    expect(inserted[0].citations.map((c) => c.url)).toEqual(['https://x.com/a/status/1']);
+    expect(inserted[0].counterCitations.map((c) => c.url)).toEqual(['https://www.bls.gov/x']);
+    expect(inserted[0].evidence).toMatchObject({
+      version: 1, topic: 'Fed December decision', measurement: 'estimated', sampleSize: 50, uniqueAuthors: 40,
+      sampleQuality: 'adequate', xLean: 0.7, xLeanState: 'available', momentum: 'sustained',
+      citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
+      observationWindow: { from: '2026-12-03T16:00:00.000Z', to: NOW.toISOString() },
+    });
     expect(out).toMatchObject({ runId: 'run-1', drafted: 1, stored: 1, grokCalls: 4, expired: 2 });
     expect(out.groups.markets).toEqual({ scanned: 1, valid: 1, stored: 1 });
     expect(store.finishRun).toHaveBeenCalledWith(CHAIN, 'run-1', expect.objectContaining({ grokCalls: 4, drafted: 1 }));
@@ -247,29 +257,73 @@ describe('ladders', () => {
   });
 });
 
-describe('re-score (idea 8)', () => {
-  it('gives a matching live intent the fresh heat and leaves unseen ones as they were', async () => {
+describe('re-score (idea 8, plan 1.5)', () => {
+  const live = (id: string, topic: string, question: string, over: Record<string, unknown> = {}) => ({
+    id, group: 'markets' as IntentGroup, topic, question, heat: 30, peakHeat: 30, heatFlags: [] as ('spike')[],
+    lastObservedAt: new Date(NOW.getTime() - 3_600_000).toISOString(), heatHistory: [], ...over,
+  });
+
+  it('records a seen intent as observed now, and an unseen one as awaiting update with its heat kept', async () => {
     const { deps, store } = harness({
       store: {
         liveIntentsForRescore: vi.fn(async () => [
-          { id: 'match', topic: 'Fed', question: 'Will the FOMC statement raise the federal funds target range on December 9?', heat: 30, heatFlags: [] },
-          { id: 'cold', topic: 'GTA 6 PC', question: 'Will Rockstar announce GTA 6 for PC?', heat: 51, heatFlags: ['spike' as const] },
+          live('match', 'Fed', 'Will the FOMC statement raise the federal funds target range on December 9?'),
+          live('cold', 'GTA 6 PC', 'Will Rockstar announce GTA 6 for PC?', { heat: 51, heatFlags: ['spike'] }),
         ]),
       },
     });
     const out = await runXIntents(deps);
-    const calls = (store.updateHeat as ReturnType<typeof vi.fn>).mock.calls;
-    const fresh = calls.find((c) => c[1] === 'match')!;
-    expect(fresh[2]).toBeGreaterThan(30);
-    // Not re-seen is not the same as cooling: the intent keeps its last heat until a scan sees it again.
-    expect(calls.find((c) => c[1] === 'cold')).toBeUndefined();
-    expect(out).toMatchObject({ rescored: 1, unseen: 1 });
+    const observed = (store.recordObservation as ReturnType<typeof vi.fn>).mock.calls;
+    expect(observed).toHaveLength(1);
+    expect(observed[0][1]).toBe('match');
+    expect(observed[0][2].heat).toBeGreaterThan(30);
+    expect(observed[0][2]).toMatchObject({ state: 'active', at: NOW.toISOString() });
+    expect(observed[0][2].history.at(-1)).toEqual({ at: NOW.toISOString(), heat: observed[0][2].heat });
+    // Not re-seen is not the same as cooling or inactive: heat is untouched, the state says it awaits an update.
+    expect(store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'cold', 'awaiting_update', null);
+    expect(out).toMatchObject({ rescored: 1, unseen: 1, verifyFailed: 0 });
+  });
+
+  it('marks an intent stale once no scan has seen it for 24 hours', async () => {
+    const { deps, store } = harness({
+      store: {
+        liveIntentsForRescore: vi.fn(async () => [
+          live('old', 'GTA 6 PC', 'Will Rockstar announce GTA 6 for PC?', { lastObservedAt: new Date(NOW.getTime() - 25 * 3_600_000).toISOString() }),
+        ]),
+      },
+    });
+    await runXIntents(deps);
+    expect(store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'old', 'stale', null);
+  });
+
+  it('marks activity unknown, not inactive, when the intent\'s group scan failed', async () => {
+    const { deps, store } = harness({
+      scans: { world: new Error('xAI 503') },
+      store: {
+        liveIntentsForRescore: vi.fn(async () => [
+          live('w', 'Shutdown', 'Will OPM report offices closed?', { group: 'world' }),
+        ]),
+      },
+    });
+    const out = await runXIntents(deps);
+    expect(store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'w', 'unknown', NOW.toISOString());
+    expect(out).toMatchObject({ verifyFailed: 1, unseen: 0 });
+  });
+});
+
+describe('migration 016 guard', () => {
+  it('refuses to run, and makes no Grok call, until migration 016 is applied', async () => {
+    const { deps, store } = harness({ store: { xIntentsSchemaReady: vi.fn(async () => false) } });
+    const out = await runXIntents(deps);
+    expect(out.skipped).toMatch(/migration 016/);
+    expect(out.grokCalls).toBe(0);
+    expect(store.startRun).not.toHaveBeenCalled();
   });
 });
 
 describe('recorded scans end to end', () => {
   const fromFixture = (group: IntentGroup, entry: { text: string; citations: unknown }): ScanResult =>
-    ({ group, ...parseScan(group, entry.text, entry.citations as GrokSearchResult['citations']), model: 'grok-4.7' });
+    ({ group, ...parseScan(group, entry.text), model: 'grok-4.7' });
 
   it('drafts from the 2026-12-05 scans and explains every rejection', async () => {
     const { deps, inserted } = harness({
@@ -357,8 +411,9 @@ describe('time budget and backfill', () => {
     const { deps, store } = harness({ store: { draftsMissingCounterCase: vi.fn(async () => [{ ...old, id: 'i0' } as XIntent, old]) } });
     const out = await runXIntents(deps);
     expect(deps.writeCounterCase).toHaveBeenCalledTimes(2); // the new draft, then old1 (i0 was just stored)
+    // Only the counter-case's own citations: the discovery ones stay where they are.
     expect(store.setCounterCase).toHaveBeenCalledWith(CHAIN, 'old1', 'against Shutdown', [
-      { url: 'https://x.com/a/status/9', title: null, kind: 'x' }, { url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' },
+      { url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' },
     ]);
     expect(out).toMatchObject({ counterCases: 1, backfilled: 1, grokCalls: 5 });
   });

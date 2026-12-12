@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSql } from '@/lib/db';
 import { arcChain } from '@/lib/contracts';
 import { validMarketId } from '@/lib/v2-api';
-import { knownHeatFlags, type XIntentLive } from '@/lib/x-intent-display';
+import { knownActivityState, knownHeatFlags, type XIntentLive } from '@/lib/x-intent-display';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,12 +16,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ mar
   let live: XIntentLive | null = null;
   try {
     const rows = await getSql()`
-      select heat, peak_heat, heat_flags, status from x_intents
+      select * from x_intents
       where chain_id = ${arcChain.id} and published_market_id = ${marketId}
       limit 1`;
     const row = rows[0];
     if (row && Number.isFinite(num(row.heat)) && Number.isFinite(num(row.peak_heat))) {
-      live = { heat: num(row.heat), peakHeat: num(row.peak_heat), heatFlags: knownHeatFlags(row.heat_flags), status: String(row.status) };
+      live = {
+        heat: num(row.heat), peakHeat: num(row.peak_heat), heatFlags: knownHeatFlags(row.heat_flags), status: String(row.status),
+        // select * so this read works before and after migration 016; older rows have no activity state.
+        activityState: knownActivityState(row.activity_state),
+      };
     }
   } catch (error) {
     // Display only. 42P01: migration 014 is not applied yet, so there is nothing to show.

@@ -13,7 +13,7 @@ const base = (over: Partial<RawIntentCandidate> = {}): RawIntentCandidate => ({
   rule: 'YES if the FOMC statement released on or before Dec 9 2026 raises the target range by exactly 25 bp.',
   ifUnclear: 'UNDETERMINED (void and refund).',
   sourceName: 'Federal Reserve FOMC statement', sourceUrl: 'https://www.federalreserve.gov/newsevents/pressreleases.htm',
-  xLean: 0.3,
+  xLean: 0.3, xLeanState: 'available',
   heatInputs: { approxPosts: 20_000, uniqueAuthors: 80, sampleSize: 100, top10AuthorShare: 0.15, newAccountShare: 0.05, sustained: true },
   citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
   ...over,

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   formatPercent,
   gapSummary,
+  leanNote,
   xIntentBadges,
   type XIntentBadge,
   type XIntentDisplay,
@@ -25,6 +26,7 @@ const BADGE_STYLE: Record<XIntentBadge['key'], string> = {
   venue: 'border-rule bg-sunken text-ink-2',
   coordinated: 'border-warning/40 bg-warning/10 text-warning',
   cooling: 'border-rule bg-sunken text-ink-2',
+  awaiting: 'border-rule bg-sunken text-ink-2',
 };
 
 function Badge({ badge }: { badge: XIntentBadge }) {
@@ -34,10 +36,11 @@ function Badge({ badge }: { badge: XIntentBadge }) {
     : <span className={cls}>{badge.label}</span>;
 }
 
-function Side({ label, value }: { label: string; value: number | null }) {
+function Side({ label, value, note = null }: { label: string; value: number | null; note?: string | null }) {
   return <div className="p-3.5 rounded-xl bg-sunken border border-rule space-y-1">
     <p className="font-mono text-xs text-ink-2">{label}</p>
     <p className="font-mono text-lg font-bold text-ink">{formatPercent(value)}</p>
+    {value === null && note ? <p className="font-mono text-xs text-ink-2">{note}</p> : null}
   </div>;
 }
 
@@ -74,7 +77,7 @@ export function XIntentPanelView({ intent, marketYes, aiYes, live }: ViewProps) 
         {gap.text ? <span className="inline-flex items-center rounded-full border border-ai/40 bg-ai-subtle px-2.5 py-0.5 font-mono text-xs font-bold text-ai">{gap.text}</span> : null}
       </div>
       <div className="grid grid-cols-3 gap-3">
-        <Side label="X says" value={intent.xLean} />
+        <Side label="X says" value={intent.xLean} note={leanNote(intent.xLeanState)} />
         <Side label="Market says" value={marketYes} />
         <Side label="AI says" value={aiYes} />
       </div>

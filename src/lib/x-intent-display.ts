@@ -4,7 +4,7 @@
  * decides the badges and the gap wording. Every URL here is model output, so only http(s) links survive.
  */
 import { gapBadge, isCooling } from '@/lib/x-intents-rules';
-import type { HeatFlag, IntentCitation, IntentKind, VenueMatch } from '@/lib/x-intents-types';
+import type { ActivityState, HeatFlag, IntentCitation, IntentKind, LeanState, VenueMatch } from '@/lib/x-intents-types';
 
 export type XIntentDisplay = {
   kind: IntentKind | null;
@@ -13,8 +13,10 @@ export type XIntentDisplay = {
   sourceName: string | null;
   sourceUrl: string | null;
   watchWord: string | null;
-  /** Share (0..1) of X posts expecting YES. */
+  /** Share (0..1) of X posts expecting YES, only when it came from an adequate sample. */
   xLean: number | null;
+  /** Why xLean is missing: unknown (no reading), insufficient (thin sample), and so on. */
+  xLeanState: LeanState;
   counterCase: string | null;
   /** null: checked, no similar market (First on Probex). undefined: not known. */
   venue: VenueMatch | null | undefined;
@@ -24,12 +26,18 @@ export type XIntentDisplay = {
 };
 
 /** The live part, read from x_intents by /api/x-intents/by-market/[marketId]. */
-export type XIntentLive = { heat: number; peakHeat: number; heatFlags: HeatFlag[]; status: string };
+export type XIntentLive = {
+  heat: number; peakHeat: number; heatFlags: HeatFlag[]; status: string;
+  /** Migration 016; null on older rows (Cooling then falls back to heat against peak). */
+  activityState?: ActivityState | null;
+};
 
-export type XIntentBadge = { key: 'from-x' | 'first' | 'venue' | 'coordinated' | 'cooling'; label: string; href?: string };
+export type XIntentBadge = { key: 'from-x' | 'first' | 'venue' | 'coordinated' | 'cooling' | 'awaiting'; label: string; href?: string };
 
 const KINDS = new Set<IntentKind>(['price', 'event', 'word_watch']);
-const HEAT_FLAGS = new Set<HeatFlag>(['coordinated', 'new_accounts', 'spike']);
+const HEAT_FLAGS = new Set<HeatFlag>(['coordinated', 'new_accounts', 'spike', 'thin_sample', 'single_thread']);
+const LEAN_STATES = new Set<LeanState>(['available', 'insufficient', 'unknown', 'unavailable', 'stale']);
+const ACTIVITY_STATES = new Set<ActivityState>(['active', 'cooling', 'awaiting_update', 'stale', 'unknown']);
 const VENUE_NAMES: Record<VenueMatch['venue'], string> = { kalshi: 'Kalshi', polymarket: 'Polymarket' };
 const SIDE_NAMES = { x: 'X', market: 'the market', ai: 'the AI' } as const;
 
@@ -77,6 +85,28 @@ function parseCitations(value: unknown): IntentCitation[] {
 }
 
 /** The X Intent block of a market's analysis (object or JSON string), or null when the market is not an X Intent. */
+/**
+ * The lean to show and its state. Markets published before the lean had a state stored 0.5 when Grok gave no reading, so
+ * a stateless 0.5 (or no number) reads as unknown. Only an available lean is shown as a percentage.
+ */
+function displayLean(value: unknown, stateValue: unknown): { xLean: number | null; xLeanState: LeanState } {
+  const lean = isProbability(value) ? value : null;
+  const state = typeof stateValue === 'string' && LEAN_STATES.has(stateValue as LeanState)
+    ? stateValue as LeanState
+    : (lean === null || lean === 0.5 ? 'unknown' : 'available');
+  return { xLean: state === 'available' ? lean : null, xLeanState: state };
+}
+
+/** A label for a lean that is not shown as a number. */
+export function leanNote(state: LeanState): string | null {
+  return ({ available: null, insufficient: 'Sample too small', unknown: 'No reading', unavailable: 'Check failed', stale: 'Out of date' } as const)[state];
+}
+
+/** The activity state from a stored value, or null. */
+export function knownActivityState(value: unknown): ActivityState | null {
+  return typeof value === 'string' && ACTIVITY_STATES.has(value as ActivityState) ? value as ActivityState : null;
+}
+
 export function parseXIntentDisplay(analysis: unknown): XIntentDisplay | null {
   let a: unknown = analysis;
   if (typeof a === 'string') {
@@ -92,7 +122,7 @@ export function parseXIntentDisplay(analysis: unknown): XIntentDisplay | null {
     sourceName: text(x.sourceName),
     sourceUrl: safeHttpUrl(x.sourceUrl),
     watchWord: text(x.watchWord),
-    xLean: isProbability(x.xLean) ? x.xLean : null,
+    ...displayLean(x.xLean, x.xLeanState),
     counterCase: text(x.counterCase),
     venue: parseVenue(x.venue),
     ladderId: text(x.ladderId),
@@ -129,6 +159,13 @@ export function xIntentBadges(intent: XIntentDisplay, live: XIntentLive | null):
     badges.push({ key: 'venue', label: `Similar on ${name}${price}`, href: intent.venue.url });
   }
   if (live?.heatFlags.includes('coordinated')) badges.push({ key: 'coordinated', label: 'Coordinated' });
-  if (live && isCooling(live.heat, live.peakHeat)) badges.push({ key: 'cooling', label: 'Cooling' });
+  const state = live?.activityState ?? null;
+  if (state) {
+    // Not seen lately, or the last check failed: the last heat is not current, so neither Cooling nor hot is claimed.
+    if (state === 'cooling') badges.push({ key: 'cooling', label: 'Cooling' });
+    else if (state !== 'active') badges.push({ key: 'awaiting', label: 'Activity awaiting update' });
+  } else if (live && isCooling(live.heat, live.peakHeat)) {
+    badges.push({ key: 'cooling', label: 'Cooling' });
+  }
   return badges;
 }

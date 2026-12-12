@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import type {
-  HeatFlag, IntentCategory, IntentCitation, IntentGroup, IntentKind, IntentStatus, NewIntentDraft, VenueMatch, XIntent,
+  ActivityState, HeatFlag, HeatPoint, IntentCategory, IntentCitation, IntentEvidence, IntentGroup, IntentKind, IntentStatus, LeanState,
+  NewIntentDraft, VenueMatch, XIntent,
 } from '@/lib/x-intents-types';
 
 /**
@@ -13,6 +14,25 @@ const nullableNumber = (v: unknown): number | null => (v === null || v === undef
 const nullableString = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 const iso = (v: unknown): string => new Date(v as string | Date).toISOString();
 const nullableIso = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
+
+/** At most this many heat readings are kept per intent. */
+export const HEAT_HISTORY_LIMIT = 20;
+
+const LEAN_STATES = new Set<LeanState>(['available', 'insufficient', 'unknown', 'unavailable', 'stale']);
+const ACTIVITY_STATES = new Set<ActivityState>(['active', 'cooling', 'awaiting_update', 'stale', 'unknown']);
+
+/**
+ * The lean and its state. Rows from before migration 016 have no state: a stored 0.5 was the old fallback for "Grok gave
+ * no lean" and cannot be told apart from a real 50/50, so it reads as unknown; any other stored number reads as available.
+ */
+export function leanOf(r: Record<string, unknown>): { xLean: number | null; xLeanState: LeanState } {
+  const value = r.x_lean === null || r.x_lean === undefined ? null : Number(r.x_lean);
+  const lean = value !== null && Number.isFinite(value) ? value : null;
+  const state = typeof r.x_lean_state === 'string' && LEAN_STATES.has(r.x_lean_state as LeanState) ? r.x_lean_state as LeanState : null;
+  if (state) return { xLean: lean, xLeanState: state };
+  if (lean === null || lean === 0.5) return { xLean: null, xLeanState: 'unknown' };
+  return { xLean: lean, xLeanState: 'available' };
+}
 
 export function toIntent(r: Record<string, unknown>): XIntent {
   return {
@@ -38,11 +58,18 @@ export function toIntent(r: Record<string, unknown>): XIntent {
     heat: Number(r.heat),
     heatFlags: (r.heat_flags ?? []) as HeatFlag[],
     peakHeat: Number(r.peak_heat),
-    xLean: Number(r.x_lean),
+    ...leanOf(r),
     approxPosts: Number(r.approx_posts),
     venue: (r.venue ?? null) as VenueMatch | null,
     counterCase: nullableString(r.counter_case),
     citations: (r.citations ?? []) as IntentCitation[],
+    counterCitations: (r.counter_citations ?? []) as IntentCitation[],
+    evidence: (r.evidence && typeof r.evidence === 'object' ? r.evidence : null) as IntentEvidence | null,
+    activityState: typeof r.activity_state === 'string' && ACTIVITY_STATES.has(r.activity_state as ActivityState) ? r.activity_state as ActivityState : null,
+    lastObservedAt: nullableIso(r.last_observed_at),
+    lastVerifiedAt: nullableIso(r.last_verified_at),
+    lastVerifyFailedAt: nullableIso(r.last_verify_failed_at),
+    heatHistory: Array.isArray(r.heat_history) ? r.heat_history as HeatPoint[] : [],
     model: String(r.model),
     createdAt: iso(r.created_at),
     decidedAt: nullableIso(r.decided_at),
@@ -55,17 +82,24 @@ export function toIntent(r: Record<string, unknown>): XIntent {
 /** Grok's post counts are estimates ("5B" parses to 5e9): keep them a non-negative safe integer for the bigint column. */
 const safeCount = (n: number) => (Number.isFinite(n) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(n))) : 0);
 
-/** Stores a batch of drafts in one transaction: all of them (minus live duplicates, skipped by the index) or none. */
-export async function insertIntentDrafts(chainId: number, drafts: NewIntentDraft[]): Promise<XIntent[]> {
+/**
+ * Stores a batch of drafts in one transaction: all of them (minus live duplicates, skipped by the index) or none.
+ * Needs migration 016 (the job checks xIntentsSchemaReady first). A new draft starts active, observed and verified now.
+ */
+export async function insertIntentDrafts(chainId: number, drafts: NewIntentDraft[], now: Date = new Date()): Promise<XIntent[]> {
   if (!drafts.length) return [];
   const sql = getSql();
+  const at = now.toISOString();
   const results = await sql.transaction(drafts.map((d) => sql`insert into x_intents (id, chain_id, status, grp, kind, category, ladder_id, ladder_step, topic,
         question, rule, if_unclear, deadline, deadline_time, source_name, source_url, symbol, threshold, watch_word, heat, heat_flags,
-        peak_heat, x_lean, approx_posts, venue, counter_case, citations, model)
+        peak_heat, x_lean, x_lean_state, approx_posts, venue, counter_case, citations, counter_citations, evidence, activity_state,
+        last_observed_at, last_verified_at, heat_history, model)
       values (${randomUUID()}, ${chainId}, 'draft', ${d.group}, ${d.kind}, ${d.category}, ${d.ladderId}, ${d.ladderStep}, ${d.topic},
         ${d.question}, ${d.rule}, ${d.ifUnclear}, ${d.deadline}, ${d.deadlineTime}, ${d.sourceName}, ${d.sourceUrl}, ${d.symbol},
-        ${d.threshold}, ${d.watchWord}, ${d.heat}, ${JSON.stringify(d.heatFlags)}::jsonb, ${d.heat}, ${d.xLean}, ${safeCount(d.approxPosts)},
-        ${d.venue ? JSON.stringify(d.venue) : null}::jsonb, ${d.counterCase}, ${JSON.stringify(d.citations)}::jsonb, ${d.model})
+        ${d.threshold}, ${d.watchWord}, ${d.heat}, ${JSON.stringify(d.heatFlags)}::jsonb, ${d.heat}, ${d.xLean}, ${d.xLeanState},
+        ${safeCount(d.approxPosts)}, ${d.venue ? JSON.stringify(d.venue) : null}::jsonb, ${d.counterCase}, ${JSON.stringify(d.citations)}::jsonb,
+        ${JSON.stringify(d.counterCitations)}::jsonb, ${d.evidence ? JSON.stringify(d.evidence) : null}::jsonb, 'active', ${at}, ${at},
+        ${JSON.stringify([{ at, heat: d.heat }])}::jsonb, ${d.model})
       on conflict do nothing returning *`));
   return results.flatMap((rows) => (rows as Record<string, unknown>[]).map(toIntent));
 }
@@ -135,12 +169,36 @@ export async function expireOldDrafts(chainId: number): Promise<number> {
   return rows.length;
 }
 
-/** Re-score an intent. peak_heat only ever goes up. */
-export async function updateHeat(chainId: number, id: string, heat: number, flags: HeatFlag[]): Promise<boolean> {
-  const rows = await getSql()`update x_intents set heat = ${heat}, heat_flags = ${JSON.stringify(flags)}::jsonb,
-      peak_heat = greatest(peak_heat, ${heat})
+/**
+ * A scan saw the intent's topic again (plan 1.5): new heat and flags, peak_heat only ever goes up, observed and verified
+ * now, and the reading appended to the history (callers pass the trimmed history).
+ */
+export async function recordObservation(
+  chainId: number, id: string, o: { heat: number; flags: HeatFlag[]; state: ActivityState; at: string; history: HeatPoint[] },
+): Promise<boolean> {
+  const rows = await getSql()`update x_intents set heat = ${o.heat}, heat_flags = ${JSON.stringify(o.flags)}::jsonb,
+      peak_heat = greatest(peak_heat, ${o.heat}), activity_state = ${o.state}, last_observed_at = ${o.at}, last_verified_at = ${o.at},
+      heat_history = ${JSON.stringify(o.history.slice(-HEAT_HISTORY_LIMIT))}::jsonb
     where chain_id = ${chainId} and id = ${id} returning id`;
   return rows.length > 0;
+}
+
+/**
+ * The topic was not seen (state awaiting_update or stale), or its group's scan failed (failed: true, state unknown).
+ * Heat is left as it was; only the state and, on a failure, last_verify_failed_at change.
+ */
+export async function recordActivityState(chainId: number, id: string, state: ActivityState, failedAt: string | null): Promise<boolean> {
+  const rows = await getSql()`update x_intents set activity_state = ${state},
+      last_verify_failed_at = coalesce(${failedAt}::timestamptz, last_verify_failed_at)
+    where chain_id = ${chainId} and id = ${id} returning id`;
+  return rows.length > 0;
+}
+
+/** Migration 016 is applied: the columns Stage A writes exist. The job refuses to run without them. */
+export async function xIntentsSchemaReady(): Promise<boolean> {
+  const rows = await getSql()`select count(*)::int as n from information_schema.columns
+    where table_schema = current_schema() and table_name = 'x_intents' and column_name in ('x_lean_state', 'evidence', 'counter_citations', 'activity_state', 'heat_history')`;
+  return Number(rows[0]?.n ?? 0) === 5;
 }
 
 /** One intent on this chain, or null. */
@@ -203,15 +261,21 @@ export async function grokCallsToday(chainId: number): Promise<number> {
   return Number(rows[0]?.calls ?? 0);
 }
 
-export type LiveIntentHeat = { id: string; topic: string; question: string; heat: number; heatFlags: HeatFlag[] };
+export type LiveIntentHeat = {
+  id: string; group: IntentGroup; topic: string; question: string; heat: number; peakHeat: number; heatFlags: HeatFlag[];
+  /** Last scan that saw it; older rows fall back to when they were created. */
+  lastObservedAt: string; heatHistory: HeatPoint[];
+};
 
-/** Approved and published intents on this chain, for re-scoring heat (spec idea 8). */
+/** Approved and published intents on this chain, for re-scoring heat (spec idea 8, plan 1.5). */
 export async function liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]> {
-  const rows = await getSql()`select id, topic, question, heat, heat_flags from x_intents
+  const rows = await getSql()`select id, grp, topic, question, heat, peak_heat, heat_flags, last_observed_at, created_at, heat_history from x_intents
     where chain_id = ${chainId} and status in ('approved', 'published')`;
   return rows.map((r) => ({
-    id: String(r.id), topic: String(r.topic), question: String(r.question), heat: Number(r.heat),
-    heatFlags: (r.heat_flags ?? []) as HeatFlag[],
+    id: String(r.id), group: r.grp as IntentGroup, topic: String(r.topic), question: String(r.question), heat: Number(r.heat),
+    peakHeat: Number(r.peak_heat ?? r.heat), heatFlags: (r.heat_flags ?? []) as HeatFlag[],
+    lastObservedAt: iso(r.last_observed_at ?? r.created_at),
+    heatHistory: Array.isArray(r.heat_history) ? r.heat_history as HeatPoint[] : [],
   }));
 }
 
@@ -230,7 +294,8 @@ export async function draftsMissingCounterCase(chainId: number, limit: number): 
 
 /** Store a counter-case on a draft that has none yet. `citations` replaces the row's list (pass the merged list). */
 export async function setCounterCase(chainId: number, id: string, text: string, citations: IntentCitation[]): Promise<boolean> {
-  const rows = await getSql()`update x_intents set counter_case = ${text}, citations = ${JSON.stringify(citations)}::jsonb
+  // Counter-case citations are kept apart from discovery citations (plan 1.4, migration 016).
+  const rows = await getSql()`update x_intents set counter_case = ${text}, counter_citations = ${JSON.stringify(citations)}::jsonb
     where chain_id = ${chainId} and id = ${id} and status = 'draft' and counter_case is null returning id`;
   return rows.length > 0;
 }

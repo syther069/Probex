@@ -7,7 +7,7 @@ import { jobConfig, runXIntents } from '@/lib/x-intents-job';
 import { scanGroup, writeCounterCase } from '@/lib/x-intents-scan';
 import {
   draftsMissingCounterCase, expireOldDrafts, finishRun, grokCallsToday, insertIntentDrafts, lastRunStartedAt, liveIntentQuestions,
-  liveIntentsForRescore, setCounterCase, startRun, updateHeat,
+  liveIntentsForRescore, setCounterCase, startRun, recordObservation, recordActivityState, xIntentsSchemaReady,
 } from '@/lib/x-intents-store';
 import { checkVenues } from '@/lib/x-intents-venue';
 
@@ -34,7 +34,7 @@ async function run(request: Request) {
       config: jobConfig(),
       store: {
         lastRunStartedAt, grokCallsToday, startRun, finishRun, expireOldDrafts, liveIntentQuestions, insertIntentDrafts,
-        liveIntentsForRescore, updateHeat, draftsMissingCounterCase, setCounterCase,
+        liveIntentsForRescore, recordObservation, recordActivityState, xIntentsSchemaReady, draftsMissingCounterCase, setCounterCase,
       },
       scanGroup: (group, control) => scanGroup(group, control),
       checkVenues: (candidate) => checkVenues(candidate),

@@ -156,12 +156,19 @@ function resolutionCriteria(intent: XIntent): string {
   return `${intent.rule} If unclear: ${intent.ifUnclear}${release} Source: ${intent.sourceName} (${intent.sourceUrl}).`;
 }
 
+/** The lean when it came from an adequate sample; null when unknown, thin, unavailable or stale. */
+function trustedLean(intent: Pick<XIntent, 'xLean' | 'xLeanState'>): number | null {
+  return intent.xLeanState === 'available' && intent.xLean !== null ? intent.xLean : null;
+}
+
 function intentAnalysis(intent: XIntent, closeTime: number): Record<string, unknown> {
   const analysis: Record<string, unknown> = {
     source: 'x-intent',
     xIntent: {
       id: intent.id, kind: intent.kind, rule: intent.rule, ifUnclear: intent.ifUnclear, sourceName: intent.sourceName,
-      sourceUrl: intent.sourceUrl, watchWord: intent.watchWord, xLean: intent.xLean, counterCase: intent.counterCase,
+      // The lean only as a number when it is trustworthy; xLeanState says why it is missing (never a made-up 0.5).
+      sourceUrl: intent.sourceUrl, watchWord: intent.watchWord, xLean: trustedLean(intent), xLeanState: intent.xLeanState,
+      counterCase: intent.counterCase,
       venue: intent.venue, ladderId: intent.ladderId, ladderStep: intent.ladderStep, heatAtPublish: intent.heat,
       group: intent.group, citations: intent.citations,
     },
@@ -255,8 +262,8 @@ export function buildIntentMarket(
         liveness: timing.liveness, voidAfter: timing.voidAfter, tradingCutoff, proposerBond, resolutionCriteria: criteria,
         analysis, analysisJson, termsHash, resolutionSourceHash, ancillaryData: stringToHex(ancillaryJson),
         metadataURI: `arcsignal://v2/markets/${legacyMarketId}`,
-        // No AI thesis for X Intents: the flag records which way X leaned when it was published.
-        thesisPredictsYes: intent.xLean > 0.5,
+        // No AI thesis for X Intents: the flag records which way X leaned when it was published (no trusted lean: false).
+        thesisPredictsYes: (trustedLean(intent) ?? 0) > 0.5,
         initialLiquidity,
       },
     };
