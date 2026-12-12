@@ -49,6 +49,31 @@ const build = (i: XIntent, opts: { disputeBond?: bigint } = {}) => {
   return r.market;
 };
 
+describe('publishing a lean that is not trustworthy (plan 1.3)', () => {
+  const analysis = (i: XIntent) => JSON.parse(build(i).analysisJson).xIntent;
+
+  it('publishes an unknown lean as null with its state, and no YES thesis', () => {
+    const m = build(intent({ xLean: null, xLeanState: 'unknown' }));
+    expect(JSON.parse(m.analysisJson).xIntent).toMatchObject({ xLean: null, xLeanState: 'unknown' });
+    expect(m.thesisPredictsYes).toBe(false);
+  });
+
+  it('does not publish a thin-sample lean as a number, even a strong one', () => {
+    const m = build(intent({ xLean: 0.8, xLeanState: 'insufficient' }));
+    expect(analysis(intent({ xLean: 0.8, xLeanState: 'insufficient' }))).toMatchObject({ xLean: null, xLeanState: 'insufficient' });
+    expect(m.thesisPredictsYes).toBe(false);
+    expect(build(intent({ xLean: 0.8, xLeanState: 'available' })).thesisPredictsYes).toBe(true);
+  });
+
+  it('commits the same terms whatever the lean (the lean is not part of the terms)', () => {
+    const base = build(intent({ xLean: 0.4, xLeanState: 'available' }));
+    for (const over of [{ xLean: null, xLeanState: 'unknown' as const }, { xLean: 0.8, xLeanState: 'insufficient' as const }]) {
+      const m = build(intent(over));
+      expect([m.termsHash, m.marketId, m.ancillaryData]).toEqual([base.termsHash, base.marketId, base.ancillaryData]);
+    }
+  });
+});
+
 describe('intentCloseTime', () => {
   it('price intents close at deadlineTime; event and word_watch at 23:59:59 UTC on the deadline', () => {
     expect(intentCloseTime(price())).toBe(Date.parse('2026-12-31T00:00:00Z') / 1000);

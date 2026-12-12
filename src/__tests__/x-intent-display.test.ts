@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatPercent,
   gapSummary,
+  leanNote,
   parseXIntentDisplay,
   safeHttpUrl,
   xIntentBadges,
@@ -120,6 +121,34 @@ describe('parseXIntentDisplay', () => {
   });
 });
 
+describe('X lean on the market page (plan 1.3)', () => {
+  const lean = (xLean: unknown, xLeanState?: unknown) => {
+    const d = parseXIntentDisplay({ ...analysis, xIntent: { ...analysis.xIntent, xLean, xLeanState } })!;
+    return { xLean: d.xLean, xLeanState: d.xLeanState };
+  };
+
+  it('reads a market published before lean states: 0.5 was the old "no reading", any other number is a real lean', () => {
+    expect(lean(0.5)).toEqual({ xLean: null, xLeanState: 'unknown' });
+    expect(lean(0.7)).toEqual({ xLean: 0.7, xLeanState: 'available' });
+    expect(lean(undefined)).toEqual({ xLean: null, xLeanState: 'unknown' });
+  });
+
+  it('shows a number only for an available lean, and a note otherwise', () => {
+    expect(lean(null, 'insufficient')).toEqual({ xLean: null, xLeanState: 'insufficient' });
+    expect(lean(0.5, 'available')).toEqual({ xLean: 0.5, xLeanState: 'available' });
+    expect(leanNote('available')).toBeNull();
+    expect(leanNote('insufficient')).toBe('Sample too small');
+    expect(leanNote('unknown')).toBe('No reading');
+  });
+
+  it('renders "No reading" instead of 50% for an unknown lean', () => {
+    const intent = parseXIntentDisplay({ ...analysis, xIntent: { ...analysis.xIntent, xLean: 0.5 } })!;
+    const html = clean(renderToStaticMarkup(createElement(XIntentPanelView, { intent, marketYes: 0.45, aiYes: null, live: null })));
+    expect(html).toContain('No reading');
+    expect(html).not.toContain('50%');
+  });
+});
+
 describe('gapSummary', () => {
   it('names the two sides that differ most when the gap is 20 points or more', () => {
     expect(gapSummary({ x: 0.7, market: 0.45, ai: 0.5 })).toEqual({ gap: true, text: 'Gap: X and the market differ by 25 points' });
@@ -136,6 +165,21 @@ describe('xIntentBadges', () => {
   const base = parseXIntentDisplay(analysis)!;
   const live = (over: Partial<XIntentLive> = {}): XIntentLive => ({ heat: 60, peakHeat: 70, heatFlags: [], status: 'published', ...over });
   const keys = (d: XIntentDisplay, l: XIntentLive | null) => xIntentBadges(d, l).map((b) => b.key);
+
+  it('uses the stored activity state: Cooling, or "awaiting update" when not seen or the check failed', () => {
+    expect(keys(base, live({ activityState: 'active', heat: 10, peakHeat: 90 }))).not.toContain('cooling');
+    expect(keys(base, live({ activityState: 'cooling' }))).toContain('cooling');
+    for (const state of ['awaiting_update', 'stale', 'unknown'] as const) {
+      const k = keys(base, live({ activityState: state, heat: 10, peakHeat: 90 }));
+      expect(k).toContain('awaiting');
+      expect(k).not.toContain('cooling');
+    }
+  });
+
+  it('falls back to heat against peak when the row has no activity state yet', () => {
+    expect(keys(base, live({ activityState: null, heat: 10, peakHeat: 90 }))).toContain('cooling');
+    expect(keys(base, live({ heat: 60, peakHeat: 70 }))).not.toContain('awaiting');
+  });
 
   it('always labels the market From X, and First on Probex when no venue matched', () => {
     expect(keys(base, null)).toEqual(['from-x', 'first']);

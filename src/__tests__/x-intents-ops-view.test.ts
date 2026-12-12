@@ -100,6 +100,22 @@ describe('awaitingProposal', () => {
 describe('IntentCard', () => {
   const html = (i: XIntent) => renderToStaticMarkup(createElement(IntentCard, { intent: i }));
 
+  it('says the lean is unknown, or from a sample too small to trust, instead of showing it as a plain number', () => {
+    expect(html(intent({ xLean: null, xLeanState: 'unknown' }))).toContain('X lean unknown');
+    expect(html(intent({ xLean: 0.8, xLeanState: 'insufficient' }))).toContain('from a sample too small to trust');
+    expect(html(intent({ xLean: 0.8, xLeanState: 'insufficient' }))).not.toContain('X leans 80% YES');
+  });
+
+  it('keeps discovery and counter-case citations apart and shows the activity state', () => {
+    const out = html(intent({
+      citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
+      counterCitations: [{ url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' }],
+      activityState: 'stale',
+    }));
+    expect(out).toMatch(/Discovery:.*x\.com\/a\/status\/1.*Other side:.*bls\.gov/s);
+    expect(out).toContain('Stale: not seen for 24 h');
+  });
+
   it('shows the terms, source link, lean, Grok estimate and the first-on-Probex badge', () => {
     const out = html(intent({ counterCase: 'Talks may close the gap.', citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }] }));
     for (const part of ['Will OPM report offices closed?', 'YES if the OPM page says closed.', 'If unclear', 'href="https://www.opm.gov/status"',

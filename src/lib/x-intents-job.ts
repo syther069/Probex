@@ -278,7 +278,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         failedGroups.add(group);
         return;
       }
-      if (!outcome.value.model && !outcome.value.candidates.length) failedGroups.add(group);
+      // No usable topics (an unparseable reply, or every item malformed): nothing in this group could be verified.
+      if (!outcome.value.candidates.length) failedGroups.add(group);
       result.errors.push(...outcome.value.errors);
       result.groups[group].scanned = outcome.value.candidates.length;
       for (const candidate of outcome.value.candidates) scanned.push({ candidate: { ...candidate, group }, model: outcome.value.model ?? 'unknown' });

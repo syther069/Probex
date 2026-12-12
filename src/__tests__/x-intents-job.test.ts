@@ -311,6 +311,23 @@ describe('re-score (idea 8, plan 1.5)', () => {
   });
 });
 
+describe('re-score when a reply is unusable', () => {
+  it('marks activity unknown when the group\'s reply had no usable topics (e.g. unparseable JSON)', async () => {
+    const { deps, store } = harness({
+      scans: { world: { group: 'world', candidates: [], errors: ['world: no JSON in reply'], model: 'grok-test' } },
+      store: {
+        liveIntentsForRescore: vi.fn(async () => [{
+          id: 'w', group: 'world' as IntentGroup, topic: 'Shutdown', question: 'Will OPM report offices closed?', heat: 30, peakHeat: 30,
+          heatFlags: [], lastObservedAt: new Date(NOW.getTime() - 3_600_000).toISOString(), heatHistory: [],
+        }]),
+      },
+    });
+    const out = await runXIntents(deps);
+    expect(store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'w', 'unknown', NOW.toISOString());
+    expect(out).toMatchObject({ verifyFailed: 1, unseen: 0 });
+  });
+});
+
 describe('migration 016 guard', () => {
   it('refuses to run, and makes no Grok call, until migration 016 is applied', async () => {
     const { deps, store } = harness({ store: { xIntentsSchemaReady: vi.fn(async () => false) } });
