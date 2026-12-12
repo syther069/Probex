@@ -40,6 +40,12 @@ describe('backup xAI key for market creation', () => {
     expect(keyOf(fetchMock.mock.calls[0][1])).toBe('Bearer primary-key');
   });
 
+  it('switches when xAI answers 400 "Incorrect API key provided" for the main key', async () => {
+    const wrongKey = () => new Response('{"code":"invalid-argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}', { status: 400 });
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: RequestInit) => (keyOf(init).includes('primary') ? wrongKey() : ok({ fine: true }))));
+    await expect(xaiPost('/responses', {}, 1, { useBackupKey: true })).resolves.toEqual({ fine: true });
+  });
+
   it('does not use the backup for a bad request (400)', async () => {
     const fetchMock = vi.fn(async () => fail(400));
     vi.stubGlobal('fetch', fetchMock);

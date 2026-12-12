@@ -38,8 +38,14 @@ function xaiKeys(useBackupKey = false): string[] {
   return keys.filter((k): k is string => Boolean(k?.trim()));
 }
 
-/** Out of credits (402) or a rejected key (401, 403): the next key may still work. */
-const KEY_PROBLEM = new Set([401, 402, 403]);
+/**
+ * Out of credits (402), a rejected key (401, 403), or a wrong key, which xAI reports as 400 "Incorrect API key":
+ * the next key may still work. Any other 400 is a bad request and would fail on every key.
+ */
+function isKeyProblem(error: unknown): boolean {
+  if (!(error instanceof XaiError) || error.status === undefined) return false;
+  return [401, 402, 403].includes(error.status) || (error.status === 400 && /incorrect api key/i.test(error.message));
+}
 
 /** Waits, but wakes early (and throws) when the signal aborts. */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -76,8 +82,7 @@ export async function xaiPost(path: string, body: unknown, retries = RETRY_DELAY
     try {
       return await xaiPostWithKey(keys[i], path, body, retries, options);
     } catch (error) {
-      const keyProblem = error instanceof XaiError && error.status !== undefined && KEY_PROBLEM.has(error.status);
-      if (!keyProblem || i === keys.length - 1) throw error;
+      if (!isKeyProblem(error) || i === keys.length - 1) throw error;
     }
   }
   throw new XaiError('no xAI key worked');
