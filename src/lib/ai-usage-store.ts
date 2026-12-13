@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
-import { attemptCost, parseXaiUsage, type SpendSummary } from '@/lib/ai-usage';
+import { attemptCost, parseXaiUsage, redactSecrets, type SpendSummary } from '@/lib/ai-usage';
 import type { XaiUsageEvent } from '@/lib/xai';
 
 /** Every feature that calls a paid AI provider, with its priority (1 most important, plan 15.12). */
@@ -59,7 +59,7 @@ export async function recordAttempt(input: AttemptInput): Promise<void> {
         ${event.keySlot}, ${event.outcome}, ${event.status}, ${u?.inputTokens ?? null}, ${u?.outputTokens ?? null},
         ${u?.cachedTokens ?? null}, ${u?.reasoningTokens ?? null}, ${u?.xPosts ?? null}, ${u?.xProfiles ?? null},
         ${u?.webSearches ?? null}, ${event.usage === null || event.usage === undefined ? null : JSON.stringify(event.usage)}::jsonb,
-        ${event.responseId}, ${Math.max(0, Math.round(event.durationMs))}, ${event.error?.slice(0, 300) ?? null})
+        ${event.responseId}, ${Math.max(0, Math.round(event.durationMs))}, ${event.error ? redactSecrets(event.error).slice(0, 300) : null})
       on conflict (response_id) where response_id is not null do nothing`;
   } catch (error) {
     if (!missingTable(error)) console.warn('ai usage record failed:', error instanceof Error ? error.message : error);
@@ -166,4 +166,66 @@ export async function recentCosts(feature: UsageFeature, limit = 20): Promise<nu
     where kind = 'attempt' and feature = ${feature} and status = 'settled' and cost_source in ('billed', 'estimated')
     order by created_at desc limit ${Math.max(1, Math.min(200, limit))}`;
   return rows.map((r) => Number(r.cost_usd));
+}
+
+export type FeatureUsage = {
+  feature: string;
+  priority: number;
+  day: { attempts: number; billedUsd: number; estimatedUsd: number; unknownAttempts: number; failedAttempts: number };
+  month: {
+    attempts: number; billedUsd: number; estimatedUsd: number; unknownAttempts: number; failedAttempts: number;
+    xPosts: number; inputTokens: number; outputTokens: number;
+  };
+  /** Holds still counted (open, or unreconciled after a run died). */
+  heldUsd: number;
+  unreconciledHolds: number;
+};
+export type RecentAttempt = {
+  at: string; feature: string; outcome: string | null; httpStatus: number | null; costUsd: number; costSource: string;
+  model: string | null; keySlot: string | null; xPosts: number | null; durationMs: number | null; runId: string | null;
+};
+
+const num = (v: unknown) => Number(v ?? 0) || 0;
+const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+/** This UTC month per feature (today within it), and the latest attempts. Error text is not returned. */
+export async function usageReport(recentLimit = 25): Promise<{ features: FeatureUsage[]; recent: RecentAttempt[] }> {
+  const sql = getSql();
+  const rows = await sql`select feature, max(priority) as priority,
+      count(*) filter (where kind = 'attempt' and today) as attempts_day,
+      coalesce(sum(cost_usd) filter (where kind = 'attempt' and today and cost_source = 'billed'), 0) as billed_day,
+      coalesce(sum(cost_usd) filter (where kind = 'attempt' and today and cost_source = 'estimated'), 0) as estimated_day,
+      count(*) filter (where kind = 'attempt' and today and cost_source = 'unknown') as unknown_day,
+      count(*) filter (where kind = 'attempt' and today and status = 'failed') as failed_day,
+      count(*) filter (where kind = 'attempt') as attempts_month,
+      coalesce(sum(cost_usd) filter (where kind = 'attempt' and cost_source = 'billed'), 0) as billed_month,
+      coalesce(sum(cost_usd) filter (where kind = 'attempt' and cost_source = 'estimated'), 0) as estimated_month,
+      count(*) filter (where kind = 'attempt' and cost_source = 'unknown') as unknown_month,
+      count(*) filter (where kind = 'attempt' and status = 'failed') as failed_month,
+      coalesce(sum(x_posts) filter (where kind = 'attempt'), 0) as x_posts_month,
+      coalesce(sum(input_tokens) filter (where kind = 'attempt'), 0) as input_tokens_month,
+      coalesce(sum(output_tokens) filter (where kind = 'attempt'), 0) as output_tokens_month,
+      coalesce(sum(reserved_usd) filter (where kind = 'reservation' and status in ('reserved', 'unreconciled')), 0) as held_usd,
+      count(*) filter (where kind = 'reservation' and status = 'unreconciled') as unreconciled_holds
+    from (select *, created_at >= date_trunc('day', now() at time zone 'UTC') at time zone 'UTC' as today
+      from ai_usage where created_at >= date_trunc('month', now() at time zone 'UTC') at time zone 'UTC') t
+    group by feature order by feature`;
+  const recent = await sql`select created_at, feature, outcome, http_status, cost_usd, cost_source, model, key_slot, x_posts, duration_ms, run_id
+    from ai_usage where kind = 'attempt' order by created_at desc limit ${Math.max(1, Math.min(100, recentLimit))}`;
+  return {
+    features: rows.map((r) => ({
+      feature: String(r.feature), priority: num(r.priority),
+      day: { attempts: num(r.attempts_day), billedUsd: num(r.billed_day), estimatedUsd: num(r.estimated_day), unknownAttempts: num(r.unknown_day), failedAttempts: num(r.failed_day) },
+      month: {
+        attempts: num(r.attempts_month), billedUsd: num(r.billed_month), estimatedUsd: num(r.estimated_month), unknownAttempts: num(r.unknown_month),
+        failedAttempts: num(r.failed_month), xPosts: num(r.x_posts_month), inputTokens: num(r.input_tokens_month), outputTokens: num(r.output_tokens_month),
+      },
+      heldUsd: num(r.held_usd), unreconciledHolds: num(r.unreconciled_holds),
+    })),
+    recent: recent.map((r) => ({
+      at: new Date(r.created_at as string).toISOString(), feature: String(r.feature), outcome: (r.outcome as string | null) ?? null,
+      httpStatus: numOrNull(r.http_status), costUsd: num(r.cost_usd), costSource: String(r.cost_source), model: (r.model as string | null) ?? null,
+      keySlot: (r.key_slot as string | null) ?? null, xPosts: numOrNull(r.x_posts), durationMs: numOrNull(r.duration_ms), runId: (r.run_id as string | null) ?? null,
+    })),
+  };
 }

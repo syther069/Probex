@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  attemptCost, budgetConfig, estimateFor, estimateFromUsage, modePolicy, operatingMode, parseXaiUsage, runAllowance, XAI_PRICING,
+  attemptCost, budgetConfig, estimateFor, estimateFromUsage, redactSecrets, modePolicy, operatingMode, parseXaiUsage, runAllowance, XAI_PRICING,
   type BudgetConfig, type SpendSummary,
 } from '@/lib/ai-usage';
 import type { XaiUsageEvent } from '@/lib/xai';
@@ -151,5 +151,15 @@ describe('estimateFor: hold enough for a typical call', () => {
     expect(estimateFor(2, [1, 1.2, 1.1, 0.9, 1.3])).toBe(2);
     expect(estimateFor(2, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toBe(9);
     expect(estimateFor(0.25, [0.3, 0.31, 0.32, 0.33, Number.NaN, -1, 0.35])).toBe(0.35);
+  });
+});
+
+describe('redactSecrets: no key text reaches the ledger or the dashboard', () => {
+  it('masks xAI keys, bearer tokens and key-like strings in provider errors', () => {
+    expect(redactSecrets('API error 400: Incorrect API key provided: xai-AbC123***xyz9. See console.x.ai'))
+      .toBe('API error 400: Incorrect API key provided: xai-[redacted]. See console.x.ai');
+    expect(redactSecrets('Authorization: Bearer abc.def-ghi')).toBe('Authorization: Bearer [redacted]');
+    expect(redactSecrets('token sk-live_0123456789abcdefghij rejected')).toBe('token [redacted] rejected');
+    expect(redactSecrets('API error 503: busy')).toBe('API error 503: busy');
   });
 });

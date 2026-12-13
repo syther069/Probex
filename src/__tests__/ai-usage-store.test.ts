@@ -17,7 +17,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import {
-  FEATURE_PRIORITY, markStaleReservations, recentCosts, recordAttempt, release, reserve, spendSummary, usageLedgerReady, usageReporter,
+  FEATURE_PRIORITY, markStaleReservations, recentCosts, recordAttempt, release, reserve, spendSummary, usageLedgerReady, usageReport, usageReporter,
 } from '@/lib/ai-usage-store';
 
 beforeEach(() => { calls.length = 0; results = []; vi.stubEnv('DATABASE_URL', 'postgres://test'); });
@@ -58,6 +58,12 @@ describe('recordAttempt', () => {
     expect(warn).not.toHaveBeenCalled();
     vi.unstubAllEnvs();
     warn.mockRestore();
+  });
+
+  it('stores provider errors with any key text masked', async () => {
+    await recordAttempt({ feature: 'ask-grok', event: event({ outcome: 'http_error', status: 400, usage: null, responseId: null,
+      error: 'API error 400: Incorrect API key provided: xai-AbC123***xyz9' }) });
+    expect(calls[0].values.at(-1)).toBe('API error 400: Incorrect API key provided: xai-[redacted]');
   });
 
   it('gives each feature a reporter with its priority', async () => {
@@ -133,5 +139,27 @@ describe('migration 017: ai_usage', () => {
   it('counts a response once and is additive only', () => {
     expect(sql).toContain('create unique index if not exists ai_usage_response_uniq on ai_usage (response_id) where response_id is not null');
     for (const s of sql) expect(s).not.toMatch(/\b(drop|delete|update|truncate|alter)\b/);
+  });
+});
+
+describe('usageReport (cost dashboard)', () => {
+  it('sums today and this month per feature, billed and estimated apart, plus open holds and recent attempts without error text', async () => {
+    results = [
+      [{ feature: 'x-intents.scan', priority: 5, attempts_day: '2', billed_day: '3.5', estimated_day: '0.2', unknown_day: '1', failed_day: '0',
+        attempts_month: '9', billed_month: '12', estimated_month: '1', unknown_month: '1', failed_month: '2', x_posts_month: '600',
+        input_tokens_month: '90000', output_tokens_month: '8000', held_usd: '2', unreconciled_holds: '1' }],
+      [{ created_at: new Date('2026-12-13T10:00:00Z'), feature: 'ask-grok', outcome: 'ok', http_status: 200, cost_usd: '0.02', cost_source: 'billed',
+        model: 'grok-4.7', key_slot: 'main', x_posts: null, duration_ms: 900, run_id: null }],
+    ];
+    const r = await usageReport();
+    expect(r.features[0]).toEqual({ feature: 'x-intents.scan', priority: 5,
+      day: { attempts: 2, billedUsd: 3.5, estimatedUsd: 0.2, unknownAttempts: 1, failedAttempts: 0 },
+      month: { attempts: 9, billedUsd: 12, estimatedUsd: 1, unknownAttempts: 1, failedAttempts: 2, xPosts: 600, inputTokens: 90000, outputTokens: 8000 },
+      heldUsd: 2, unreconciledHolds: 1 });
+    expect(r.recent[0]).toEqual({ at: '2026-12-13T10:00:00.000Z', feature: 'ask-grok', outcome: 'ok', httpStatus: 200, costUsd: 0.02, costSource: 'billed',
+      model: 'grok-4.7', keySlot: 'main', xPosts: null, durationMs: 900, runId: null });
+    expect(calls[0].text).toMatch(/from ai_usage where created_at >= date_trunc\('month'/);
+    expect(calls[1].text).not.toMatch(/\berror\b/);
+    expect(calls[1].text).toMatch(/where kind = 'attempt' order by created_at desc limit/);
   });
 });

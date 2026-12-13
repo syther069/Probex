@@ -93,6 +93,14 @@ export function estimateFor(defaultUsd: number, recentUsd: number[]): number {
   return Math.max(defaultUsd, p90);
 }
 
+/** Masks key text a provider may echo in an error (xAI keys, bearer tokens, sk-/pk- style keys) before it is stored. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/\bxai-[A-Za-z0-9_*-]+(?:\.[A-Za-z0-9_*-]+)*/g, 'xai-[redacted]')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, '[redacted]');
+}
+
 export type CostSource = 'billed' | 'estimated' | 'none' | 'unknown';
 export type AttemptStatus = 'settled' | 'failed' | 'unreconciled';
 
