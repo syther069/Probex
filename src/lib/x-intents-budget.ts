@@ -19,6 +19,10 @@ export function scanEstimateDefault(env: Env = process.env): number {
   return MAX_TOPICS * samplePosts(env) * XAI_PRICING.xPostPerItem + 0.4;
 }
 export const COUNTER_CASE_ESTIMATE_USD = 0.25;
+/** Debate extraction (x-intents-debate.ts): the sampled posts plus about $0.10 of tokens. */
+export function debateEstimateDefault(env: Env = process.env): number {
+  return samplePosts(env) * XAI_PRICING.xPostPerItem + 0.1;
+}
 
 const NO_SPEND: SpendSummary = { xIntentsDay: 0, xIntentsMonth: 0, globalDay: 0, globalMonth: 0, sinceBalance: 0 };
 

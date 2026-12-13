@@ -35,7 +35,7 @@ export const GROK_DEADLINE_MS = 255_000;
 /** Passed to every Grok call: an abort signal for the run's deadline and a callback per HTTP attempt (retries too). */
 export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter };
 
-export type XIntentsFeature = 'x-intents.scan' | 'x-intents.counter-case';
+export type XIntentsFeature = 'x-intents.scan' | 'x-intents.counter-case' | 'x-intents.debate';
 
 /** The budget for one run, read once at its start (Stage B, plan phase 15). */
 export type BudgetPlan = {

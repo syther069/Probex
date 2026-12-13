@@ -587,7 +587,7 @@ describe('quality score in shadow mode (Stage C)', () => {
     const out = await runXIntents(on.deps);
     expect(on.inserted.map((d) => d.question)).toEqual(off.inserted.map((d) => d.question));
     expect(off.inserted.every((d) => d.evidence?.quality === undefined)).toBe(true);
-    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-1' });
+    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-2' });
     expect(Object.values(out.quality ?? {}).reduce((a, b) => a + b, 0)).toBe(2);
     expect(off.deps.config.qualityShadow).toBeFalsy();
   });

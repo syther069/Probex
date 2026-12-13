@@ -6,6 +6,8 @@ import {
   horizonFor, qualityBand, QUALITY_SCORE_VERSION, questionLengthBand, scoreQuality, venueRelation, type QualityInput,
 } from '@/lib/x-intents-quality';
 import { titleRuleProblems } from '@/lib/x-intents-rules';
+import { parseDebate, type DebateExtraction } from '@/lib/x-intents-debate';
+import debateFixtures from './fixtures/xai/x-intents-debate-handwritten.json';
 import { scoreHeat } from '@/lib/x-intents-rules';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
 
@@ -199,5 +201,45 @@ describe('scoreQuality (spec 8): 100 points, unknown never counted as low', () =
       // Every recorded real candidate with a rule is consistent (the 2026-12-05 legacy format carries no rule text).
       if (c.rule.trim()) expect(titleRuleProblems(c.question, c.rule)).toEqual([]);
     }
+  });
+});
+
+describe('scoreQuality with a debate extraction (hand-written replies)', () => {
+  const debate = (obj: unknown): DebateExtraction => {
+    const r = parseDebate(JSON.stringify(obj), debateFixtures.apiCitations);
+    if (!('debate' in r)) throw new Error(r.error);
+    return r.debate;
+  };
+
+  it('takes disagreement from the debate: grounded arguments and the author split', () => {
+    const r = scoreQuality(input(base({ yesArguments: [], noArguments: [] }), { debate: debate(debateFixtures.good) }));
+    expect(r.version).toBe('x-intents-quality-2');
+    expect(part(r, 'disagreement')).toMatchObject({ points: 20, unknown: 0, basis: 'estimated' });
+    expect(part(r, 'disagreement').reasons.join(' ')).toMatch(/debate/);
+  });
+
+  it('counts only grounded debate arguments, whatever the scan said', () => {
+    const ungrounded = { ...debateFixtures.good, noArguments: [{ text: 'a', postUrl: 'https://x.com/q/status/7777' }] };
+    const r = scoreQuality(input(base(), { debate: debate(ungrounded) }));
+    expect(part(r, 'disagreement').points).toBe(3 * 2 + 0 + 8);
+  });
+
+  it('keeps unreported debate parts unknown', () => {
+    const r = scoreQuality(input(base({ releaseTime: null }), { debate: debate(debateFixtures.missing) }));
+    expect(part(r, 'disagreement')).toMatchObject({ points: 0, unknown: 20, basis: 'missing' });
+    expect(part(r, 'upcoming')).toMatchObject({ points: 0, unknown: 5 });
+  });
+
+  it('gives upcoming points for a dated development before the close', () => {
+    const r = scoreQuality(input(base({ releaseTime: null }), { debate: debate(debateFixtures.good) }));
+    expect(part(r, 'upcoming')).toMatchObject({ points: 5, unknown: 0, basis: 'estimated' });
+    const late = { ...debateFixtures.good, upcoming: [{ what: 'later report', date: '2027-01-30' }] };
+    expect(part(scoreQuality(input(base({ releaseTime: null }), { debate: debate(late) })), 'upcoming')).toMatchObject({ points: 0, unknown: 0 });
+  });
+
+  it('a rejected debate is a hard rejection', () => {
+    const r = scoreQuality(input(base(), { debate: debate(debateFixtures.rejected) }));
+    expect(r.decision).toBe('reject');
+    expect(r.hardRejections).toEqual(expect.arrayContaining(['debate: completed_event', 'debate: the question does not match the conversation']));
   });
 });
