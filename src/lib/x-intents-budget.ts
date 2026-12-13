@@ -21,6 +21,8 @@ export function scanEstimateDefault(env: Env = process.env): number {
 export const COUNTER_CASE_ESTIMATE_USD = 0.25;
 /** Independent review (x-intents-review.ts): no search, tokens only. A guess (about 3k tokens in, 5k out with reasoning) until real bills. */
 export const REVIEW_ESTIMATE_USD = 0.05;
+/** Source check (x-intents-source-check.ts): web only, 1 or 2 searches at $0.005 plus tokens. A guess until real bills. */
+export const SOURCE_CHECK_ESTIMATE_USD = 0.05;
 /** Debate extraction (x-intents-debate.ts): the sampled posts plus about $0.10 of tokens. */
 export function debateEstimateDefault(env: Env = process.env): number {
   return samplePosts(env) * XAI_PRICING.xPostPerItem + 0.1;

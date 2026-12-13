@@ -123,7 +123,7 @@ describe('scoreQuality (spec 8): 100 points, unknown never counted as low', () =
     expect(part(r, 'disagreement')).toMatchObject({ points: 20, unknown: 0, basis: 'estimated' }); // 2+2 arguments, 30/70 lean
     expect(part(r, 'momentum')).toMatchObject({ points: 0, unknown: 15, basis: 'missing' });
     expect(part(r, 'clarity')).toMatchObject({ points: 15, unknown: 0, basis: 'measured' });
-    expect(part(r, 'settlement')).toMatchObject({ points: 14, unknown: 0, basis: 'measured' }); // event: operator settles
+    expect(part(r, 'settlement')).toMatchObject({ points: 10, unknown: 4, basis: 'measured' }); // source unchecked; no late-publication policy
     expect(part(r, 'originality')).toMatchObject({ points: 5, unknown: 0 }); // complete search, no match
     expect(part(r, 'upcoming')).toMatchObject({ points: 5, unknown: 0 }); // scheduled release before the deadline
     for (const c of r.components) expect(c.points + c.unknown).toBeLessThanOrEqual(c.max);
@@ -213,7 +213,7 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
 
   it('takes disagreement from the debate: grounded arguments and the author split', () => {
     const r = scoreQuality(input(base({ yesArguments: [], noArguments: [] }), { debate: debate(debateFixtures.good) }));
-    expect(r.version).toBe('x-intents-quality-2');
+    expect(r.version).toBe('x-intents-quality-3');
     expect(part(r, 'disagreement')).toMatchObject({ points: 20, unknown: 0, basis: 'estimated' });
     expect(part(r, 'disagreement').reasons.join(' ')).toMatch(/debate/);
   });

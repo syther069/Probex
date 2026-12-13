@@ -4,13 +4,14 @@
  * (`unknown`, never counted as low), its basis (measured, estimated or missing) and its reasons. A decision is given only
  * when the unknown part cannot move the score into another band; otherwise it is "incomplete".
  */
-import { deadlineMs, sampleAdequate, sourceAllowed, titleRuleProblems } from '@/lib/x-intents-rules';
+import { deadlineMs, sampleAdequate, titleRuleProblems } from '@/lib/x-intents-rules';
+import { settlementChecklist, type ChecklistKey, type SettlementChecklist, type SourceCheck } from '@/lib/x-intents-source-terms';
 import { assessDebate, type DebateExtraction } from '@/lib/x-intents-debate-assess';
 import type { HeatScore, LeanState, RawIntentCandidate, VenueMatch } from '@/lib/x-intents-types';
 import { addCalendarYearUtc } from '@/lib/x-intents-window';
 
 /** 2: disagreement and upcoming read the debate call when there is one, and its reject is a hard rejection. */
-export const QUALITY_SCORE_VERSION = 'x-intents-quality-2';
+export const QUALITY_SCORE_VERSION = 'x-intents-quality-3';
 
 const DAY_MS = 86_400_000;
 
@@ -71,6 +72,8 @@ export type QualityInput = {
   env?: Record<string, string | undefined>;
   /** The debate call's result (x-intents-debate.ts), when one was made. Overrides the scan's arguments and lean. */
   debate?: DebateExtraction | null;
+  /** The web source check (x-intents-source-check.ts), when one was made. */
+  sourceCheck?: SourceCheck | null;
 };
 
 export type QualityResult = {
@@ -173,19 +176,26 @@ function clarity(c: RawIntentCandidate, band: LengthBand, problems: string[]): Q
   return { key: 'clarity', max: 15, points, unknown: 0, basis: 'measured', reasons };
 }
 
-function settlement(c: RawIntentCandidate, env: Record<string, string | undefined>): QualityComponent {
-  const reasons: string[] = [];
+/**
+ * Spec phase 10, from the checklist: source 4 (unknown until the web check confirms it; a price draft's oracle counts),
+ * YES and NO conditions 3, timing 3, unclear and delayed policies 2, mechanism and kind terms 3.
+ */
+function settlement(list: SettlementChecklist, c: RawIntentCandidate, sourceCheck: SourceCheck | null | undefined): QualityComponent {
+  const ok = (k: ChecklistKey) => list.items[k].status !== 'fail';
+  const reasons = list.missing.map((k) => `${k}: ${list.items[k].reason}`);
   let points = 0;
-  if (sourceAllowed(c.sourceUrl, env)) points += 4;
-  else reasons.push('source is not on the allowed list');
-  if (/\bYES\b/.test(c.rule)) points += 3;
-  else reasons.push('the rule states no explicit YES condition');
-  if (c.ifUnclear.trim()) points += 2;
-  if (c.deadlineTime || c.releaseTime) points += 3;
-  else reasons.push('no exact observation time');
-  points += c.kind === 'price' ? 3 : 2;
-  reasons.push(c.kind === 'price' ? 'settled by the price oracle' : 'settled by an operator proposal with a dispute window');
-  return { key: 'settlement', max: 15, points, unknown: 0, basis: 'measured', reasons };
+  let unknown = 0;
+  if (!ok('sourceUrl')) points += 0;
+  else if (c.kind === 'price') { points += 4; reasons.push('settled by the CoinGecko oracle'); }
+  else if (sourceCheck?.verdict === 'confirmed') { points += 4; reasons.push(`source confirmed on the web (model-read): ${sourceCheck.evidenceUrl}`); }
+  else if (sourceCheck?.verdict === 'schedule_mismatch') { points += 2; reasons.push(`source publishes it, but ${sourceCheck.reasons.join('; ')}`); }
+  else if (sourceCheck && sourceCheck.verdict !== 'cannot_tell') reasons.push(`web check: ${sourceCheck.reasons.join('; ')}`);
+  else { unknown += 4; reasons.push('whether the source publishes this exact result is not checked'); }
+  points += (ok('yesCondition') ? 2 : 0) + (ok('noCondition') ? 1 : 0);
+  points += (ok('observationTime') ? 1 : 0) + (ok('timezone') ? 1 : 0) + (ok('tradingCutoff') ? 1 : 0);
+  points += (ok('unclearPolicy') ? 1 : 0) + (ok('delayedPolicy') ? 1 : 0);
+  points += (ok('mechanism') ? 1 : 0) + (ok('priceTerms') && ok('wordWatchTerms') && ok('noSocialSettlement') ? 2 : 0);
+  return { key: 'settlement', max: 15, points, unknown, basis: 'measured', reasons };
 }
 
 function sustained(c: RawIntentCandidate, heat: HeatScore): QualityComponent {
@@ -205,6 +215,7 @@ function sustained(c: RawIntentCandidate, heat: HeatScore): QualityComponent {
 export function scoreQuality(input: QualityInput): QualityResult {
   const { candidate: c, heat, now } = input;
   const env = input.env ?? process.env;
+  const checklist = settlementChecklist(c, { now, env });
   const relation = venueRelation(input.venue, input.venueSearchComplete);
   const lengthBand = questionLengthBand(c.question);
   const problems = titleRuleProblems(c.question, c.rule);
@@ -220,7 +231,7 @@ export function scoreQuality(input: QualityInput): QualityResult {
         ? { key: 'demand', max: 15, points: 0, unknown: 9, basis: 'measured', reasons: ['no similar market elsewhere; Probex interest is not measured'] }
         : { key: 'demand', max: 15, points: 0, unknown: 15, basis: 'missing', reasons: ['the venue search did not complete'] },
     clarity(c, lengthBand, problems),
-    settlement(c, env),
+    settlement(checklist, c, input.sourceCheck),
     sustained(c, heat),
     relation === 'none'
       ? { key: 'originality', max: 5, points: 5, unknown: 0, basis: 'measured', reasons: ['no similar market on Kalshi or Polymarket'] }
@@ -232,6 +243,12 @@ export function scoreQuality(input: QualityInput): QualityResult {
 
   const hardRejections = [...problems];
   if (!horizon) hardRejections.push('outcome horizon is outside 24 hours to under one year');
+  // Settlement that would read the wrong thing: another price venue or time than the oracle, posts, or a result public while trading.
+  for (const k of ['priceTerms', 'noSocialSettlement'] as const) {
+    if (checklist.items[k].status === 'fail') hardRejections.push(`settlement: ${checklist.items[k].reason}`);
+  }
+  if (input.sourceCheck?.verdict === 'before_close') hardRejections.push('settlement: the result is published before trading closes (web check)');
+  if (input.sourceCheck?.verdict === 'not_found') hardRejections.push('settlement: the source does not publish this result (web check)');
   if (input.debate) {
     const a = assessDebate(input.debate);
     if (a.verdict === 'reject') hardRejections.push(...a.reasons.map((r) => `debate: ${r}`));

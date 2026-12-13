@@ -10,6 +10,7 @@
  */
 import { extractJsonObject } from '@/lib/json-reply';
 import type { DebateExtraction } from '@/lib/x-intents-debate-assess';
+import type { SourceCheck } from '@/lib/x-intents-source-terms';
 import {
   deadlineMs, directionOf, numbersIn, outcomeTypeOf, titleRuleProblems, validateCandidate, type ValidateOptions,
 } from '@/lib/x-intents-rules';
@@ -41,6 +42,8 @@ export type Review = {
 export type ReviewContext = {
   now: Date; debate?: DebateExtraction | null; venue: VenueMatch | null; venueSearchComplete: boolean;
   env?: Record<string, string | undefined>;
+  /** The web source check (x-intents-source-terms.ts), when one was made. It replaces the reviewer's memory of the source. */
+  sourceCheck?: SourceCheck | null;
 };
 
 const CHECK_TEXT: Record<ReviewCheck, string> = {
@@ -152,6 +155,17 @@ export function parseReview(reply: string, ctx: ReviewContext, draft: RawIntentC
   // Date arithmetic is done in code, not by the model.
   const windowIssue = outcomeWindowProblem(deadlineMs(draft), ctx.now.getTime(), ctx.env ?? process.env);
   items.horizonValid = windowIssue ? { verdict: 'fail', reason: `checked in code: ${windowIssue}` } : { verdict: 'pass', reason: 'checked in code' };
+  // A web source check replaces the answer from memory, and only then may a source failure reject.
+  const sc = ctx.sourceCheck;
+  const webReject = sc?.verdict === 'not_found' || sc?.verdict === 'before_close';
+  if (sc) {
+    const why = `web check (model-read): ${sc.reasons.join('; ')}`;
+    items.sourcePublishesResult = sc.verdict === 'confirmed' ? { verdict: 'pass', reason: why, unverified: false }
+      : sc.verdict === 'cannot_tell' ? { verdict: 'cannot_tell', reason: why, unverified: true }
+        : { verdict: 'fail', reason: why, unverified: false };
+    if (sc.verdict === 'before_close') items.answerNotPublicBeforeClose = { verdict: 'fail', reason: why };
+  }
+  const implied = (k: ReviewCheck): ReviewDecision => (k === 'sourcePublishesResult' && webReject ? 'REJECT' : IMPLIES[k]);
 
   const d = typeof obj.decision === 'string' ? obj.decision.trim().toUpperCase() : '';
   const grokDecision = (DECISIONS as string[]).includes(d) ? d as ReviewDecision : null;
@@ -174,7 +188,7 @@ export function parseReview(reply: string, ctx: ReviewContext, draft: RawIntentC
     final = 'INCOMPLETE';
     finalReasons.unshift('no strongest reason to reject was given');
   } else {
-    final = failed.reduce<ReviewDecision>((acc, k) => (SEVERITY[IMPLIES[k]] > SEVERITY[acc] ? IMPLIES[k] : acc), grokDecision);
+    final = failed.reduce<ReviewDecision>((acc, k) => (SEVERITY[implied(k)] > SEVERITY[acc] ? implied(k) : acc), grokDecision);
     if (final !== grokDecision) finalReasons.unshift(`raised from ${grokDecision} to ${final} by the failed checks`);
     const missing = APPROVE_NEEDS.filter((k) => items[k].verdict !== 'pass');
     if (final === 'APPROVE' && missing.length) {

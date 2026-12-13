@@ -60,7 +60,7 @@ const OFFICIAL_HOSTS = [
   'spacex.com', 'meta.com', 'amazon.com', 'rockstargames.com', 'nintendo.com', 'playstation.com', 'xbox.com',
 ];
 
-const hostMatches = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+export const hostMatches = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
 function extraHosts(env: Record<string, string | undefined>): string[] {
   return (env.X_INTENTS_EXTRA_SOURCE_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
