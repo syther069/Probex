@@ -61,6 +61,12 @@ describe('titleRuleProblems (spec 5.4): the title and the rule must say the same
     expect(titleRuleProblems('Will the Fed cut rates in December?', 'YES if the new target range is lower than the old one.')).toEqual([]);
   });
 
+  it('accepts other words for the same move in the rule (increase vs rose, cut vs fell)', () => {
+    expect(titleRuleProblems('Will US CPI increase month over month in November 2026?', 'YES if the BLS reports the all-items CPI rose from October to November 2026.')).toEqual([]);
+    expect(titleRuleProblems('Will the ECB cut its deposit rate in December 2026?', 'YES if the deposit facility rate after the December 2026 meeting is below the rate before it.')).toEqual([]);
+    expect(titleRuleProblems('Will Japan win the final?', 'YES if Japan won the final as listed by FIFA.')).toEqual([]);
+  });
+
   it('catches raise against set, announce against release, win against qualify', () => {
     expect(titleRuleProblems('Will the Fed raise rates in December?', 'YES if the Fed sets the target range at 4.50% to 4.75% in December.'))
       .toContain('the question says "raise" but the rule does not');
@@ -145,6 +151,25 @@ describe('scoreQuality (spec 8): 100 points, unknown never counted as low', () =
     expect(part(missing, 'disagreement')).toMatchObject({ points: 0, unknown: 20, basis: 'missing' });
     const oneSided = scoreQuality(input(base({ yesArguments: ['a', 'b', 'c'], noArguments: [], xLean: 0.97 })));
     expect(part(oneSided, 'disagreement')).toMatchObject({ points: 6, unknown: 0 });
+  });
+
+  it('arguments Grok left out count as unknown after parsing, not as zero', () => {
+    const text = JSON.stringify({ candidates: [{
+      group: 'markets', topic: 'Fed', whyTrending: 'w', question: base().question, kind: 'event', deadline: base().deadline,
+      deadlineTime: base().deadlineTime, releaseTime: base().releaseTime, rule: base().rule, ifUnclear: 'UNDETERMINED',
+      sourceName: 'Federal Reserve', sourceUrl: base().sourceUrl, xLean: null, heatInputs: base().heatInputs, citations: [],
+    }] });
+    const [parsed] = parseScan('markets', text).candidates;
+    expect(parsed).toBeDefined();
+    expect(part(scoreQuality(input(parsed)), 'disagreement')).toMatchObject({ points: 0, unknown: 20, basis: 'missing' });
+  });
+
+  it('gives date points only for a real date or scheduled event, not for words like "market" or "decide"', () => {
+    const plain = scoreQuality(input(base({ question: 'Will the market approve the decision by Tesla?' })));
+    expect(part(plain, 'clarity').reasons).toContain('the question names no date or scheduled event');
+    for (const q of ['Will BTC be at or above $100,000 on March 31, 2027?', 'Will CPI rise on 2026-12-10?', 'Will the Fed raise rates at its December meeting?']) {
+      expect(part(scoreQuality(input(base({ question: q }))), 'clarity').reasons).not.toContain('the question names no date or scheduled event');
+    }
   });
 
   it('rejects on a hard rule whatever the score (spec 8.4)', () => {

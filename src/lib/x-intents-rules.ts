@@ -139,6 +139,8 @@ const REACH = /\b(?:reach(?:es|ed)?|hits?|touch(?:es|ed)?|surpass(?:es|ed)?|at a
 const CLOSE = /\b(?:clos(?:e|es|ed|ing) (?:at|above|below|price)|closing price|settles? (?:at|above|below))\b/i;
 const RAISE = /\b(?:raise[sd]?|raising|hike[sd]?|hiking|increase[sd]?|increasing)\b/i;
 const CUT = /\b(?:cuts?|cutting|lower(?:s|ed|ing)?(?!\s+than)|reduce[sd]?|reducing|decrease[sd]?)\b/i;
+const RISE_IN_RULE = /\b(?:rise[sn]?|rose|rising|goes up|went up|(?:greater|higher) than|above)\b/i;
+const FALL_IN_RULE = /\b(?:falls?|fell|falling|goes down|went down|(?:less|lower) than|below)\b/i;
 const ANNOUNCE = /\b(?:announce[sd]?|announcing|unveil(?:s|ed|ing)?)\b/i;
 const RELEASE = /\b(?:release[sd]?|releasing|launch(?:es|ed|ing)?|ships?|shipped|available|on sale)\b/i;
 const WIN = /\b(?:win|wins|winning|won)\b/i;
@@ -181,12 +183,12 @@ export function titleRuleProblems(question: string, rule: string): string[] {
   if (downQ.incl && !downQ.strict && downR.strict && !downR.incl) problems.push('the question says "at or below" but the rule says "below"');
   if (REACH.test(q) && !CLOSE.test(q) && CLOSE.test(r) && !REACH.test(r)) problems.push('the question says the level is reached at any time but the rule checks the close');
   if (CLOSE.test(q) && !REACH.test(q) && REACH.test(r) && !CLOSE.test(r)) problems.push('the question asks about the close but the rule counts any time the level is reached');
-  // A rule may define the move as a new level above or below the old one ("a lower bound greater than ...").
+  // A rule may name the same move in other words ("rose", "fell") or as a new level above or below the old one.
   // "$250 or lower" is a comparison, not a cut: relative phrases are removed first.
   const qMove = strictOnly(q);
   const rMove = strictOnly(r);
-  if (RAISE.test(qMove) && !RAISE.test(rMove) && !/\b(?:greater|higher) than\b/i.test(r)) problems.push('the question says "raise" but the rule does not');
-  if (CUT.test(qMove) && !CUT.test(rMove) && !/\b(?:less|lower) than\b/i.test(r)) problems.push('the question says "cut" but the rule does not');
+  if (RAISE.test(qMove) && !RAISE.test(rMove) && !RISE_IN_RULE.test(r)) problems.push('the question says "raise" but the rule does not');
+  if (CUT.test(qMove) && !CUT.test(rMove) && !FALL_IN_RULE.test(r)) problems.push('the question says "cut" but the rule does not');
   if (ANNOUNCE.test(q) && !RELEASE.test(q) && RELEASE.test(r) && !ANNOUNCE.test(r)) problems.push('the question says "announce" but the rule needs a release');
   if (RELEASE.test(q) && !ANNOUNCE.test(q) && ANNOUNCE.test(r) && !RELEASE.test(r)) problems.push('the question says "release" but the rule only needs an announcement');
   if (QUALIFY.test(q) && !WIN.test(q) && WIN.test(r) && !QUALIFY.test(r)) problems.push('the question says "qualify" but the rule needs a win');

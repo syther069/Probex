@@ -84,13 +84,17 @@ export type QualityResult = {
 
 const distinct = (list: string[] | undefined) => new Set((list ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean)).size;
 const RELATIVE_WORDS = /\b(?:at or above|at or below|or more|or less|or higher|or fewer|or lower)\b/gi;
-const NAMED_TIME = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:19|20)\d{2}\b|\b(?:today|tomorrow|this (?:week|month|year|season)|meeting|season|final|by \w+)\b/i;
+// Whole month names or their usual abbreviations ("market" and "decide" are not months; "may" only before a day number),
+// an ISO date, a year, or a scheduled event word.
+const NAMED_TIME = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?|\bmay\s+\d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:19|20)\d{2}\b|\b(?:today|tomorrow|this (?:week|month|year|season)|meeting|season|quarter|q[1-4])\b/i;
 
 function disagreement(c: RawIntentCandidate): QualityComponent {
   const reasons: string[] = [];
   let points = 0;
   let unknown = 0;
-  if (c.yesArguments === undefined && c.noArguments === undefined) {
+  // The parser turns an omitted list into [], so "none on either side" cannot be told apart from "not reported":
+  // both empty is unknown, never a measured 0. One side empty with the other filled is a measured one-sided debate.
+  if (distinct(c.yesArguments) + distinct(c.noArguments) === 0) {
     unknown += 12;
     reasons.push('arguments for each side were not reported');
   } else {
