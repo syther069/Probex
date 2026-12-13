@@ -1,6 +1,7 @@
 import Groq from 'groq-sdk';
 import type { AIAnalysis } from '@/lib/types';
 import { providerModelIdentity } from '@/lib/signal-intelligence/model-identity';
+import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch, parseResponsesOutput, xaiConfigured, xaiModel, xaiPost } from '@/lib/xai';
 
 type MarketContext = Record<string, unknown>;
@@ -132,6 +133,7 @@ After any searching, reply with ONLY the JSON object described above.`,
       sources: ['x', 'web'],
       lookbackDays: 3,
       maxTurns: 3,
+      onUsage: usageReporter('grok-agent'),
     });
     const parsed = parseAnalysisJson(JSON.stringify(extractJson(result.text)), 'xai');
     const identity = providerModelIdentity(result.model, { id: result.responseId });
@@ -146,7 +148,7 @@ After any searching, reply with ONLY the JSON object described above.`,
 
 /** A Grok answer from the prompt alone: no search tools, so the model reasons only over what the prompt contains. */
 async function grokNoSearch(prompt: string) {
-  const json = await xaiPost('/responses', { model: xaiModel(), input: [{ role: 'user', content: prompt }] });
+  const json = await xaiPost('/responses', { model: xaiModel(), input: [{ role: 'user', content: prompt }] }, undefined, { onUsage: usageReporter('grok-agent') });
   const { text, citations } = parseResponsesOutput(json);
   if (!text) throw new AIAnalysisError('Grok returned no answer text', 'xai');
   return { text, citations, model: String(json?.model ?? xaiModel()), responseId: json?.id ? String(json.id) : null };

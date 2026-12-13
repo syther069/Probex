@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { usageReporter } from '@/lib/ai-usage-store';
 import { grokSearch, xaiConfigured } from '@/lib/xai';
 import { buildAskPrompt, cleanAnswer, validateHistory, validateQuestion, validateYesPrice } from '@/lib/ask-grok-shared';
 import { askEventStream, MAX_CITATIONS } from '@/lib/ask-grok-stream';
@@ -39,7 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' },
       });
     }
-    const result = await grokSearch({ prompt, sources: ['x', 'web'], lookbackDays: 7, maxTurns: 3, signal: request.signal });
+    const result = await grokSearch({ prompt, sources: ['x', 'web'], lookbackDays: 7, maxTurns: 3, signal: request.signal, onUsage: usageReporter('ask-grok') });
     return NextResponse.json({ answer: cleanAnswer(result.text), citations: result.citations.slice(0, MAX_CITATIONS), model: result.model });
   } catch (error) {
     console.error('Ask Grok failed:', error instanceof Error ? error.message : error);

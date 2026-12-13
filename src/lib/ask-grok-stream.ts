@@ -6,6 +6,7 @@
  * If the upstream stream fails before any text, the non-streaming call runs instead, so one question costs one quota
  * count either way. Aborting `signal` (the client left) cancels the upstream request.
  */
+import { usageReporter } from '@/lib/ai-usage-store';
 import { grokSearch, grokSearchStream, type GrokCitation, type GrokStreamEvent } from '@/lib/xai';
 import { cleanAnswer } from '@/lib/ask-grok-shared';
 import { encodeSse } from '@/lib/sse';
@@ -17,7 +18,11 @@ export type AskStreamDeps = {
   search: (input: { prompt: string; sources: ('x' | 'web')[]; lookbackDays: number; maxTurns: number; signal: AbortSignal }) => Promise<{ text: string; citations: GrokCitation[]; model: string }>;
 };
 
-const defaultDeps: AskStreamDeps = { stream: grokSearchStream, search: grokSearch };
+// Every attempt is recorded in the usage ledger (no-op until migration 017 is applied).
+const defaultDeps: AskStreamDeps = {
+  stream: (input) => grokSearchStream({ ...input, onUsage: usageReporter('ask-grok') }),
+  search: (input) => grokSearch({ ...input, onUsage: usageReporter('ask-grok') }),
+};
 
 export function askEventStream(options: { prompt: string; signal?: AbortSignal; keepAliveMs?: number; deps?: AskStreamDeps }): ReadableStream<Uint8Array> {
   const deps = options.deps ?? defaultDeps;

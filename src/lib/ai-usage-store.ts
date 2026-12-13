@@ -46,6 +46,7 @@ export type AttemptInput = {
 
 /** Records one HTTP attempt. A response already recorded (same response id) is not counted twice. Never throws. */
 export async function recordAttempt(input: AttemptInput): Promise<void> {
+  if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL) return; // no database here (tests, local scripts)
   const { event } = input;
   const cost = attemptCost(event, input.estimateUsd ?? 0);
   const u = parseXaiUsage(event.usage);

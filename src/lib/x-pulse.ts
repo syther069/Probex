@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
+import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch, type GrokCitation } from '@/lib/xai';
 import { parsePulseReply, type XPulse } from '@/lib/x-pulse-shared';
 import { arcChain } from '@/lib/contracts';
@@ -37,7 +38,7 @@ Use QUIET when there are fewer than about 5 relevant posts.`;
 
 /** Ask Grok for a fresh read of X. Throws on any failure so callers write nothing. */
 export async function generatePulse(marketId: string, question: string, closesAt: number): Promise<XPulse> {
-  const result = await grokSearch({ prompt: pulsePrompt(question, closesAt), sources: ['x'], lookbackDays: 1, maxTurns: 2 });
+  const result = await grokSearch({ prompt: pulsePrompt(question, closesAt), sources: ['x'], lookbackDays: 1, maxTurns: 2, onUsage: usageReporter('x-pulse') });
   const parsed = parsePulseReply(extractJson(result.text));
   const posts: GrokCitation[] = result.citations.filter((c) => c.kind === 'x').slice(0, 3);
   return { id: randomUUID(), marketId, ...parsed, citations: posts, model: result.model, createdAt: new Date().toISOString() };

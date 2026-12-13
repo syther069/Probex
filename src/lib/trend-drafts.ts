@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
+import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch } from '@/lib/xai';
 import {
   DRAFT_EXPIRY_HOURS, draftSymbols, isExpired, sameMarket, validateDraftIdea, validateSentiment,
@@ -64,7 +65,7 @@ export async function existingTargets(): Promise<Existing[]> {
 export async function generateDrafts(): Promise<{ stored: MarketDraft[]; rejected: string[] }> {
   const prices = await livePriceMap();
   const symbols = draftSymbols();
-  const result = await grokSearch({ prompt: trendPrompt(prices, symbols), sources: ['x'], lookbackDays: 1, maxTurns: 3 });
+  const result = await grokSearch({ prompt: trendPrompt(prices, symbols), sources: ['x'], lookbackDays: 1, maxTurns: 3, onUsage: usageReporter('trend-draft') });
   const reply = extractJson<{ ideas?: unknown[] }>(result.text);
   const ideas = Array.isArray(reply.ideas) ? reply.ideas.slice(0, maxIdeas()) : [];
   const existing = await existingTargets();

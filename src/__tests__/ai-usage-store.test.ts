@@ -20,7 +20,7 @@ import {
   FEATURE_PRIORITY, markStaleReservations, recentCosts, recordAttempt, release, reserve, spendSummary, usageLedgerReady, usageReporter,
 } from '@/lib/ai-usage-store';
 
-beforeEach(() => { calls.length = 0; results = []; });
+beforeEach(() => { calls.length = 0; results = []; vi.stubEnv('DATABASE_URL', 'postgres://test'); });
 
 const event = (over: Partial<XaiUsageEvent> = {}): XaiUsageEvent => ({
   outcome: 'ok', status: 200, responseId: 'resp_1', model: 'grok-4.7', keySlot: 'backup', durationMs: 1234.6, error: null,
@@ -47,6 +47,17 @@ describe('recordAttempt', () => {
     results = [Object.assign(new Error('relation "ai_usage" does not exist'), { code: '42P01' }), new Error('connection reset')];
     await expect(recordAttempt({ feature: 'ask-grok', event: event() })).resolves.toBeUndefined();
     await expect(recordAttempt({ feature: 'ask-grok', event: event() })).resolves.toBeUndefined();
+  });
+
+  it('does nothing (and warns nothing) where no database is configured, as in tests and local scripts', async () => {
+    vi.stubEnv('DATABASE_URL', '');
+    vi.stubEnv('POSTGRES_URL', '');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await recordAttempt({ feature: 'ask-grok', event: event() });
+    expect(calls).toHaveLength(0);
+    expect(warn).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+    warn.mockRestore();
   });
 
   it('gives each feature a reporter with its priority', async () => {

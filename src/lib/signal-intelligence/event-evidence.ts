@@ -1,3 +1,4 @@
+import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch, xaiModel, type GrokCitation } from '@/lib/xai';
 
 /**
@@ -95,7 +96,7 @@ export function parseEvidenceBrief(text: string): EvidenceBrief {
 
 /** One billed Grok search. Throws when the brief is unusable or the search returned no citations at all. */
 export async function fetchEvidenceBrief(input: EvidenceInput, now = new Date()): Promise<EvidenceSnapshot> {
-  const result = await grokSearch({ prompt: evidencePrompt(input, now), sources: ['x', 'web'], lookbackDays: 14, maxTurns: 3, now });
+  const result = await grokSearch({ prompt: evidencePrompt(input, now), sources: ['x', 'web'], lookbackDays: 14, maxTurns: 3, now, onUsage: usageReporter('event-evidence') });
   const brief = parseEvidenceBrief(result.text);
   if (result.citations.length === 0) throw new Error('Evidence brief has no citations');
   return {

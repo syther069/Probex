@@ -1,5 +1,6 @@
 import { getSql } from '@/lib/db';
 import { hashRecord } from '@/lib/signal-intelligence/audit';
+import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch } from '@/lib/xai';
 import { evidencePrompt, parseEvidenceReply, type EvidencePack } from '@/lib/evidence-shared';
 import { arcChain } from '@/lib/contracts';
@@ -21,7 +22,7 @@ export async function getEvidenceCandidates(limit = 3) {
 }
 
 export async function buildEvidencePack(marketId: string, question: string, rules: string | null, closesAt: number): Promise<EvidencePack> {
-  const result = await grokSearch({ prompt: evidencePrompt(question, rules, closesAt), sources: ['web', 'x'], lookbackDays: 2, maxTurns: 3 });
+  const result = await grokSearch({ prompt: evidencePrompt(question, rules, closesAt), sources: ['web', 'x'], lookbackDays: 2, maxTurns: 3, onUsage: usageReporter('evidence-pack') });
   const parsed = parseEvidenceReply(extractJson(result.text));
   const record = { marketId, ...parsed, citations: result.citations.slice(0, 5), model: result.model, createdAt: new Date().toISOString() };
   return { ...record, evidenceHash: hashRecord(record) };

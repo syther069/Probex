@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { hashRecord } from '@/lib/signal-intelligence/audit';
+import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch } from '@/lib/xai';
 import { moveHeadline, parseMoveReply, type PriceMoveNote, type PricePoint } from '@/lib/price-moves-shared';
 
@@ -51,7 +52,7 @@ Reply with ONLY this JSON: {"cause":"<one plain sentence, max 30 words, or empty
 
 /** Asks Grok for the likely cause and returns a hashed note. Throws on failure so nothing is stored. */
 export async function explainMove(marketId: string, question: string, fromP: number, toP: number, windowMinutes: number): Promise<PriceMoveNote> {
-  const result = await grokSearch({ prompt: moveNotePrompt(question, fromP, toP, windowMinutes), sources: ['x', 'web'], lookbackDays: 1, maxTurns: 2 });
+  const result = await grokSearch({ prompt: moveNotePrompt(question, fromP, toP, windowMinutes), sources: ['x', 'web'], lookbackDays: 1, maxTurns: 2, onUsage: usageReporter('price-move') });
   const note = parseMoveReply(extractJson(result.text));
   const record = {
     id: randomUUID(), marketId, fromP, toP, windowMinutes, note,
