@@ -27,8 +27,8 @@
     "settlementSource": { "name": "Federal Reserve", "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" },
     "whyTradersCare": "Rates drive bond and equity pricing.",
     "sample": {
-      "postsRead": 40, "relevant": 36, "yes": 12, "no": 18, "neutral": 4, "uncertain": 2, "irrelevant": 4,
-      "yesAuthors": 11, "noAuthors": 16, "uniqueAuthors": 33, "conversations": 9
+      "postsRead": 40, "relevant": 36, "yes": 14, "no": 19, "neutral": 2, "uncertain": 1, "irrelevant": 4,
+      "yesAuthors": 13, "noAuthors": 18, "uniqueAuthors": 33, "conversations": 9
     }
   },
   "missing": {

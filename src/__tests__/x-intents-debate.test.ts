@@ -29,6 +29,14 @@ const candidate: RawIntentCandidate = {
 };
 
 describe('debatePrompt (spec phase 3)', () => {
+  it('shows placeholders, not sample values, in the reply template, and one 48-hour window', () => {
+    const p = debatePrompt(candidate, new Date('2026-12-11T00:00:00Z'), {});
+    expect(p).toContain('<integer or null>');
+    expect(p).toContain('<true or false>');
+    expect(p).not.toMatch(/"matchesQuestion":true|"yes":0/);
+    expect(p).toContain('last 48 hours');
+  });
+
   it('asks the nine questions about the question as drafted, and never passes the scan reading', () => {
     const p = debatePrompt(candidate, new Date('2026-12-11T00:00:00Z'), { X_INTENTS_SAMPLE_POSTS: '40' });
     for (const s of [candidate.question, candidate.rule, '2026-12-16', 'Federal Reserve', 'yesArguments', 'noArguments', 'upcoming', 'settlementSource',
@@ -47,7 +55,7 @@ describe('parseDebate: not reported stays null, never 0 or []', () => {
       expect(d.version).toBe(DEBATE_PROMPT_VERSION);
       expect(d.structure).toBe('scheduled_decision');
       expect(d.matchesQuestion).toBe(true);
-      expect(d.counts).toMatchObject({ postsRead: 40, relevant: 36, yes: 12, no: 18, yesAuthors: 11, noAuthors: 16, uniqueAuthors: 33, conversations: 9 });
+      expect(d.counts).toMatchObject({ postsRead: 40, relevant: 36, yes: 14, no: 19, yesAuthors: 13, noAuthors: 18, uniqueAuthors: 33, conversations: 9 });
       expect(d.countsConsistent).toBe(true);
       expect(d.upcoming).toEqual([{ what: 'FOMC statement', date: '2026-12-16' }, { what: 'Retail sales', date: null }]);
       expect(d.measurement).toBe('estimated');
@@ -106,7 +114,7 @@ describe('assessDebate: the code decides, not Grok (spec 4.2, 4.3)', () => {
     expect(a.verdict).toBe('supported');
     expect(a.groundedYes).toBe(2);
     expect(a.groundedNo).toBe(2);
-    expect(a.lean).toBeCloseTo(11 / 27, 6);
+    expect(a.lean).toBeCloseTo(13 / 31, 6);
     expect(a.leanState).toBe('available');
   });
 
@@ -126,6 +134,23 @@ describe('assessDebate: the code decides, not Grok (spec 4.2, 4.3)', () => {
     expect(assessDebate(parsed(oneThread)).reasons).toContain('evidence from fewer than 2 conversations');
   });
 
+  it('trusts the lean only with 30 authors who took a side, however many neutral posts there are', () => {
+    const fewSided = { ...fixtures.good, sample: { ...fixtures.good.sample, yes: 2, no: 1, neutral: 30, uncertain: 3, yesAuthors: 2, noAuthors: 1 } };
+    const a = assessDebate(parsed(fewSided));
+    expect(a.lean).toBeCloseTo(2 / 3, 6);
+    expect(a.leanState).toBe('insufficient');
+  });
+
+  it('counts one post once: repeated or two-sided citations do not make two independent arguments', () => {
+    const repeated = { ...fixtures.good, yesArguments: [
+      { text: 'first wording', postUrl: 'https://x.com/a/status/1001' }, { text: 'second wording', postUrl: 'https://x.com/b/status/1001' },
+    ] };
+    expect(assessDebate(parsed(repeated)).groundedYes).toBe(1);
+    const bothSides = { ...fixtures.good, noArguments: [...fixtures.good.noArguments, { text: 'same post', postUrl: 'https://x.com/econA/status/1001' }] };
+    const b = assessDebate(parsed(bothSides));
+    expect([b.groundedYes, b.groundedNo]).toEqual([1, 2]);
+  });
+
   it('is incomplete when arguments or counts were not reported, and never invents a lean', () => {
     const a = assessDebate(parsed(fixtures.missing));
     expect(a.verdict).toBe('incomplete');
@@ -135,7 +160,7 @@ describe('assessDebate: the code decides, not Grok (spec 4.2, 4.3)', () => {
   });
 
   it('does not force a 50/50 split: a 75/25 debate can be supported', () => {
-    const s = { ...fixtures.good, sample: { ...fixtures.good.sample, yes: 24, no: 8, neutral: 2, uncertain: 2, yesAuthors: 21, noAuthors: 7 } };
+    const s = { ...fixtures.good, sample: { ...fixtures.good.sample, yes: 24, no: 8, neutral: 2, uncertain: 2, yesAuthors: 24, noAuthors: 8 } };
     const a = assessDebate(parsed(s));
     expect(a.verdict).toBe('supported');
     expect(a.lean).toBeCloseTo(0.75, 6);
@@ -153,6 +178,7 @@ describe('extractDebate: one paid call, never throws', () => {
     expect(input.sources).toEqual(['x', 'web']);
     expect(input.onUsage).toBe(onUsage);
     expect(input.useBackupKey).toBe(true);
+    expect(input.lookbackDays).toBe(2);
   });
 
   it('returns an error instead of throwing', async () => {

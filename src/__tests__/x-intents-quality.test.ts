@@ -224,8 +224,14 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
     expect(part(r, 'disagreement').points).toBe(3 * 2 + 0 + 8);
   });
 
-  it('keeps unreported debate parts unknown', () => {
-    const r = scoreQuality(input(base({ releaseTime: null }), { debate: debate(debateFixtures.missing) }));
+  it('falls back to the scan for each debate part that was not reported', () => {
+    const withScan = scoreQuality(input(base(), { debate: debate(debateFixtures.missing) }));
+    expect(part(withScan, 'disagreement')).toMatchObject({ points: 20, unknown: 0 });
+    expect(part(withScan, 'disagreement').reasons.join(' ')).toMatch(/scan/);
+  });
+
+  it('keeps parts unknown when neither the debate nor the scan reported them', () => {
+    const r = scoreQuality(input(base({ releaseTime: null, yesArguments: [], noArguments: [], xLean: null, xLeanState: 'unknown' }), { debate: debate(debateFixtures.missing) }));
     expect(part(r, 'disagreement')).toMatchObject({ points: 0, unknown: 20, basis: 'missing' });
     expect(part(r, 'upcoming')).toMatchObject({ points: 0, unknown: 5 });
   });
@@ -233,6 +239,8 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
   it('gives upcoming points for a dated development before the close', () => {
     const r = scoreQuality(input(base({ releaseTime: null }), { debate: debate(debateFixtures.good) }));
     expect(part(r, 'upcoming')).toMatchObject({ points: 5, unknown: 0, basis: 'estimated' });
+    const past = { ...debateFixtures.good, upcoming: [{ what: 'CPI print', date: '2026-12-01' }] };
+    expect(part(scoreQuality(input(base({ releaseTime: null }), { debate: debate(past) })), 'upcoming')).toMatchObject({ points: 0, unknown: 0 });
     const late = { ...debateFixtures.good, upcoming: [{ what: 'later report', date: '2027-01-30' }] };
     expect(part(scoreQuality(input(base({ releaseTime: null }), { debate: debate(late) })), 'upcoming')).toMatchObject({ points: 0, unknown: 0 });
   });
@@ -241,5 +249,13 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
     const r = scoreQuality(input(base(), { debate: debate(debateFixtures.rejected) }));
     expect(r.decision).toBe('reject');
     expect(r.hardRejections).toEqual(expect.arrayContaining(['debate: completed_event', 'debate: the question does not match the conversation']));
+  });
+});
+
+describe('module boundaries', () => {
+  it('the score module does not load the Grok client', async () => {
+    const fs = await import('node:fs');
+    const src = fs.readFileSync('src/lib/x-intents-quality.ts', 'utf8');
+    expect(src).not.toMatch(/from '@\/lib\/(xai|x-intents-scan|x-intents-debate)'/);
   });
 });

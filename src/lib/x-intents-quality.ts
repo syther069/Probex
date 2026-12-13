@@ -5,7 +5,7 @@
  * when the unknown part cannot move the score into another band; otherwise it is "incomplete".
  */
 import { deadlineMs, sampleAdequate, sourceAllowed, titleRuleProblems } from '@/lib/x-intents-rules';
-import { assessDebate, type DebateExtraction } from '@/lib/x-intents-debate';
+import { assessDebate, type DebateExtraction } from '@/lib/x-intents-debate-assess';
 import type { HeatScore, LeanState, RawIntentCandidate, VenueMatch } from '@/lib/x-intents-types';
 import { addCalendarYearUtc } from '@/lib/x-intents-window';
 
@@ -93,29 +93,43 @@ const RELATIVE_WORDS = /\b(?:at or above|at or below|or more|or less|or higher|o
 const NAMED_TIME = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?|\bmay\s+\d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:19|20)\d{2}\b|\b(?:today|tomorrow|this (?:week|month|year|season)|meeting|season|quarter|q[1-4])\b/i;
 
 /** What the disagreement score reads: argument counts per side (null: not reported) and a lean with its state. */
-type DebateReading = { yes: number | null; no: number | null; lean: number | null; leanState: LeanState; source: 'scan' | 'debate' };
+type DebateReading = {
+  yes: number | null; no: number | null; argSource: 'scan' | 'debate';
+  lean: number | null; leanState: LeanState; leanSource: 'scan' | 'debate';
+};
 
 function scanReading(c: RawIntentCandidate): DebateReading {
   // The parser turns an omitted list into [], so "none on either side" cannot be told apart from "not reported":
   // both empty is unknown, never a measured 0. One side empty with the other filled is a measured one-sided debate.
   const reported = distinct(c.yesArguments) + distinct(c.noArguments) > 0;
-  return { yes: reported ? distinct(c.yesArguments) : null, no: reported ? distinct(c.noArguments) : null, lean: c.xLean, leanState: c.xLeanState, source: 'scan' };
+  return {
+    yes: reported ? distinct(c.yesArguments) : null, no: reported ? distinct(c.noArguments) : null, argSource: 'scan',
+    lean: c.xLean, leanState: c.xLeanState, leanSource: 'scan',
+  };
 }
 
-/** From the debate call: only arguments backed by a post the API returned, and the lean from author counts. */
-function debateReading(d: DebateExtraction): DebateReading {
+/**
+ * From the debate call: only arguments backed by a post the API returned, and the lean from author counts. A part the
+ * debate reply left out falls back to the scan's, so a poor reply never scores worse than no debate call.
+ */
+function debateReading(d: DebateExtraction, c: RawIntentCandidate): DebateReading {
   const a = assessDebate(d);
-  return { yes: a.groundedYes, no: a.groundedNo, lean: a.lean, leanState: a.leanState, source: 'debate' };
+  const scan = scanReading(c);
+  const args = a.groundedYes !== null && a.groundedNo !== null
+    ? { yes: a.groundedYes, no: a.groundedNo, argSource: 'debate' as const } : { yes: scan.yes, no: scan.no, argSource: scan.argSource };
+  const lean = a.leanState !== 'unknown'
+    ? { lean: a.lean, leanState: a.leanState, leanSource: 'debate' as const } : { lean: scan.lean, leanState: scan.leanState, leanSource: scan.leanSource };
+  return { ...args, ...lean };
 }
 
 function disagreement(r: DebateReading): QualityComponent {
   const reasons: string[] = [];
   let points = 0;
   let unknown = 0;
-  const what = r.source === 'debate' ? 'supported (debate call)' : 'distinct (scan)';
+  const what = r.argSource === 'debate' ? 'supported (debate call)' : 'distinct (scan)';
   if (r.yes === null || r.no === null) {
     unknown += 12;
-    reasons.push(`arguments for each side were not reported (${r.source})`);
+    reasons.push(`arguments for each side were not reported (${r.argSource})`);
   } else {
     points += 3 * (Math.min(2, r.yes) + Math.min(2, r.no));
     reasons.push(`${r.yes} YES and ${r.no} NO arguments ${what}; 2 each wanted`);
@@ -123,26 +137,27 @@ function disagreement(r: DebateReading): QualityComponent {
   if (r.leanState === 'available' && r.lean !== null) {
     const minority = Math.min(r.lean, 1 - r.lean);
     points += minority >= 0.25 ? 8 : minority >= 0.15 ? 5 : minority >= 0.05 ? 2 : 0;
-    reasons.push(`smaller side holds ${Math.round(minority * 100)}% of expressed opinion (${r.source})`);
+    reasons.push(`smaller side holds ${Math.round(minority * 100)}% of expressed opinion (${r.leanSource})`);
   } else {
     unknown += 8;
-    reasons.push(`opinion split not trusted (${r.leanState}, ${r.source})`);
+    reasons.push(`opinion split not trusted (${r.leanState}, ${r.leanSource})`);
   }
   return { key: 'disagreement', max: 20, points, unknown, basis: points === 0 && unknown === 20 ? 'missing' : 'estimated', reasons };
 }
 
 /** Spec 3 question 7: dated information before the close (debate call), or a scheduled release in the draft itself. */
-function upcoming(c: RawIntentCandidate, closeMs: number, debate: DebateExtraction | null | undefined): QualityComponent {
+function upcoming(c: RawIntentCandidate, nowMs: number, closeMs: number, debate: DebateExtraction | null | undefined): QualityComponent {
   if (c.kind !== 'price' && c.releaseTime) {
     return { key: 'upcoming', max: 5, points: 5, unknown: 0, basis: 'measured', reasons: ['a scheduled publication falls before the deadline'] };
   }
   if (!debate || debate.upcoming === null) {
     return { key: 'upcoming', max: 5, points: 0, unknown: 5, basis: 'missing', reasons: ['expected developments were not reported'] };
   }
-  const before = debate.upcoming.filter((u) => u.date !== null && Date.parse(`${u.date}T00:00:00Z`) <= closeMs);
+  // Still ahead and before the close: a development that already happened cannot change opinions.
+  const before = debate.upcoming.filter((u) => u.date !== null && Date.parse(`${u.date}T23:59:59Z`) >= nowMs && Date.parse(`${u.date}T00:00:00Z`) <= closeMs);
   return before.length
     ? { key: 'upcoming', max: 5, points: 5, unknown: 0, basis: 'estimated', reasons: [`dated before the close: ${before.map((u) => `${u.what} (${u.date})`).join('; ')}`] }
-    : { key: 'upcoming', max: 5, points: 0, unknown: 0, basis: 'estimated', reasons: ['no dated development before the close'] };
+    : { key: 'upcoming', max: 5, points: 0, unknown: 0, basis: 'estimated', reasons: ['no dated development between now and the close'] };
 }
 
 function clarity(c: RawIntentCandidate, band: LengthBand, problems: string[]): QualityComponent {
@@ -197,7 +212,7 @@ export function scoreQuality(input: QualityInput): QualityResult {
   const horizon = horizonFor(closeMs, now.getTime());
 
   const components: QualityComponent[] = [
-    disagreement(input.debate ? debateReading(input.debate) : scanReading(c)),
+    disagreement(input.debate ? debateReading(input.debate, c) : scanReading(c)),
     { key: 'momentum', max: 15, points: 0, unknown: 15, basis: 'missing', reasons: ['growth against a baseline is not measured yet (multi-window discovery)'] },
     relation === 'related'
       ? { key: 'demand', max: 15, points: 6, unknown: 9, basis: 'estimated', reasons: ['a similar market trades elsewhere; its recent volume and Probex interest are not measured'] }
@@ -212,7 +227,7 @@ export function scoreQuality(input: QualityInput): QualityResult {
       : relation === 'related'
         ? { key: 'originality', max: 5, points: 1, unknown: 0, basis: 'measured', reasons: ['a similar market exists elsewhere'] }
         : { key: 'originality', max: 5, points: 0, unknown: 5, basis: 'missing', reasons: ['the venue search did not complete'] },
-    upcoming(c, closeMs, input.debate),
+    upcoming(c, now.getTime(), closeMs, input.debate),
   ];
 
   const hardRejections = [...problems];
