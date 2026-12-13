@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
+import { scoreQuality, type QualityBand, type QualityResult } from '@/lib/x-intents-quality';
 import type { XaiUsageReporter } from '@/lib/xai';
 import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
@@ -66,6 +67,8 @@ export type JobConfig = {
   intervalHours: number; dailyCallCap: number; maxPerRun: number; blockedElectionCountries: string[];
   /** Drafts a run aims for. A run that stores fewer says so; it never spends extra calls to reach it. */
   targetPerRun: number;
+  /** X_INTENTS_QUALITY_SCORE=shadow: record the Stage C quality score with each draft. It changes nothing else. */
+  qualityShadow?: boolean;
 };
 
 const positive = (value: string | undefined, fallback: number, { integer = false, max = Infinity } = {}) => {
@@ -81,6 +84,7 @@ export function jobConfig(env: Record<string, string | undefined> = process.env)
     dailyCallCap: positive(env.X_INTENTS_DAILY_CALL_CAP, 30, { integer: true, max: 500 }),
     maxPerRun: positive(env.X_INTENTS_MAX_PER_RUN, 10, { integer: true, max: 20 }),
     targetPerRun: positive(env.X_INTENTS_TARGET_PER_RUN, 10, { integer: true, max: 40 }),
+    qualityShadow: env.X_INTENTS_QUALITY_SCORE?.trim().toLowerCase() === 'shadow',
     blockedElectionCountries: (env.X_INTENTS_BLOCKED_ELECTION_COUNTRIES ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   };
 }
@@ -146,6 +150,8 @@ export type XIntentsRunResult = {
   verifyFailed: number;
   /** Set when the run stored fewer drafts than config.targetPerRun (no extra calls are made to reach it). */
   belowTarget?: string;
+  /** Shadow quality decisions for this run's drafts (X_INTENTS_QUALITY_SCORE=shadow only). */
+  quality?: Partial<Record<QualityBand | 'incomplete', number>>;
   /** What the budget allowed this run (absent without budget hooks). Held amounts are estimates, not bills. */
   budget?: {
     enforce: boolean; mode: OperatingMode; limiting: string | null; allowanceUsd: number | null; heldUsd: number;
@@ -246,7 +252,7 @@ function intentAsCandidate(x: XIntent): RawIntentCandidate {
 }
 
 /** The discovery evidence stored with a draft (plan 1.4). Every number is Grok's estimate (no X API). */
-export function buildEvidence(c: RawIntentCandidate, heat: HeatScore, model: string, now: Date): IntentEvidence {
+export function buildEvidence(c: RawIntentCandidate, heat: HeatScore, model: string, now: Date, quality?: QualityResult): IntentEvidence {
   const h = c.heatInputs;
   return {
     version: 1, topic: c.topic, whyTrending: c.whyTrending, discoveredAt: now.toISOString(),
@@ -258,6 +264,7 @@ export function buildEvidence(c: RawIntentCandidate, heat: HeatScore, model: str
     sampleQuality: sampleAdequate(h) ? 'adequate' : 'thin', xLean: c.xLean, xLeanState: c.xLeanState,
     yesArguments: c.yesArguments ?? [], noArguments: c.noArguments ?? [], neutralPosts: c.neutralPosts ?? null,
     irrelevantPosts: c.irrelevantPosts ?? null, heatFlags: heat.flags, citations: c.citations,
+    ...(quality ? { quality } : {}),
   };
 }
 
@@ -267,7 +274,7 @@ const emptyGroups = (): Record<IntentGroup, GroupCounts> =>
 // ---------------------------------------------------------------------------------------------------------------
 // The run
 
-type Draft = LadderItem & { heat: HeatScore; model: string; venue: VenueMatch | null; counter: CounterCase | null };
+type Draft = LadderItem & { heat: HeatScore; model: string; venue: VenueMatch | null; venueComplete: boolean; counter: CounterCase | null };
 
 export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
   const { chainId, network, config, store } = deps;
@@ -423,14 +430,16 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     for (const c of overflow) result.rejected.push({ group: c.group, question: c.question, reasons: [`ladder has more than ${MAX_LADDER_STEPS} steps`] });
     const drafts: Draft[] = await mapLimit(items, CONCURRENCY, async (item) => {
       let venue: VenueMatch | null = null;
+      let venueComplete = false;
       try {
         const check = await deps.checkVenues(item.candidate);
         venue = check.match;
+        venueComplete = check.complete;
         if (!check.complete) result.errors.push(`venue search incomplete for "${short(item.candidate.topic)}": "First on Probex" is not proven`);
       } catch (error) {
         result.errors.push(`venue check failed for "${short(item.candidate.topic)}": ${message(error)}`);
       }
-      return { ...item, heat: scoreHeat(item.candidate.heatInputs), model: modelOf.get(item.candidate) ?? 'unknown', venue, counter: null };
+      return { ...item, heat: scoreHeat(item.candidate.heatInputs), model: modelOf.get(item.candidate) ?? 'unknown', venue, venueComplete, counter: null };
     });
 
     // 4. Rank: coordinated last, then heat (a ladder ranks by its hottest step and its steps stay together).
@@ -497,6 +506,11 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     // 6. Store.
     const rows: NewIntentDraft[] = ranked.map((d) => {
       const c = d.candidate;
+      // Shadow only: recorded for comparison with the current ranking (spec phase 20, stage 2); nothing depends on it.
+      const quality = config.qualityShadow
+        ? scoreQuality({ candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now })
+        : undefined;
+      if (quality) result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };
       return {
         chainId, group: c.group, kind: c.kind, category: categoryFor(c), ladderId: d.ladderId, ladderStep: d.ladderStep,
         topic: c.topic, question: c.question, rule: c.rule, ifUnclear: c.ifUnclear, deadline: c.deadline,
@@ -504,7 +518,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         threshold: c.threshold ?? null, watchWord: c.watchWord ?? null, heat: d.heat.heat, heatFlags: d.heat.flags,
         xLean: c.xLean, xLeanState: c.xLeanState, approxPosts: c.heatInputs.approxPosts, venue: d.venue, counterCase: d.counter?.text ?? null,
         // Discovery and counter-case citations stay apart (plan 1.4); the settlement source is its own field.
-        citations: c.citations, counterCitations: d.counter?.citations ?? [], evidence: buildEvidence(c, d.heat, d.model, now), model: d.model,
+        citations: c.citations, counterCitations: d.counter?.citations ?? [], evidence: buildEvidence(c, d.heat, d.model, now, quality), model: d.model,
       };
     });
     result.drafted = rows.length;

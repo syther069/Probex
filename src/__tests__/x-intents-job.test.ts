@@ -69,13 +69,13 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
 
 describe('jobConfig', () => {
   it('reads the env with defaults and bounds', () => {
-    expect(jobConfig({})).toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 10, targetPerRun: 10, blockedElectionCountries: [] });
+    expect(jobConfig({})).toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 10, targetPerRun: 10, qualityShadow: false, blockedElectionCountries: [] });
     expect(jobConfig({
       X_INTENTS_INTERVAL_HOURS: '2', X_INTENTS_DAILY_CALL_CAP: '12', X_INTENTS_MAX_PER_RUN: '3', X_INTENTS_TARGET_PER_RUN: '4',
       X_INTENTS_BLOCKED_ELECTION_COUNTRIES: ' India, , United States ',
-    })).toEqual({ intervalHours: 2, dailyCallCap: 12, maxPerRun: 3, targetPerRun: 4, blockedElectionCountries: ['india', 'united states'] });
+    })).toEqual({ intervalHours: 2, dailyCallCap: 12, maxPerRun: 3, targetPerRun: 4, qualityShadow: false, blockedElectionCountries: ['india', 'united states'] });
     expect(jobConfig({ X_INTENTS_INTERVAL_HOURS: 'x', X_INTENTS_DAILY_CALL_CAP: '-1', X_INTENTS_MAX_PER_RUN: '0' }))
-      .toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 10, targetPerRun: 10, blockedElectionCountries: [] });
+      .toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 10, targetPerRun: 10, qualityShadow: false, blockedElectionCountries: [] });
   });
 });
 
@@ -575,5 +575,26 @@ describe('budget (Stage B, plan phase 15)', () => {
     const out = await runXIntents(deps);
     expect(out.counterCases).toBe(3);
     expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
+  });
+});
+
+describe('quality score in shadow mode (Stage C)', () => {
+  it('stores the score with each draft and counts decisions, without changing what is stored or its order', async () => {
+    const two = { markets: scan('markets', [base(), base({ topic: 'CPI', question: 'Will US CPI for November 2026 exceed 3.0%?', rule: 'YES if the BLS reports CPI above 3.0%.', deadline: '2026-12-10' })]) };
+    const off = harness({ scans: two });
+    await runXIntents(off.deps);
+    const on = harness({ scans: two, cfg: { qualityShadow: true } });
+    const out = await runXIntents(on.deps);
+    expect(on.inserted.map((d) => d.question)).toEqual(off.inserted.map((d) => d.question));
+    expect(off.inserted.every((d) => d.evidence?.quality === undefined)).toBe(true);
+    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-1' });
+    expect(Object.values(out.quality ?? {}).reduce((a, b) => a + b, 0)).toBe(2);
+    expect(off.deps.config.qualityShadow).toBeFalsy();
+  });
+
+  it('is switched on only by X_INTENTS_QUALITY_SCORE=shadow', () => {
+    expect(jobConfig({}).qualityShadow).toBe(false);
+    expect(jobConfig({ X_INTENTS_QUALITY_SCORE: 'shadow' }).qualityShadow).toBe(true);
+    expect(jobConfig({ X_INTENTS_QUALITY_SCORE: 'on' }).qualityShadow).toBe(false);
   });
 });

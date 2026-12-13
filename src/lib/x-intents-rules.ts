@@ -96,7 +96,8 @@ function sourceProblem(url: string, kind: IntentKind, env: Record<string, string
   return null;
 }
 
-function deadlineMs(c: Pick<RawIntentCandidate, 'deadline' | 'deadlineTime'>): number {
+/** When a candidate closes: its exact time, else the end of its UTC deadline date. NaN when unreadable. */
+export function deadlineMs(c: Pick<RawIntentCandidate, 'deadline' | 'deadlineTime'>): number {
   if (c.deadlineTime) return Date.parse(c.deadlineTime);
   return /^\d{4}-\d{2}-\d{2}$/.test(c.deadline) ? Date.parse(`${c.deadline}T23:59:59Z`) : Number.NaN;
 }
@@ -126,6 +127,75 @@ export function priceWordingOk(c: { question: string; rule: string; threshold?: 
   if (!(typeof c.threshold === 'number' && c.threshold > 0)) return false;
   const yesSide = [c.question, c.rule.replace(NO_BRANCH, '')];
   return yesSide.every((t) => !INVERTING.test(t)) && [c.question, c.rule].every((t) => namesThreshold(t, c.threshold as number));
+}
+
+// Spec 5.4: the title and the rule must describe the same outcome. Inclusive phrases are removed before looking for the
+// strict ones, so "at or above" never reads as "above".
+const INCLUSIVE_UP = /\b(?:at or above|at least|or more|or higher|no less than|(?:greater|more|higher) than or equal to|equal to or (?:greater|more|higher) than)\b|>=|≥/gi;
+const INCLUSIVE_DOWN = /\b(?:at or below|at most|or less|or fewer|or lower|no more than|(?:less|fewer|lower) than or equal to|equal to or (?:less|fewer|lower) than)\b|<=|≤/gi;
+const STRICT_UP = /\b(?:above|more than|greater than|higher than|exceed(?:s|ed|ing)?)\b|\bover(?=\s*\$?\d)/i;
+const STRICT_DOWN = /\b(?:below|under|less than|fewer than|lower than)\b/i;
+const REACH = /\b(?:reach(?:es|ed)?|hits?|touch(?:es|ed)?|surpass(?:es|ed)?|at any (?:time|point)|trades? (?:above|below|at or above|at or below))\b/i;
+const CLOSE = /\b(?:clos(?:e|es|ed|ing) (?:at|above|below|price)|closing price|settles? (?:at|above|below))\b/i;
+const RAISE = /\b(?:raise[sd]?|raising|hike[sd]?|hiking|increase[sd]?|increasing)\b/i;
+const CUT = /\b(?:cuts?|cutting|lower(?:s|ed|ing)?(?!\s+than)|reduce[sd]?|reducing|decrease[sd]?)\b/i;
+const ANNOUNCE = /\b(?:announce[sd]?|announcing|unveil(?:s|ed|ing)?)\b/i;
+const RELEASE = /\b(?:release[sd]?|releasing|launch(?:es|ed|ing)?|ships?|shipped|available|on sale)\b/i;
+const WIN = /\b(?:win|wins|winning|won)\b/i;
+const QUALIFY = /\bqualif(?:y|ies|ied|ying|ication)\b/i;
+const NUMBER = /(\$\s*)?(\d[\d,]*(?:\.\d+)?)\s*(%|k\b|m\b|b\b|thousand\b|million\b|billion\b)?/gi;
+const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, billion: 1e9 };
+
+/** Numbers in a text, scaled ($100K is 100000); `thresholdsOnly` keeps money, percentages, scaled and 4+ digit non-years. */
+function numbersIn(text: string, thresholdsOnly: boolean): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(NUMBER)) {
+    const raw = m[2].replace(/,/g, '');
+    const suffix = (m[3] ?? '').toLowerCase();
+    const n = Number(raw) * (SCALE[suffix] ?? 1);
+    if (!Number.isFinite(n)) continue;
+    const year = /^(19|20)\d{2}$/.test(raw) && !m[1] && !suffix;
+    if (thresholdsOnly && !(m[1] || suffix || (n >= 1000 && !year))) continue;
+    out.push(n);
+  }
+  return out;
+}
+
+/**
+ * Where the question and the YES side of the rule disagree (spec 5.4): above vs at or above, reaching a level vs closing
+ * at it, raise vs set, announce vs release, win vs qualify, and a threshold named in the question but not the rule.
+ */
+export function titleRuleProblems(question: string, rule: string): string[] {
+  const q = question;
+  const r = rule.replace(NO_BRANCH, '');
+  const strictOnly = (t: string) => t.replace(INCLUSIVE_UP, ' ').replace(INCLUSIVE_DOWN, ' ');
+  const has = (re: RegExp, t: string) => { re.lastIndex = 0; return re.test(t); };
+  const problems: string[] = [];
+  const upQ = { strict: STRICT_UP.test(strictOnly(q)), incl: has(INCLUSIVE_UP, q) };
+  const upR = { strict: STRICT_UP.test(strictOnly(r)), incl: has(INCLUSIVE_UP, r) };
+  if (upQ.strict && !upQ.incl && upR.incl && !upR.strict) problems.push('the question says "above" but the rule says "at or above"');
+  if (upQ.incl && !upQ.strict && upR.strict && !upR.incl) problems.push('the question says "at or above" but the rule says "above"');
+  const downQ = { strict: STRICT_DOWN.test(strictOnly(q)), incl: has(INCLUSIVE_DOWN, q) };
+  const downR = { strict: STRICT_DOWN.test(strictOnly(r)), incl: has(INCLUSIVE_DOWN, r) };
+  if (downQ.strict && !downQ.incl && downR.incl && !downR.strict) problems.push('the question says "below" but the rule says "at or below"');
+  if (downQ.incl && !downQ.strict && downR.strict && !downR.incl) problems.push('the question says "at or below" but the rule says "below"');
+  if (REACH.test(q) && !CLOSE.test(q) && CLOSE.test(r) && !REACH.test(r)) problems.push('the question says the level is reached at any time but the rule checks the close');
+  if (CLOSE.test(q) && !REACH.test(q) && REACH.test(r) && !CLOSE.test(r)) problems.push('the question asks about the close but the rule counts any time the level is reached');
+  // A rule may define the move as a new level above or below the old one ("a lower bound greater than ...").
+  // "$250 or lower" is a comparison, not a cut: relative phrases are removed first.
+  const qMove = strictOnly(q);
+  const rMove = strictOnly(r);
+  if (RAISE.test(qMove) && !RAISE.test(rMove) && !/\b(?:greater|higher) than\b/i.test(r)) problems.push('the question says "raise" but the rule does not');
+  if (CUT.test(qMove) && !CUT.test(rMove) && !/\b(?:less|lower) than\b/i.test(r)) problems.push('the question says "cut" but the rule does not');
+  if (ANNOUNCE.test(q) && !RELEASE.test(q) && RELEASE.test(r) && !ANNOUNCE.test(r)) problems.push('the question says "announce" but the rule needs a release');
+  if (RELEASE.test(q) && !ANNOUNCE.test(q) && ANNOUNCE.test(r) && !RELEASE.test(r)) problems.push('the question says "release" but the rule only needs an announcement');
+  if (QUALIFY.test(q) && !WIN.test(q) && WIN.test(r) && !QUALIFY.test(r)) problems.push('the question says "qualify" but the rule needs a win');
+  if (WIN.test(q) && !QUALIFY.test(q) && QUALIFY.test(r) && !WIN.test(r)) problems.push('the question says "win" but the rule only needs qualification');
+  const ruleNumbers = numbersIn(rule, false);
+  for (const n of numbersIn(q, true)) {
+    if (!ruleNumbers.some((x) => Math.abs(x - n) <= Math.max(1e-9, Math.abs(n) * 1e-9))) problems.push(`the question names ${n} but the rule does not`);
+  }
+  return problems;
 }
 
 export type ValidateOptions = {
@@ -205,7 +275,7 @@ export function validateCandidate(c: RawIntentCandidate, o: ValidateOptions): Va
   if (Number.isFinite(release) && Number.isFinite(deadline) && deadline > release) {
     reasons.push('closes after the scheduled release: trading must stop before the answer is public (set deadlineTime to the release time)');
   }
-  // One shared window (x-intents-window.ts): 3-45 days, or 24 h to under a year with X_INTENTS_V2.
+  // One shared window (x-intents-window.ts): 24 hours to 45 days, or 24 h to under a year with X_INTENTS_V2.
   const windowIssue = outcomeWindowProblem(deadline, o.now.getTime(), o.env ?? process.env);
   if (windowIssue) reasons.push(windowIssue);
   if (c.xLean !== null && !(c.xLean >= 0 && c.xLean <= 1)) reasons.push('xLean must be between 0 and 1');

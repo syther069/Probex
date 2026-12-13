@@ -1,3 +1,4 @@
+import type { QualityResult } from '@/lib/x-intents-quality';
 /**
  * X Intents (docs/superpowers/specs/2026-12-05-x-intents-design.md): shared types. Every X Intents module imports
  * its types from here so they can be built in parallel. Pure, safe on client and server.
@@ -129,6 +130,11 @@ export type IntentEvidence = {
   irrelevantPosts: number | null;
   heatFlags: HeatFlag[];
   citations: IntentCitation[];
+  /**
+   * Stage C quality score (x-intents-quality.ts), recorded in shadow mode only (X_INTENTS_QUALITY_SCORE=shadow): it
+   * changes no ranking and drops nothing. Never read at publish, so it cannot change any committed terms.
+   */
+  quality?: QualityResult;
 };
 
 export type HeatPoint = { at: string; heat: number };
