@@ -43,7 +43,7 @@ export async function reviewDraft(c: RawIntentCandidate, ctx: ReviewContext, dep
   const run = async (candidate: RawIntentCandidate): Promise<Review | string> => {
     calls += 1;
     const res = await ask({ prompt: reviewPrompt(candidate, ctx), signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true });
-    const parsed = parseReview(String(res.text ?? ''), ctx);
+    const parsed = parseReview(String(res.text ?? ''), ctx, candidate);
     return 'review' in parsed ? parsed.review : parsed.error;
   };
   try {

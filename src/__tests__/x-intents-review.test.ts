@@ -29,8 +29,8 @@ const price: RawIntentCandidate = {
 const ctx: ReviewContext = { now: NOW, debate: null, venue: null, venueSearchComplete: true };
 const validate = { now: NOW, network: 'testnet' as const, env: {} };
 const reply = (obj: unknown) => `\`\`\`json\n${JSON.stringify(obj)}\n\`\`\``;
-const parsed = (obj: unknown, c: Partial<ReviewContext> = {}) => {
-  const r = parseReview(reply(obj), { ...ctx, ...c });
+const parsed = (obj: unknown, c: Partial<ReviewContext> = {}, draft: RawIntentCandidate = event) => {
+  const r = parseReview(reply(obj), { ...ctx, ...c }, draft);
   if (!('review' in r)) throw new Error(r.error);
   return r.review;
 };
@@ -71,10 +71,33 @@ describe('parseReview: missing is cannot_tell, never pass', () => {
     const r = parsed(fixtures.missingItems);
     expect(r.grokDecision).toBe('APPROVE');
     expect(r.items.titleMatchesRule.verdict).toBe('pass');
-    expect(r.items.horizonValid.verdict).toBe('cannot_tell');
+    expect(r.items.singleReading.verdict).toBe('cannot_tell');
+    expect(r.items.horizonValid).toEqual({ verdict: 'pass', reason: 'checked in code' });
     expect(r.items.stillActive.verdict).toBe('cannot_tell');
-    expect(r.final).toBe('APPROVE');
+    expect(r.final).toBe('INCOMPLETE');
     expect(r.finalReasons.join(' ')).toMatch(/could not tell/);
+  });
+
+  it('APPROVE stands only when the four wording and timing checks pass', () => {
+    expect(parsed({ checks: {}, decision: 'APPROVE', strongestRejectReason: 'x' })).toMatchObject({ final: 'INCOMPLETE' });
+    expect(parsed({ checks: {}, decision: 'APPROVE', strongestRejectReason: 'x' }).finalReasons.join(' ')).toMatch(/APPROVE needs a pass on/);
+  });
+
+  it('checks the horizon in code, whatever the reviewer says', () => {
+    const wrong = { ...fixtures.approve, checks: { ...fixtures.approve.checks, horizonValid: { verdict: 'fail', reason: 'bad maths' } } };
+    expect(parsed(wrong)).toMatchObject({ final: 'APPROVE', items: { horizonValid: { verdict: 'pass' } } });
+    const late = { ...event, deadline: '2027-06-01', deadlineTime: null, releaseTime: null };
+    expect(parsed(fixtures.approve, {}, late)).toMatchObject({ final: 'REJECT', items: { horizonValid: { verdict: 'fail' } } });
+  });
+
+  it('a source "fail" from memory is a watchlist, not a reject, until sources are checked for real', () => {
+    const src = { ...fixtures.approve, checks: { ...fixtures.approve.checks, sourcePublishesResult: { verdict: 'fail', reason: 'from memory' } } };
+    expect(parsed(src).final).toBe('WATCHLIST');
+  });
+
+  it('treats an over-length rewrite as no rewrite, never a cut one', () => {
+    const long = { ...fixtures.rewriteGood, rewrite: { question: fixtures.rewriteGood.rewrite.question, rule: `${'YES if x. '.repeat(250)}NO otherwise.` } };
+    expect(parsed(long).rewrite).toBeNull();
   });
 
   it('an unknown decision or an empty strongest reason to reject makes the review incomplete', () => {
@@ -98,7 +121,7 @@ describe('parseReview: missing is cannot_tell, never pass', () => {
   });
 
   it('fails on a reply with no JSON object', () => {
-    expect(parseReview('Looks fine to me.', ctx)).toEqual({ error: expect.stringMatching(/JSON/) });
+    expect(parseReview('Looks fine to me.', ctx, event)).toEqual({ error: expect.stringMatching(/JSON/) });
   });
 });
 
@@ -113,6 +136,22 @@ describe('checkRewrite: one rewrite of question and rule, validated in full', ()
     expect(checkRewrite(price, fixtures.rewriteThreshold.rewrite, validate)).toMatchObject({ ok: false, reasons: expect.arrayContaining([expect.stringMatching(/numbers/)]) });
     const flipped = { question: 'Will Bitcoin be below $100,000 at 12:00 UTC on December 20, 2026?', rule: price.rule };
     expect(checkRewrite(price, flipped, validate)).toMatchObject({ ok: false, reasons: expect.arrayContaining([expect.stringMatching(/direction/)]) });
+  });
+
+  it('refuses changed small numbers or dates in the rule', () => {
+    const bp = { ...event, rule: 'YES if the FOMC statement on December 16, 2026 raises the target range by 25 basis points. NO otherwise.' };
+    expect(checkRewrite(bp, { question: event.question, rule: bp.rule.replace('25', '50') }, validate)).toMatchObject({ ok: false, reasons: expect.arrayContaining(['the rewrite changes the numbers in the rule']) });
+    expect(checkRewrite(event, { question: event.question, rule: event.rule.replace('December 16', 'December 17') }, validate)).toMatchObject({ ok: false });
+  });
+
+  it('refuses swapping reach for close, announce for release, or win for qualify', () => {
+    const reach = { ...price, question: 'Will Bitcoin trade at or above $100,000 at any time before 12:00 UTC on December 20, 2026?', rule: 'YES if BTC/USD trades at or above $100,000 at any time before 12:00 UTC on December 20, 2026. NO otherwise.' };
+    const closeQ = { question: 'Will Bitcoin close at or above $100,000 at 12:00 UTC on December 20, 2026?', rule: 'YES if the BTC/USD closing price at 12:00 UTC on December 20, 2026 is at or above $100,000. NO otherwise.' };
+    expect(checkRewrite(reach, closeQ, validate)).toMatchObject({ ok: false, reasons: expect.arrayContaining([expect.stringMatching(/outcome type/)]) });
+  });
+
+  it('refuses an over-length rewrite instead of cutting it', () => {
+    expect(checkRewrite(event, { question: `${event.question} ${'x'.repeat(300)}`, rule: event.rule }, validate)).toMatchObject({ ok: false, reasons: ['no rewrite text, or too long'] });
   });
 
   it('runs the full validation again: judgment wording fails', () => {

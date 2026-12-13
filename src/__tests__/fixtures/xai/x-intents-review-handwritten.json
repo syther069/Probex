@@ -23,7 +23,7 @@
     "checks": {
       "clearToOrdinaryUser": { "verdict": "pass", "reason": "ok" },
       "titleMatchesRule": { "verdict": "PASS", "reason": "ok" },
-      "horizonValid": { "verdict": "fine", "reason": "ok" }
+      "singleReading": { "verdict": "fine", "reason": "ok" }
     },
     "strongestRejectReason": "Unclear demand.",
     "decision": "approve"

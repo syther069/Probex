@@ -218,6 +218,13 @@ export function directionOf(text: string, isRule = false): string[] {
   return out;
 }
 
+/** Which outcome a text describes: reach vs close, announce vs release, win vs qualify (YES side only for a rule). */
+export function outcomeTypeOf(text: string, isRule = false): string[] {
+  const t = isRule ? text.replace(NO_BRANCH, '') : text;
+  const pairs: [string, RegExp][] = [['reach', REACH], ['close', CLOSE], ['announce', ANNOUNCE], ['release', RELEASE], ['win', WIN], ['qualify', QUALIFY]];
+  return pairs.filter(([, re]) => re.test(t)).map(([name]) => name);
+}
+
 export type ValidateOptions = {
   now: Date;
   network: 'testnet' | 'mainnet';

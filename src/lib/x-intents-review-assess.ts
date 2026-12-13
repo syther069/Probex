@@ -10,9 +10,11 @@
  */
 import { extractJsonObject } from '@/lib/json-reply';
 import type { DebateExtraction } from '@/lib/x-intents-debate-assess';
-import { directionOf, numbersIn, titleRuleProblems, validateCandidate, type ValidateOptions } from '@/lib/x-intents-rules';
+import {
+  deadlineMs, directionOf, numbersIn, outcomeTypeOf, titleRuleProblems, validateCandidate, type ValidateOptions,
+} from '@/lib/x-intents-rules';
 import type { RawIntentCandidate, VenueMatch } from '@/lib/x-intents-types';
-import { outcomeWindow } from '@/lib/x-intents-window';
+import { outcomeWindow, outcomeWindowProblem } from '@/lib/x-intents-window';
 
 export const REVIEW_PROMPT_VERSION = 'x-intents-review-1';
 
@@ -36,7 +38,10 @@ export type Review = {
   final: ReviewDecision | 'INCOMPLETE';
   finalReasons: string[];
 };
-export type ReviewContext = { now: Date; debate?: DebateExtraction | null; venue: VenueMatch | null; venueSearchComplete: boolean };
+export type ReviewContext = {
+  now: Date; debate?: DebateExtraction | null; venue: VenueMatch | null; venueSearchComplete: boolean;
+  env?: Record<string, string | undefined>;
+};
 
 const CHECK_TEXT: Record<ReviewCheck, string> = {
   clearToOrdinaryUser: 'an ordinary user would read the question the way the rule settles it',
@@ -52,12 +57,19 @@ const CHECK_TEXT: Record<ReviewCheck, string> = {
   horizonValid: 'the close time is inside the allowed window',
 };
 
-/** A failed check implies at least this decision. */
+/**
+ * A failed check implies at least this decision. The source check is answered from memory (no search), so until
+ * sources are checked for real (spec phase 10) its failure only watchlists.
+ */
 const IMPLIES: Record<ReviewCheck, ReviewDecision> = {
-  answerNotPublicBeforeClose: 'REJECT', sourcePublishesResult: 'REJECT', horizonValid: 'REJECT',
+  answerNotPublicBeforeClose: 'REJECT', horizonValid: 'REJECT', sourcePublishesResult: 'WATCHLIST',
   genuineDisagreement: 'WATCHLIST', stillActive: 'WATCHLIST', bothSidesCredible: 'WATCHLIST', noExistingMarket: 'WATCHLIST',
   clearToOrdinaryUser: 'REWRITE', singleReading: 'REWRITE', thresholdGrounded: 'REWRITE', titleMatchesRule: 'REWRITE',
 };
+/** APPROVE stands only with a pass on each of these; the reviewer cannot approve what it did not check. */
+export const APPROVE_NEEDS: readonly ReviewCheck[] = ['answerNotPublicBeforeClose', 'titleMatchesRule', 'singleReading', 'clearToOrdinaryUser'];
+const MAX_REWRITE_QUESTION = 220;
+const MAX_REWRITE_RULE = 2000;
 const SEVERITY: Record<ReviewDecision, number> = { APPROVE: 0, REWRITE: 1, WATCHLIST: 2, REJECT: 3 };
 const DECISIONS = Object.keys(SEVERITY) as ReviewDecision[];
 
@@ -82,8 +94,8 @@ function evidence(c: RawIntentCandidate, ctx: ReviewContext): { label: string; d
   };
 }
 
-export function reviewPrompt(c: RawIntentCandidate, ctx: ReviewContext, env: Record<string, string | undefined> = process.env): string {
-  const window = outcomeWindow(ctx.now.getTime(), env);
+export function reviewPrompt(c: RawIntentCandidate, ctx: ReviewContext): string {
+  const window = outcomeWindow(ctx.now.getTime(), ctx.env ?? process.env);
   const draft = JSON.stringify({
     question: c.question, rule: c.rule, ifUnclear: c.ifUnclear, kind: c.kind, symbol: c.symbol ?? null, threshold: c.threshold ?? null,
     watchWord: c.watchWord ?? null, closes: c.deadlineTime ?? `${c.deadline} 23:59:59 UTC`, releaseTime: c.releaseTime ?? null,
@@ -115,9 +127,14 @@ const text = (v: unknown, max = 300): string | null => {
   const s = typeof v === 'string' ? v.trim() : '';
   return s ? s.slice(0, max) : null;
 };
+/** Whole text or nothing: a rewrite cut mid-sentence could lose its NO branch and still validate. */
+const whole = (v: unknown, max: number): string | null => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return s && s.length <= max ? s : null;
+};
 
 /** Shapes one reply and decides the final decision in code. */
-export function parseReview(reply: string, ctx: ReviewContext): { review: Review } | { error: string } {
+export function parseReview(reply: string, ctx: ReviewContext, draft: RawIntentCandidate): { review: Review } | { error: string } {
   const extracted = extractJsonObject(reply);
   if ('error' in extracted) return { error: extracted.error };
   const obj = extracted.value;
@@ -132,13 +149,16 @@ export function parseReview(reply: string, ctx: ReviewContext): { review: Review
   items.sourcePublishesResult.unverified = true;
   if (!ctx.venueSearchComplete) items.noExistingMarket = { verdict: 'cannot_tell', reason: 'the venue search did not finish' };
   if (!hasActivityCounts(ctx)) items.stillActive = { verdict: 'cannot_tell', reason: 'no activity counts to judge from' };
+  // Date arithmetic is done in code, not by the model.
+  const windowIssue = outcomeWindowProblem(deadlineMs(draft), ctx.now.getTime(), ctx.env ?? process.env);
+  items.horizonValid = windowIssue ? { verdict: 'fail', reason: `checked in code: ${windowIssue}` } : { verdict: 'pass', reason: 'checked in code' };
 
   const d = typeof obj.decision === 'string' ? obj.decision.trim().toUpperCase() : '';
   const grokDecision = (DECISIONS as string[]).includes(d) ? d as ReviewDecision : null;
   const strongestRejectReason = text(obj.strongestRejectReason);
   const rw = obj.rewrite && typeof obj.rewrite === 'object' ? obj.rewrite as Record<string, unknown> : null;
-  const rewriteQ = rw ? text(rw.question, 220) : null;
-  const rewriteR = rw ? text(rw.rule, 1000) : null;
+  const rewriteQ = rw ? whole(rw.question, MAX_REWRITE_QUESTION) : null;
+  const rewriteR = rw ? whole(rw.rule, MAX_REWRITE_RULE) : null;
   const reasons = Array.isArray(obj.reasons) ? obj.reasons.map((r) => text(r, 240)).filter((r): r is string => r !== null).slice(0, 5) : [];
 
   const finalReasons: string[] = [];
@@ -156,6 +176,11 @@ export function parseReview(reply: string, ctx: ReviewContext): { review: Review
   } else {
     final = failed.reduce<ReviewDecision>((acc, k) => (SEVERITY[IMPLIES[k]] > SEVERITY[acc] ? IMPLIES[k] : acc), grokDecision);
     if (final !== grokDecision) finalReasons.unshift(`raised from ${grokDecision} to ${final} by the failed checks`);
+    const missing = APPROVE_NEEDS.filter((k) => items[k].verdict !== 'pass');
+    if (final === 'APPROVE' && missing.length) {
+      final = 'INCOMPLETE';
+      finalReasons.unshift(`APPROVE needs a pass on ${missing.join(', ')}`);
+    }
   }
   return {
     review: {
@@ -177,15 +202,19 @@ const sameNumbers = (a: number[], b: number[]) => {
 export function checkRewrite(
   original: RawIntentCandidate, rewrite: { question?: unknown; rule?: unknown } | null | undefined, opts: ValidateOptions,
 ): { ok: true; candidate: RawIntentCandidate } | { ok: false; reasons: string[] } {
-  const question = text(rewrite?.question, 1000);
-  const rule = text(rewrite?.rule, 2000);
-  if (!question || !rule) return { ok: false, reasons: ['no rewrite text'] };
+  const question = whole(rewrite?.question, MAX_REWRITE_QUESTION);
+  const rule = whole(rewrite?.rule, MAX_REWRITE_RULE);
+  if (!question || !rule) return { ok: false, reasons: ['no rewrite text, or too long'] };
   const candidate: RawIntentCandidate = { ...original, question, rule };
   const reasons: string[] = [];
   if (!sameNumbers(numbersIn(original.question, false), numbersIn(question, false))) reasons.push('the rewrite changes the numbers in the question');
-  if (!sameNumbers(numbersIn(original.rule, true), numbersIn(rule, true))) reasons.push('the rewrite changes the numbers in the rule');
+  if (!sameNumbers(numbersIn(original.rule, false), numbersIn(rule, false))) reasons.push('the rewrite changes the numbers in the rule');
   if (directionOf(original.question).join() !== directionOf(question).join()) reasons.push('the rewrite changes the direction of the question');
   if (directionOf(original.rule, true).join() !== directionOf(rule, true).join()) reasons.push('the rewrite changes the direction of the rule');
+  if (outcomeTypeOf(original.question).join() !== outcomeTypeOf(question).join()
+    || outcomeTypeOf(original.rule, true).join() !== outcomeTypeOf(rule, true).join()) {
+    reasons.push('the rewrite changes the outcome type (reach or close, announce or release, win or qualify)');
+  }
   const valid = validateCandidate(candidate, opts);
   if (!valid.ok) reasons.push(...valid.reasons);
   reasons.push(...titleRuleProblems(question, rule));
