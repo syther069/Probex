@@ -62,11 +62,42 @@ function abortReason(signal: AbortSignal): Error {
   return reason instanceof Error ? reason : new XaiError(`aborted: ${String(reason ?? 'time budget spent')}`);
 }
 
+/**
+ * One HTTP attempt to xAI, for usage accounting. `usage` is xAI's own usage object as returned (its
+ * `cost_in_usd_ticks` is the billed cost, tools included); null when the attempt got no answer. Never holds a key:
+ * `keySlot` only says which configured key was used.
+ */
+export type XaiUsageEvent = {
+  outcome: 'ok' | 'http_error' | 'network_error' | 'aborted';
+  status: number | null;
+  usage: unknown;
+  responseId: string | null;
+  model: string | null;
+  keySlot: 'main' | 'backup';
+  durationMs: number;
+  error: string | null;
+};
+export type XaiUsageReporter = (event: XaiUsageEvent) => void | Promise<void>;
+
+/** Reporting never breaks a call: a reporter that throws or rejects is ignored. */
+async function report(onUsage: XaiUsageReporter | undefined, event: XaiUsageEvent): Promise<void> {
+  if (!onUsage) return;
+  try {
+    await onUsage(event);
+  } catch {
+    // Accounting is best effort here; the caller's budget gate decides whether a call may start.
+  }
+}
+
+const keySlot = (key: string): 'main' | 'backup' => (key === process.env.XAI_API_KEY ? 'main' : 'backup');
+
 export type XaiCallOptions = {
   /** Aborts the request and any retry; no attempt starts once it has fired. */
   signal?: AbortSignal;
   /** Called once per HTTP attempt, retries included, so callers can count every billed call. */
   onAttempt?: () => void;
+  /** Called after each HTTP attempt (success or failure) with what xAI reported, for the usage ledger. */
+  onUsage?: XaiUsageReporter;
   /** Market creation only: when the main key is out of credits or rejected, try XAI_API_KEY_BACKUP. */
   useBackupKey?: boolean;
 };
@@ -89,11 +120,14 @@ export async function xaiPost(path: string, body: unknown, retries = RETRY_DELAY
 }
 
 async function xaiPostWithKey(key: string, path: string, body: unknown, retries: number, options: XaiCallOptions): Promise<any> {
-  const { signal, onAttempt } = options;
+  const { signal, onAttempt, onUsage } = options;
+  const slot = keySlot(key);
   let lastError: unknown;
   for (let attempt = 0; attempt < Math.max(1, retries); attempt++) {
     if (signal?.aborted) throw abortReason(signal);
     onAttempt?.();
+    const startedAt = Date.now();
+    const base = { keySlot: slot, responseId: null, model: null, usage: null } as const;
     try {
       const response = await fetch(`${BASE_URL}${path}`, {
         method: 'POST',
@@ -101,13 +135,28 @@ async function xaiPostWithKey(key: string, path: string, body: unknown, retries:
         body: JSON.stringify(body),
         signal,
       });
-      if (response.ok) return await response.json();
+      if (response.ok) {
+        const json = await response.json();
+        await report(onUsage, {
+          ...base, outcome: 'ok', status: response.status, usage: json?.usage ?? null,
+          responseId: json?.id ? String(json.id) : null, model: json?.model ? String(json.model) : null,
+          durationMs: Date.now() - startedAt, error: null,
+        });
+        return json;
+      }
       const text = (await response.text()).slice(0, 300);
       const error = new XaiError(`API error ${response.status}: ${text}`, response.status);
+      await report(onUsage, { ...base, outcome: 'http_error', status: response.status, durationMs: Date.now() - startedAt, error: error.message });
       if (response.status < 500 && response.status !== 429) throw error;
       lastError = error;
     } catch (error) {
       if (error instanceof XaiError && error.status && error.status < 500 && error.status !== 429) throw error;
+      if (!(error instanceof XaiError)) {
+        await report(onUsage, {
+          ...base, outcome: signal?.aborted ? 'aborted' : 'network_error', status: null, durationMs: Date.now() - startedAt,
+          error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+        });
+      }
       if (signal?.aborted) throw abortReason(signal);
       lastError = error;
     }
@@ -172,6 +221,7 @@ type GrokSearchInput = {
   now?: Date;
   signal?: AbortSignal;
   onAttempt?: () => void;
+  onUsage?: XaiUsageReporter;
   useBackupKey?: boolean;
 };
 
@@ -197,7 +247,7 @@ function searchRequestBody(input: GrokSearchInput): Record<string, unknown> {
  */
 export async function grokSearch(input: GrokSearchInput): Promise<GrokSearchResult> {
   const json = await xaiPost('/responses', searchRequestBody(input), RETRY_DELAYS.length, {
-    signal: input.signal, onAttempt: input.onAttempt, useBackupKey: input.useBackupKey,
+    signal: input.signal, onAttempt: input.onAttempt, onUsage: input.onUsage, useBackupKey: input.useBackupKey,
   });
   const { text, citations } = parseResponsesOutput(json);
   if (!text) throw new XaiError('Grok returned no answer text');
@@ -243,19 +293,46 @@ export async function* grokSearchStream(input: GrokSearchInput): AsyncGenerator<
   const key = process.env.XAI_API_KEY;
   if (!key) throw new XaiError('XAI_API_KEY is not configured');
   input.onAttempt?.();
-  const response = await fetch(`${BASE_URL}/responses`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ ...searchRequestBody(input), stream: true }),
-    signal: input.signal,
-  });
-  if (!response.ok) throw new XaiError(`API error ${response.status}: ${(await response.text()).slice(0, 300)}`, response.status);
-  if (!response.body) throw new XaiError('Grok returned an empty stream');
+  const startedAt = Date.now();
+  // Exactly one usage report per stream: from response.completed when it arrives, otherwise when the stream stops.
+  let reported = false;
+  const reportOnce = async (event: Omit<XaiUsageEvent, 'keySlot' | 'durationMs'>) => {
+    if (reported) return;
+    reported = true;
+    await report(input.onUsage, { ...event, keySlot: 'main', durationMs: Date.now() - startedAt });
+  };
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}/responses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ ...searchRequestBody(input), stream: true }),
+      signal: input.signal,
+    });
+  } catch (error) {
+    await reportOnce({
+      outcome: input.signal?.aborted ? 'aborted' : 'network_error', status: null, usage: null, responseId: null, model: null,
+      error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+    });
+    throw error;
+  }
+  if (!response.ok) {
+    const error = new XaiError(`API error ${response.status}: ${(await response.text()).slice(0, 300)}`, response.status);
+    await reportOnce({ outcome: 'http_error', status: response.status, usage: null, responseId: null, model: null, error: error.message });
+    throw error;
+  }
+  if (!response.body) {
+    await reportOnce({ outcome: 'ok', status: response.status, usage: null, responseId: null, model: null, error: 'empty stream' });
+    throw new XaiError('Grok returned an empty stream');
+  }
+  const status = response.status;
 
   const parser = createSseParser();
   const decoder = new TextDecoder();
   const reader = response.body.getReader();
   let streamed = '';
+  // The response.completed payload, kept for the usage report (it carries `usage` and the response id).
+  let completed: any = null;
   const handle = function* (frames: SseFrame[]): Generator<GrokStreamEvent | 'end'> {
     for (const frame of frames) {
       const event = interpretResponsesFrame(frame);
@@ -267,6 +344,7 @@ export async function* grokSearchStream(input: GrokSearchInput): AsyncGenerator<
         throw new XaiError(event.message);
       } else {
         const parsed = parseResponsesOutput(event.response);
+        completed = event.response;
         const text = parsed.text || streamed.trim();
         if (!text) throw new XaiError('Grok returned no answer text');
         yield { type: 'done', text, citations: parsed.citations, model: String(event.response?.model ?? xaiModel()) };
@@ -288,6 +366,11 @@ export async function* grokSearchStream(input: GrokSearchInput): AsyncGenerator<
   } finally {
     // Stops the upstream request when the consumer quits early (client disconnect) or after an error.
     await reader.cancel().catch(() => undefined);
+    await reportOnce({
+      outcome: completed ? 'ok' : input.signal?.aborted ? 'aborted' : 'ok', status, usage: completed?.usage ?? null,
+      responseId: completed?.id ? String(completed.id) : null, model: completed?.model ? String(completed.model) : null,
+      error: completed ? null : 'stream ended without response.completed',
+    });
   }
   // The stream ended without response.completed: keep what arrived rather than losing it.
   if (!streamed.trim()) throw new XaiError('Grok stream ended without an answer');

@@ -10,7 +10,7 @@
  */
 import { outcomeWindow } from '@/lib/x-intents-window';
 import { leanStateFor } from '@/lib/x-intents-rules';
-import { citationKind, grokSearch as defaultGrokSearch, type GrokSearchResult } from '@/lib/xai';
+import { citationKind, grokSearch as defaultGrokSearch, type GrokSearchResult, type XaiUsageReporter } from '@/lib/xai';
 import type {
   HeatInputs, IntentCitation, IntentGroup, IntentKind, RawIntentCandidate,
 } from '@/lib/x-intents-types';
@@ -38,7 +38,7 @@ const GROUP_BRIEF: Record<IntentGroup, string> = {
 
 type GrokSearchFn = (input: {
   prompt: string; sources?: ('x' | 'web')[]; lookbackDays?: number; maxTurns?: number; now?: Date;
-  signal?: AbortSignal; onAttempt?: () => void; useBackupKey?: boolean;
+  signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter; useBackupKey?: boolean;
 }) => Promise<GrokSearchResult>;
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -320,7 +320,7 @@ export function parseScan(group: IntentGroup, text: string): { candidates: RawIn
 }
 
 /** `signal` and `onAttempt` come from the job: the run's deadline and a counter for every billed attempt. */
-export type ScanDeps = { grokSearch?: GrokSearchFn; now?: Date; signal?: AbortSignal; onAttempt?: () => void };
+export type ScanDeps = { grokSearch?: GrokSearchFn; now?: Date; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter };
 export type ScanResult = { group: IntentGroup; candidates: RawIntentCandidate[]; errors: string[]; model: string | null };
 
 /** One Grok scan for one group (x + web, 48 h). Never throws: a failed call comes back as an error. */
@@ -329,7 +329,7 @@ export async function scanGroup(group: IntentGroup, deps: ScanDeps = {}): Promis
   const now = deps.now ?? new Date();
   try {
     const result = await search({
-      prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt, useBackupKey: true,
+      prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
     });
     return { group, ...parseScan(group, result.text), model: result.model };
   } catch (error) {
@@ -369,7 +369,7 @@ export async function writeCounterCase(candidate: RawIntentCandidate, deps: Scan
   try {
     const result = await search({
       prompt: counterCasePrompt(candidate), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 2, now: deps.now,
-      signal: deps.signal, onAttempt: deps.onAttempt, useBackupKey: true,
+      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
     });
     const words = String(result.text ?? '')
       .replace(/\[\[\d+\]\]\([^)]*\)/g, '')

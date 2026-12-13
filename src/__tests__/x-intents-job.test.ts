@@ -457,3 +457,113 @@ describe('time budget and backfill', () => {
     expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
   });
 });
+
+describe('budget (Stage B, plan phase 15)', () => {
+  type Budget = NonNullable<XIntentsJobDeps['budget']>;
+  type Plan = Awaited<ReturnType<Budget['plan']>>;
+  const plan = (over: Partial<Plan> = {}): Plan => ({
+    enforce: true, mode: 'normal', limiting: 'X Intents daily budget', remaining: 0.9, allowanceUsd: null, notes: [],
+    policy: { paidAllowed: true, scanGroups: ['markets', 'world', 'trending'], maxCounterCases: null, backfill: true },
+    scanEstimateUsd: 2, counterEstimateUsd: 0.25, ...over,
+  });
+  const budget = (p: Plan, refuse: (feature: string, n: number) => boolean = () => false) => {
+    let n = 0;
+    const b = {
+      plan: vi.fn(async () => p),
+      reserve: vi.fn(async (feature: string) => (refuse(feature, ++n) ? null : `h${n}`)),
+      release: vi.fn(async () => undefined),
+      reporter: vi.fn(() => async () => undefined),
+    };
+    return b;
+  };
+  const two = { markets: scan('markets', [base(), base({ topic: 'CPI', question: 'Will US CPI for November 2026 exceed 3.0%?', deadline: '2026-12-10' })]) };
+
+  it('records usage with no holds when enforcement is off', async () => {
+    const { deps } = harness();
+    const b = budget(plan({ enforce: false }));
+    deps.budget = b;
+    const out = await runXIntents(deps);
+    expect(out.stored).toBe(1);
+    expect(b.reserve).not.toHaveBeenCalled();
+    expect(b.reporter).toHaveBeenCalledWith('x-intents.scan', expect.objectContaining({ runId: 'run-1', holdId: null }));
+    const control = vi.mocked(deps.scanGroup).mock.calls[0][1];
+    expect(control?.onUsage).toBeTypeOf('function');
+  });
+
+  it('skips the run, with no paid call, when the mode allows none (and says why)', async () => {
+    for (const mode of ['critical', 'exhausted', 'unconfigured'] as const) {
+      const { deps, store } = harness();
+      deps.budget = budget(plan({ mode, limiting: mode === 'unconfigured' ? null : 'X Intents daily budget',
+        policy: { paidAllowed: false, scanGroups: [], maxCounterCases: 0, backfill: false } }));
+      const out = await runXIntents(deps);
+      expect(out.skipped).toMatch(new RegExp(`Budget mode ${mode}`));
+      expect(store.startRun).not.toHaveBeenCalled();
+      expect(deps.scanGroup).not.toHaveBeenCalled();
+    }
+  });
+
+  it('holds and releases the estimate around every paid call', async () => {
+    const { deps } = harness();
+    const b = budget(plan());
+    deps.budget = b;
+    const out = await runXIntents(deps);
+    expect(b.reserve.mock.calls.map((c) => c[0])).toEqual(['x-intents.scan', 'x-intents.scan', 'x-intents.scan', 'x-intents.counter-case']);
+    expect(b.release).toHaveBeenCalledTimes(4);
+    expect(out.budget).toMatchObject({ enforce: true, mode: 'normal', heldUsd: 6.25, refused: 0, skippedGroups: [] });
+  });
+
+  it('scans only the groups the mode allows; a group left out is unseen, not failed', async () => {
+    const { deps, store } = harness({
+      store: { liveIntentsForRescore: vi.fn(async () => [{ id: 'old', group: 'trending' as const, topic: 'x', question: 'Will x?', heat: 50, heatFlags: [], peakHeat: 50, lastObservedAt: NOW.toISOString(), heatHistory: [] }]) },
+    });
+    deps.budget = budget(plan({ mode: 'conservation', policy: { paidAllowed: true, scanGroups: ['markets', 'world'], maxCounterCases: 3, backfill: false } }));
+    const out = await runXIntents(deps);
+    expect(vi.mocked(deps.scanGroup).mock.calls.map((c) => c[0])).toEqual(['markets', 'world']);
+    expect(out.budget?.skippedGroups).toEqual(['trending']);
+    expect(store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'old', 'awaiting_update', null);
+    expect(out.verifyFailed).toBe(0);
+  });
+
+  it('fits the scans to the run allowance, and skips the run when not even one fits', async () => {
+    const { deps } = harness();
+    deps.budget = budget(plan({ allowanceUsd: 4.5 }));
+    const out = await runXIntents(deps);
+    expect(vi.mocked(deps.scanGroup).mock.calls.map((c) => c[0])).toEqual(['markets', 'world']);
+    expect(out.counterCases).toBe(1); // 4 + 0.25 <= 4.5
+
+    const low = harness();
+    low.deps.budget = budget(plan({ allowanceUsd: 1.5 }));
+    const skipped = await runXIntents(low.deps);
+    expect(skipped.skipped).toMatch(/does not cover one scan/);
+    expect(low.deps.scanGroup).not.toHaveBeenCalled();
+  });
+
+  it('a refused hold stops that call and every later counter-case, and the drafts are still stored', async () => {
+    const { deps, inserted } = harness({ scans: two });
+    const b = budget(plan(), (feature) => feature === 'x-intents.counter-case');
+    deps.budget = b;
+    const out = await runXIntents(deps);
+    expect(deps.writeCounterCase).not.toHaveBeenCalled();
+    expect(inserted).toHaveLength(2);
+    expect(out.budget?.refused).toBeGreaterThanOrEqual(1);
+    expect(out.grokCalls).toBe(3);
+  });
+
+  it('a refused scan hold leaves that group unseen and the run goes on', async () => {
+    const { deps } = harness();
+    deps.budget = budget(plan(), (feature, n) => feature === 'x-intents.scan' && n === 1);
+    const out = await runXIntents(deps);
+    expect(out.budget?.skippedGroups).toEqual(['markets']);
+    expect(out.verifyFailed).toBe(0);
+    expect(out.grokCalls).toBe(2);
+  });
+
+  it('caps counter-cases in conservation mode and skips backfill when the mode says so', async () => {
+    const many = { markets: scan('markets', [0, 1, 2, 3, 4].map((i) => base({ topic: `T${i}`, question: `Will US CPI for November 2026 exceed ${3 + i / 10}%?`, deadline: '2026-12-10' }))) };
+    const { deps, store } = harness({ scans: many, store: { draftsMissingCounterCase: vi.fn(async () => []) } });
+    deps.budget = budget(plan({ mode: 'conservation', policy: { paidAllowed: true, scanGroups: ['markets', 'world'], maxCounterCases: 3, backfill: false } }));
+    const out = await runXIntents(deps);
+    expect(out.counterCases).toBe(3);
+    expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
+  });
+});

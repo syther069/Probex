@@ -6,6 +6,8 @@
  * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
  */
 import { randomUUID } from 'node:crypto';
+import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
+import type { XaiUsageReporter } from '@/lib/xai';
 import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
 import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
@@ -30,7 +32,35 @@ export const SCAN_TIME_BUDGET_MS = 200_000;
 export const GROK_DEADLINE_MS = 255_000;
 
 /** Passed to every Grok call: an abort signal for the run's deadline and a callback per HTTP attempt (retries too). */
-export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void };
+export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter };
+
+export type XIntentsFeature = 'x-intents.scan' | 'x-intents.counter-case';
+
+/** The budget for one run, read once at its start (Stage B, plan phase 15). */
+export type BudgetPlan = {
+  /** X_INTENTS_BUDGET_ENFORCE: holds are taken and the mode decides. Off: usage is only recorded. */
+  enforce: boolean;
+  mode: OperatingMode;
+  /** The limit that decided the mode, or null when no limit is set. */
+  limiting: string | null;
+  remaining: number | null;
+  /** Most this run may hold in total; null = no per-run limit. */
+  allowanceUsd: number | null;
+  policy: ModePolicy;
+  scanEstimateUsd: number;
+  counterEstimateUsd: number;
+  notes: string[];
+};
+
+/** Budget hooks (src/lib/x-intents-budget.ts in production). Optional: without it nothing is recorded or held. */
+export type JobBudget = {
+  plan(intervalHours: number, now: Date): Promise<BudgetPlan>;
+  /** Holds the estimate for one paid call: the hold's id, or null when it would pass a limit. */
+  reserve(feature: XIntentsFeature, estimateUsd: number, runId: string): Promise<string | null>;
+  release(holdId: string): Promise<void>;
+  /** Records every HTTP attempt of one call in the usage ledger. */
+  reporter(feature: XIntentsFeature, call: { runId: string; holdId: string | null; estimateUsd: number }): XaiUsageReporter;
+};
 
 export type JobConfig = {
   intervalHours: number; dailyCallCap: number; maxPerRun: number; blockedElectionCountries: string[];
@@ -82,6 +112,7 @@ export type XIntentsJobDeps = {
   newId?: () => string;
   /** Override of COUNTER_CASE_TIME_BUDGET_MS (tests). */
   timeBudgetMs?: number;
+  budget?: JobBudget;
 };
 
 export type Rejection = { group: IntentGroup; question: string; reasons: string[] };
@@ -115,6 +146,15 @@ export type XIntentsRunResult = {
   verifyFailed: number;
   /** Set when the run stored fewer drafts than config.targetPerRun (no extra calls are made to reach it). */
   belowTarget?: string;
+  /** What the budget allowed this run (absent without budget hooks). Held amounts are estimates, not bills. */
+  budget?: {
+    enforce: boolean; mode: OperatingMode; limiting: string | null; allowanceUsd: number | null; heldUsd: number;
+    /** Groups not scanned for budget: their live intents count as not seen, never as failed. */
+    skippedGroups: IntentGroup[];
+    /** Paid calls not made because a hold was refused. */
+    refused: number;
+    notes: string[];
+  };
 };
 
 /** A live intent not seen by any scan for this long is stale (its last heat is no longer current). */
@@ -259,37 +299,98 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   if (last && now.getTime() - Date.parse(last) < config.intervalHours * 3_600_000) {
     return { ...result, skipped: `A run started within the last ${config.intervalHours} hours (${last})` };
   }
+  // Budget: which groups this run may scan, and how much it may hold. Without enforcement every group is scanned.
+  const plan = deps.budget ? await deps.budget.plan(config.intervalHours, now) : null;
+  const enforce = Boolean(plan?.enforce);
+  let groups: IntentGroup[] = [...INTENT_GROUPS];
+  if (plan && enforce) {
+    result.budget = {
+      enforce, mode: plan.mode, limiting: plan.limiting, allowanceUsd: plan.allowanceUsd, heldUsd: 0, skippedGroups: [], refused: 0, notes: [...plan.notes],
+    };
+    if (!plan.policy.paidAllowed) {
+      return { ...result, skipped: `Budget mode ${plan.mode}: no paid X Intents call this run (${plan.limiting ?? 'no budget is set'})` };
+    }
+    groups = INTENT_GROUPS.filter((g) => plan.policy.scanGroups.includes(g));
+    if (plan.allowanceUsd !== null) groups = groups.slice(0, Math.floor(plan.allowanceUsd / Math.max(0.01, plan.scanEstimateUsd)));
+    if (!groups.length) {
+      return { ...result, skipped: `Budget: this run's share ($${(plan.allowanceUsd ?? 0).toFixed(2)}) does not cover one scan (about $${plan.scanEstimateUsd.toFixed(2)})` };
+    }
+    result.budget.skippedGroups = INTENT_GROUPS.filter((g) => !groups.includes(g));
+  } else if (plan) {
+    result.budget = { enforce, mode: plan.mode, limiting: plan.limiting, allowanceUsd: plan.allowanceUsd, heldUsd: 0, skippedGroups: [], refused: 0, notes: [...plan.notes] };
+  }
+
   // `callsBefore` is the count from earlier runs only; the cap maths use it. `callsToday` is what the run reports.
   const callsBefore = await store.grokCallsToday(chainId);
   result.callsToday = callsBefore;
-  if (callsBefore + SCAN_CALLS > config.dailyCallCap) {
+  if (callsBefore + groups.length > config.dailyCallCap) {
     return { ...result, skipped: `The daily Grok call cap (${config.dailyCallCap}) would be passed: ${callsBefore} used today` };
   }
-  const runId = await store.startRun(chainId, config.intervalHours, SCAN_CALLS);
+  const runId = await store.startRun(chainId, config.intervalHours, groups.length);
   if (!runId) return { ...result, skipped: 'another run started first' };
   result.runId = runId;
+
+  // Every paid call takes a hold first when enforcing (refused: the call is not made), and records its attempts.
+  let allowanceLeft = enforce && plan?.allowanceUsd != null ? plan.allowanceUsd : Infinity;
+  let budgetStop = false;
+  const hold = async (feature: XIntentsFeature, estimate: number): Promise<{ ok: boolean; holdId: string | null }> => {
+    if (!deps.budget || !enforce) return { ok: true, holdId: null };
+    if (budgetStop || estimate > allowanceLeft + 1e-9) return { ok: false, holdId: null };
+    allowanceLeft -= estimate;
+    const holdId = await deps.budget.reserve(feature, estimate, runId).catch((error) => {
+      result.errors.push(`budget hold failed: ${message(error)}`);
+      return null;
+    });
+    if (!holdId) { allowanceLeft += estimate; return { ok: false, holdId: null }; }
+    if (result.budget) result.budget.heldUsd = Math.round((result.budget.heldUsd + estimate) * 1e6) / 1e6;
+    return { ok: true, holdId };
+  };
+  const unhold = async (holdId: string | null) => {
+    if (holdId && deps.budget) await deps.budget.release(holdId).catch((error) => { result.errors.push(`budget release failed: ${message(error)}`); });
+  };
+  const usage = (feature: XIntentsFeature, holdId: string | null, estimateUsd: number) =>
+    deps.budget?.reporter(feature, { runId, holdId, estimateUsd });
+  const scanEstimate = plan?.scanEstimateUsd ?? 0;
+  const counterEstimate = plan?.counterEstimateUsd ?? 0;
 
   try {
     result.expired = await store.expireOldDrafts(chainId).catch((error) => { result.errors.push(`expire: ${message(error)}`); return 0; });
 
-    // 1. Scan the three groups at once (each call takes about two minutes).
-    result.grokCalls += SCAN_CALLS;
-    const scans = await Promise.allSettled(INTENT_GROUPS.map((group) => deps.scanGroup(group, control(SCAN_TIME_BUDGET_MS))));
+    // 1. Scan the groups at once (each call takes about two minutes). A group whose hold is refused is not scanned.
+    const budgetSkipped = new Set<IntentGroup>();
+    const scanOne = async (group: IntentGroup): Promise<ScanResult | null> => {
+      const h = await hold('x-intents.scan', scanEstimate);
+      if (!h.ok) {
+        budgetSkipped.add(group);
+        if (result.budget) result.budget.refused += 1;
+        return null;
+      }
+      result.grokCalls += 1;
+      try {
+        return await deps.scanGroup(group, { ...control(SCAN_TIME_BUDGET_MS), onUsage: usage('x-intents.scan', h.holdId, scanEstimate) });
+      } finally {
+        await unhold(h.holdId);
+      }
+    };
+    const scans = await Promise.allSettled(groups.map(scanOne));
+    if (result.budget && budgetSkipped.size) result.budget.skippedGroups.push(...groups.filter((g) => budgetSkipped.has(g)));
     const scanned: { candidate: RawIntentCandidate; model: string }[] = [];
     /** Groups whose scan failed (or returned nothing usable): their live intents cannot be verified this run. */
     const failedGroups = new Set<IntentGroup>();
     scans.forEach((outcome, i) => {
-      const group = INTENT_GROUPS[i];
+      const group = groups[i];
+      if (outcome.status === 'fulfilled' && outcome.value === null) return; // not scanned for budget: unseen, not failed
       if (outcome.status === 'rejected') {
         result.errors.push(`${group}: scan failed: ${message(outcome.reason)}`);
         failedGroups.add(group);
         return;
       }
+      const value = outcome.value as ScanResult;
       // No usable topics (an unparseable reply, or every item malformed): nothing in this group could be verified.
-      if (!outcome.value.candidates.length) failedGroups.add(group);
-      result.errors.push(...outcome.value.errors);
-      result.groups[group].scanned = outcome.value.candidates.length;
-      for (const candidate of outcome.value.candidates) scanned.push({ candidate: { ...candidate, group }, model: outcome.value.model ?? 'unknown' });
+      if (!value.candidates.length) failedGroups.add(group);
+      result.errors.push(...value.errors);
+      result.groups[group].scanned = value.candidates.length;
+      for (const candidate of value.candidates) scanned.push({ candidate: { ...candidate, group }, model: value.model ?? 'unknown' });
     });
 
     // 2. Validate (rules, idea 9 and 3). A question accepted earlier in this batch counts as live.
@@ -342,30 +443,45 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     // 5. Counter-cases for the top drafts, in parallel. Each call takes one unit of the per-run limit and the daily
     // cap (a failed call still counts), and none starts once the time budget is spent. Drafts without one are stored
     // with counterCase null; a later run fills them (step 7).
-    let perRunLeft = config.maxPerRun;
+    const modeCap = enforce ? plan?.policy.maxCounterCases ?? null : null;
+    let perRunLeft = modeCap === null ? config.maxPerRun : Math.min(config.maxPerRun, modeCap);
     // result.grokCalls is the 3 scans plus any scan retries: all of them count against the day's cap.
     let capLeft = Math.max(0, config.dailyCallCap - callsBefore - result.grokCalls);
     const outOfTime = () => deps.now().getTime() - started >= timeBudget;
     const takeCall = (): 'ok' | 'calls' | 'time' => {
-      if (perRunLeft <= 0 || capLeft <= 0) return 'calls';
+      if (perRunLeft <= 0 || capLeft <= 0 || budgetStop) return 'calls';
       if (outOfTime()) return 'time';
       perRunLeft -= 1;
       capLeft -= 1;
-      result.grokCalls += 1;
       return 'ok';
     };
     const counterCase = async (candidate: RawIntentCandidate): Promise<CounterCase | null> => {
       const take = takeCall();
       if (take === 'time') result.skippedForTime += 1;
       if (take !== 'ok') return null;
+      // Without enforcement nothing is awaited here, so a call starts in the same tick its slot was taken.
+      const h = enforce ? await hold('x-intents.counter-case', counterEstimate) : { ok: true, holdId: null };
+      if (!h.ok) {
+        // Out of budget: give the slot back and start no further counter-case this run.
+        perRunLeft += 1;
+        capLeft += 1;
+        budgetStop = true;
+        if (result.budget) result.budget.refused += 1;
+        return null;
+      }
+      result.grokCalls += 1;
       try {
-        return await deps.writeCounterCase(candidate, control(GROK_DEADLINE_MS, () => { capLeft -= 1; }));
+        return await deps.writeCounterCase(candidate, {
+          ...control(GROK_DEADLINE_MS, () => { capLeft -= 1; }), onUsage: usage('x-intents.counter-case', h.holdId, counterEstimate),
+        });
       } catch (error) {
         result.errors.push(`counter-case failed for "${short(candidate.topic)}": ${message(error)}`);
         return null;
+      } finally {
+        await unhold(h.holdId);
       }
     };
-    await mapLimit(ranked.slice(0, config.maxPerRun), CONCURRENCY, async (d) => {
+    await mapLimit(ranked.slice(0, Math.max(0, perRunLeft)), CONCURRENCY, async (d) => {
       d.counter = await counterCase(d.candidate);
       if (d.counter) result.counterCases += 1;
     });
@@ -392,7 +508,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     for (const s of stored) if (result.groups[s.group]) result.groups[s.group].stored += 1;
 
     // 7. Backfill: earlier fresh drafts still without a counter-case, while calls and time remain. Never fails the run.
-    if (perRunLeft > 0 && capLeft > 0 && !outOfTime()) {
+    const backfillAllowed = !enforce || Boolean(plan?.policy.backfill);
+    if (backfillAllowed && !budgetStop && perRunLeft > 0 && capLeft > 0 && !outOfTime()) {
       try {
         const storedIds = new Set(stored.map((s) => s.id));
         const missing = (await store.draftsMissingCounterCase(chainId, Math.min(perRunLeft, capLeft) + storedIds.size))

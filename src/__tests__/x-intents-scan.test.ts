@@ -363,3 +363,16 @@ describe('Grok call control (review fix 8)', () => {
     for (const call of grokSearch.mock.calls) expect(call[0]).toMatchObject({ signal, onAttempt });
   });
 });
+
+describe('usage reporting reaches Grok', () => {
+  it('passes the job\'s usage reporter to the scan and the counter-case calls', async () => {
+    const { scanGroup, writeCounterCase } = await import('@/lib/x-intents-scan');
+    const seen: unknown[] = [];
+    const grok = async (input: { onUsage?: unknown }) => { seen.push(input.onUsage); return { text: '[]', citations: [], model: 'm', responseId: null, usage: null }; };
+    const onUsage = () => undefined;
+    await scanGroup('markets', { grokSearch: grok as never, onUsage, now: new Date('2026-12-13T00:00:00Z') });
+    await writeCounterCase({ topic: 't', question: 'Will t?', rule: 'r', xLean: null, xLeanState: 'unknown' } as never, { grokSearch: grok as never, onUsage })
+      .catch(() => null);
+    expect(seen).toEqual([onUsage, onUsage]);
+  });
+});

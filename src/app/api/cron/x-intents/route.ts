@@ -3,6 +3,7 @@ import { activeArcNetwork } from '@/lib/arc-network';
 import { arcChain } from '@/lib/contracts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { xaiConfigured } from '@/lib/xai';
+import { xIntentsBudget } from '@/lib/x-intents-budget';
 import { jobConfig, runXIntents } from '@/lib/x-intents-job';
 import { scanGroup, writeCounterCase } from '@/lib/x-intents-scan';
 import {
@@ -39,7 +40,10 @@ async function run(request: Request) {
       scanGroup: (group, control) => scanGroup(group, control),
       checkVenues: (candidate) => checkVenues(candidate),
       writeCounterCase: (candidate, control) => writeCounterCase(candidate, control),
+      // Records every Grok attempt (migration 017); limits apply only with X_INTENTS_BUDGET_ENFORCE=true.
+      budget: xIntentsBudget(arcChain.id),
     });
+    if (result.skipped?.startsWith('Budget')) console.warn(`X Intents run skipped: ${result.skipped}`);
     return NextResponse.json(result);
   } catch (error) {
     console.error('X Intents run failed:', error);
