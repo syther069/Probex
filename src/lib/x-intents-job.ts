@@ -300,7 +300,15 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     return { ...result, skipped: `A run started within the last ${config.intervalHours} hours (${last})` };
   }
   // Budget: which groups this run may scan, and how much it may hold. Without enforcement every group is scanned.
-  const plan = deps.budget ? await deps.budget.plan(config.intervalHours, now) : null;
+  let plan: BudgetPlan | null = null;
+  if (deps.budget) {
+    try {
+      plan = await deps.budget.plan(config.intervalHours, now);
+    } catch (error) {
+      // The production plan() falls back on its own; anything thrown here is unexpected, so no paid call is made.
+      return { ...result, skipped: `The budget could not be read: ${message(error)}` };
+    }
+  }
   const enforce = Boolean(plan?.enforce);
   let groups: IntentGroup[] = [...INTENT_GROUPS];
   if (plan && enforce) {

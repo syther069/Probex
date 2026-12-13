@@ -92,6 +92,13 @@ describe('budgetConfig', () => {
   });
 });
 
+describe('budgetConfig: an entered balance needs its date', () => {
+  it('ignores a balance with no date or an unreadable one, since spend since then cannot be counted', () => {
+    expect(budgetConfig({ XAI_CREDIT_BALANCE_USD: '20' })).toMatchObject({ balanceUsd: null, balanceAt: null });
+    expect(budgetConfig({ XAI_CREDIT_BALANCE_USD: '20', XAI_CREDIT_BALANCE_AT: 'soon' })).toMatchObject({ balanceUsd: null, balanceAt: null });
+  });
+});
+
 describe('operatingMode: the most restrictive budget decides', () => {
   it('is unconfigured, not unlimited, when enforcement is on and no budget is set', () => {
     expect(operatingMode(cfg(), spend()).mode).toBe('unconfigured');

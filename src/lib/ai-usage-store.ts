@@ -23,6 +23,9 @@ export const FEATURE_PRIORITY = {
 export type UsageFeature = keyof typeof FEATURE_PRIORITY;
 
 const missingTable = (error: unknown) => (error as { code?: string })?.code === '42P01';
+/** Before migration 017 recording stops for 5 minutes after the table is found missing, so Grok calls do not wait on it. */
+const MISSING_RETRY_MS = 5 * 60_000;
+let ledgerMissingUntil = 0;
 
 /** Migration 017 is applied. */
 export async function usageLedgerReady(): Promise<boolean> {
@@ -47,6 +50,7 @@ export type AttemptInput = {
 /** Records one HTTP attempt. A response already recorded (same response id) is not counted twice. Never throws. */
 export async function recordAttempt(input: AttemptInput): Promise<void> {
   if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL) return; // no database here (tests, local scripts)
+  if (Date.now() < ledgerMissingUntil) return;
   const { event } = input;
   const cost = attemptCost(event, input.estimateUsd ?? 0);
   const u = parseXaiUsage(event.usage);
@@ -62,7 +66,8 @@ export async function recordAttempt(input: AttemptInput): Promise<void> {
         ${event.responseId}, ${Math.max(0, Math.round(event.durationMs))}, ${event.error ? redactSecrets(event.error).slice(0, 300) : null})
       on conflict (response_id) where response_id is not null do nothing`;
   } catch (error) {
-    if (!missingTable(error)) console.warn('ai usage record failed:', error instanceof Error ? error.message : error);
+    if (missingTable(error)) ledgerMissingUntil = Date.now() + MISSING_RETRY_MS;
+    else console.warn('ai usage record failed:', error instanceof Error ? error.message : error);
   }
 }
 

@@ -41,12 +41,26 @@ describe('recordAttempt', () => {
     expect(JSON.parse(v[20] as string)).toMatchObject({ cost_in_usd_ticks: 120_000_000 });
   });
 
-  it('counts a timeout at the held estimate, and never throws (missing table or any database error)', async () => {
+  it('counts a timeout at the held estimate, and never throws on a database error', async () => {
     await recordAttempt({ feature: 'x-intents.counter-case', event: event({ outcome: 'aborted', status: null, usage: null, responseId: null }), estimateUsd: 0.3 });
     expect(calls[0].values.slice(6, 9)).toEqual(['unreconciled', 0.3, 'estimated']);
-    results = [Object.assign(new Error('relation "ai_usage" does not exist'), { code: '42P01' }), new Error('connection reset')];
+    results = [new Error('connection reset')];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await expect(recordAttempt({ feature: 'ask-grok', event: event() })).resolves.toBeUndefined();
-    await expect(recordAttempt({ feature: 'ask-grok', event: event() })).resolves.toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('before migration 017, stops trying for 5 minutes after the table is found missing (no wait on every Grok call)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2020-01-01T00:00:00Z'));
+    results = [Object.assign(new Error('relation "ai_usage" does not exist'), { code: '42P01' })];
+    await recordAttempt({ feature: 'ask-grok', event: event() });
+    await recordAttempt({ feature: 'ask-grok', event: event() });
+    expect(calls).toHaveLength(1);
+    vi.setSystemTime(new Date('2020-01-01T00:05:01Z'));
+    await recordAttempt({ feature: 'ask-grok', event: event() });
+    expect(calls).toHaveLength(2);
+    vi.useRealTimers();
   });
 
   it('does nothing (and warns nothing) where no database is configured, as in tests and local scripts', async () => {

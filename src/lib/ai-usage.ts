@@ -161,8 +161,9 @@ export function budgetConfig(env: Env = process.env): BudgetConfig {
     globalDailyUsd: usd(env.AI_DAILY_BUDGET_USD),
     globalMonthlyUsd: usd(env.AI_MONTHLY_BUDGET_USD),
     reservePercent: reserve === null ? 10 : Math.min(90, reserve),
-    balanceUsd: usd(env.XAI_CREDIT_BALANCE_USD),
-    balanceAt: Number.isFinite(balanceAt) ? new Date(balanceAt).toISOString() : null,
+    // A balance counts only with its date: without one, spend since then cannot be taken off it.
+    balanceUsd: Number.isFinite(balanceAt) ? usd(env.XAI_CREDIT_BALANCE_USD) : null,
+    balanceAt: Number.isFinite(balanceAt) && usd(env.XAI_CREDIT_BALANCE_USD) !== null ? new Date(balanceAt).toISOString() : null,
   };
 }
 

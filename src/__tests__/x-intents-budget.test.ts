@@ -51,6 +51,16 @@ describe('xIntentsBudget.plan', () => {
     expect(p.allowanceUsd).toBeCloseTo(6 / 3, 6); // $6 left, 12 h left at 4 h a run = 3 runs
   });
 
+  it('a failed ledger read never stops a record-only run, and stops paid calls when enforcing', async () => {
+    store.spendSummary.mockRejectedValueOnce(new Error('timeout'));
+    const off = await xIntentsBudget(5042002, { X_INTENTS_DAILY_BUDGET_USD: '10' }).plan(4, NOW);
+    expect(off).toMatchObject({ enforce: false, scanEstimateUsd: 2, counterEstimateUsd: 0.25 });
+    store.recentCosts.mockRejectedValueOnce(new Error('timeout'));
+    const on = await xIntentsBudget(5042002, { X_INTENTS_BUDGET_ENFORCE: 'true', X_INTENTS_DAILY_BUDGET_USD: '10' }).plan(4, NOW);
+    expect(on).toMatchObject({ enforce: true, mode: 'unconfigured', limiting: 'usage ledger could not be read: timeout' });
+    expect(on.policy.paidAllowed).toBe(false);
+  });
+
   it('writes no counter-case when one costs more than the per-candidate cap', async () => {
     const p = await xIntentsBudget(5042002, {
       X_INTENTS_BUDGET_ENFORCE: 'true', X_INTENTS_DAILY_BUDGET_USD: '10', X_INTENTS_MAX_COST_PER_CANDIDATE_USD: '0.1',

@@ -36,16 +36,31 @@ export function xIntentsBudget(chainId: number, env: Env = process.env): JobBudg
   return {
     async plan(intervalHours: number, now: Date): Promise<BudgetPlan> {
       const ready = await usageLedgerReady();
-      if (ready) await markStaleReservations().catch(() => 0);
-      const spend = ready ? await spendSummary(config.balanceUsd === null ? null : config.balanceAt) : NO_SPEND;
-      const [scanCosts, counterCosts] = ready
-        ? await Promise.all([recentCosts('x-intents.scan'), recentCosts('x-intents.counter-case')])
-        : [[], []];
+      let spend = NO_SPEND;
+      let scanCosts: number[] = [];
+      let counterCosts: number[] = [];
+      let readError: string | null = null;
+      if (ready) {
+        // A failed read never stops a record-only run; when enforcing it means no paid call (below).
+        try {
+          await markStaleReservations().catch(() => 0);
+          [spend, scanCosts, counterCosts] = await Promise.all([
+            spendSummary(config.balanceUsd === null ? null : config.balanceAt), recentCosts('x-intents.scan'), recentCosts('x-intents.counter-case'),
+          ]);
+        } catch (error) {
+          readError = error instanceof Error ? error.message : String(error);
+          spend = NO_SPEND;
+          scanCosts = [];
+          counterCosts = [];
+        }
+      }
       const scanEstimateUsd = estimateFor(scanEstimateDefault(env), scanCosts);
       const counterEstimateUsd = estimateFor(COUNTER_CASE_ESTIMATE_USD, counterCosts);
-      const decided = ready
-        ? operatingMode(config, spend)
-        : { mode: 'unconfigured' as const, remaining: null, limiting: 'usage ledger (migration 017) is not applied' };
+      const decided = !ready
+        ? { mode: 'unconfigured' as const, remaining: null, limiting: 'usage ledger (migration 017) is not applied' }
+        : readError !== null
+          ? { mode: 'unconfigured' as const, remaining: null, limiting: `usage ledger could not be read: ${readError.slice(0, 120)}` }
+          : operatingMode(config, spend);
       const notes: string[] = [];
       let policy = modePolicy(decided.mode);
       if (config.maxPerCandidateUsd !== null && counterEstimateUsd > config.maxPerCandidateUsd) {

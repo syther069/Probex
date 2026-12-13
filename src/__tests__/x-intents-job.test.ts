@@ -558,6 +558,16 @@ describe('budget (Stage B, plan phase 15)', () => {
     expect(out.grokCalls).toBe(2);
   });
 
+  it('skips the run (fails closed) when the budget cannot be read', async () => {
+    const { deps, store } = harness();
+    const b = budget(plan());
+    b.plan.mockRejectedValue(new Error('ledger down'));
+    deps.budget = b;
+    const out = await runXIntents(deps);
+    expect(out.skipped).toMatch(/budget could not be read: ledger down/i);
+    expect(store.startRun).not.toHaveBeenCalled();
+  });
+
   it('caps counter-cases in conservation mode and skips backfill when the mode says so', async () => {
     const many = { markets: scan('markets', [0, 1, 2, 3, 4].map((i) => base({ topic: `T${i}`, question: `Will US CPI for November 2026 exceed ${3 + i / 10}%?`, deadline: '2026-12-10' }))) };
     const { deps, store } = harness({ scans: many, store: { draftsMissingCounterCase: vi.fn(async () => []) } });
