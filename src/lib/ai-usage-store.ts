@@ -18,6 +18,7 @@ export const FEATURE_PRIORITY = {
   'ask-grok': 3,
   'x-intents.counter-case': 4,
   'x-intents.debate': 4,
+  'x-intents.review': 4,
   'x-intents.scan': 5,
   'trend-draft': 5,
 } as const;

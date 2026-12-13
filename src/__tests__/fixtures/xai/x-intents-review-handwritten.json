@@ -1,0 +1,87 @@
+{
+  "_note": "HAND-WRITTEN, not recorded from Grok. Shapes follow the x-intents-review-1 prompt; no paid call has been made with that prompt yet.",
+  "approve": {
+    "checks": {
+      "clearToOrdinaryUser": { "verdict": "pass", "reason": "Plain wording." },
+      "singleReading": { "verdict": "pass", "reason": "One reading." },
+      "sourcePublishesResult": { "verdict": "pass", "reason": "The FOMC statement gives the target range." },
+      "genuineDisagreement": { "verdict": "pass", "reason": "Both sides argued." },
+      "stillActive": { "verdict": "pass", "reason": "Posts in the last day." },
+      "thresholdGrounded": { "verdict": "pass", "reason": "No invented threshold." },
+      "titleMatchesRule": { "verdict": "pass", "reason": "Same condition." },
+      "answerNotPublicBeforeClose": { "verdict": "pass", "reason": "Closes at the release." },
+      "bothSidesCredible": { "verdict": "pass", "reason": "Both plausible." },
+      "noExistingMarket": { "verdict": "pass", "reason": "None found." },
+      "horizonValid": { "verdict": "pass", "reason": "Five days out." }
+    },
+    "strongestRejectReason": "Markets already price a hold at high odds, so interest may be thin.",
+    "decision": "APPROVE",
+    "reasons": ["Clear, settleable, live debate."],
+    "rewrite": null
+  },
+  "missingItems": {
+    "checks": {
+      "clearToOrdinaryUser": { "verdict": "pass", "reason": "ok" },
+      "titleMatchesRule": { "verdict": "PASS", "reason": "ok" },
+      "horizonValid": { "verdict": "fine", "reason": "ok" }
+    },
+    "strongestRejectReason": "Unclear demand.",
+    "decision": "approve"
+  },
+  "unknownDecision": {
+    "checks": {},
+    "strongestRejectReason": "Unclear.",
+    "decision": "MAYBE"
+  },
+  "noRejectReason": {
+    "checks": {},
+    "decision": "REJECT"
+  },
+  "approveWithFail": {
+    "checks": {
+      "titleMatchesRule": { "verdict": "fail", "reason": "Title says raise, rule says set." }
+    },
+    "strongestRejectReason": "Title and rule disagree.",
+    "decision": "APPROVE"
+  },
+  "publicBeforeClose": {
+    "checks": {
+      "answerNotPublicBeforeClose": { "verdict": "fail", "reason": "The statement is out at 19:00; trading runs to midnight." }
+    },
+    "strongestRejectReason": "Answer known while trading.",
+    "decision": "REWRITE"
+  },
+  "rewriteNoText": {
+    "checks": { "clearToOrdinaryUser": { "verdict": "fail", "reason": "Vague." } },
+    "strongestRejectReason": "Vague wording.",
+    "decision": "REWRITE",
+    "rewrite": null
+  },
+  "rewriteGood": {
+    "checks": { "clearToOrdinaryUser": { "verdict": "fail", "reason": "Says Fed, should name the FOMC." } },
+    "strongestRejectReason": "Wording.",
+    "decision": "REWRITE",
+    "rewrite": {
+      "question": "Will the FOMC raise rates at its December 16, 2026 meeting?",
+      "rule": "YES if the FOMC statement on December 16, 2026 raises the federal funds target range. NO otherwise."
+    }
+  },
+  "rewriteThreshold": {
+    "checks": { "thresholdGrounded": { "verdict": "fail", "reason": "Arbitrary." } },
+    "strongestRejectReason": "Arbitrary level.",
+    "decision": "REWRITE",
+    "rewrite": {
+      "question": "Will Bitcoin be at or above $95,000 at 12:00 UTC on December 20, 2026?",
+      "rule": "YES if the BTC/USD price is at or above $95,000 at 12:00 UTC on December 20, 2026. NO if it is below $95,000."
+    }
+  },
+  "rewriteJudgment": {
+    "checks": { "singleReading": { "verdict": "fail", "reason": "Two readings." } },
+    "strongestRejectReason": "Ambiguous.",
+    "decision": "REWRITE",
+    "rewrite": {
+      "question": "Will the Fed raise rates at its December 16, 2026 meeting?",
+      "rule": "YES if the FOMC statement on December 16, 2026 significantly raises the federal funds target range. NO otherwise."
+    }
+  }
+}

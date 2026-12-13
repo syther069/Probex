@@ -149,7 +149,7 @@ const NUMBER = /(\$\s*)?(\d[\d,]*(?:\.\d+)?)\s*(%|k\b|m\b|b\b|thousand\b|million
 const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, billion: 1e9 };
 
 /** Numbers in a text, scaled ($100K is 100000); `thresholdsOnly` keeps money, percentages, scaled and 4+ digit non-years. */
-function numbersIn(text: string, thresholdsOnly: boolean): number[] {
+export function numbersIn(text: string, thresholdsOnly: boolean): number[] {
   const out: number[] = [];
   for (const m of text.matchAll(NUMBER)) {
     const raw = m[2].replace(/,/g, '');
@@ -198,6 +198,24 @@ export function titleRuleProblems(question: string, rule: string): string[] {
     if (!ruleNumbers.some((x) => Math.abs(x - n) <= Math.max(1e-9, Math.abs(n) * 1e-9))) problems.push(`the question names ${n} but the rule does not`);
   }
   return problems;
+}
+
+/**
+ * Which way a text points: above / at or above / below / at or below / raise / cut, sorted. For a rule only the YES
+ * side counts. Used to refuse a rewrite that changes direction.
+ */
+export function directionOf(text: string, isRule = false): string[] {
+  const t = isRule ? text.replace(NO_BRANCH, '') : text;
+  const strict = t.replace(INCLUSIVE_UP, ' ').replace(INCLUSIVE_DOWN, ' ');
+  const has = (re: RegExp, x: string) => { re.lastIndex = 0; return re.test(x); };
+  const out: string[] = [];
+  if (STRICT_UP.test(strict)) out.push('above');
+  if (has(INCLUSIVE_UP, t)) out.push('at_or_above');
+  if (STRICT_DOWN.test(strict)) out.push('below');
+  if (has(INCLUSIVE_DOWN, t)) out.push('at_or_below');
+  if (RAISE.test(strict)) out.push('raise');
+  if (CUT.test(strict)) out.push('cut');
+  return out;
 }
 
 export type ValidateOptions = {
