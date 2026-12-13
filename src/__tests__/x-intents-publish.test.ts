@@ -204,6 +204,9 @@ describe('buildIntentMarket', () => {
       .toEqual({ ok: false, error: 'price wording does not match at-or-above threshold' });
     expect(buildIntentMarket(price({ rule: 'YES if the price is at or above $55,000.' }), NOW, { target }).ok).toBe(false);
     expect(buildIntentMarket(price({ threshold: null }), NOW, { target }).ok).toBe(false);
+    // An approved draft that names another price venue never publishes: the terms would promise a source nobody reads.
+    expect(buildIntentMarket(price({ sourceName: 'Coinbase Bitcoin price page' }), NOW, { target }))
+      .toEqual({ ok: false, error: expect.stringMatching(/Coinbase.*CoinGecko/) });
     expect(buildIntentMarket(price({ deadlineTime: null }), NOW, { target }).ok).toBe(false);
     expect(buildIntentMarket(intent({ deadline: 'not a date' }), NOW, { target }).ok).toBe(false);
   });

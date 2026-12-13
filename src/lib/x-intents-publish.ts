@@ -12,7 +12,7 @@ import { V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
 import { creationTarget, type CreationTarget } from '@/lib/v2-creation-target';
 import { v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import type { ArcNetworkId } from '@/lib/arc-network';
-import { priceWordingOk } from '@/lib/x-intents-rules';
+import { priceVenueProblem, priceWordingOk } from '@/lib/x-intents-rules';
 import type { IntentCategory, XIntent } from '@/lib/x-intents-types';
 
 /** Registry ids from script/DeployArcSignalV2_1.s.sol `_registerCategories`. */
@@ -215,6 +215,8 @@ export function buildIntentMarket(
     const isPrice = intent.kind === 'price';
     // The crypto oracle is always comparator gte on threshold: wording that reads another way would settle inverted.
     if (isPrice && !priceWordingOk(intent)) return { ok: false, error: 'price wording does not match at-or-above threshold' };
+    const venue = isPrice ? priceVenueProblem(intent) : null;
+    if (venue) return { ok: false, error: `price intent ${venue}` };
     const closeTime = BigInt(close);
     const timing = target.timing(closeTime, isPrice ? 'crypto' : 'event');
     const tradingCutoff = timing.extraParams.tradingCutoff;

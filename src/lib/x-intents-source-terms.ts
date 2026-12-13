@@ -12,7 +12,7 @@
  */
 import { extractJsonObject } from '@/lib/json-reply';
 import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
-import { deadlineMs, hostMatches, officialSite, priceWordingOk, sourceAllowed } from '@/lib/x-intents-rules';
+import { deadlineMs, hostMatches, officialSite, priceVenueProblem, priceWordingOk, sourceAllowed } from '@/lib/x-intents-rules';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
 
 type Env = Record<string, string | undefined>;
@@ -35,8 +35,6 @@ const YES_CONDITION = /\bYES\s+(?:if|when|only if)\b/;
 const NO_CONDITION = /\bNO\s+(?:if|when|otherwise)\b|\botherwise,?\s+NO\b/;
 const SCHEDULED_PUBLICATION = /\b(statement|releases?|released|report|minutes|projections|decision|meeting|vote|earnings|communiqu[eé]|transcript|filing|announcement|publication)\b/i;
 const DELAYED_POLICY = /\b(silent|missing|delay\w*|not (?:publish\w*|available|released)|does not publish|no clear result|postpone\w*)\b/i;
-/** Price venues the oracle does not read. Naming one in a price rule promises a settlement the market will not use. */
-const OTHER_PRICE_SOURCES = /\b(coinbase|binance|kraken|bitstamp|nasdaq|nyse|bloomberg|yahoo finance|tradingview|coinmarketcap|bitfinex|okx|bybit|kucoin|cme)\b/i;
 const DOCUMENT = /\b(statement|communiqu[eé]|transcript|filing|minutes|press release|report|speech|testimony)\b/i;
 const WHOLE_WORD = /\b(whole[- ]word|as a word|exact word|word boundar\w*)\b/i;
 const CASE_RULE = /\b(any case|case[- ]insensitive|case[- ]sensitive|regardless of case|ignoring case|exact case)\b/i;
@@ -77,11 +75,10 @@ function statedTimes(text: string): string[] {
 function priceTerms(c: RawIntentCandidate, conflicts: string[]): ChecklistItem {
   const reasons: string[] = [];
   if (!priceWordingOk(c)) reasons.push('question and rule must both say "at or above" the threshold');
-  const other = `${c.question}\n${c.rule}`.match(OTHER_PRICE_SOURCES)?.[1];
-  if (other) {
-    const venue = `the rule names ${other[0].toUpperCase()}${other.slice(1)} but the oracle settles from CoinGecko`;
-    reasons.push(venue);
-    conflicts.push(venue);
+  const venue = priceVenueProblem(c);
+  if (venue) {
+    reasons.push(`the draft ${venue}`);
+    conflicts.push(`the draft ${venue}`);
   }
   const t = c.deadlineTime ? Date.parse(c.deadlineTime) : Number.NaN;
   if (!Number.isFinite(t)) reasons.push('no exact UTC observation time');

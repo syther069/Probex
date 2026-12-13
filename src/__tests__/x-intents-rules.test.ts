@@ -76,6 +76,20 @@ describe('validateCandidate: the deterministic gate after Grok (ideas 3 and 9)',
     expect(reasons({ ...price, deadlineTime: null })).toContainEqual(expect.stringMatching(/time/));
   });
 
+  it('rejects a price draft that names a venue other than CoinGecko, which settles it', () => {
+    const price = base({ kind: 'price', question: 'Will BTC be at or above $50,000 at 00:00 UTC Dec 31, 2026?', deadline: '2026-12-31',
+      rule: 'YES if the CoinGecko BTC/USD price at 2026-12-31 00:00 UTC is at or above $50,000.',
+      deadlineTime: '2026-12-31T00:00:00Z', symbol: 'BTC', threshold: 50_000, sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin' });
+    const venue = expect.stringMatching(/Coinbase.*CoinGecko/);
+    // The recorded 2026-12-05 scan drafted exactly this: a Coinbase rule, source name and page for a CoinGecko market.
+    expect(reasons({ ...price, rule: price.rule.replace('CoinGecko', 'Coinbase') })).toContainEqual(venue);
+    expect(reasons({ ...price, sourceName: 'Coinbase Bitcoin price page' })).toContainEqual(venue);
+    expect(reasons({ ...price, sourceUrl: 'https://www.coinbase.com/price/bitcoin' })).toContainEqual(venue);
+    expect(reasons({ ...price, question: price.question.replace('BTC', 'BTC on Binance') })).toContainEqual(expect.stringMatching(/Binance/));
+    // Event markets may name an exchange as their official source.
+    expect(validateCandidate(base({ rule: 'YES if Nasdaq announces the listing on December 10, 2026. NO otherwise.' }), opts).ok).toBe(true);
+  });
+
   it('Word Watch needs the exact word', () => {
     const ww = base({ kind: 'word_watch', question: 'Will the Dec 9 FOMC statement contain the word "tariff"?', watchWord: 'tariff' });
     expect(validateCandidate(ww, opts)).toEqual({ ok: true });

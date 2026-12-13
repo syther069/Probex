@@ -145,6 +145,18 @@ export function priceWordingOk(c: { question: string; rule: string; threshold?: 
   return yesSide.every((t) => !INVERTING.test(t)) && [c.question, c.rule].every((t) => namesThreshold(t, c.threshold as number));
 }
 
+/** Price venues the oracle does not read. The CoinGecko price settles every price market. */
+const OTHER_PRICE_VENUES = /\b(coinbase|binance|kraken|bitstamp|nasdaq|nyse|bloomberg|yahoo finance|tradingview|coinmarketcap|bitfinex|okx|bybit|kucoin|cme)\b/i;
+
+/**
+ * A price draft that names another venue (in its question, rule, source name or page) promises a settlement source the
+ * market never reads: the oracle takes the CoinGecko price. Null when it names none.
+ */
+export function priceVenueProblem(c: { question: string; rule: string; sourceName?: string; sourceUrl?: string }): string | null {
+  const venue = [c.question, c.rule, c.sourceName ?? '', c.sourceUrl ?? ''].join('\n').match(OTHER_PRICE_VENUES)?.[1];
+  return venue ? `names ${venue[0].toUpperCase()}${venue.slice(1).toLowerCase()} but price markets settle from the CoinGecko price` : null;
+}
+
 // Spec 5.4: the title and the rule must describe the same outcome. Inclusive phrases are removed before looking for the
 // strict ones, so "at or above" never reads as "above".
 const INCLUSIVE_UP = /\b(?:at or above|at least|or more|or higher|no less than|(?:greater|more|higher) than or equal to|equal to or (?:greater|more|higher) than)\b|>=|≥/gi;
@@ -290,6 +302,8 @@ export function validateWording(c: WordingInput, o: WordingOptions): ValidationR
     if (!(typeof c.threshold === 'number' && c.threshold > 0)) reasons.push('price intent needs a positive threshold');
     else if (!priceWordingOk(c)) reasons.push('price wording must say "at or above" the threshold in question and rule');
     if (!c.deadlineTime || !Number.isFinite(Date.parse(c.deadlineTime))) reasons.push('price intent needs an exact UTC time');
+    const venue = priceVenueProblem(c);
+    if (venue) reasons.push(`price intent ${venue}`);
   }
   if (c.kind === 'word_watch' && !c.watchWord?.trim()) reasons.push('Word Watch needs the exact word');
 
