@@ -12,7 +12,7 @@
  */
 import { extractJsonObject } from '@/lib/json-reply';
 import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
-import { deadlineMs, hostMatches, priceWordingOk, sourceAllowed } from '@/lib/x-intents-rules';
+import { deadlineMs, hostMatches, officialSite, priceWordingOk, sourceAllowed } from '@/lib/x-intents-rules';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
 
 type Env = Record<string, string | undefined>;
@@ -23,7 +23,13 @@ export const CHECKLIST_KEYS = [
 ] as const;
 export type ChecklistKey = (typeof CHECKLIST_KEYS)[number];
 export type ChecklistItem = { status: 'pass' | 'fail' | 'not_applicable'; reason: string };
-export type SettlementChecklist = { items: Record<ChecklistKey, ChecklistItem>; complete: boolean; missing: ChecklistKey[] };
+export type SettlementChecklist = {
+  items: Record<ChecklistKey, ChecklistItem>;
+  complete: boolean;
+  missing: ChecklistKey[];
+  /** Settlement terms that contradict how the market settles (another price venue or time, posts). Not mere gaps. */
+  conflicts: string[];
+};
 
 const YES_CONDITION = /\bYES\s+(?:if|when|only if)\b/;
 const NO_CONDITION = /\bNO\s+(?:if|when|otherwise)\b|\botherwise,?\s+NO\b/;
@@ -50,27 +56,45 @@ const pass = (reason: string): ChecklistItem => ({ status: 'pass', reason });
 const fail = (reason: string): ChecklistItem => ({ status: 'fail', reason });
 const na = (reason: string): ChecklistItem => ({ status: 'not_applicable', reason });
 
-/** The ways a UTC moment can be written in a question or rule: 2026-12-20, December 20, 2026, Dec 20, 2026, 20 December 2026. */
-function dateForms(ms: number): string[] {
+/** True when text states this UTC date: 2026-12-20, December 20(, 2026), Dec 20, 20 December. */
+function statesDate(text: string, ms: number): boolean {
   const d = new Date(ms);
   const month = MONTHS[d.getUTCMonth()];
   const day = d.getUTCDate();
-  const year = d.getUTCFullYear();
-  return [iso(ms).slice(0, 10), `${month} ${day}, ${year}`, `${month.slice(0, 3)} ${day}, ${year}`, `${day} ${month} ${year}`];
+  const forms = [`${month}\\.? ${day}`, `${month.slice(0, 3)}\\.? ${day}`, `${day} ${month}`, `${day} ${month.slice(0, 3)}`];
+  return text.includes(iso(ms).slice(0, 10)) || new RegExp(`\\b(?:${forms.join('|')})\\b`, 'i').test(text);
 }
 
-function priceTerms(c: RawIntentCandidate): ChecklistItem {
+/** Clock times stated in text, as HH:MM: 12:00, 9:30, T16:00 in an ISO time, noon, midnight. */
+function statedTimes(text: string): string[] {
+  const times = [...text.matchAll(/(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)].map((m) => `${m[1].padStart(2, '0')}:${m[2]}`);
+  if (/\bnoon\b/i.test(text)) times.push('12:00');
+  if (/\bmidnight\b/i.test(text)) times.push('00:00');
+  return times;
+}
+
+/** Price wording: gaps (not saying the oracle's terms) are a checklist fail; contradictions are also conflicts. */
+function priceTerms(c: RawIntentCandidate, conflicts: string[]): ChecklistItem {
   const reasons: string[] = [];
   if (!priceWordingOk(c)) reasons.push('question and rule must both say "at or above" the threshold');
   const other = `${c.question}\n${c.rule}`.match(OTHER_PRICE_SOURCES)?.[1];
-  if (other) reasons.push(`the rule names ${other[0].toUpperCase()}${other.slice(1)} but the oracle settles from CoinGecko`);
+  if (other) {
+    const venue = `the rule names ${other[0].toUpperCase()}${other.slice(1)} but the oracle settles from CoinGecko`;
+    reasons.push(venue);
+    conflicts.push(venue);
+  }
   const t = c.deadlineTime ? Date.parse(c.deadlineTime) : Number.NaN;
   if (!Number.isFinite(t)) reasons.push('no exact UTC observation time');
   else {
     const time = iso(t).slice(11, 16);
-    const forms = dateForms(t).map((f) => f.toLowerCase());
-    const states = (text: string) => text.includes(time) && /\bUTC\b/.test(text) && forms.some((f) => text.toLowerCase().includes(f));
-    if (![c.question, c.rule].every(states)) reasons.push(`question and rule must state the oracle time ${time} UTC on ${dateForms(t)[1]}`);
+    const wrong = [...new Set([c.question, c.rule].flatMap(statedTimes))].filter((x) => x !== time);
+    if (wrong.length) {
+      const clash = `the text states ${wrong.join(', ')} but the oracle reads the price at ${time} UTC`;
+      reasons.push(clash);
+      conflicts.push(clash);
+    }
+    const states = (text: string) => statedTimes(text).includes(time) && /\bUTC\b|Z\b/.test(text) && statesDate(text, t);
+    if (![c.question, c.rule].every(states)) reasons.push(`question and rule must state the oracle time ${time} UTC and its date`);
   }
   return reasons.length ? fail(reasons.join('; ')) : pass('words match the oracle: CoinGecko, at or above, at the exact UTC time');
 }
@@ -98,6 +122,9 @@ export function settlementChecklist(c: RawIntentCandidate, opts: { now: Date; en
         : na('no scheduled publication');
   const symbols = draftSymbols(extraSymbolsEnabled(env)) as readonly string[];
   const srcHost = host(c.sourceUrl);
+  const conflicts: string[] = [];
+  const social = Boolean(srcHost && SOCIAL_HOSTS.some((d) => hostMatches(srcHost, d))) || SOCIAL_SETTLEMENT.test(c.rule);
+  if (social) conflicts.push('X or social posts can never settle a market');
   const items: Record<ChecklistKey, ChecklistItem> = {
     sourceName: c.sourceName.trim() ? pass(c.sourceName.trim()) : fail('no source name'),
     sourceUrl: isPrice ? na('settled by the CoinGecko oracle; the page is display only')
@@ -120,13 +147,12 @@ export function settlementChecklist(c: RawIntentCandidate, opts: { now: Date; en
       ? (c.symbol && symbols.includes(c.symbol.toUpperCase()) && (c.threshold ?? 0) > 0
         ? pass('CoinGecko oracle, at or above, at the exact UTC time') : fail(`the oracle cannot settle ${c.symbol ?? 'this asset'}`))
       : pass('operator proposal from the named source, with a dispute window (manual review)'),
-    priceTerms: isPrice ? priceTerms(c) : na('not a price draft'),
+    priceTerms: isPrice ? priceTerms(c, conflicts) : na('not a price draft'),
     wordWatchTerms: c.kind === 'word_watch' ? wordWatchTerms(c) : na('not a Word Watch draft'),
-    noSocialSettlement: (srcHost && SOCIAL_HOSTS.some((d) => hostMatches(srcHost, d))) || SOCIAL_SETTLEMENT.test(c.rule)
-      ? fail('X or social posts can never settle a market') : pass('settles from an official source, not posts'),
+    noSocialSettlement: social ? fail('X or social posts can never settle a market') : pass('settles from an official source, not posts'),
   };
   const missing = CHECKLIST_KEYS.filter((k) => items[k].status === 'fail');
-  return { items, complete: missing.length === 0, missing };
+  return { items, complete: missing.length === 0, missing, conflicts };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -163,13 +189,29 @@ Reply with one JSON object and nothing else, in this shape (the <...> parts desc
 "scheduledPublication":"<ISO 8601 UTC time or null>","notes":"<text>"}`;
 }
 
-/** The site a source lives on: the last two labels, or three for names like gov.uk or co.jp. */
-function siteOf(h: string): string {
-  const labels = h.replace(/^www\./, '').split('.');
-  const n = labels.length >= 3 && labels[labels.length - 1].length === 2 && labels[labels.length - 2].length <= 3 ? 3 : 2;
-  return labels.slice(-n).join('.');
+/** Evidence must come from the source's own site; a bare government root (gov.uk, europa.eu) only from itself. */
+function sameSite(h: string, site: string): boolean {
+  const bare = h.replace(/^www\./, '');
+  return /^gov\.[a-z]{2}$/.test(site) || site === 'europa.eu' ? bare === site : hostMatches(bare, site);
 }
-const normalize = (url: string) => url.trim().replace(/#.*$/, '').replace(/\/+$/, '');
+
+/**
+ * One form for comparing a reply URL with a citation: no scheme, www, fragment or trailing slash, host in lower case.
+ * The query stays (an EDGAR query names the filing). A search-engine redirect citation is read as its target.
+ */
+function canonical(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    return null;
+  }
+  const h = u.hostname.toLowerCase();
+  const target = (hostMatches(h, 'bing.com') && u.pathname.startsWith('/alink/') && u.searchParams.get('url'))
+    || (/(^|\.)google\.[a-z.]+$/.test(h) && u.pathname === '/url' && (u.searchParams.get('q') ?? u.searchParams.get('url')));
+  if (target && target !== url) return canonical(target);
+  return `${h.replace(/\.$/, '').replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+}
 const moment = (v: unknown): number | null => {
   const s = typeof v === 'string' ? v.trim() : '';
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(s)) return null;
@@ -181,8 +223,11 @@ const text = (v: unknown, max = 300): string | null => {
   return s ? s.slice(0, max) : null;
 };
 
-/** Shapes one reply and decides the verdict in code. Never fails: anything unusable is cannot_tell. */
-export function parseSourceCheck(reply: string, apiCitations: { url: string }[], c: RawIntentCandidate): SourceCheck {
+/**
+ * Shapes one reply and decides the verdict in code. Never fails: anything unusable is cannot_tell. A "no" is not
+ * grounded (a blocked official site reads the same), so not_found is a reason to look, never to reject.
+ */
+export function parseSourceCheck(reply: string, apiCitations: { url: string }[], c: RawIntentCandidate, env: Env = process.env): SourceCheck {
   const base = { version: SOURCE_CHECK_PROMPT_VERSION, measurement: 'model-read' as const, evidenceUrl: null, scheduledPublication: null };
   const extracted = extractJsonObject(reply);
   if ('error' in extracted) return { ...base, verdict: 'cannot_tell', reasons: [extracted.error], grokSaid: 'cannot_tell', notes: null };
@@ -190,18 +235,18 @@ export function parseSourceCheck(reply: string, apiCitations: { url: string }[],
   const said = typeof obj.publishesResult === 'string' ? obj.publishesResult.trim().toLowerCase() : '';
   const grokSaid: SourceCheck['grokSaid'] = said === 'yes' || said === 'no' ? said : 'cannot_tell';
   const notes = text(obj.notes);
-  if (grokSaid === 'no') return { ...base, verdict: 'not_found', reasons: ['no page on the source publishes this result (model-read)'], grokSaid, notes };
+  if (grokSaid === 'no') return { ...base, verdict: 'not_found', reasons: ['the check found no page on the source that publishes this result (model-read, not grounded)'], grokSaid, notes };
   if (grokSaid === 'cannot_tell') return { ...base, verdict: 'cannot_tell', reasons: ['the check could not tell'], grokSaid, notes };
 
-  const srcHost = host(c.sourceUrl);
-  const site = srcHost ? siteOf(srcHost) : null;
-  const cited = new Set(apiCitations.map((x) => normalize(x.url)));
+  const site = officialSite(c.sourceUrl, env);
+  const cited = new Set(apiCitations.map((x) => canonical(x.url)).filter((u): u is string => u !== null));
   const grounded = [obj.resultPageUrl, obj.pastExampleUrl]
     .map((u) => text(u, 500))
     .filter((u): u is string => u !== null)
     .filter((u) => {
       const h = host(u);
-      return cited.has(normalize(u)) && site !== null && h !== null && hostMatches(h, site);
+      const key = canonical(u);
+      return key !== null && cited.has(key) && site !== null && h !== null && sameSite(h, site);
     });
   if (!grounded.length) {
     return { ...base, verdict: 'cannot_tell', reasons: [`no evidence URL that the API cited on ${site ?? 'the source site'}`], grokSaid, notes };

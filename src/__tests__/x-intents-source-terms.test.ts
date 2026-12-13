@@ -166,9 +166,10 @@ describe('the source check feeds the reviewer and the score', () => {
     return r.review;
   };
 
-  it('overrides the reviewer\'s source answer: confirmed passes, not found rejects, before close rejects', () => {
+  it('overrides the reviewer\'s source answer: confirmed passes, an ungrounded not found only watchlists, before close rejects', () => {
     expect(review(check(fixtures.confirmed)).items.sourcePublishesResult).toMatchObject({ verdict: 'pass', unverified: false });
-    expect(review(check(fixtures.notFound)).final).toBe('REJECT');
+    expect(review(check(fixtures.notFound)).final).toBe('WATCHLIST');
+    expect(review(check(fixtures.notFound)).items.sourcePublishesResult.unverified).toBe(true);
     const early = review(check(fixtures.beforeClose));
     expect(early.items.answerNotPublicBeforeClose.verdict).toBe('fail');
     expect(early.final).toBe('REJECT');
@@ -183,8 +184,11 @@ describe('the source check feeds the reviewer and the score', () => {
     const r = score(event);
     expect(r.version).toBe('x-intents-quality-3');
     expect(settlement(r)).toMatchObject({ points: 11, unknown: 4 });
-    expect(settlement(score(event, check(fixtures.confirmed)))).toMatchObject({ points: 15, unknown: 0 });
-    expect(settlement(score(event, check(fixtures.notFound)))).toMatchObject({ points: 11, unknown: 0 });
+    expect(settlement(score(event))).toMatchObject({ basis: 'measured' });
+    expect(settlement(score(event, check(fixtures.confirmed)))).toMatchObject({ points: 15, unknown: 0, basis: 'estimated' });
+    // A "no" has no grounding: a blocked official site reads the same. The source part stays unknown.
+    expect(settlement(score(event, check(fixtures.notFound)))).toMatchObject({ points: 11, unknown: 4 });
+    expect(score(event, check(fixtures.notFound)).hardRejections).toEqual([]);
   });
 
   it('a wrong price provider, settlement from posts, or a publication before the close is a hard rejection', () => {
@@ -198,5 +202,56 @@ describe('budget for the source check', () => {
   it('has its own feature key counted with X Intents, and an estimate', () => {
     expect(FEATURE_PRIORITY['x-intents.source-check']).toBe(4);
     expect(SOURCE_CHECK_ESTIMATE_USD).toBe(0.05);
+  });
+});
+
+describe('grounding and price wording edge cases', () => {
+  const cite = (...urls: string[]) => urls.map((url) => ({ url }));
+  const yes = (url: string) => JSON.stringify({ publishesResult: 'yes', resultPageUrl: url, scheduledPublication: '2026-12-16T19:00:00Z' });
+  const on = (sourceUrl: string): RawIntentCandidate => ({ ...event, sourceUrl });
+
+  it('matches a cited URL across scheme, www, host case, trailing slash and fragment, but not a different query', () => {
+    const url = 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm';
+    expect(parseSourceCheck(yes(url), cite('http://FederalReserve.gov/monetarypolicy/fomccalendars.htm/#dec'), event).verdict).toBe('confirmed');
+    const sec = on('https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0001045810');
+    expect(parseSourceCheck(yes('https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0001045810'),
+      cite('https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&filenum=000-23985'), sec).verdict).toBe('cannot_tell');
+  });
+
+  it('reads the target of a search-engine redirect citation (seen in the recorded scan)', () => {
+    const wrapped = `https://www.bing.com/alink/link?url=${encodeURIComponent('https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm')}&source=serp-rr`;
+    expect(parseSourceCheck(yes('https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm'), cite(wrapped), event).verdict).toBe('confirmed');
+  });
+
+  it('keeps evidence to the source\'s own site, not a shared government parent', () => {
+    expect(parseSourceCheck(yes('https://www.ons.gov.uk/economy/inflation'), cite('https://www.ons.gov.uk/economy/inflation'),
+      on('https://www.gov.uk/government/statistics')).verdict).toBe('cannot_tell');
+    const ecb = on('https://www.ecb.europa.eu/press/govcdec/html/index.en.html');
+    expect(parseSourceCheck(yes('https://eur-lex.europa.eu/oj'), cite('https://eur-lex.europa.eu/oj'), ecb).verdict).toBe('cannot_tell');
+    expect(parseSourceCheck(yes('https://www.ecb.europa.eu/press/pr/date/2026/html/index.en.html'),
+      cite('https://www.ecb.europa.eu/press/pr/date/2026/html/index.en.html'), ecb).verdict).toBe('confirmed');
+    expect(parseSourceCheck(yes('https://data.bls.gov/timeseries/CUUR0000SA0'), cite('https://data.bls.gov/timeseries/CUUR0000SA0'),
+      on('https://www.bls.gov/cpi/')).verdict).toBe('confirmed');
+  });
+
+  const priceWith = (question: string, rule: string): RawIntentCandidate => ({ ...price, question, rule });
+  const terms = (c: RawIntentCandidate) => list(c).items.priceTerms;
+  const hard = (c: RawIntentCandidate) =>
+    scoreQuality({ candidate: c, heat: scoreHeat(c.heatInputs), venue: null, venueSearchComplete: true, now: NOW, env }).hardRejections.join(' ');
+
+  it('accepts other ways of writing the oracle time: noon, a date without the year, an ISO time', () => {
+    const q = 'Will Bitcoin be at or above $100,000 at noon UTC on December 20?';
+    const r = 'YES if the CoinGecko BTC/USD price is at or above $100,000 at 2026-12-20T12:00:00Z (UTC). NO if it is below $100,000.';
+    expect(terms(priceWith(q, r)).status).toBe('pass');
+    expect(terms(priceWith(price.question.replace('December 20, 2026', 'Dec 20'), price.rule)).status).toBe('pass');
+  });
+
+  it('a missing time is a checklist gap, a different time or another venue is a hard rejection', () => {
+    const noTime = priceWith('Will Bitcoin be at or above $100,000 on December 20, 2026?', price.rule);
+    expect(terms(noTime).status).toBe('fail');
+    expect(hard(noTime)).not.toMatch(/settlement/);
+    const otherTime = priceWith(price.question.replace('12:00', '16:00'), price.rule.replace('12:00', '16:00'));
+    expect(hard(otherTime)).toMatch(/settlement: .*16:00/);
+    expect(hard(priceWith(price.question, price.rule.replace('CoinGecko', 'Binance')))).toMatch(/settlement: .*Binance/);
   });
 });

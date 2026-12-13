@@ -185,17 +185,27 @@ function settlement(list: SettlementChecklist, c: RawIntentCandidate, sourceChec
   const reasons = list.missing.map((k) => `${k}: ${list.items[k].reason}`);
   let points = 0;
   let unknown = 0;
+  let basis: QualityComponent['basis'] = 'measured';
   if (!ok('sourceUrl')) points += 0;
   else if (c.kind === 'price') { points += 4; reasons.push('settled by the CoinGecko oracle'); }
-  else if (sourceCheck?.verdict === 'confirmed') { points += 4; reasons.push(`source confirmed on the web (model-read): ${sourceCheck.evidenceUrl}`); }
-  else if (sourceCheck?.verdict === 'schedule_mismatch') { points += 2; reasons.push(`source publishes it, but ${sourceCheck.reasons.join('; ')}`); }
-  else if (sourceCheck && sourceCheck.verdict !== 'cannot_tell') reasons.push(`web check: ${sourceCheck.reasons.join('; ')}`);
-  else { unknown += 4; reasons.push('whether the source publishes this exact result is not checked'); }
+  else if (sourceCheck?.verdict === 'confirmed') {
+    points += 4;
+    basis = 'estimated';
+    reasons.push(`source confirmed on the web (model-read): ${sourceCheck.evidenceUrl}`);
+  } else if (sourceCheck?.verdict === 'schedule_mismatch') {
+    points += 2;
+    basis = 'estimated';
+    reasons.push(`source publishes it, but ${sourceCheck.reasons.join('; ')}`);
+  } else if (sourceCheck?.verdict === 'before_close') reasons.push(`web check: ${sourceCheck.reasons.join('; ')}`);
+  else {
+    unknown += 4;
+    reasons.push(sourceCheck ? `web check: ${sourceCheck.reasons.join('; ')}` : 'whether the source publishes this exact result is not checked');
+  }
   points += (ok('yesCondition') ? 2 : 0) + (ok('noCondition') ? 1 : 0);
   points += (ok('observationTime') ? 1 : 0) + (ok('timezone') ? 1 : 0) + (ok('tradingCutoff') ? 1 : 0);
   points += (ok('unclearPolicy') ? 1 : 0) + (ok('delayedPolicy') ? 1 : 0);
   points += (ok('mechanism') ? 1 : 0) + (ok('priceTerms') && ok('wordWatchTerms') && ok('noSocialSettlement') ? 2 : 0);
-  return { key: 'settlement', max: 15, points, unknown, basis: 'measured', reasons };
+  return { key: 'settlement', max: 15, points, unknown, basis, reasons };
 }
 
 function sustained(c: RawIntentCandidate, heat: HeatScore): QualityComponent {
@@ -244,11 +254,8 @@ export function scoreQuality(input: QualityInput): QualityResult {
   const hardRejections = [...problems];
   if (!horizon) hardRejections.push('outcome horizon is outside 24 hours to under one year');
   // Settlement that would read the wrong thing: another price venue or time than the oracle, posts, or a result public while trading.
-  for (const k of ['priceTerms', 'noSocialSettlement'] as const) {
-    if (checklist.items[k].status === 'fail') hardRejections.push(`settlement: ${checklist.items[k].reason}`);
-  }
+  hardRejections.push(...checklist.conflicts.map((r) => `settlement: ${r}`));
   if (input.sourceCheck?.verdict === 'before_close') hardRejections.push('settlement: the result is published before trading closes (web check)');
-  if (input.sourceCheck?.verdict === 'not_found') hardRejections.push('settlement: the source does not publish this result (web check)');
   if (input.debate) {
     const a = assessDebate(input.debate);
     if (a.verdict === 'reject') hardRejections.push(...a.reasons.map((r) => `debate: ${r}`));

@@ -80,6 +80,22 @@ export function sourceAllowed(url: string, env: Record<string, string | undefine
   return [...OFFICIAL_HOSTS, ...extraHosts(env)].some((d) => hostMatches(host, d));
 }
 
+/**
+ * The official site an allowed source lives on, for checking that evidence comes from the same publisher: the allowlist
+ * entry it matched, else its government domain (bls.gov, ons.gov.uk, ecb.europa.eu). A bare government root such as
+ * gov.uk or europa.eu is returned as is and must then match exactly, never its other publishers. Null when not allowed.
+ */
+export function officialSite(url: string, env: Record<string, string | undefined> = process.env): string | null {
+  if (!sourceAllowed(url, env)) return null;
+  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+  const listed = [...OFFICIAL_HOSTS, ...extraHosts(env)].find((d) => hostMatches(host, d));
+  if (listed) return listed;
+  const labels = host.split('.');
+  if (/^gov\.[a-z]{2}$/.test(host) || host === 'europa.eu') return host;
+  if (/\.(gov|gob|gouv)\.[a-z]{2}$/.test(host) || host.endsWith('.europa.eu')) return labels.slice(-3).join('.');
+  return labels.slice(-2).join('.');
+}
+
 function sourceProblem(url: string, kind: IntentKind, env: Record<string, string | undefined>): string | null {
   let parsed: URL;
   try {

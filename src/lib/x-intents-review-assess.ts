@@ -157,12 +157,13 @@ export function parseReview(reply: string, ctx: ReviewContext, draft: RawIntentC
   items.horizonValid = windowIssue ? { verdict: 'fail', reason: `checked in code: ${windowIssue}` } : { verdict: 'pass', reason: 'checked in code' };
   // A web source check replaces the answer from memory, and only then may a source failure reject.
   const sc = ctx.sourceCheck;
-  const webReject = sc?.verdict === 'not_found' || sc?.verdict === 'before_close';
+  // Only a grounded publication before the close rejects; an ungrounded "not found" stays unverified and watchlists.
+  const webReject = sc?.verdict === 'before_close';
   if (sc) {
     const why = `web check (model-read): ${sc.reasons.join('; ')}`;
     items.sourcePublishesResult = sc.verdict === 'confirmed' ? { verdict: 'pass', reason: why, unverified: false }
       : sc.verdict === 'cannot_tell' ? { verdict: 'cannot_tell', reason: why, unverified: true }
-        : { verdict: 'fail', reason: why, unverified: false };
+        : { verdict: 'fail', reason: why, unverified: sc.verdict === 'not_found' };
     if (sc.verdict === 'before_close') items.answerNotPublicBeforeClose = { verdict: 'fail', reason: why };
   }
   const implied = (k: ReviewCheck): ReviewDecision => (k === 'sourcePublishesResult' && webReject ? 'REJECT' : IMPLIES[k]);
