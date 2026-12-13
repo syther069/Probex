@@ -32,7 +32,11 @@ export const GROK_DEADLINE_MS = 255_000;
 /** Passed to every Grok call: an abort signal for the run's deadline and a callback per HTTP attempt (retries too). */
 export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void };
 
-export type JobConfig = { intervalHours: number; dailyCallCap: number; maxPerRun: number; blockedElectionCountries: string[] };
+export type JobConfig = {
+  intervalHours: number; dailyCallCap: number; maxPerRun: number; blockedElectionCountries: string[];
+  /** Drafts a run aims for. A run that stores fewer says so; it never spends extra calls to reach it. */
+  targetPerRun: number;
+};
 
 const positive = (value: string | undefined, fallback: number, { integer = false, max = Infinity } = {}) => {
   const n = Number(value);
@@ -40,12 +44,13 @@ const positive = (value: string | undefined, fallback: number, { integer = false
   return Math.min(n, max);
 };
 
-/** X_INTENTS_* settings with defaults (interval 4 h, cap 30 calls/day, 8 counter-cases per run). */
+/** X_INTENTS_* settings with defaults (interval 4 h, cap 30 calls/day, 10 counter-cases and a 10-draft target per run). */
 export function jobConfig(env: Record<string, string | undefined> = process.env): JobConfig {
   return {
     intervalHours: positive(env.X_INTENTS_INTERVAL_HOURS, 4, { max: 24 }),
     dailyCallCap: positive(env.X_INTENTS_DAILY_CALL_CAP, 30, { integer: true, max: 500 }),
-    maxPerRun: positive(env.X_INTENTS_MAX_PER_RUN, 8, { integer: true, max: 20 }),
+    maxPerRun: positive(env.X_INTENTS_MAX_PER_RUN, 10, { integer: true, max: 20 }),
+    targetPerRun: positive(env.X_INTENTS_TARGET_PER_RUN, 10, { integer: true, max: 40 }),
     blockedElectionCountries: (env.X_INTENTS_BLOCKED_ELECTION_COUNTRIES ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   };
 }
@@ -108,6 +113,8 @@ export type XIntentsRunResult = {
   unseen: number;
   /** Live intents whose group's scan failed this run: activity unknown, not inactive. */
   verifyFailed: number;
+  /** Set when the run stored fewer drafts than config.targetPerRun (no extra calls are made to reach it). */
+  belowTarget?: string;
 };
 
 /** A live intent not seen by any scan for this long is stale (its last heat is no longer current). */
@@ -379,6 +386,9 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     result.drafted = rows.length;
     const stored = rows.length ? await store.insertIntentDrafts(chainId, rows, now) : [];
     result.stored = stored.length;
+    if (stored.length < config.targetPerRun) {
+      result.belowTarget = `stored ${stored.length} of the ${config.targetPerRun}-draft target (${scanned.length} topics scanned, ${result.rejected.length} rejected)`;
+    }
     for (const s of stored) if (result.groups[s.group]) result.groups[s.group].stored += 1;
 
     // 7. Backfill: earlier fresh drafts still without a counter-case, while calls and time remain. Never fails the run.

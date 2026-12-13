@@ -15,7 +15,8 @@ import type {
   HeatInputs, IntentCitation, IntentGroup, IntentKind, RawIntentCandidate,
 } from '@/lib/x-intents-types';
 
-export const MAX_TOPICS = 6;
+/** Topics asked for per group (3 groups). 8 leaves room for rejections so a run can reach its 10-draft target. */
+export const MAX_TOPICS = 8;
 export const COUNTER_CASE_MAX_WORDS = 80;
 /** Recorded with each draft's evidence so a later prompt change is visible in the data. */
 export const SCAN_PROMPT_VERSION = 'x-intents-scan-2';
@@ -44,6 +45,15 @@ const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const toDay = (today: Date | string) => (typeof today === 'string' ? today.slice(0, 10) : isoDay(today));
 
 /** The scan prompt for one group. `today` is a Date or YYYY-MM-DD (UTC). The deadline range comes from x-intents-window. */
+/**
+ * Posts Grok is asked to sample per topic (X_INTENTS_SAMPLE_POSTS, default 40, 30 to 200). X Search bills per post
+ * fetched, so this is the main cost knob; below 30 a lean reads "sample too small" (MIN_CONCENTRATION_SAMPLE).
+ */
+export function samplePosts(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.X_INTENTS_SAMPLE_POSTS);
+  return Number.isInteger(n) && n > 0 ? Math.min(200, Math.max(30, n)) : 40;
+}
+
 export function scanPrompt(group: IntentGroup, today: Date | string, env: Record<string, string | undefined> = process.env): string {
   const day = toDay(today);
   const window = outcomeWindow(typeof today === 'string' ? Date.parse(`${day}T00:00:00Z`) : today.getTime(), env);
@@ -77,7 +87,7 @@ Also estimate the X conversation (estimates are fine; say nothing you did not se
 could not measure: never guess 0.5 or 0):
 - xLean: share of relevant posts that take a side and expect YES, 0 to 1 (null if you cannot tell)
 - approxPosts: roughly how many posts, whole number
-- from a sample of the posts you read (aim for 100 posts if they exist): sampleSize, uniqueAuthors, top10AuthorShare
+- from a sample of the posts you read (aim for ${samplePosts(env)} posts if they exist): sampleSize, uniqueAuthors, top10AuthorShare
   (share from the 10 most active authors, 0 to 1), newAccountShare (share from accounts younger than 30 days, 0 to 1),
   repeatedTextShare (share repeating the same or near-identical text, 0 to 1), topThreadShare (share inside the single
   largest thread, 0 to 1), and sustained (true if spread over the 48 hours, false for a single spike)

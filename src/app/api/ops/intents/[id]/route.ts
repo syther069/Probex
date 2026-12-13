@@ -6,7 +6,7 @@ import { decideIntent, getIntent } from '@/lib/x-intents-store';
 import { validateWording } from '@/lib/x-intents-rules';
 import { applyEdits, editRefusal, isIntentId, parseDecideBody } from '@/app/ops/intents/intent-view';
 import { intentCloseTime } from '@/lib/x-intents-publish';
-import { outcomeWindowProblem, xIntentsV2Enabled } from '@/lib/x-intents-window';
+import { outcomeWindowProblem } from '@/lib/x-intents-window';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -24,9 +24,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const NOT_WAITING = 'Intent not found, already decided, or older than 12 hours';
   try {
-    // X_INTENTS_V2: every approval re-checks the outcome window against the stored row, so a draft that waited too
-    // long (or was edited) cannot be approved outside it. Publication checks it once more.
-    if (parsed.decision === 'approved' && xIntentsV2Enabled()) {
+    // Every approval re-checks the outcome window against the stored row, so a draft that waited too long (or was
+    // edited) cannot be approved outside it. Publication checks it once more.
+    if (parsed.decision === 'approved') {
       const intent = await getIntent(arcChain.id, id);
       if (!intent) return NextResponse.json({ error: NOT_WAITING }, { status: 409 });
       const close = intentCloseTime(applyEdits(intent, parsed.edits));

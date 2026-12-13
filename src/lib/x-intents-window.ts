@@ -6,14 +6,14 @@
  * so an intent that waited too long fails at the next check.
  *
  * X_INTENTS_V2=true: at least 24 hours and strictly under one calendar year (UTC).
- * Otherwise the original window applies: 3 to 45 days, both ends included.
+ * Otherwise (the owner's current setting, 2026-12-13): at least 24 hours and at most 45 days, both ends included.
  */
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 export const V2_MIN_OUTCOME_MS = 24 * HOUR_MS;
-export const LEGACY_MIN_DAYS = 3;
-export const LEGACY_MAX_DAYS = 45;
+export const DEFAULT_MIN_HOURS = 24;
+export const DEFAULT_MAX_DAYS = 45;
 
 type Env = Record<string, string | undefined>;
 
@@ -35,12 +35,15 @@ export function addCalendarYearUtc(ms: number): number {
 
 export type OutcomeWindow = { earliestMs: number; latestExclusiveMs: number; label: string };
 
-/** The allowed outcome range at `nowMs`. Legacy: latestExclusiveMs is 45 days plus 1 ms (45 days is allowed). */
+/** The allowed outcome range at `nowMs`. Default: latestExclusiveMs is 45 days plus 1 ms (45 days is allowed). */
 export function outcomeWindow(nowMs: number, env: Env = process.env): OutcomeWindow {
   if (xIntentsV2Enabled(env)) {
     return { earliestMs: nowMs + V2_MIN_OUTCOME_MS, latestExclusiveMs: addCalendarYearUtc(nowMs), label: '24 hours to under 1 year' };
   }
-  return { earliestMs: nowMs + LEGACY_MIN_DAYS * DAY_MS, latestExclusiveMs: nowMs + LEGACY_MAX_DAYS * DAY_MS + 1, label: `${LEGACY_MIN_DAYS} to ${LEGACY_MAX_DAYS} days` };
+  return {
+    earliestMs: nowMs + DEFAULT_MIN_HOURS * HOUR_MS, latestExclusiveMs: nowMs + DEFAULT_MAX_DAYS * DAY_MS + 1,
+    label: `${DEFAULT_MIN_HOURS} hours to ${DEFAULT_MAX_DAYS} days`,
+  };
 }
 
 /** Why an outcome at `closeMs` is outside the window at `nowMs`, or null when it is inside. */

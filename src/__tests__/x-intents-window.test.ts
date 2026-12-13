@@ -58,13 +58,14 @@ describe('V2 outcome window: 24 hours to strictly under one calendar year', () =
   });
 });
 
-describe('legacy window while X_INTENTS_V2 is off: 3 to 45 days', () => {
+describe('default window while X_INTENTS_V2 is off: 24 hours to 45 days (owner setting 2026-12-13)', () => {
   const problem = (closeMs: number) => outcomeWindowProblem(closeMs, now, {});
-  it('keeps today\'s behaviour', () => {
-    expect(problem(now + 3 * D - 1000)).toMatch(/3 to 45 days/);
+  it('allows exactly 24 hours and exactly 45 days, and nothing outside', () => {
+    expect(problem(now + 24 * H - 60_000)).toMatch(/24 hours to 45 days/); // 23 h 59 m
+    expect(problem(now + 24 * H)).toBeNull();
     expect(problem(now + 3 * D)).toBeNull();
     expect(problem(now + 45 * D)).toBeNull();
-    expect(problem(now + 45 * D + 1000)).toMatch(/3 to 45 days/);
+    expect(problem(now + 45 * D + 1000)).toMatch(/24 hours to 45 days/);
   });
-  it('labels the legacy bounds', () => expect(outcomeWindow(now, {}).label).toBe('3 to 45 days'));
+  it('labels the bounds', () => expect(outcomeWindow(now, {}).label).toBe('24 hours to 45 days'));
 });

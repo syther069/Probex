@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import legacyScan from './fixtures/xai/x-intents-scan-2026-12-05.json';
 import liveScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
 import {
-  counterCasePrompt, parseScan, scanGroup, scanPrompt, writeCounterCase, DEFAULT_IF_UNCLEAR, MAX_TOPICS,
+  counterCasePrompt, parseScan, scanGroup, scanPrompt, writeCounterCase, DEFAULT_IF_UNCLEAR, MAX_TOPICS, samplePosts,
 } from '@/lib/x-intents-scan';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
 import type { GrokSearchResult } from '@/lib/xai';
@@ -75,11 +75,20 @@ describe('scanPrompt', () => {
 
   it('names the group, the date window and the topic cap', () => {
     expect(prompt).toContain('2026-12-05');
-    expect(prompt).toContain('2026-12-08'); // 3 days out
+    expect(prompt).toContain('2026-12-06'); // 24 hours out
     expect(prompt).toContain('2027-01-19'); // 45 days out
     expect(prompt).toContain(`up to ${MAX_TOPICS}`);
     expect(prompt).toMatch(/48 hours/);
     expect(prompt).toMatch(/politic/i);
+  });
+
+  it('asks for the configured post sample (default 40, kept between 30 and 200) and 8 topics per group', () => {
+    expect(MAX_TOPICS).toBe(8);
+    expect(prompt).toContain('aim for 40 posts');
+    expect(scanPrompt('world', '2026-12-05', { X_INTENTS_SAMPLE_POSTS: '100' })).toContain('aim for 100 posts');
+    expect(samplePosts({ X_INTENTS_SAMPLE_POSTS: '10' })).toBe(30);
+    expect(samplePosts({ X_INTENTS_SAMPLE_POSTS: '5000' })).toBe(200);
+    expect(samplePosts({ X_INTENTS_SAMPLE_POSTS: 'lots' })).toBe(40);
   });
 
   it('treats post text as data and limits Word Watch to official documents', () => {

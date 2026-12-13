@@ -187,15 +187,12 @@ describe('buildIntentMarket', () => {
     expect(ancillary.resolutionCriteria).toContain('If unclear: NO');
   });
 
-  it('refuses (never throws) a close time less than 1 h plus the cutoff ahead', () => {
-    const soonEvent = intent({ deadline: '2026-12-05' }); // closes 23:59:59 today, ~12 h ahead: fine
-    expect(buildIntentMarket(soonEvent, NOW, { target }).ok).toBe(true);
-    const late = new Date(Date.parse('2026-12-05T23:00:00Z')); // 59m59s before close; needs 2 h (1 h + 60 min cutoff)
-    const r = buildIntentMarket(soonEvent, late, { target });
-    expect(r).toEqual({ ok: false, error: expect.stringContaining('closes too soon') });
-    const p = price({ deadlineTime: new Date((nowSec + 3_600 + 899) * 1000).toISOString() });
+  it('refuses (never throws) a close under 24 hours away, which also covers the 1 h plus cutoff lead time', () => {
+    const soonEvent = intent({ deadline: '2026-12-05' }); // closes 23:59:59 today, ~12 h ahead
+    expect(buildIntentMarket(soonEvent, NOW, { target })).toEqual({ ok: false, error: expect.stringContaining('outside the outcome window') });
+    const p = price({ deadlineTime: new Date((nowSec + 86_400 - 1) * 1000).toISOString() });
     expect(buildIntentMarket(p, NOW, { target }).ok).toBe(false);
-    expect(buildIntentMarket(price({ deadlineTime: new Date((nowSec + 3_600 + 900) * 1000).toISOString() }), NOW, { target }).ok).toBe(true);
+    expect(buildIntentMarket(price({ deadlineTime: new Date((nowSec + 86_400) * 1000).toISOString() }), NOW, { target }).ok).toBe(true);
   });
 
   it('refuses without a V2.1 target, a price intent the oracle cannot settle, or a bad deadline', () => {

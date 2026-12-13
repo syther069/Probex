@@ -53,7 +53,7 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
     chainId: CHAIN,
     network: 'testnet',
     now: () => NOW,
-    config: { intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, blockedElectionCountries: [], ...over.cfg },
+    config: { intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, targetPerRun: 1, blockedElectionCountries: [], ...over.cfg },
     store,
     scanGroup: vi.fn(async (group: IntentGroup) => {
       const s = scans[group];
@@ -69,13 +69,13 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
 
 describe('jobConfig', () => {
   it('reads the env with defaults and bounds', () => {
-    expect(jobConfig({})).toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, blockedElectionCountries: [] });
+    expect(jobConfig({})).toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 10, targetPerRun: 10, blockedElectionCountries: [] });
     expect(jobConfig({
-      X_INTENTS_INTERVAL_HOURS: '2', X_INTENTS_DAILY_CALL_CAP: '12', X_INTENTS_MAX_PER_RUN: '3',
+      X_INTENTS_INTERVAL_HOURS: '2', X_INTENTS_DAILY_CALL_CAP: '12', X_INTENTS_MAX_PER_RUN: '3', X_INTENTS_TARGET_PER_RUN: '4',
       X_INTENTS_BLOCKED_ELECTION_COUNTRIES: ' India, , United States ',
-    })).toEqual({ intervalHours: 2, dailyCallCap: 12, maxPerRun: 3, blockedElectionCountries: ['india', 'united states'] });
+    })).toEqual({ intervalHours: 2, dailyCallCap: 12, maxPerRun: 3, targetPerRun: 4, blockedElectionCountries: ['india', 'united states'] });
     expect(jobConfig({ X_INTENTS_INTERVAL_HOURS: 'x', X_INTENTS_DAILY_CALL_CAP: '-1', X_INTENTS_MAX_PER_RUN: '0' }))
-      .toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, blockedElectionCountries: [] });
+      .toEqual({ intervalHours: 4, dailyCallCap: 30, maxPerRun: 10, targetPerRun: 10, blockedElectionCountries: [] });
   });
 });
 
@@ -325,6 +325,21 @@ describe('re-score when a reply is unusable', () => {
     const out = await runXIntents(deps);
     expect(store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'w', 'unknown', NOW.toISOString());
     expect(out).toMatchObject({ verifyFailed: 1, unseen: 0 });
+  });
+});
+
+describe('draft target per run', () => {
+  it('says when a run stored fewer drafts than the target, and makes no extra Grok call to reach it', async () => {
+    const { deps } = harness({ cfg: { targetPerRun: 10 } });
+    const out = await runXIntents(deps);
+    expect(out.stored).toBe(1);
+    expect(out.belowTarget).toMatch(/stored 1 of the 10-draft target/);
+    expect(out.grokCalls).toBe(4); // 3 scans + 1 counter-case, as without a target
+  });
+
+  it('says nothing when the target is met', async () => {
+    const { deps } = harness({ cfg: { targetPerRun: 1 } });
+    expect((await runXIntents(deps)).belowTarget).toBeUndefined();
   });
 });
 

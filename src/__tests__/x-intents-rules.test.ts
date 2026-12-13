@@ -58,8 +58,9 @@ describe('validateCandidate: the deterministic gate after Grok (ideas 3 and 9)',
     expect(reasons(base({ question: 'Will the senator be diagnosed with an illness by Dec 20, 2026?' }))).toContainEqual(expect.stringMatching(/private/));
   });
 
-  it('needs a deadline 3 to 45 days out and a question ending in "?"', () => {
-    expect(reasons(base({ deadline: '2026-12-06' }))).toContainEqual(expect.stringMatching(/deadline/));
+  it('needs a deadline 24 hours to 45 days out and a question ending in "?"', () => {
+    expect(reasons(base({ deadline: '2026-12-05' }))).toContainEqual(expect.stringMatching(/deadline/)); // ~12 h
+    expect(reasons(base({ deadline: '2026-12-06' }))).not.toContainEqual(expect.stringMatching(/deadline/)); // ~36 h
     expect(reasons(base({ deadline: '2027-02-01' }))).toContainEqual(expect.stringMatching(/deadline/));
     expect(reasons(base({ deadline: 'soon' }))).toContainEqual(expect.stringMatching(/deadline/));
     expect(reasons(base({ question: 'The Fed hikes by 25 bp' }))).toContainEqual(expect.stringMatching(/question/));
@@ -264,8 +265,8 @@ describe('review fix pass', () => {
     });
 
     it('measures the minimum lead time from the release, not from the end of the day', () => {
-      // 2026-12-08T11:00 is 2.96 days after NOW (12-05T12:00): too soon, although the end of 12-08 would pass.
-      expect(reasons(cpi({ deadline: '2026-12-08', deadlineTime: '2026-12-08T11:00:00Z', releaseTime: '2026-12-08T11:00:00Z' })))
+      // 2026-12-06T11:00 is 23 hours after NOW (12-05T12:00): too soon, although the end of 12-06 (36 h) would pass.
+      expect(reasons(cpi({ deadline: '2026-12-06', deadlineTime: '2026-12-06T11:00:00Z', releaseTime: '2026-12-06T11:00:00Z' })))
         .toContainEqual(expect.stringMatching(/deadline must be/));
     });
 

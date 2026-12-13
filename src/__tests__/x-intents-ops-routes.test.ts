@@ -29,6 +29,9 @@ const stored = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  // The stored intent closes 2026-12-12 23:59:59Z: inside the 24 h to 45 day window at this time.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-10T00:00:00Z'));
   vi.stubEnv('OPS_ADMIN_SECRET', OPS);
   store.listIntents.mockReset();
   store.decideIntent.mockReset();
@@ -37,7 +40,7 @@ beforeEach(() => {
   rules.validateWording.mockReset();
   rules.validateWording.mockReturnValue({ ok: true });
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 describe('GET /api/ops/intents', () => {
   it('requires the operator secret', async () => {
@@ -144,11 +147,11 @@ describe('POST /api/ops/intents/[id]', () => {
     expect(store.decideIntent).not.toHaveBeenCalled();
   });
 
-  it('needs no load or validation for an approval without edits or a rejection', async () => {
+  it('loads the row only to re-check the window for an approval without edits, and nothing for a rejection', async () => {
     store.decideIntent.mockResolvedValue(1);
     await POST(post({ decision: 'approved' }), ctx());
     await POST(post({ decision: 'rejected', edits: { question: 'Ignored?' } }), ctx());
-    expect(store.getIntent).not.toHaveBeenCalled();
+    expect(store.getIntent).toHaveBeenCalledTimes(1);
     expect(rules.validateWording).not.toHaveBeenCalled();
     expect(store.decideIntent).toHaveBeenCalledTimes(2);
   });
@@ -173,7 +176,7 @@ describe('POST /api/ops/intents/[id]', () => {
   });
 });
 
-describe('POST /api/ops/intents/[id] with X_INTENTS_V2: the outcome window is checked again on every approval', () => {
+describe('POST /api/ops/intents/[id]: the outcome window is checked again on every approval', () => {
   afterEach(() => vi.useRealTimers());
   it('refuses approving an intent whose outcome is now under 24 hours away, edited or not', async () => {
     vi.stubEnv('X_INTENTS_V2', 'true');
@@ -196,9 +199,16 @@ describe('POST /api/ops/intents/[id] with X_INTENTS_V2: the outcome window is ch
     expect((await POST(post({ decision: 'rejected' }), ctx())).status).toBe(200);
   });
 
-  it('without the switch an unedited approval does not read the row (unchanged behaviour)', async () => {
-    store.decideIntent.mockResolvedValue(1);
-    expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
-    expect(store.getIntent).not.toHaveBeenCalled();
+  it('without the switch the 24 hour minimum applies too (a draft can cross it while it waits for review)', async () => {
+    vi.setSystemTime(new Date('2026-12-12T00:00:00Z'));
+    const res = await POST(post({ decision: 'approved' }), ctx());
+    expect(res.status).toBe(400);
+    expect((await res.json()).reasons).toEqual(['deadline must be 24 hours to 45 days out']);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('without the switch a deadline more than 45 days out is refused at approval', async () => {
+    store.getIntent.mockResolvedValue(stored({ deadline: '2027-02-01' }));
+    expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(400);
   });
 });
