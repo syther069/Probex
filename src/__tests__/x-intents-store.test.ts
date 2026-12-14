@@ -19,7 +19,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import {
-  approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions,
+  approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions, livePriceIntents,
   markIntentFailed, markIntentPublished, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
 } from '@/lib/x-intents-store';
@@ -263,6 +263,15 @@ describe('intentsForEquivalence', () => {
     expect(calls[0].text).toMatch(/^select \* from x_intents where chain_id = \? and \(status in \('draft', 'approved', 'published'\) or coalesce\(decided_at, created_at\) > now\(\) - \?::int \* interval '1 day'\)/);
     expect(calls[0].text).toMatch(/order by created_at desc limit 500$/);
     expect(calls[0].values).toEqual([CHAIN, 30]);
+  });
+});
+
+describe('livePriceIntents', () => {
+  it('reads draft, approved and published price rows on the chain, bounded', async () => {
+    results = [[]];
+    expect(await livePriceIntents(CHAIN)).toEqual([]);
+    expect(calls[0].text).toMatch(/^select \* from x_intents where chain_id = \? and kind = 'price' and status in \('draft', 'approved', 'published'\) order by created_at desc limit 1000$/);
+    expect(calls[0].values).toEqual([CHAIN]);
   });
 });
 

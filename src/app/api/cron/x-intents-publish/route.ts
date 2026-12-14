@@ -11,9 +11,9 @@ import { checkV2SettlementReady, v2OraclePolicyVersion } from '@/lib/v2-settleme
 import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
 import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
-import { approvedIntentsToPublish, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
+import { approvedIntentsToPublish, livePriceIntents, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
 import {
-  buildIntentMarket, checkLiquidityBounds, creationParams, intentFundingPlan, intentInitialLiquidity, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
+  buildIntentMarket, checkLiquidityBounds, priceTwinsToFail, creationParams, intentFundingPlan, intentInitialLiquidity, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
   X_INTENTS_PUBLISH_PAGE,
   RECEIPT_TIMEOUT_MS, X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
 } from '@/lib/x-intents-publish';
@@ -79,7 +79,13 @@ async function run(request: Request) {
     }
     const walletClient = createWalletClient({ chain: arcChain, transport, account });
 
-    const rows = await approvedIntentsToPublish(arcChain.id, X_INTENTS_PUBLISH_PAGE);
+    const approved = await approvedIntentsToPublish(arcChain.id, X_INTENTS_PUBLISH_PAGE);
+    // Never a second price market with the same coin, threshold and time: the market id comes from the intent id, so the
+    // chain would accept the copy. Such a row is marked failed below and never built.
+    const twins = approved.some((r) => r.kind === 'price')
+      ? priceTwinsToFail(approved, (await livePriceIntents(arcChain.id)).filter((p) => p.status === 'published'))
+      : new Map<string, string>();
+    const rows = approved.filter((r) => !twins.has(r.id));
     const units = selectPublishUnits(rows, { perRun: X_INTENTS_PUBLISH_PER_RUN, pageFull: rows.length >= X_INTENTS_PUBLISH_PAGE });
 
     // Readiness once per oracle policy: price intents use policy 1, event and word_watch policy 2 (spec §7).
@@ -120,7 +126,11 @@ async function run(request: Request) {
     };
 
     const now = new Date();
-    const results: (UnitResult | { status: 'skipped'; intentIds: string[]; reason: string })[] = [];
+    const results: (UnitResult | { status: 'skipped' | 'duplicate'; intentIds: string[]; reason: string })[] = [];
+    for (const [id, reason] of twins) {
+      await markIntentFailed(arcChain.id, id, reason);
+      results.push({ status: 'duplicate', intentIds: [id], reason });
+    }
     for (const unit of units) {
       // Review A: stop starting units while maxDuration cannot cover one (re-checked below when approve is needed).
       if (!shouldStartUnit(startedAt, Date.now(), maxDuration)) {
@@ -191,7 +201,7 @@ async function run(request: Request) {
       clearMarketCache();
       clearChainMarketSnapshotCache();
     }
-    return NextResponse.json({ approved: rows.length, units: units.length, results });
+    return NextResponse.json({ approved: approved.length, units: units.length, results });
   } catch (error) {
     console.error('X Intents publish failed:', error);
     return NextResponse.json({ error: 'X Intents publish failed', message: error instanceof Error ? error.message.slice(0, 300) : String(error) }, { status: 500 });

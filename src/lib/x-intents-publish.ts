@@ -12,6 +12,7 @@ import { V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
 import { creationTarget, type CreationTarget } from '@/lib/v2-creation-target';
 import { v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import type { ArcNetworkId } from '@/lib/arc-network';
+import { priceTwinKey } from '@/lib/x-intents-equivalence';
 import { priceVenueProblem, priceWordingOk } from '@/lib/x-intents-rules';
 import type { IntentCategory, XIntent } from '@/lib/x-intents-types';
 
@@ -313,6 +314,28 @@ export type PublishUnit = { ladderId: string | null; intents: XIntent[] };
  * in order until `perRun` intents. A unit that does not fit stops the selection, so a ladder is never split and
  * keeps its place. When the page was full, a ladder at the end may continue on the next page, so it waits.
  */
+/**
+ * Approved price intents that would be a second market with the same coin, threshold and time: a twin of a published
+ * intent, or the later of two approved twins (rows come oldest decision first). The market id comes from the intent id,
+ * so the chain itself would accept the copy. Returns intent id to reason.
+ */
+export function priceTwinsToFail(approved: XIntent[], published: XIntent[]): Map<string, string> {
+  const taken = new Map<string, string>();
+  for (const p of published) {
+    const key = priceTwinKey(p);
+    if (key && !taken.has(key)) taken.set(key, `published intent ${p.id}`);
+  }
+  const fails = new Map<string, string>();
+  for (const a of approved) {
+    const key = priceTwinKey(a);
+    if (!key) continue;
+    const other = taken.get(key);
+    if (other && other !== `published intent ${a.id}`) fails.set(a.id, `duplicate: same coin, threshold and time as ${other}`);
+    else if (!other) taken.set(key, `approved intent ${a.id}`);
+  }
+  return fails;
+}
+
 export function selectPublishUnits(rows: XIntent[], opts: { perRun: number; pageFull: boolean }): PublishUnit[] {
   const units: PublishUnit[] = [];
   const byLadder = new Map<string, PublishUnit>();

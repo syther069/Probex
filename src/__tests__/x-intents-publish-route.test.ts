@@ -12,7 +12,7 @@ const publicClient = vi.hoisted(() => ({
   waitForTransactionReceipt: vi.fn(),
 }));
 const walletClient = vi.hoisted(() => ({ writeContract: vi.fn() }));
-const store = vi.hoisted(() => ({ approvedIntentsToPublish: vi.fn(), markIntentFailed: vi.fn(), markIntentPublished: vi.fn() }));
+const store = vi.hoisted(() => ({ approvedIntentsToPublish: vi.fn(), markIntentFailed: vi.fn(), markIntentPublished: vi.fn(), livePriceIntents: vi.fn() }));
 
 vi.mock('viem', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -69,6 +69,8 @@ beforeEach(() => {
   store.markIntentFailed.mockReset();
   store.markIntentPublished.mockReset();
   store.approvedIntentsToPublish.mockResolvedValue([row]);
+  store.livePriceIntents.mockReset();
+  store.livePriceIntents.mockResolvedValue([]);
 });
 afterEach(() => { vi.useRealTimers(); process.env = { ...env }; });
 
@@ -131,5 +133,21 @@ describe('x-intents publish route: time budget around approve + create', () => {
     const body = await (await call()).json();
     expect(body.results[0]).toMatchObject({ status: 'skipped', reason: 'time budget: next run' });
     expect(walletClient.writeContract).not.toHaveBeenCalled();
+  });
+});
+
+describe('x-intents publish route: no second identical price market', () => {
+  it('marks an approved twin of a published price market failed and never creates it', async () => {
+    reads_({ allowance: 100_000_000n, balanceOf: 100_000_000n });
+    const twin = { ...row, id: '22222222-2222-3333-4444-555555555555', kind: 'price', symbol: 'BTC', threshold: 50_000,
+      deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z' };
+    store.approvedIntentsToPublish.mockResolvedValue([twin]);
+    store.livePriceIntents.mockResolvedValue([{ ...twin, id: 'published-1', status: 'published' }]);
+    store.markIntentFailed.mockResolvedValue(true);
+    const body = await (await call()).json();
+    expect(store.markIntentFailed).toHaveBeenCalledWith(arcChain.id, twin.id, expect.stringMatching(/duplicate: .*published intent published-1/));
+    expect(body.results).toEqual([{ status: 'duplicate', intentIds: [twin.id], reason: expect.stringMatching(/duplicate/) }]);
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    expect(publicClient.simulateContract).not.toHaveBeenCalled();
   });
 });

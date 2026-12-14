@@ -214,6 +214,12 @@ export async function liveIntentQuestions(chainId: number): Promise<string[]> {
   return rows.map((r) => String(r.q));
 }
 
+/** Draft, approved and published price intents on this chain, for the live rule against identical price markets. */
+export async function livePriceIntents(chainId: number): Promise<XIntent[]> {
+  const rows = await getSql()`select * from x_intents where chain_id = ${chainId} and kind = 'price' and status in ('draft', 'approved', 'published') order by created_at desc limit 1000`;
+  return rows.map(toIntent);
+}
+
 /**
  * Intents to compare new drafts against (equivalent-market check, spec 2.5): every draft, approved and published row,
  * plus any row decided (or, undecided, created) within `sinceDays`: recent rejections, expiries, failures. Read-only, newest first, bounded.

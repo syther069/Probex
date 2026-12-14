@@ -35,6 +35,7 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
     finishRun: vi.fn(async () => undefined),
     expireOldDrafts: vi.fn(async () => 2),
     liveIntentQuestions: vi.fn(async () => []),
+    livePriceIntents: vi.fn(async () => []),
     insertIntentDrafts: vi.fn(async (_chain: number, drafts: NewIntentDraft[]) => {
       inserted.push(...drafts);
       return drafts.map((d, i) => ({ ...d, id: `i${i}` }) as unknown as XIntent);
@@ -575,6 +576,34 @@ describe('budget (Stage B, plan phase 15)', () => {
     const out = await runXIntents(deps);
     expect(out.counterCases).toBe(3);
     expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
+  });
+});
+
+describe('no second identical price market (live rule)', () => {
+  const btc = (over: Partial<RawIntentCandidate> = {}) => base({
+    kind: 'price', topic: 'BTC', question: 'Will Bitcoin be at or above $100,000 at 12:00 UTC on December 20, 2026?', deadline: '2026-12-20',
+    deadlineTime: '2026-12-20T12:00:00Z', rule: 'YES if the CoinGecko BTC/USD price at 2026-12-20 12:00 UTC is at or above $100,000.',
+    sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', symbol: 'BTC', threshold: 100_000, ...over,
+  });
+
+  it('rejects a price draft with the same coin, threshold and time as a live intent or an earlier draft, worded differently', async () => {
+    const live = { ...btc(), id: 'live-1', status: 'published' } as unknown as XIntent;
+    const reworded = btc({ question: 'Will BTC be at or above $100,000 at 12:00 UTC on Dec 20, 2026?' });
+    const h = harness({ scans: { markets: scan('markets', [reworded]) }, store: { livePriceIntents: vi.fn(async () => [live]) } });
+    const out = await runXIntents(h.deps);
+    expect(h.inserted).toHaveLength(0);
+    expect(out.rejected[0].reasons.join(' ')).toMatch(/duplicate price market: same coin, threshold and time as published intent live-1/);
+
+    const twice = harness({ scans: { markets: scan('markets', [btc(), reworded]) } });
+    const out2 = await runXIntents(twice.deps);
+    expect(twice.inserted).toHaveLength(1);
+    expect(out2.rejected[0].reasons.join(' ')).toMatch(/duplicate price market: .*earlier draft in this run/);
+  });
+
+  it('keeps ladder steps: another threshold at the same time is a different market', async () => {
+    const h = harness({ scans: { markets: scan('markets', [btc(), btc({ threshold: 110_000, question: 'Will Bitcoin be at or above $110,000 at 12:00 UTC on December 20, 2026?', rule: 'YES if the CoinGecko BTC/USD price at 2026-12-20 12:00 UTC is at or above $110,000.' })]) } });
+    await runXIntents(h.deps);
+    expect(h.inserted).toHaveLength(2);
   });
 });
 

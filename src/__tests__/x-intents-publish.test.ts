@@ -3,7 +3,7 @@ import { hexToString } from 'viem';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
   buildIntentMarket, creationParams, intentFundingPlan, intentInitialLiquidity, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, PublishPendingError,
-  selectPublishUnits, shouldStartUnit, checkLiquidityBounds, unitTimeNeededMs, type IntentMarket, type PublishTarget,
+  priceTwinsToFail, selectPublishUnits, shouldStartUnit, checkLiquidityBounds, unitTimeNeededMs, type IntentMarket, type PublishTarget,
 } from '@/lib/x-intents-publish';
 import { isMirroredAnalysis, isXIntentAnalysis, xIntentKind, decideXIntentProposal } from '@/lib/v2-settlement-keeper';
 import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
@@ -596,5 +596,27 @@ describe('buildIntentMarket with X_INTENTS_V2 (outcome window checked again at p
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('priceTwinsToFail: never a second price market with the same coin, threshold and time', () => {
+  it('fails an approved twin of a published market, and the later of two approved twins', () => {
+    const live = price({ id: 'pub', status: 'published', question: 'Will Bitcoin be at or above $50,000 at midnight UTC on December 31, 2026?' });
+    const a = price({ id: 'a', status: 'approved' });
+    const b = price({ id: 'b', status: 'approved', question: 'BTC at or above $50K at 00:00 UTC Dec 31, 2026?' });
+    const fails = priceTwinsToFail([a, b], [live]);
+    expect(fails.get('a')).toMatch(/same coin, threshold and time as published intent pub/);
+    expect(fails.get('b')).toMatch(/same coin, threshold and time as published intent pub/);
+    const twins = priceTwinsToFail([a, b], []);
+    expect([...twins.keys()]).toEqual(['b']);
+    expect(twins.get('b')).toMatch(/approved intent a/);
+  });
+
+  it('leaves ladder steps, other times, events and the published row itself alone', () => {
+    const live = price({ id: 'pub', status: 'published' });
+    expect(priceTwinsToFail([price({ id: 'l1', threshold: 55_000 }), price({ id: 'l2', threshold: 60_000 })], [live]).size).toBe(0);
+    expect(priceTwinsToFail([price({ id: 't', deadlineTime: '2026-12-31T12:00:00Z' })], [live]).size).toBe(0);
+    expect(priceTwinsToFail([intent({ id: 'e' }), intent({ id: 'f' })], []).size).toBe(0);
+    expect(priceTwinsToFail([price({ id: 'pub' })], [live]).size).toBe(0);
   });
 });

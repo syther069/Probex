@@ -190,3 +190,13 @@ export function findEquivalent(
   }
   return best;
 }
+
+/**
+ * The live price duplicate rule: two price markets with the same coin, threshold and exact time are one market, however
+ * they are worded (the oracle reads one CoinGecko price for both). Null when the draft is not a complete price draft.
+ */
+export function priceTwinKey(c: Pick<Comparable, 'kind' | 'symbol' | 'threshold' | 'deadline' | 'deadlineTime'>): string | null {
+  if (c.kind !== 'price' || !c.symbol?.trim() || typeof c.threshold !== 'number' || !c.deadlineTime) return null;
+  const t = Date.parse(c.deadlineTime);
+  return Number.isFinite(t) ? `${c.symbol.trim().toUpperCase()}|${c.threshold}|${t}` : null;
+}

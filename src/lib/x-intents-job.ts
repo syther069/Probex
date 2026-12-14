@@ -5,7 +5,7 @@
  * Every dependency is injected so the whole run is testable without a database, Grok or the venues. The job only
  * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
  */
-import { DEFAULT_REJECTED_WINDOW_DAYS, findEquivalent, type ExistingIntent } from '@/lib/x-intents-equivalence';
+import { DEFAULT_REJECTED_WINDOW_DAYS, findEquivalent, priceTwinKey, type ExistingIntent } from '@/lib/x-intents-equivalence';
 import { randomUUID } from 'node:crypto';
 import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
 import { scoreQuality, type QualityBand, type QualityResult } from '@/lib/x-intents-quality';
@@ -102,6 +102,8 @@ export type XIntentsJobDeps = {
     finishRun(chainId: number, id: string, summary: IntentRunSummary): Promise<void>;
     expireOldDrafts(chainId: number): Promise<number>;
     liveIntentQuestions(chainId: number): Promise<string[]>;
+    /** Draft, approved and published price intents: a new price draft may not repeat their coin, threshold and time. */
+    livePriceIntents(chainId: number): Promise<XIntent[]>;
     /** Existing intents for the equivalent-market check (shadow only); optional so a store without it compares within the run. */
     intentsForEquivalence?(chainId: number, sinceDays: number): Promise<XIntent[]>;
     insertIntentDrafts(chainId: number, drafts: NewIntentDraft[], now?: Date): Promise<XIntent[]>;
@@ -413,6 +415,12 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
 
     // 2. Validate (rules, idea 9 and 3). A question accepted earlier in this batch counts as live.
     const live = new Set(await store.liveIntentQuestions(chainId));
+    // One price market per coin, threshold and time, however worded (another threshold is a ladder step and stays).
+    const priceTwins = new Map<string, string>();
+    for (const p of await store.livePriceIntents(chainId)) {
+      const key = priceTwinKey(p);
+      if (key && !priceTwins.has(key)) priceTwins.set(key, `${p.status} intent ${p.id}`);
+    }
     const valid: { candidate: RawIntentCandidate; model: string }[] = [];
     for (const item of scanned) {
       const check = validateCandidate(item.candidate, {
@@ -422,6 +430,16 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: check.reasons });
         continue;
       }
+      const twinKey = priceTwinKey(item.candidate);
+      const twin = twinKey ? priceTwins.get(twinKey) : undefined;
+      if (twin) {
+        result.rejected.push({
+          group: item.candidate.group, question: item.candidate.question,
+          reasons: [`duplicate price market: same coin, threshold and time as ${twin}`],
+        });
+        continue;
+      }
+      if (twinKey) priceTwins.set(twinKey, 'an earlier draft in this run');
       live.add(item.candidate.question.trim().toLowerCase());
       result.groups[item.candidate.group].valid += 1;
       valid.push(item);

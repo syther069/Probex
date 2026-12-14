@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import liveScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
 import oldScan from './fixtures/xai/x-intents-scan-2026-12-05.json';
 import { parseScan } from '@/lib/x-intents-scan';
-import { compareOutcomes, findEquivalent, type Comparable } from '@/lib/x-intents-equivalence';
+import { compareOutcomes, findEquivalent, priceTwinKey, type Comparable } from '@/lib/x-intents-equivalence';
 import { scoreQuality } from '@/lib/x-intents-quality';
 import { scoreHeat } from '@/lib/x-intents-rules';
 import type { IntentGroup, RawIntentCandidate } from '@/lib/x-intents-types';
@@ -133,5 +133,17 @@ describe('the score records it (shadow only)', () => {
     expect(r.equivalence).toMatchObject({ relation: 'equivalent', blocking: true });
     const flag = findEquivalent(c, [{ ...twin, id: 'e1', status: 'expired' }], { now: NOW, env });
     expect(scoreQuality({ ...base, equivalence: flag }).hardRejections.join(' ')).not.toMatch(/equivalent/);
+  });
+});
+
+describe('priceTwinKey: the live price duplicate rule', () => {
+  it('is the coin, threshold and exact time; anything missing or not a price has no key', () => {
+    expect(priceTwinKey(price)).toBe(priceTwinKey({ ...price, symbol: 'btc', deadline: '2026-12-20' }));
+    expect(priceTwinKey(price)).not.toBe(priceTwinKey({ ...price, threshold: 110_000 }));
+    expect(priceTwinKey(price)).not.toBe(priceTwinKey({ ...price, deadlineTime: '2026-12-20T13:00:00Z' }));
+    expect(priceTwinKey({ ...price, symbol: null })).toBeNull();
+    expect(priceTwinKey({ ...price, threshold: null })).toBeNull();
+    expect(priceTwinKey({ ...price, deadlineTime: null })).toBeNull();
+    expect(priceTwinKey({ ...price, kind: 'event' })).toBeNull();
   });
 });
