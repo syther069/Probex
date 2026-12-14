@@ -13,13 +13,13 @@ export async function loadReportInput(chainId: number, testnet: boolean, windowD
   const since = new Date(now.getTime() - windowDays * 86_400_000).toISOString();
 
   const intentRows = await sql`
-    select id, status, category, kind, grp, question, created_at, decided_at,
-      coalesce(evidence ? 'editedAt', false) as edited, evidence->'quality'->>'decision' as quality_decision, published_market_id, error
+    select id, status, category, question, created_at, decided_at,
+      coalesce(evidence ? 'editedAt', false) as edited, published_market_id, error
     from x_intents where chain_id = ${chainId} and created_at >= ${since} order by created_at`;
   const intents: ReportIntent[] = intentRows.map((r) => ({
-    id: String(r.id), status: String(r.status), category: String(r.category), kind: String(r.kind), grp: String(r.grp),
+    id: String(r.id), status: String(r.status), category: String(r.category),
     question: String(r.question), createdAt: iso(r.created_at) ?? '', decidedAt: iso(r.decided_at), edited: r.edited === true,
-    qualityDecision: str(r.quality_decision), publishedMarketId: str(r.published_market_id), error: str(r.error),
+    publishedMarketId: str(r.published_market_id), error: str(r.error),
   }));
 
   const runRows = await sql`
@@ -38,36 +38,55 @@ export async function loadReportInput(chainId: number, testnet: boolean, windowD
   let markets: ReportMarket[] = [];
   if (ids.length) {
     const rows = await sql`
-      select market_id, market_address, market_state, oracle_state, outcome from markets_v2
+      select market_id, market_address, amm_address, yes_token_address, market_state, oracle_state, outcome from markets_v2
       where chain_id = ${chainId} and lower(market_id) = any(${ids})`;
     markets = rows.map((r) => ({
-      marketId: String(r.market_id), marketAddress: String(r.market_address), marketState: String(r.market_state),
+      marketId: String(r.market_id), marketAddress: String(r.market_address), ammAddress: String(r.amm_address),
+      yesTokenAddress: String(r.yes_token_address), marketState: String(r.market_state),
       oracleState: String(r.oracle_state), outcome: str(r.outcome),
     }));
   }
 
-  // null = the index holds no trade events on this network at all, so a zero would mean "not indexed", not "no trades".
+  const amms = markets.map((m) => m.ammAddress.toLowerCase());
+  let swaps: TradeEvent[] = [];
+  if (amms.length) {
+    const rows = await sql`
+      select event_name, contract_address, payload from indexed_events_v2
+      where chain_id = ${chainId} and canonical and event_name = 'Swap' and lower(contract_address) = any(${amms})
+      order by block_number, log_index`;
+    swaps = rows.map((r) => ({ eventName: String(r.event_name), contractAddress: String(r.contract_address), payload: r.payload }));
+  }
+
+  // null = the index holds no router events on this network at all (the indexer does not read the router today), so
+  // volume and traders are unknown rather than zero.
   const anyRows = await sql`
     select exists(select 1 from indexed_events_v2 where chain_id = ${chainId} and canonical and event_name in ('Bought', 'Sold')) as any`;
-  let trades: TradeEvent[] | null = anyRows[0]?.any === true ? [] : null;
+  let routerTrades: TradeEvent[] | null = anyRows[0]?.any === true ? [] : null;
   const addresses = markets.map((m) => m.marketAddress.toLowerCase());
-  if (trades && addresses.length) {
+  if (routerTrades && addresses.length) {
     const rows = await sql`
-      select event_name, payload from indexed_events_v2
+      select event_name, contract_address, payload from indexed_events_v2
       where chain_id = ${chainId} and canonical and event_name in ('Bought', 'Sold') and lower(payload->>'market') = any(${addresses})
       order by block_number, log_index`;
-    trades = rows.map((r) => ({ eventName: String(r.event_name), payload: r.payload }));
+    routerTrades = rows.map((r) => ({ eventName: String(r.event_name), contractAddress: String(r.contract_address), payload: r.payload }));
   }
 
   let spend: ReportSpend | null = null;
   if (await usageLedgerReady()) {
     const rows = await sql`
-      select coalesce(sum(cost_usd), 0) as usd, count(*) as attempts,
-        count(*) filter (where cost_source = 'unknown') as unknown, count(*) filter (where cost_source = 'billed') as billed
-      from ai_usage where kind = 'attempt' and feature like 'x-intents.%' and chain_id = ${chainId} and created_at >= ${since}`;
+      select coalesce(sum(cost_usd) filter (where created_at >= ${since}), 0) as usd,
+        count(*) filter (where created_at >= ${since}) as attempts,
+        count(*) filter (where created_at >= ${since} and cost_source = 'unknown') as unknown,
+        count(*) filter (where created_at >= ${since} and cost_source = 'billed') as billed,
+        count(*) filter (where created_at >= ${since} and outcome is distinct from 'ok') as failed,
+        min(created_at) as first_at
+      from ai_usage where kind = 'attempt' and feature like 'x-intents.%' and chain_id = ${chainId}`;
     const r = rows[0] ?? {};
-    spend = { usd: num(r.usd), attempts: num(r.attempts), unknownAttempts: num(r.unknown), billedAttempts: num(r.billed) };
+    spend = {
+      usd: num(r.usd), attempts: num(r.attempts), unknownAttempts: num(r.unknown), billedAttempts: num(r.billed),
+      failedAttempts: num(r.failed), firstAt: iso(r.first_at),
+    };
   }
 
-  return { chainId, testnet, windowDays, generatedAt: now.toISOString(), intents, runs, markets, trades, indexUpdatedAt, spend };
+  return { chainId, testnet, windowDays, generatedAt: now.toISOString(), intents, runs, markets, swaps, routerTrades, indexUpdatedAt, spend };
 }

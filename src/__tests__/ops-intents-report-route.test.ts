@@ -8,7 +8,7 @@ import { GET } from '@/app/api/ops/intents/report/route';
 const SECRET = 'ops-secret-0123456789';
 const req = (query = '', auth = `Bearer ${SECRET}`) =>
   new Request(`http://localhost/api/ops/intents/report${query}`, { headers: { authorization: auth } });
-const EMPTY = { chainId: 5042002, testnet: true, windowDays: 30, generatedAt: '2026-12-14T00:00:00.000Z', intents: [], runs: [], markets: [], trades: null, indexUpdatedAt: null, spend: null };
+const EMPTY = { chainId: 5042002, testnet: true, windowDays: 30, generatedAt: '2026-12-14T00:00:00.000Z', intents: [], runs: [], markets: [], swaps: [], routerTrades: null, indexUpdatedAt: null, spend: null };
 
 beforeEach(() => {
   vi.unstubAllEnvs();
@@ -32,7 +32,7 @@ describe('GET /api/ops/intents/report', () => {
 
   it('returns the built report with what is not measured', async () => {
     const body = await (await GET(req())).json();
-    expect(body.trading.status).toBe('not_indexed');
+    expect(body.trading.router).toBe('not_indexed');
     expect(body.cost.status).toBe('ledger_missing');
     expect(body.notMeasured.length).toBeGreaterThan(0);
   });

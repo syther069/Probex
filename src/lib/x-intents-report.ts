@@ -1,29 +1,36 @@
 /**
  * X Intents performance report (V2 Stage E, spec phase 16). Pure: the route reads stored rows and this turns them into
  * figures. It reports only; nothing here feeds scoring or publishing. A figure that nothing records is listed under
- * notMeasured, never shown as zero. Volume is router Bought usdcIn plus Sold usdcOut: never collateral or liquidity.
+ * notMeasured, never shown as zero.
+ * Trades are pool Swap events (the indexer reads every market's pool; each router buy or sell makes one swap, and adding
+ * liquidity makes none). USDC volume and traders need the router's Bought/Sold events, which the indexer does not read
+ * today, so they stay null until it does. Volume is never collateral or liquidity.
  */
 
 export type ReportIntent = {
   id: string;
   status: string;
   category: string;
-  kind: string;
-  grp: string;
   question: string;
   createdAt: string;
   decidedAt: string | null;
   /** evidence.editedAt is set: approved with edited wording (recorded from 2026-12-14). */
   edited: boolean;
-  qualityDecision: string | null;
   publishedMarketId: string | null;
   error: string | null;
 };
 
 export type ReportRun = { startedAt: string; drafted: number; grokCalls: number; rejected: unknown[]; errors: string[] };
-export type ReportMarket = { marketId: string; marketAddress: string; marketState: string; oracleState: string; outcome: string | null };
-export type TradeEvent = { eventName: string; payload: unknown };
-export type ReportSpend = { usd: number; attempts: number; unknownAttempts: number; billedAttempts: number };
+export type ReportMarket = {
+  marketId: string; marketAddress: string; ammAddress: string; yesTokenAddress: string;
+  marketState: string; oracleState: string; outcome: string | null;
+};
+export type TradeEvent = { eventName: string; contractAddress: string; payload: unknown };
+export type ReportSpend = {
+  usd: number; attempts: number; unknownAttempts: number; billedAttempts: number; failedAttempts: number;
+  /** The first X Intents call in the ledger on this network (any time); null when there is none. */
+  firstAt: string | null;
+};
 
 export type ReportInput = {
   chainId: number;
@@ -33,8 +40,10 @@ export type ReportInput = {
   intents: ReportIntent[];
   runs: ReportRun[];
   markets: ReportMarket[];
-  /** Router Bought and Sold events for the published markets; null when the index has none for this network at all. */
-  trades: TradeEvent[] | null;
+  /** Pool Swap events of the published markets' pools. */
+  swaps: TradeEvent[];
+  /** Router Bought and Sold events for the published markets; null when the index has none on this network at all. */
+  routerTrades: TradeEvent[] | null;
   indexUpdatedAt: string | null;
   /** X Intents attempts in the usage ledger; null when the ledger table is missing. */
   spend: ReportSpend | null;
@@ -45,14 +54,18 @@ export type MarketTrading = {
   question: string;
   marketId: string;
   marketState: string | null;
+  /** Pool swaps; null when the market is not in the market index. */
   trades: number | null;
+  /** Swaps ran both ways (YES in and NO in). */
+  bothDirections: boolean | null;
   volumeUsdc: number | null;
   traders: number | null;
-  bothSides: boolean | null;
 };
 
 const APPROVED = new Set(['approved', 'published', 'failed']);
 const STATES = ['OPEN', 'CLOSED', 'RESOLVED', 'VOIDED'] as const;
+
+const ROUTER_NOT_MEASURED = { metric: 'USDC volume and unique traders', why: 'The indexer does not read the router, where buys and sells are paid in USDC.' };
 
 const NOT_MEASURED = [
   { metric: 'Market detail views', why: 'No page-view tracking exists.' },
@@ -63,6 +76,13 @@ const NOT_MEASURED = [
   { metric: 'Trading relative to liquidity', why: 'Pool liquidity per market is not read here.' },
   { metric: 'Operator review time', why: 'Only the decision time is stored, not when review started.' },
   { metric: 'Disputes and ambiguous resolutions', why: 'Not linked to X Intents yet; see the market page.' },
+  { metric: 'Topics discovered', why: 'Runs store drafts and dropped candidates, not the topics scanned.' },
+  { metric: 'Time from discovery to publication', why: 'No publication time is stored; the decision time is shown.' },
+  { metric: 'Share of verified active topics', why: 'Activity checks are stored per draft, not summed per run.' },
+  { metric: 'Rewrite rate', why: 'Reviewer rewrites are shown per draft at /ops/intents, not counted here.' },
+  { metric: 'Trades within 24 hours', why: 'The event index stores no block time.' },
+  { metric: 'Settlement completion time', why: 'No settlement time is stored.' },
+  { metric: 'Incorrect source or timing incidents', why: 'Not recorded anywhere.' },
 ] as const;
 
 function median(values: number[]): number | null {
@@ -97,24 +117,36 @@ function rejectionReasons(runs: ReportRun[]): { codeRejected: number; reasons: {
   return { codeRejected, reasons };
 }
 
-function tradingFor(intent: ReportIntent, market: ReportMarket | undefined, trades: TradeEvent[]): MarketTrading {
+function tradingFor(intent: ReportIntent, market: ReportMarket | undefined, swaps: TradeEvent[], router: TradeEvent[] | null): MarketTrading {
   const base = { intentId: intent.id, question: intent.question, marketId: intent.publishedMarketId ?? '' };
-  if (!market) return { ...base, marketState: null, trades: null, volumeUsdc: null, traders: null, bothSides: null };
-  const address = market.marketAddress.toLowerCase();
-  let count = 0;
-  let volume = 0n;
-  const traders = new Set<string>();
-  const sides = new Set<boolean>();
-  for (const t of trades) {
-    const p = t.payload as Record<string, unknown> | null;
-    if (!p || typeof p !== 'object' || lower(p.market) !== address) continue;
-    if (t.eventName === 'Bought') { volume += micro(p.usdcIn); traders.add(lower(p.payer)); }
-    else if (t.eventName === 'Sold') { volume += micro(p.usdcOut); traders.add(lower(p.seller)); }
-    else continue;
-    count += 1;
-    if (typeof p.yes === 'boolean') sides.add(p.yes);
+  if (!market) return { ...base, marketState: null, trades: null, bothDirections: null, volumeUsdc: null, traders: null };
+  const amm = market.ammAddress.toLowerCase();
+  const yesToken = market.yesTokenAddress.toLowerCase();
+  let trades = 0;
+  const directions = new Set<boolean>();
+  for (const s of swaps) {
+    const p = s.payload as Record<string, unknown> | null;
+    if (s.eventName !== 'Swap' || s.contractAddress.toLowerCase() !== amm || !p || typeof p !== 'object') continue;
+    trades += 1;
+    directions.add(lower(p.tokenIn) === yesToken);
   }
-  return { ...base, marketState: market.marketState, trades: count, volumeUsdc: Number(volume) / 1e6, traders: traders.size, bothSides: sides.size === 2 };
+  let volumeUsdc: number | null = null;
+  let traders: number | null = null;
+  if (router) {
+    const address = market.marketAddress.toLowerCase();
+    let volume = 0n;
+    const who = new Set<string>();
+    for (const t of router) {
+      const p = t.payload as Record<string, unknown> | null;
+      if (!p || typeof p !== 'object' || lower(p.market) !== address) continue;
+      // A trader is whoever paid USDC in (buy) or sold tokens (sell), not where the tokens or USDC went.
+      if (t.eventName === 'Bought') { volume += micro(p.usdcIn); who.add(lower(p.payer)); }
+      else if (t.eventName === 'Sold') { volume += micro(p.usdcOut); who.add(lower(p.seller)); }
+    }
+    volumeUsdc = Number(volume) / 1e6;
+    traders = who.size;
+  }
+  return { ...base, marketState: market.marketState, trades, bothDirections: directions.size === 2, volumeUsdc, traders };
 }
 
 export function buildIntentReport(input: ReportInput) {
@@ -155,18 +187,19 @@ export function buildIntentReport(input: ReportInput) {
 
   const marketById = new Map(input.markets.map((m) => [m.marketId.toLowerCase(), m]));
   const marketOf = (i: ReportIntent) => marketById.get((i.publishedMarketId ?? '').toLowerCase());
-  const tradingRows = input.trades === null ? [] : published.map((i) => tradingFor(i, marketOf(i), input.trades as TradeEvent[]));
+  const tradingRows = published.map((i) => tradingFor(i, marketOf(i), input.swaps, input.routerTrades));
   const known = tradingRows.filter((m) => m.trades !== null);
   const trading = {
-    status: input.trades === null ? 'not_indexed' as const : 'indexed' as const,
+    router: input.routerTrades === null ? 'not_indexed' as const : 'indexed' as const,
     indexUpdatedAt: input.indexUpdatedAt,
     markets: tradingRows,
     summary: {
       markets: known.length,
       withTrades: known.filter((m) => (m.trades ?? 0) > 0).length,
-      bothSides: known.filter((m) => m.bothSides).length,
+      bothDirections: known.filter((m) => m.bothDirections).length,
       zeroTrades: known.filter((m) => m.trades === 0).length,
-      medianVolumeUsdc: median(known.map((m) => m.volumeUsdc ?? 0)),
+      medianTrades: median(known.map((m) => m.trades ?? 0)),
+      medianVolumeUsdc: input.routerTrades === null ? null : median(known.map((m) => m.volumeUsdc ?? 0)),
     },
   };
 
@@ -185,16 +218,20 @@ export function buildIntentReport(input: ReportInput) {
   };
 
   const spend = input.spend;
-  const per = (n: number) => (spend && spend.attempts > 0 && n > 0 ? spend.usd / n : null);
+  // Divide only by drafts the ledger could have paid for: those created since its first X Intents call.
+  const paid = (list: ReportIntent[]) => (spend?.firstAt ? list.filter((i) => i.createdAt >= (spend.firstAt as string)).length : 0);
+  const per = (list: ReportIntent[]) => { const n = paid(list); return spend && spend.attempts > 0 && n > 0 ? spend.usd / n : null; };
   const cost = {
     status: spend === null ? 'ledger_missing' as const : spend.attempts === 0 ? 'no_usage' as const : 'recorded' as const,
     totalUsd: spend ? spend.usd : null,
     attempts: spend?.attempts ?? null,
     billedAttempts: spend?.billedAttempts ?? null,
     unknownAttempts: spend?.unknownAttempts ?? null,
-    perDraftUsd: per(intents.length),
-    perApprovedUsd: per(approved.length),
-    perPublishedUsd: per(published.length),
+    failureRate: spend && spend.attempts > 0 ? spend.failedAttempts / spend.attempts : null,
+    since: spend?.firstAt ?? null,
+    perDraftUsd: per(intents),
+    perApprovedUsd: per(approved),
+    perPublishedUsd: per(published),
   };
 
   return {
@@ -207,7 +244,7 @@ export function buildIntentReport(input: ReportInput) {
     trading,
     settlement,
     cost,
-    notMeasured: NOT_MEASURED.map((m) => ({ ...m })),
+    notMeasured: [...(input.routerTrades === null ? [ROUTER_NOT_MEASURED] : []), ...NOT_MEASURED].map((m) => ({ ...m })),
   };
 }
 

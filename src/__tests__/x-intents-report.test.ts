@@ -6,8 +6,8 @@ const MKT_B = '0x848Fb491e725653B7096C42B2e386B045bB624ff';
 
 function intent(over: Partial<ReportIntent>): ReportIntent {
   return {
-    id: 'i', status: 'draft', category: 'CRYPTO', kind: 'event', grp: 'markets', question: 'Q?',
-    createdAt: '2026-12-10T00:00:00.000Z', decidedAt: null, edited: false, qualityDecision: null,
+    id: 'i', status: 'draft', category: 'CRYPTO', question: 'Q?',
+    createdAt: '2026-12-10T00:00:00.000Z', decidedAt: null, edited: false,
     publishedMarketId: null, error: null, ...over,
   };
 }
@@ -15,7 +15,7 @@ function intent(over: Partial<ReportIntent>): ReportIntent {
 function input(over: Partial<ReportInput> = {}): ReportInput {
   return {
     chainId: 5042002, testnet: true, windowDays: 30, generatedAt: '2026-12-14T00:00:00.000Z',
-    intents: [], runs: [], markets: [], trades: null, indexUpdatedAt: null, spend: null, ...over,
+    intents: [], runs: [], markets: [], swaps: [], routerTrades: null, indexUpdatedAt: null, spend: null, ...over,
   };
 }
 
@@ -83,42 +83,51 @@ describe('buildIntentReport: discovery', () => {
 });
 
 describe('buildIntentReport: trading', () => {
+  const AMM_A = '0x4a3135d3017531b8652c9def7de876c69009c32b';
+  const AMM_B = '0x4d45135e8aa3e6979688a4a1f780befdd2602fad';
+  const YES_A = '0x00000000000000000000000000000000000000a1';
+  const NO_A = '0x00000000000000000000000000000000000000a2';
   const published = [
     intent({ id: 'a', status: 'published', question: 'A?', publishedMarketId: '0xaa', decidedAt: '2026-12-10T01:00:00.000Z' }),
     intent({ id: 'b', status: 'published', question: 'B?', publishedMarketId: '0xbb', decidedAt: '2026-12-10T01:00:00.000Z' }),
   ];
   const markets = [
-    { marketId: '0xAA', marketAddress: MKT_A, marketState: 'OPEN', oracleState: 'NONE', outcome: null },
-    { marketId: '0xbb', marketAddress: MKT_B, marketState: 'RESOLVED', oracleState: 'SETTLED', outcome: 'NO' },
+    { marketId: '0xAA', marketAddress: MKT_A, ammAddress: AMM_A.toUpperCase().replace('0X', '0x'), yesTokenAddress: YES_A, marketState: 'OPEN', oracleState: 'NONE', outcome: null },
+    { marketId: '0xbb', marketAddress: MKT_B, ammAddress: AMM_B, yesTokenAddress: '0x00000000000000000000000000000000000000b1', marketState: 'RESOLVED', oracleState: 'SETTLED', outcome: 'NO' },
   ];
+  // Stored as the indexer writes them: contract address lower case, addresses in payloads checksum case, amounts as strings.
+  const swap = (amm: string, tokenIn: string) => ({ eventName: 'Swap', contractAddress: amm, payload: { trader: '0xRouter', tokenIn, amountIn: '1', amountOut: '1', protocolFee: '0' } });
 
-  it('says trading is not measured when the index holds no trade events for the network', () => {
-    const r = buildIntentReport(input({ intents: published, markets, trades: null, indexUpdatedAt: '2026-12-07T14:19:08.632Z' }));
-    expect(r.trading.status).toBe('not_indexed');
-    expect(r.trading.markets).toEqual([]);
+  it('counts pool swaps per market and whether trading ran both ways, with volume unknown while the router is not indexed', () => {
+    const r = buildIntentReport(input({
+      intents: published, markets, routerTrades: null, indexUpdatedAt: '2026-12-07T14:19:08.632Z',
+      swaps: [swap(AMM_A, YES_A.toUpperCase().replace('0X', '0x')), swap(AMM_A, NO_A), swap(AMM_A, NO_A), swap('0x0000000000000000000000000000000000000009', NO_A)],
+    }));
+    expect(r.trading.router).toBe('not_indexed');
     expect(r.trading.indexUpdatedAt).toBe('2026-12-07T14:19:08.632Z');
+    expect(r.trading.markets.find((m) => m.intentId === 'a')).toMatchObject({ question: 'A?', trades: 3, bothDirections: true, volumeUsdc: null, traders: null, marketState: 'OPEN' });
+    expect(r.trading.markets.find((m) => m.intentId === 'b')).toMatchObject({ trades: 0, bothDirections: false, volumeUsdc: null });
+    expect(r.trading.summary).toEqual({ markets: 2, withTrades: 1, bothDirections: 1, zeroTrades: 1, medianTrades: 1.5, medianVolumeUsdc: null });
   });
 
-  it('counts router buys and sells per market, in USDC, with unique traders and sides', () => {
+  it('adds USDC volume and unique traders from router buys and sells once the router is indexed', () => {
     const r = buildIntentReport(input({
-      intents: published, markets,
-      trades: [
-        { eventName: 'Bought', payload: { market: MKT_A.toLowerCase(), payer: '0x1', recipient: '0x1', yes: true, usdcIn: '5000000' } },
-        { eventName: 'Bought', payload: { market: MKT_A, payer: '0x1', recipient: '0x1', yes: true, usdcIn: '1000000' } },
-        { eventName: 'Sold', payload: { market: MKT_A, seller: '0x2', recipient: '0x2', yes: false, usdcOut: '2500000' } },
-        { eventName: 'Bought', payload: { market: '0x0000000000000000000000000000000000000001', payer: '0x9', yes: true, usdcIn: '9' } },
+      intents: published, markets, swaps: [swap(AMM_A, NO_A)],
+      routerTrades: [
+        { eventName: 'Bought', contractAddress: '0xr', payload: { market: MKT_A.toLowerCase(), payer: '0x1', recipient: '0x1', yes: true, usdcIn: '5000000' } },
+        { eventName: 'Bought', contractAddress: '0xr', payload: { market: MKT_A, payer: '0x1', recipient: '0x1', yes: true, usdcIn: '1000000' } },
+        { eventName: 'Sold', contractAddress: '0xr', payload: { market: MKT_A, seller: '0x2', recipient: '0x2', yes: false, usdcOut: '2500000' } },
+        { eventName: 'Bought', contractAddress: '0xr', payload: { market: '0x0000000000000000000000000000000000000001', payer: '0x9', yes: true, usdcIn: '9' } },
       ],
     }));
-    expect(r.trading.status).toBe('indexed');
-    const a = r.trading.markets.find((m) => m.intentId === 'a')!;
-    expect(a).toMatchObject({ question: 'A?', trades: 3, volumeUsdc: 8.5, traders: 2, bothSides: true, marketState: 'OPEN' });
-    const b = r.trading.markets.find((m) => m.intentId === 'b')!;
-    expect(b).toMatchObject({ trades: 0, volumeUsdc: 0, traders: 0, bothSides: false });
-    expect(r.trading.summary).toEqual({ markets: 2, withTrades: 1, bothSides: 1, zeroTrades: 1, medianVolumeUsdc: 4.25 });
+    expect(r.trading.router).toBe('indexed');
+    expect(r.trading.markets.find((m) => m.intentId === 'a')).toMatchObject({ volumeUsdc: 8.5, traders: 2 });
+    expect(r.trading.markets.find((m) => m.intentId === 'b')).toMatchObject({ volumeUsdc: 0, traders: 0 });
+    expect(r.trading.summary.medianVolumeUsdc).toBe(4.25);
   });
 
   it('marks a published intent whose market is not in the market table', () => {
-    const r = buildIntentReport(input({ intents: published, markets: [markets[0]], trades: [] }));
+    const r = buildIntentReport(input({ intents: published, markets: [markets[0]], swaps: [] }));
     expect(r.trading.markets.find((m) => m.intentId === 'b')).toMatchObject({ marketState: null, trades: null });
     expect(r.trading.summary.markets).toBe(1);
   });
@@ -133,8 +142,8 @@ describe('buildIntentReport: settlement', () => {
         intent({ id: 'c', status: 'failed', question: 'C?', error: 'duplicate', decidedAt: '2026-12-10T01:00:00.000Z' }),
       ],
       markets: [
-        { marketId: '0xaa', marketAddress: MKT_A, marketState: 'OPEN', oracleState: 'NONE', outcome: null },
-        { marketId: '0xbb', marketAddress: MKT_B, marketState: 'RESOLVED', oracleState: 'SETTLED', outcome: 'NO' },
+        { marketId: '0xaa', marketAddress: MKT_A, ammAddress: '0x01', yesTokenAddress: '0x02', marketState: 'OPEN', oracleState: 'NONE', outcome: null },
+        { marketId: '0xbb', marketAddress: MKT_B, ammAddress: '0x03', yesTokenAddress: '0x04', marketState: 'RESOLVED', oracleState: 'SETTLED', outcome: 'NO' },
       ],
     }));
     expect(r.settlement.byState).toEqual({ OPEN: 1, CLOSED: 0, RESOLVED: 1, VOIDED: 0, unknown: 0 });
@@ -149,26 +158,34 @@ describe('buildIntentReport: research cost', () => {
     intent({ id: 'a', status: 'approved', decidedAt: '2026-12-10T01:00:00.000Z' }),
     intent({ id: 'p', status: 'published', decidedAt: '2026-12-10T01:00:00.000Z', publishedMarketId: '0x1' }),
   ];
+  const spend = (over = {}) => ({ usd: 3, attempts: 10, unknownAttempts: 0, billedAttempts: 10, failedAttempts: 0, firstAt: '2026-12-01T00:00:00.000Z', ...over });
 
   it('averages the X Intents spend over drafts, approved and published markets', () => {
-    const r = buildIntentReport(input({ intents: decided, spend: { usd: 3, attempts: 10, unknownAttempts: 0, billedAttempts: 10 } }));
-    expect(r.cost).toMatchObject({ status: 'recorded', totalUsd: 3, perDraftUsd: 0.5, perApprovedUsd: 1.5, perPublishedUsd: 3 });
+    const r = buildIntentReport(input({ intents: decided, spend: spend() }));
+    expect(r.cost).toMatchObject({ status: 'recorded', totalUsd: 3, perDraftUsd: 0.5, perApprovedUsd: 1.5, perPublishedUsd: 3, since: '2026-12-01T00:00:00.000Z' });
   });
 
-  it('gives no average when there is nothing to divide by', () => {
-    const r = buildIntentReport(input({ intents: [intent({})], spend: { usd: 1, attempts: 2, unknownAttempts: 1, billedAttempts: 0 } }));
+  it('divides only by drafts created since the ledger recorded its first X Intents call', () => {
+    const older = intent({ id: 'old', createdAt: '2026-11-20T00:00:00.000Z', status: 'published', decidedAt: '2026-11-20T01:00:00.000Z', publishedMarketId: '0x9' });
+    const r = buildIntentReport(input({ intents: [older, ...decided], spend: spend() }));
+    expect(r.cost).toMatchObject({ perDraftUsd: 0.5, perApprovedUsd: 1.5, perPublishedUsd: 3 });
+  });
+
+  it('gives the provider failure rate and no average when there is nothing to divide by', () => {
+    const r = buildIntentReport(input({ intents: [intent({})], spend: spend({ usd: 1, attempts: 4, unknownAttempts: 1, billedAttempts: 0, failedAttempts: 1 }) }));
     expect(r.cost.perPublishedUsd).toBeNull();
     expect(r.cost.unknownAttempts).toBe(1);
+    expect(r.cost.failureRate).toBe(0.25);
   });
 
   it('says the ledger is missing instead of showing zero', () => {
     const r = buildIntentReport(input({ intents: decided, spend: null }));
-    expect(r.cost).toMatchObject({ status: 'ledger_missing', totalUsd: null, perDraftUsd: null });
+    expect(r.cost).toMatchObject({ status: 'ledger_missing', totalUsd: null, perDraftUsd: null, failureRate: null });
   });
 
   it('says no usage was recorded when the ledger has no X Intents calls in the window', () => {
-    const r = buildIntentReport(input({ intents: decided, spend: { usd: 0, attempts: 0, unknownAttempts: 0, billedAttempts: 0 } }));
-    expect(r.cost).toMatchObject({ status: 'no_usage', perDraftUsd: null });
+    const r = buildIntentReport(input({ intents: decided, spend: spend({ usd: 0, attempts: 0, billedAttempts: 0, firstAt: null }) }));
+    expect(r.cost).toMatchObject({ status: 'no_usage', perDraftUsd: null, failureRate: null });
   });
 });
 
@@ -177,6 +194,8 @@ describe('buildIntentReport: not measured', () => {
     const r = buildIntentReport(input());
     expect(r.notMeasured.map((m) => m.metric)).toEqual(expect.arrayContaining([
       'Market detail views', 'Returning users', 'Coming Soon interest', 'First trade latency', 'Operator review time',
+      'Topics discovered', 'Time from discovery to publication', 'Share of verified active topics', 'Rewrite rate',
+      'Trades within 24 hours', 'Settlement completion time', 'Incorrect source or timing incidents', 'USDC volume and unique traders',
     ]));
   });
 });

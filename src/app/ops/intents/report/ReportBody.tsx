@@ -19,7 +19,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 const COST_NOTE: Record<IntentReport['cost']['status'], string> = {
-  recorded: 'Total X Intents spend in the usage ledger for this window, divided by the counts above. An average, not a cost per item.',
+  recorded: 'X Intents spend in the usage ledger for this window, divided by the drafts, approvals and publications since the ledger recorded its first X Intents call. An average, not a cost per item.',
   no_usage: 'The usage ledger has no X Intents calls in this window, so there is nothing to average.',
   ledger_missing: 'The usage ledger (migration 017) is not applied, so spend is unknown.',
 };
@@ -32,7 +32,7 @@ export default function ReportBody({ report }: { report: IntentReport }) {
   const c = report.cost;
   return <div className="space-y-6">
     <p className="text-sm text-ink-2">
-      {report.testnet ? 'Arc testnet' : 'Arc mainnet'} (chain {report.chainId}), drafts and runs from the last {report.windowDays} days.
+      {report.testnet ? 'Arc testnet' : 'Arc mainnet'} (chain {report.chainId}) only, drafts and runs from the last {report.windowDays} days.
       Figures count only what is stored; nothing here changes scoring or publishing.
     </p>
 
@@ -61,27 +61,27 @@ export default function ReportBody({ report }: { report: IntentReport }) {
     </Card>
 
     <Card title="Trading on published markets">
-      {t.status === 'not_indexed'
-        ? <p role="note" className="text-sm text-ink-2">Not measured: the event index holds no buy or sell events on this network, so a zero here would mean
-            &quot;not indexed&quot;, not &quot;no trades&quot;. Index last updated: {utc(t.indexUpdatedAt)}.</p>
-        : <>
-          <Row label="Markets" value={t.summary.markets} />
-          <Row label="With at least one trade" value={t.summary.withTrades} />
-          <Row label="Traded on both sides" value={t.summary.bothSides} />
-          <Row label="No trades" value={t.summary.zeroTrades} />
-          <Row label="Median volume" value={t.summary.medianVolumeUsdc === null ? 'n/a' : `${t.summary.medianVolumeUsdc.toFixed(2)} USDC`} />
-          {t.markets.length ? <table className="w-full text-left text-xs">
-            <thead className="text-ink-2"><tr><th className="py-1">Question</th><th>State</th><th>Trades</th><th>Volume (USDC)</th><th>Traders</th><th>Both sides</th></tr></thead>
-            <tbody>{t.markets.map((m) => <tr key={m.intentId} className="border-t border-rule">
-              <td className="py-1 pr-2">{m.question}</td>
-              {m.trades === null
-                ? <td colSpan={5} className="text-ink-2">Not in the market index yet</td>
-                : <><td>{m.marketState}</td><td>{m.trades}</td><td>{m.volumeUsdc?.toFixed(2)}</td><td>{m.traders}</td><td>{m.bothSides ? 'yes' : 'no'}</td></>}
-            </tr>)}</tbody>
-          </table> : <p className="text-sm text-ink-2">No published markets in this window.</p>}
-          <p className="text-xs text-ink-2">Volume is USDC paid in by router buys plus USDC paid out by router sells. Collateral, starting liquidity and direct pool swaps
-            are not counted. Index last updated: {utc(t.indexUpdatedAt)}.</p>
-        </>}
+      <Row label="Markets" value={t.summary.markets} />
+      <Row label="With at least one trade" value={t.summary.withTrades} />
+      <Row label="Traded both ways (YES and NO bought)" value={t.summary.bothDirections} />
+      <Row label="No trades" value={t.summary.zeroTrades} />
+      <Row label="Median trades per market" value={t.summary.medianTrades ?? 'n/a'} />
+      <Row label="Median volume" value={t.summary.medianVolumeUsdc === null ? 'not recorded' : `${t.summary.medianVolumeUsdc.toFixed(2)} USDC`} />
+      {t.markets.length ? <table className="w-full text-left text-xs">
+        <thead className="text-ink-2"><tr><th className="py-1">Question</th><th>State</th><th>Trades</th><th>Both ways</th><th>Volume (USDC)</th><th>Traders</th></tr></thead>
+        <tbody>{t.markets.map((m) => <tr key={m.intentId} className="border-t border-rule">
+          <td className="py-1 pr-2">{m.question}</td>
+          {m.trades === null
+            ? <td colSpan={5} className="text-ink-2">Not in the market index yet</td>
+            : <><td>{m.marketState}</td><td>{m.trades}</td><td>{m.bothDirections ? 'yes' : 'no'}</td>
+              <td>{m.volumeUsdc === null ? 'not recorded' : m.volumeUsdc.toFixed(2)}</td><td>{m.traders ?? 'not recorded'}</td></>}
+        </tr>)}</tbody>
+      </table> : <p className="text-sm text-ink-2">No published markets in this window.</p>}
+      <p className="text-xs text-ink-2">A trade is one swap in the market&apos;s pool: every buy or sell makes one, adding liquidity makes none.
+        {t.router === 'not_indexed'
+          ? ' USDC volume and unique traders are not recorded: the indexer does not read the router, where buys and sells are paid.'
+          : ' Volume is USDC paid in by router buys plus USDC paid out by router sells; collateral and starting liquidity are not counted.'}
+        {' '}Index last updated: {utc(t.indexUpdatedAt)}; trades since then are not counted.</p>
     </Card>
 
     <Card title="Settlement">
@@ -98,10 +98,11 @@ export default function ReportBody({ report }: { report: IntentReport }) {
     <Card title="Research cost">
       <Row label="X Intents spend" value={c.totalUsd === null ? 'unknown' : `${usd(c.totalUsd)} over ${c.attempts} calls`} />
       {c.unknownAttempts ? <Row label="Calls with unknown cost (counted as $0)" value={c.unknownAttempts} /> : null}
+      <Row label="Provider failure rate" value={pct(c.failureRate)} />
       <Row label="Per draft saved" value={money(c.perDraftUsd)} />
       <Row label="Per approved market" value={money(c.perApprovedUsd)} />
       <Row label="Per published market" value={money(c.perPublishedUsd)} />
-      <p className="text-xs text-ink-2">{COST_NOTE[c.status]}</p>
+      <p className="text-xs text-ink-2">{COST_NOTE[c.status]}{c.since ? ` First X Intents call recorded: ${utc(c.since)}.` : ''}</p>
     </Card>
 
     <Card title="Not measured">
