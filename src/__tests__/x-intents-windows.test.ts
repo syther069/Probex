@@ -95,10 +95,10 @@ describe('7-day baseline call (built offline, not called by any run)', () => {
   const topics = parseScan('markets', liveScan.text).candidates.slice(0, 2);
   const api = (...urls: string[]) => urls.map((url) => ({ url, title: null, kind: 'x' as const }));
 
-  it('leaves the live scan prompt unchanged', () => {
+  it('leaves the live scan prompt unchanged (x-intents-scan-3: the owner-approved price section, pre-live phase 2)', () => {
     const h = (['markets', 'world', 'trending'] as const).map((g) => createHash('sha256').update(scanPrompt(g, '2026-12-05', {})).digest('hex').slice(0, 16));
-    expect(h).toEqual(['25a052cf163ee6b3', '310f413cab3dd7b5', '7980781316b8ed38']);
-    expect(SCAN_PROMPT_VERSION).toBe('x-intents-scan-2');
+    expect(h).toEqual(['8bdb47f3eee45c6e', 'c1e43459b8627ddd', '5945ddce067db58d']);
+    expect(SCAN_PROMPT_VERSION).toBe('x-intents-scan-3');
   });
 
   it('asks for posts across the last 7 days per topic, with placeholders, and treats post text as data', () => {

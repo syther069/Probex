@@ -8,6 +8,7 @@
  *
  * Server-only through `grokSearch`; the prompt builders and parser are pure.
  */
+import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
 import { outcomeWindow } from '@/lib/x-intents-window';
 import { leanStateFor } from '@/lib/x-intents-rules';
 import { citationKind, grokSearch as defaultGrokSearch, type AttemptGate, type GrokSearchResult, type XaiUsageReporter } from '@/lib/xai';
@@ -19,7 +20,7 @@ import type {
 export const MAX_TOPICS = 8;
 export const COUNTER_CASE_MAX_WORDS = 80;
 /** Recorded with each draft's evidence so a later prompt change is visible in the data. */
-export const SCAN_PROMPT_VERSION = 'x-intents-scan-2';
+export const SCAN_PROMPT_VERSION = 'x-intents-scan-3';
 /** The scan looks back this far. */
 export const SCAN_LOOKBACK_HOURS = 48;
 export const DEFAULT_IF_UNCLEAR = 'UNDETERMINED: if the source is silent or contradictory by the deadline, the market voids and refunds.';
@@ -59,6 +60,7 @@ export function scanPrompt(group: IntentGroup, today: Date | string, env: Record
   const window = outcomeWindow(typeof today === 'string' ? Date.parse(`${day}T00:00:00Z`) : today.getTime(), env);
   const earliest = isoDay(new Date(window.earliestMs));
   const latest = isoDay(new Date(window.latestExclusiveMs - 1));
+  const symbols = draftSymbols(extraSymbolsEnabled(env)).join(', ');
   return `You help a prediction market turn what people on X are debating into clean YES/NO questions.
 Today is ${day} (UTC). Topic group: ${GROUP_BRIEF[group]}.
 
@@ -79,9 +81,19 @@ For each topic write ONE binary question that:
   silent or contradictory (default: UNDETERMINED, void and refund).
 - is not about deaths, injuries, attacks, violence, health, minors or private individuals, and is not something one
   person can decide alone with a post or a free choice.
-kind is "price" (an asset at or above a USD level at an exact UTC time; give symbol, threshold and deadlineTime),
-"event" (an official outcome), or "word_watch" (an exact word in an official document published by an institution:
-a statement, communique, filing or official transcript; never an X post; give watchWord).
+kind is "price" (an asset at or above a USD level at an exact UTC time), "event" (an official outcome), or
+"word_watch" (an exact word in an official document published by an institution: a statement, communique, filing or
+official transcript; never an X post; give watchWord).
+A price question settles only from the CoinGecko USD price, read by the market's price oracle at one moment, so:
+- symbol is one of ${symbols}; any other asset is not a price question.
+- threshold is a plain number in USD (100000, not "$100k"), above 0.
+- deadlineTime is the exact UTC moment the price is read, as ISO 8601 ending in "Z" (e.g. 2026-12-31T00:00:00Z), and
+  deadline is that same UTC date, inside the deadline range above. releaseTime is null.
+- the question and the rule both say "at or above" the threshold; never "above", "over", "reach", "hit" or "close".
+- the question and the rule must name the same asset, threshold and UTC time, and no other asset, price, date or zone.
+- sourceName "CoinGecko" and sourceUrl the asset's CoinGecko page; never an exchange, a chart site or a news site.
+  Example: "Will Bitcoin (BTC) be at or above $100,000 at 00:00 UTC on December 31, 2026?" with the rule
+  "YES if the CoinGecko USD price of BTC is at or above $100,000 at 00:00 UTC on December 31, 2026. NO otherwise."
 
 Also estimate the X conversation (estimates are fine; say nothing you did not see, and use null for anything you
 could not measure: never guess 0.5 or 0):
@@ -237,6 +249,14 @@ function releaseTime(value: unknown): string | null {
   return text.toUpperCase().endsWith('Z') && !/\.\d+Z$/i.test(text) ? text.toUpperCase() : new Date(ms).toISOString();
 }
 
+/** An ISO 8601 timestamp in UTC ("Z" or +00:00), normalised; null for anything else (no zone, another zone, prose). */
+function exactUtc(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]00:?00)$/i.test(value)) return null;
+  const ms = Date.parse(value.replace(/([+-]00)(00)$/, '$1:$2'));
+  if (!Number.isFinite(ms)) return null;
+  return /Z$/i.test(value) ? value.toUpperCase() : new Date(ms).toISOString();
+}
+
 function shapeItem(group: IntentGroup, raw: unknown): RawIntentCandidate | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'not an object';
   const item = raw as Record<string, unknown>;
@@ -256,6 +276,12 @@ function shapeItem(group: IntentGroup, raw: unknown): RawIntentCandidate | strin
   const release = kind === 'price' ? null : releaseTime(item.releaseTime);
   let closeDay = day!;
   let closeTime = str(item.deadlineTime) || null;
+  if (kind === 'price') {
+    // The oracle reads the price at one UTC moment: only an exact UTC timestamp is kept (none, and the validator refuses
+    // the draft), and the close day is that moment's UTC date.
+    closeTime = exactUtc(closeTime);
+    if (closeTime) closeDay = closeTime.slice(0, 10);
+  }
   if (release) {
     const given = closeTime ? Date.parse(closeTime) : Date.parse(`${closeDay}T23:59:59Z`);
     if (!Number.isFinite(given) || given > Date.parse(release)) {
@@ -287,7 +313,7 @@ function shapeItem(group: IntentGroup, raw: unknown): RawIntentCandidate | strin
     noArguments: argumentsOf(item.noArguments),
     neutralPosts: optionalCount(item.neutralPosts),
     irrelevantPosts: optionalCount(item.irrelevantPosts),
-    symbol: str(item.symbol).toUpperCase() || null,
+    symbol: str(item.symbol).replace(/^\$/, '').toUpperCase() || null,
     threshold: Number.isFinite(threshold) ? threshold : null,
     watchWord: str(item.watchWord) || null,
     // Only what this topic cited: scan-wide citations belong to no topic in particular (plan 1.4).

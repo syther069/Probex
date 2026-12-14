@@ -4,6 +4,7 @@ import liveScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
 import {
   counterCasePrompt, parseScan, scanGroup, scanPrompt, writeCounterCase, DEFAULT_IF_UNCLEAR, MAX_TOPICS, samplePosts,
 } from '@/lib/x-intents-scan';
+import { validateCandidate } from '@/lib/x-intents-rules';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
 import type { GrokSearchResult } from '@/lib/xai';
 
@@ -374,5 +375,69 @@ describe('usage reporting reaches Grok', () => {
     await writeCounterCase({ topic: 't', question: 'Will t?', rule: 'r', xLean: null, xLeanState: 'unknown' } as never, { grokSearch: grok as never, onUsage })
       .catch(() => null);
     expect(seen).toEqual([onUsage, onUsage]);
+  });
+});
+
+describe('price markets in the scan (pre-live phase 2)', () => {
+  const NOW = new Date('2026-12-05T10:00:00Z');
+  const markets = scanPrompt('markets', '2026-12-05', {});
+
+  it('the prompt asks for the oracle\'s exact terms: CoinGecko, supported assets, an exact UTC time, at or above, a USD threshold', () => {
+    expect(markets).toMatch(/CoinGecko USD price/);
+    expect(markets).toContain('BTC, ETH, SOL, XRP, SUI, AVAX');
+    expect(markets).not.toContain('DOGE');
+    expect(scanPrompt('markets', '2026-12-05', { TREND_EXTRA_SYMBOLS: 'true' })).toContain('DOGE, BNB, LINK, TON');
+    expect(markets).toMatch(/deadlineTime[^\n]*exact UTC moment[^\n]*"Z"/);
+    expect(markets).toMatch(/"at or above"/);
+    expect(markets).toMatch(/never "above", "over", "reach", "hit" or "close"/);
+    expect(markets).toMatch(/threshold[^\n]*plain number in USD/);
+    expect(markets).toMatch(/question and the rule must name the same asset, threshold and UTC time/);
+    expect(markets).toMatch(/sourceName "CoinGecko"/);
+    // The duration window stays the shared one: 24 hours out at the earliest, and the deadline range the prompt states.
+    expect(markets).toContain('2026-12-06');
+  });
+
+  const priceItem = (over: Record<string, unknown> = {}) => ({
+    ...fullItem, topic: 'Bitcoin year-end level', kind: 'price', symbol: 'BTC', threshold: 100000,
+    question: 'Will Bitcoin (BTC) be at or above $100,000 at 00:00 UTC on December 31, 2026?',
+    rule: 'YES if the CoinGecko USD price of BTC is at or above $100,000 at 00:00 UTC on December 31, 2026. NO otherwise.',
+    deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z', sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin',
+    ...over,
+  });
+  const one = (over: Record<string, unknown> = {}) => parseScan('markets', reply([priceItem(over)])).candidates[0];
+  const check = (c: RawIntentCandidate) => validateCandidate(c, { now: NOW, network: 'testnet', env: {} });
+
+  it('a reply that follows the price section parses and passes the validators unchanged', () => {
+    const c = one();
+    expect(c).toMatchObject({ kind: 'price', symbol: 'BTC', threshold: 100000, deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z' });
+    expect(check(c)).toEqual({ ok: true });
+  });
+
+  it('reads "$BTC", "$100,000" and "100k" as the symbol and threshold', () => {
+    expect(one({ symbol: '$btc', threshold: '$100,000' })).toMatchObject({ symbol: 'BTC', threshold: 100000 });
+    expect(one({ threshold: '100k' }).threshold).toBe(100000);
+  });
+
+  it('keeps only an exact UTC timestamp: a time without a zone or in another zone is dropped, so the validator refuses it', () => {
+    for (const t of ['2026-12-31T00:00:00', '2026-12-31 00:00', '2026-12-30T19:00:00-05:00', 'December 31, 2026']) {
+      const c = one({ deadlineTime: t });
+      expect(c.deadlineTime, t).toBeNull();
+      expect(check(c)).toMatchObject({ ok: false });
+      expect((check(c) as { reasons: string[] }).reasons, t).toContain('price intent needs an exact UTC time');
+    }
+    expect(one({ deadlineTime: '2026-12-31T00:00:00+00:00' }).deadlineTime).toBe('2026-12-31T00:00:00.000Z');
+  });
+
+  it('takes the close day from the UTC timestamp, never from a deadline that disagrees with it', () => {
+    expect(one({ deadline: '2026-12-30' }).deadline).toBe('2026-12-31');
+  });
+
+  it('the validators are not weakened: unsupported asset, other comparator, other venue and no threshold are still refused', () => {
+    const reasons = (over: Record<string, unknown>) => ((check(one(over)) as { reasons?: string[] }).reasons ?? []).join(' | ');
+    expect(reasons({ symbol: 'PEPE' })).toMatch(/supported symbol/);
+    expect(reasons({ question: 'Will Bitcoin (BTC) be above $100,000 at 00:00 UTC on December 31, 2026?' })).toMatch(/at or above/);
+    expect(reasons({ sourceName: 'Binance', sourceUrl: 'https://www.binance.com/en/price/bitcoin' })).toMatch(/CoinGecko/);
+    expect(reasons({ threshold: null })).toMatch(/positive threshold/);
+    expect(reasons({ deadline: '2028-01-05', deadlineTime: '2028-01-05T00:00:00Z' })).not.toBe('');
   });
 });
