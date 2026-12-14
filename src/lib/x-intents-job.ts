@@ -588,7 +588,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
 
     // 8. Re-score live intents from this run's scans (idea 8, plan 1.5). Never fails the run. Seen: new heat, active or
     // cooling. Not seen: heat kept, awaiting_update, then stale after STALE_AFTER_MS. Its group's scan failed: unknown.
-    // Not being seen never makes an intent inactive; a targeted recheck (a paid call) comes with the Stage B budget.
+    // Not being seen never makes an intent inactive. The targeted recheck (x-intents-recheck.ts, a paid call) is built but
+    // not wired: it needs a budget hold and call-cap slots.
     try {
       const at = now.toISOString();
       const fresh = scanned.map((s) => ({ c: s.candidate, heat: scoreHeat(s.candidate.heatInputs) }));

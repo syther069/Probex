@@ -152,7 +152,8 @@ const argumentsOf = (value: unknown): string[] => (Array.isArray(value) ? value 
   .map((v) => str(v).slice(0, 200)).filter(Boolean).slice(0, 3);
 
 /** Missing heat inputs: sampleSize 0 means "no sample", so the heat score must not read missing shares as diverse. */
-function heatInputs(item: Record<string, unknown>): HeatInputs {
+/** Heat inputs from a reply item (its `heatInputs` object, or the item itself in older replies). */
+export function heatInputs(item: Record<string, unknown>): HeatInputs {
   const raw = item.heatInputs && typeof item.heatInputs === 'object' ? item.heatInputs as Record<string, unknown> : item;
   return {
     approxPosts: count(raw.approxPosts ?? item.approxPosts),

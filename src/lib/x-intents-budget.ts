@@ -24,6 +24,8 @@ export const COUNTER_CASE_ESTIMATE_USD = 0.25;
 export const REVIEW_ESTIMATE_USD = 0.05;
 /** Source check (x-intents-source-check.ts): web only, 1 or 2 searches at $0.005 plus tokens. A guess until real bills. */
 export const SOURCE_CHECK_ESTIMATE_USD = 0.05;
+/** Targeted recheck (x-intents-recheck.ts): one x-only search, up to ~20 posts at $0.005 plus tokens. A guess until real bills. */
+export const RECHECK_ESTIMATE_USD = 0.15;
 /** 7-day baseline sample (x-intents-baseline.ts): posts asked for at $0.005 each plus tokens. A guess until real bills. */
 export function baselineEstimate(topics: number): number {
   return Math.max(0, topics) * BASELINE_POSTS_PER_TOPIC * 0.005 + 0.1;
