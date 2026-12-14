@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  categoryFor, gapBadge, isCooling, isDraftExpired, ladderInconsistent, priceWordingOk, scoreHeat, sourceAllowed, validateCandidate,
+  categoryFor, gapBadge, isCooling, isDraftExpired, ladderInconsistent, priceVenueProblem, priceWordingOk, scoreHeat, sourceAllowed, validateCandidate,
   validateWording,
 } from '@/lib/x-intents-rules';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
@@ -86,6 +86,11 @@ describe('validateCandidate: the deterministic gate after Grok (ideas 3 and 9)',
     expect(reasons({ ...price, sourceName: 'Coinbase Bitcoin price page' })).toContainEqual(venue);
     expect(reasons({ ...price, sourceUrl: 'https://www.coinbase.com/price/bitcoin' })).toContainEqual(venue);
     expect(reasons({ ...price, question: price.question.replace('BTC', 'BTC on Binance') })).toContainEqual(expect.stringMatching(/Binance/));
+    // The asset's own name is not a venue: BNB is Binance Coin, settled from the CoinGecko price like the rest.
+    expect(priceVenueProblem({ question: 'Will Binance Coin (BNB) be at or above $900 at 00:00 UTC Dec 31, 2026?',
+      rule: 'YES if the CoinGecko BNB/USD price is at or above $900.', sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/binancecoin' })).toBeNull();
+    expect(priceVenueProblem({ question: 'Will BNB be at or above $900 on Binance?', rule: 'YES if BNB on Binance is at or above $900.' })).toMatch(/Binance/);
+    expect(priceVenueProblem({ question: 'Will Binance Coin be at or above $900?', rule: 'YES if the Binance price of BNB is at or above $900.' })).toMatch(/Binance/);
     // Event markets may name an exchange as their official source.
     expect(validateCandidate(base({ rule: 'YES if Nasdaq announces the listing on December 10, 2026. NO otherwise.' }), opts).ok).toBe(true);
   });

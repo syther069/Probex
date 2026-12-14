@@ -252,6 +252,10 @@ describe('grounding and price wording edge cases', () => {
     expect(hard(noTime)).not.toMatch(/settlement/);
     const otherTime = priceWith(price.question.replace('12:00', '16:00'), price.rule.replace('12:00', '16:00'));
     expect(hard(otherTime)).toMatch(/settlement: .*16:00/);
+    // A local time given alongside the UTC one is not a second observation time.
+    const local = priceWith(price.question, price.rule.replace('12:00 UTC', '12:00 UTC (07:00 ET)'));
+    expect(hard(local)).not.toMatch(/settlement/);
+    expect(terms(local).status).toBe('pass');
     expect(hard(priceWith(price.question, price.rule.replace('CoinGecko', 'Binance')))).toMatch(/settlement: .*Binance/);
   });
 });

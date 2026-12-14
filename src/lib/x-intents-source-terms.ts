@@ -63,11 +63,17 @@ function statesDate(text: string, ms: number): boolean {
   return text.includes(iso(ms).slice(0, 10)) || new RegExp(`\\b(?:${forms.join('|')})\\b`, 'i').test(text);
 }
 
-/** Clock times stated in text, as HH:MM: 12:00, 9:30, T16:00 in an ISO time, noon, midnight. */
-function statedTimes(text: string): string[] {
-  const times = [...text.matchAll(/(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)].map((m) => `${m[1].padStart(2, '0')}:${m[2]}`);
-  if (/\bnoon\b/i.test(text)) times.push('12:00');
-  if (/\bmidnight\b/i.test(text)) times.push('00:00');
+/**
+ * Clock times stated in text, as HH:MM: 12:00, 9:30, T16:00 in an ISO time, noon, midnight. With `utcOnly`, only times
+ * marked UTC, GMT or Z count, so a local time given alongside ("12:00 UTC (07:00 ET)") is not read as a second time.
+ */
+function statedTimes(text: string, utcOnly = false): string[] {
+  const zone = utcOnly ? '(?=(?::[0-5]\\d(?:\\.\\d+)?)?\\s*(?:UTC|GMT|Z)\\b)' : '(?!\\d)';
+  const clock = new RegExp(`(?<![\\d:])([01]?\\d|2[0-3]):([0-5]\\d)${zone}`, 'g');
+  const times = [...text.matchAll(clock)].map((m) => `${m[1].padStart(2, '0')}:${m[2]}`);
+  const tag = utcOnly ? '\\s*(?:UTC|GMT)' : '';
+  if (new RegExp(`\\bnoon${tag}\\b`, 'i').test(text)) times.push('12:00');
+  if (new RegExp(`\\bmidnight${tag}\\b`, 'i').test(text)) times.push('00:00');
   return times;
 }
 
@@ -84,7 +90,7 @@ function priceTerms(c: RawIntentCandidate, conflicts: string[]): ChecklistItem {
   if (!Number.isFinite(t)) reasons.push('no exact UTC observation time');
   else {
     const time = iso(t).slice(11, 16);
-    const wrong = [...new Set([c.question, c.rule].flatMap(statedTimes))].filter((x) => x !== time);
+    const wrong = [...new Set([c.question, c.rule].flatMap((x) => statedTimes(x, true)))].filter((x) => x !== time);
     if (wrong.length) {
       const clash = `the text states ${wrong.join(', ')} but the oracle reads the price at ${time} UTC`;
       reasons.push(clash);

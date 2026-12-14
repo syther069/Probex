@@ -153,7 +153,9 @@ const OTHER_PRICE_VENUES = /\b(coinbase|binance|kraken|bitstamp|nasdaq|nyse|bloo
  * market never reads: the oracle takes the CoinGecko price. Null when it names none.
  */
 export function priceVenueProblem(c: { question: string; rule: string; sourceName?: string; sourceUrl?: string }): string | null {
-  const venue = [c.question, c.rule, c.sourceName ?? '', c.sourceUrl ?? ''].join('\n').match(OTHER_PRICE_VENUES)?.[1];
+  // An asset's own name is not a venue: "Binance Coin" is BNB (CoinGecko id binancecoin).
+  const text = [c.question, c.rule, c.sourceName ?? '', c.sourceUrl ?? ''].join('\n').replace(/\bbinance[ -]?coin\b/gi, 'BNB');
+  const venue = text.match(OTHER_PRICE_VENUES)?.[1];
   return venue ? `names ${venue[0].toUpperCase()}${venue.slice(1).toLowerCase()} but price markets settle from the CoinGecko price` : null;
 }
 
