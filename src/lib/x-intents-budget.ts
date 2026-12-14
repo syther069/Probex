@@ -12,6 +12,7 @@ import {
 } from '@/lib/ai-usage-store';
 import type { BudgetPlan, JobBudget } from '@/lib/x-intents-job';
 import { MAX_TOPICS, samplePosts } from '@/lib/x-intents-scan';
+import { shadowConfig } from '@/lib/x-intents-shadow';
 
 type Env = Record<string, string | undefined>;
 
@@ -85,6 +86,12 @@ export function xIntentsBudget(chainId: number, env: Env = process.env): JobBudg
       return {
         enforce: config.enforce, mode: decided.mode, limiting: decided.limiting, remaining: decided.remaining,
         allowanceUsd: runAllowance(config, spend, now, intervalHours), policy, scanEstimateUsd, counterEstimateUsd, notes,
+        // Stage C calls (X_INTENTS_SHADOW_ENRICH, X_INTENTS_RECHECK): guesses until real bills; one baseline call per group.
+        estimates: {
+          'x-intents.debate': debateEstimateDefault(env), 'x-intents.source-check': SOURCE_CHECK_ESTIMATE_USD,
+          'x-intents.review': REVIEW_ESTIMATE_USD, 'x-intents.recheck': RECHECK_ESTIMATE_USD,
+          'x-intents.baseline': baselineEstimate(shadowConfig(env).shortlist),
+        },
       };
     },
     async reserve(feature, estimateUsd, runId) {

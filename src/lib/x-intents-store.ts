@@ -187,9 +187,12 @@ export async function recordObservation(
  * The topic was not seen (state awaiting_update or stale), or its group's scan failed (failed: true, state unknown).
  * Heat is left as it was; only the state and, on a failure, last_verify_failed_at change.
  */
-export async function recordActivityState(chainId: number, id: string, state: ActivityState, failedAt: string | null): Promise<boolean> {
+export async function recordActivityState(
+  chainId: number, id: string, state: ActivityState, failedAt: string | null, verifiedAt: string | null = null,
+): Promise<boolean> {
   const rows = await getSql()`update x_intents set activity_state = ${state},
-      last_verify_failed_at = coalesce(${failedAt}::timestamptz, last_verify_failed_at)
+      last_verify_failed_at = coalesce(${failedAt}::timestamptz, last_verify_failed_at),
+      last_verified_at = coalesce(${verifiedAt}::timestamptz, last_verified_at)
     where chain_id = ${chainId} and id = ${id} returning id`;
   return rows.length > 0;
 }
@@ -280,17 +283,24 @@ export type LiveIntentHeat = {
   id: string; group: IntentGroup; topic: string; question: string; heat: number; peakHeat: number; heatFlags: HeatFlag[];
   /** Last scan that saw it; older rows fall back to when they were created. */
   lastObservedAt: string; heatHistory: HeatPoint[];
+  /** For the targeted recheck (optional so older callers still type-check). */
+  status?: 'approved' | 'published';
+  lastVerifiedAt?: string | null;
+  lastVerifyFailedAt?: string | null;
 };
 
 /** Approved and published intents on this chain, for re-scoring heat (spec idea 8, plan 1.5). */
 export async function liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]> {
-  const rows = await getSql()`select id, grp, topic, question, heat, peak_heat, heat_flags, last_observed_at, created_at, heat_history from x_intents
+  const rows = await getSql()`select id, grp, topic, question, heat, peak_heat, heat_flags, last_observed_at, created_at, heat_history,
+      status, last_verified_at, last_verify_failed_at from x_intents
     where chain_id = ${chainId} and status in ('approved', 'published')`;
   return rows.map((r) => ({
     id: String(r.id), group: r.grp as IntentGroup, topic: String(r.topic), question: String(r.question), heat: Number(r.heat),
     peakHeat: Number(r.peak_heat ?? r.heat), heatFlags: (r.heat_flags ?? []) as HeatFlag[],
     lastObservedAt: iso(r.last_observed_at ?? r.created_at),
     heatHistory: Array.isArray(r.heat_history) ? r.heat_history as HeatPoint[] : [],
+    status: r.status === 'published' ? 'published' : 'approved',
+    lastVerifiedAt: nullableIso(r.last_verified_at), lastVerifyFailedAt: nullableIso(r.last_verify_failed_at),
   }));
 }
 

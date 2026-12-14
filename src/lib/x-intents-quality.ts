@@ -5,7 +5,7 @@
  * when the unknown part cannot move the score into another band; otherwise it is "incomplete".
  */
 import { deadlineMs, sampleAdequate, titleRuleProblems } from '@/lib/x-intents-rules';
-import type { EquivalenceResult } from '@/lib/x-intents-equivalence';
+import { venueEquivalence, type EquivalenceResult } from '@/lib/x-intents-equivalence';
 import type { Momentum, MomentumState } from '@/lib/x-intents-windows';
 import { settlementChecklist, type ChecklistKey, type SettlementChecklist, type SourceCheck } from '@/lib/x-intents-source-terms';
 import { assessDebate, type DebateExtraction } from '@/lib/x-intents-debate-assess';
@@ -13,7 +13,7 @@ import type { HeatScore, LeanState, RawIntentCandidate, VenueMatch } from '@/lib
 import { addCalendarYearUtc } from '@/lib/x-intents-window';
 
 /** 2: disagreement and upcoming read the debate call when there is one, and its reject is a hard rejection. */
-export const QUALITY_SCORE_VERSION = 'x-intents-quality-5';
+export const QUALITY_SCORE_VERSION = 'x-intents-quality-6';
 
 const DAY_MS = 86_400_000;
 
@@ -38,12 +38,16 @@ export function questionLengthBand(question: string): LengthBand {
 }
 
 /**
- * Spec 7.2. 'equivalent' needs the event, direction, threshold, time, source and void rules checked; today's venue
- * match is keywords plus a nearby deadline, so it is at most 'related'. An incomplete search stays unknown.
+ * Spec 7.2. The venue match is keywords plus a nearby deadline: 'related'. With the draft given (v6) it is 'equivalent'
+ * when the venue title names the same numbers, direction and outcome type and closes the same UTC day; the venue's
+ * rules, source and void terms are not compared (x-intents-equivalence.ts venueEquivalence). An incomplete search
+ * stays unknown.
  */
 export type VenueRelation = 'equivalent' | 'related' | 'none' | 'incomplete';
-export function venueRelation(match: VenueMatch | null, searchComplete: boolean): VenueRelation {
-  if (match) return 'related';
+export function venueRelation(
+  match: VenueMatch | null, searchComplete: boolean, candidate?: Pick<RawIntentCandidate, 'kind' | 'question' | 'deadline' | 'deadlineTime'>,
+): VenueRelation {
+  if (match) return candidate && venueEquivalence(candidate, match).relation === 'equivalent' ? 'equivalent' : 'related';
   return searchComplete ? 'none' : 'incomplete';
 }
 
@@ -246,7 +250,7 @@ export function scoreQuality(input: QualityInput): QualityResult {
   const { candidate: c, heat, now } = input;
   const env = input.env ?? process.env;
   const checklist = settlementChecklist(c, { now, env });
-  const relation = venueRelation(input.venue, input.venueSearchComplete);
+  const relation = venueRelation(input.venue, input.venueSearchComplete, c);
   const lengthBand = questionLengthBand(c.question);
   const problems = titleRuleProblems(c.question, c.rule);
   const closeMs = deadlineMs(c);
@@ -255,7 +259,9 @@ export function scoreQuality(input: QualityInput): QualityResult {
   const components: QualityComponent[] = [
     disagreement(input.debate ? debateReading(input.debate, c) : scanReading(c)),
     momentumPart(input.momentum),
-    relation === 'related'
+    relation === 'equivalent'
+      ? { key: 'demand', max: 15, points: 6, unknown: 9, basis: 'estimated', reasons: ['an equivalent market (by its title and close day; rules not compared) trades elsewhere; its recent volume and Probex interest are not measured'] }
+      : relation === 'related'
       ? { key: 'demand', max: 15, points: 6, unknown: 9, basis: 'estimated', reasons: ['a similar market trades elsewhere; its recent volume and Probex interest are not measured'] }
       : relation === 'none'
         ? { key: 'demand', max: 15, points: 0, unknown: 9, basis: 'measured', reasons: ['no similar market elsewhere; Probex interest is not measured'] }
@@ -265,7 +271,9 @@ export function scoreQuality(input: QualityInput): QualityResult {
     sustained(c, heat),
     relation === 'none'
       ? { key: 'originality', max: 5, points: 5, unknown: 0, basis: 'measured', reasons: ['no similar market on Kalshi or Polymarket'] }
-      : relation === 'related'
+      : relation === 'equivalent'
+        ? { key: 'originality', max: 5, points: 0, unknown: 0, basis: 'measured', reasons: ['an equivalent market exists elsewhere (by its title and close day)'] }
+        : relation === 'related'
         ? { key: 'originality', max: 5, points: 1, unknown: 0, basis: 'measured', reasons: ['a similar market exists elsewhere'] }
         : { key: 'originality', max: 5, points: 0, unknown: 5, basis: 'missing', reasons: ['the venue search did not complete'] },
     upcoming(c, now.getTime(), closeMs, input.debate),

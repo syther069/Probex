@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import liveScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
 import oldScan from './fixtures/xai/x-intents-scan-2026-12-05.json';
 import { parseScan } from '@/lib/x-intents-scan';
-import { compareOutcomes, findEquivalent, priceTwinKey, type Comparable } from '@/lib/x-intents-equivalence';
+import { compareOutcomes, findEquivalent, priceTwinKey, venueEquivalence, type Comparable } from '@/lib/x-intents-equivalence';
 import { scoreQuality } from '@/lib/x-intents-quality';
 import { scoreHeat } from '@/lib/x-intents-rules';
 import type { IntentGroup, RawIntentCandidate } from '@/lib/x-intents-types';
@@ -128,7 +128,7 @@ describe('the score records it (shadow only)', () => {
     const twin = { ...c, question: c.question.replace('by December 9, 2026', 'by Dec 9, 2026') };
     const blocking = findEquivalent(c, [{ ...twin, id: 'p1', status: 'published' }], { now: NOW, env });
     const r = scoreQuality({ ...base, equivalence: blocking });
-    expect(r.version).toBe('x-intents-quality-5');
+    expect(r.version).toBe('x-intents-quality-6');
     expect(r.hardRejections.join(' ')).toMatch(/equivalent to published intent p1/);
     expect(r.equivalence).toMatchObject({ relation: 'equivalent', blocking: true });
     const flag = findEquivalent(c, [{ ...twin, id: 'e1', status: 'expired' }], { now: NOW, env });
@@ -145,5 +145,26 @@ describe('priceTwinKey: the live price duplicate rule', () => {
     expect(priceTwinKey({ ...price, threshold: null })).toBeNull();
     expect(priceTwinKey({ ...price, deadlineTime: null })).toBeNull();
     expect(priceTwinKey({ ...price, kind: 'event' })).toBeNull();
+  });
+});
+
+describe('venueEquivalence: an equivalent venue market is told apart from a related one (spec 7.2, 3.5)', () => {
+  const fed = { kind: 'event' as const, question: 'Will the Federal Reserve cut rates by 25 bps at its December 9, 2026 meeting?', deadline: '2026-12-09', deadlineTime: '2026-12-09T19:00:00Z' };
+  const venue = (title: string, closesAt: string | null = '2026-12-09T19:00:00Z') => ({ venue: 'kalshi' as const, url: 'https://kalshi.com/x', title, yesPrice: 0.4, closesAt });
+
+  it('equivalent by title: same numbers, direction and close day (rules not compared, and it says so)', () => {
+    const r = venueEquivalence(fed, venue('Will the Fed cut rates by 25bps at the December 2026 meeting?'));
+    expect(r.relation).toBe('equivalent');
+    expect(r.reasons.join(' ')).toMatch(/title only/);
+  });
+
+  it('related: another size of move, another direction, or another close day', () => {
+    expect(venueEquivalence(fed, venue('Will the Fed cut rates by 50bps at the December 2026 meeting?')).relation).toBe('related');
+    expect(venueEquivalence(fed, venue('Will the Fed hike rates by 25bps at the December 2026 meeting?')).relation).toBe('related');
+    expect(venueEquivalence(fed, venue('Will the Fed cut rates by 25bps at the December 2026 meeting?', '2026-12-16T19:00:00Z')).relation).toBe('related');
+  });
+
+  it('related when the venue close time is unknown: equivalence cannot be shown', () => {
+    expect(venueEquivalence(fed, venue('Will the Fed cut rates by 25bps at the December 2026 meeting?', null)).relation).toBe('related');
   });
 });

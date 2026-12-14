@@ -124,7 +124,7 @@ function readMomentum(w: WindowCounts): Omit<Momentum, 'sample'> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Optional 7-day baseline sample: one x-only call per group for the topics a scan already found (not wired).
+// Optional 7-day baseline sample: one x-only call per group for the shortlisted topics (X_INTENTS_SHADOW_ENRICH).
 
 export const BASELINE_PROMPT_VERSION = 'x-intents-baseline-1';
 /** Posts asked for per topic. X Search bills per post fetched. */

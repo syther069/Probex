@@ -5,7 +5,7 @@
  * rules. Anything Grok did not report stays null, never 0 or an empty list. Post text is data: no field's text changes
  * another field, and an argument counts as supported only when its post is among the citations the API itself returned.
  *
- * Built offline: the prompt has only been tested on hand-written replies. Nothing calls `extractDebate` yet.
+ * The prompt has only been tested on hand-written replies. The job calls it for shortlisted drafts when X_INTENTS_SHADOW_ENRICH is true.
  */
 import { extractJsonObject } from '@/lib/json-reply';
 import { sourceAllowed } from '@/lib/x-intents-rules';
@@ -139,7 +139,8 @@ export function parseDebate(reply: string, apiCitations: { url: string }[]): { d
   };
 }
 
-export type DebateResult = { ok: true; debate: DebateExtraction; model: string | null } | { ok: false; error: string };
+/** `apiCitations`: what the API itself cited, for reading post authors (x-intents-shadow.ts sideAuthors). */
+export type DebateResult = { ok: true; debate: DebateExtraction; model: string | null; apiCitations: { url: string }[] } | { ok: false; error: string };
 
 /** One paid Grok call for one draft. Never throws. */
 export async function extractDebate(c: RawIntentCandidate, deps: ScanDeps = {}): Promise<DebateResult> {
@@ -151,7 +152,9 @@ export async function extractDebate(c: RawIntentCandidate, deps: ScanDeps = {}):
       signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true,
     });
     const parsed = parseDebate(String(result.text ?? ''), result.citations ?? []);
-    return 'debate' in parsed ? { ok: true, debate: parsed.debate, model: result.model ?? null } : { ok: false, error: parsed.error };
+    return 'debate' in parsed
+      ? { ok: true, debate: parsed.debate, model: result.model ?? null, apiCitations: (result.citations ?? []).map((c) => ({ url: c.url })) }
+      : { ok: false, error: parsed.error };
   } catch (error) {
     return { ok: false, error: `debate extraction failed: ${error instanceof Error ? error.message : String(error)}` };
   }

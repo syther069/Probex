@@ -111,6 +111,22 @@ describe('venueRelation (spec 7.2)', () => {
     expect(venueRelation(null, true)).toBe('none');
     expect(venueRelation(null, false)).toBe('incomplete');
   });
+
+  it('equivalent only when the title names the same numbers, direction and close day (v6); scored apart from related', () => {
+    const c = base({ question: 'Will the Federal Reserve cut rates by 25 bps at its December 9, 2026 meeting?', deadline: '2026-12-09', deadlineTime: '2026-12-09T19:00:00Z' });
+    const same = { venue: 'kalshi' as const, url: 'https://kalshi.com/x', title: 'Will the Fed cut rates by 25bps at the December 2026 meeting?', yesPrice: 0.4, closesAt: '2026-12-09T19:00:00Z' };
+    const near = { ...same, title: 'Will the Fed cut rates by 50bps at the December 2026 meeting?' };
+    expect(venueRelation(same, true, c)).toBe('equivalent');
+    expect(venueRelation(near, true, c)).toBe('related');
+    const eq = scoreQuality(input(c, { venue: same }));
+    const rel = scoreQuality(input(c, { venue: near }));
+    expect(eq.venueRelation).toBe('equivalent');
+    const part = (r: typeof eq, key: string) => r.components.find((x) => x.key === key)!;
+    expect(part(eq, 'originality').points).toBe(0);
+    expect(part(rel, 'originality').points).toBe(1);
+    expect(part(eq, 'demand').reasons.join(' ')).toMatch(/equivalent market .*title.* recent volume and Probex interest are not measured/);
+    expect(part(eq, 'demand').unknown).toBe(9);
+  });
 });
 
 describe('scoreQuality (spec 8): 100 points, unknown never counted as low', () => {
@@ -213,7 +229,7 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
 
   it('takes disagreement from the debate: grounded arguments and the author split', () => {
     const r = scoreQuality(input(base({ yesArguments: [], noArguments: [] }), { debate: debate(debateFixtures.good) }));
-    expect(r.version).toBe('x-intents-quality-5');
+    expect(r.version).toBe('x-intents-quality-6');
     expect(part(r, 'disagreement')).toMatchObject({ points: 20, unknown: 0, basis: 'estimated' });
     expect(part(r, 'disagreement').reasons.join(' ')).toMatch(/debate/);
   });

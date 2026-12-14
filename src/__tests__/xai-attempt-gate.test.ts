@@ -78,6 +78,18 @@ describe('beforeAttempt: a permit before every HTTP attempt', () => {
     expect(g.permits[0].settled).toBe(1);
   });
 
+  it('settles a hold only after its attempt record is written (a slow reporter included)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok(answer)));
+    const order: string[] = [];
+    const slowGate: AttemptGate = async () => ({
+      ok: true,
+      onUsage: async () => { await new Promise((r) => setTimeout(r, 5)); order.push('recorded'); },
+      settle: async () => { order.push('settled'); },
+    });
+    await xaiPost('/responses', {}, 1, { beforeAttempt: slowGate });
+    expect(order).toEqual(['recorded', 'settled']);
+  });
+
   it('concurrent calls never take more permits than there are', async () => {
     const fetchMock = vi.fn(async () => ok(answer));
     vi.stubGlobal('fetch', fetchMock);

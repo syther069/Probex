@@ -153,6 +153,8 @@ describe('findVenueMatch (recorded 2026-12-05 searches)', () => {
     expect(await findVenueMatch(fed, { fetch: fixtureFetch })).toEqual({
       venue: 'kalshi', url: 'https://kalshi.com/markets/kxfeddecision',
       title: 'Will the Federal Reserve Hike rates by 25bps at their December 2026 meeting?', yesPrice: 0.965,
+      // The venue's own close time, kept for the equivalent-or-related check.
+      closesAt: expect.stringMatching(/^2026-12-/),
     });
   });
 
@@ -160,6 +162,8 @@ describe('findVenueMatch (recorded 2026-12-05 searches)', () => {
     expect(await findVenueMatch(shutdown, { fetch: fixtureFetch })).toEqual({
       venue: 'kalshi', url: 'https://kalshi.com/markets/kxgovtshutdown',
       title: 'Will the US government be shut down on Dec 12, 2026?', yesPrice: 0.205,
+      // The venue's own close time, kept for the equivalent-or-related check.
+      closesAt: expect.stringMatching(/^2026-12-/),
     });
   });
 

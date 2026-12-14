@@ -3,7 +3,7 @@
  * and at most one rewrite. A rewrite that passes `checkRewrite` is reviewed once more and that review decides; asking
  * for a second rewrite ends at WATCHLIST. At most two calls per draft. Never throws.
  *
- * Built offline: nothing calls `reviewDraft` yet.
+ * The job calls it for shortlisted drafts when X_INTENTS_SHADOW_ENRICH is true; every attempt goes through the job's budget gate (call cap and hold, low priority).
  */
 import { checkRewrite, parseReview, reviewPrompt, type Review, type ReviewContext, type ReviewDecision } from '@/lib/x-intents-review-assess';
 import type { ValidateOptions } from '@/lib/x-intents-rules';

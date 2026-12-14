@@ -6,8 +6,7 @@
  * - anything else (no posts, uncited or old posts, a reply about another topic): the time-based awaiting_update or stale,
  *   exactly as with no recheck. An empty reply is never read as "the topic went quiet".
  *
- * Built offline: nothing calls `recheckIntent` yet. Wiring needs a budget hold (`x-intents.recheck`), call-cap slots and
- * probably its own pass, since the cron's time is used up.
+ * The job calls it when X_INTENTS_RECHECK is true, beside the counter-cases and inside their time budget; every attempt goes through the job's budget gate (call cap and hold, low priority).
  */
 import { extractJsonObject } from '@/lib/json-reply';
 import { isCooling, scoreHeat } from '@/lib/x-intents-rules';

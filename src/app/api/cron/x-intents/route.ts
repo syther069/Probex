@@ -6,6 +6,12 @@ import { xaiConfigured } from '@/lib/xai';
 import { xIntentsBudget } from '@/lib/x-intents-budget';
 import { jobConfig, runXIntents } from '@/lib/x-intents-job';
 import { scanGroup, writeCounterCase } from '@/lib/x-intents-scan';
+import { sampleBaseline } from '@/lib/x-intents-baseline';
+import { extractDebate } from '@/lib/x-intents-debate';
+import { recheckIntent } from '@/lib/x-intents-recheck';
+import { reviewDraft } from '@/lib/x-intents-review';
+import { checkSource } from '@/lib/x-intents-source-check';
+import { shadowConfig } from '@/lib/x-intents-shadow';
 import {
   draftsMissingCounterCase, expireOldDrafts, finishRun, grokCallsToday, insertIntentDrafts, intentsForEquivalence, lastRunStartedAt, liveIntentQuestions, livePriceIntents,
   liveIntentsForRescore, setCounterCase, startRun, recordObservation, recordActivityState, xIntentsSchemaReady,
@@ -32,7 +38,8 @@ async function run(request: Request) {
       chainId: arcChain.id,
       network: activeArcNetwork.testnet ? 'testnet' : 'mainnet',
       now: () => new Date(),
-      config: jobConfig(),
+      // Stage C paid work is off unless X_INTENTS_SHADOW_ENRICH or X_INTENTS_RECHECK is true.
+      config: { ...jobConfig(), shadow: shadowConfig() },
       store: {
         lastRunStartedAt, grokCallsToday, startRun, finishRun, expireOldDrafts, liveIntentQuestions, livePriceIntents, intentsForEquivalence, insertIntentDrafts,
         liveIntentsForRescore, recordObservation, recordActivityState, xIntentsSchemaReady, draftsMissingCounterCase, setCounterCase,
@@ -40,6 +47,13 @@ async function run(request: Request) {
       scanGroup: (group, control) => scanGroup(group, control),
       checkVenues: (candidate) => checkVenues(candidate),
       writeCounterCase: (candidate, control) => writeCounterCase(candidate, control),
+      shadow: {
+        extractDebate: (candidate, control) => extractDebate(candidate, control),
+        checkSource: (candidate, control) => checkSource(candidate, control),
+        reviewDraft: (candidate, ctx, control, validate) => reviewDraft(candidate, ctx, { ...control, validate }),
+        sampleBaseline: (topics, control) => sampleBaseline(topics, control),
+        recheckIntent: (intent, control) => recheckIntent(intent, control),
+      },
       // Records every Grok attempt (migration 017); limits apply only with X_INTENTS_BUDGET_ENFORCE=true.
       budget: xIntentsBudget(arcChain.id),
     });

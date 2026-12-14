@@ -224,7 +224,13 @@ describe('activity (plan 1.5)', () => {
     await recordActivityState(CHAIN, 'a', 'awaiting_update', null);
     expect(calls[0].text).not.toMatch(/heat/);
     expect(calls[0].text).toMatch(/last_verify_failed_at = coalesce\(\?::timestamptz, last_verify_failed_at\)/);
-    expect(calls[0].values).toEqual(['awaiting_update', null, CHAIN, 'a']);
+    expect(calls[0].values).toEqual(['awaiting_update', null, null, CHAIN, 'a']);
+  });
+
+  it('records a completed recheck as verified (its time), so the 24-hour cooldown applies', async () => {
+    await recordActivityState(CHAIN, 'a', 'awaiting_update', null, '2026-12-08T12:00:00.000Z');
+    expect(calls[0].text).toMatch(/last_verified_at = coalesce\(\?::timestamptz, last_verified_at\)/);
+    expect(calls[0].values).toEqual(['awaiting_update', null, '2026-12-08T12:00:00.000Z', CHAIN, 'a']);
   });
 
   it('reports migration 016 as applied only when all five columns exist', async () => {
@@ -392,11 +398,14 @@ describe('job runs (T5)', () => {
   });
 
   it('lists approved and published intents for re-scoring', async () => {
-    results = [[{ id: 'a', grp: 'world', topic: 't', question: 'q?', heat: '40', peak_heat: '55', heat_flags: null, last_observed_at: null, created_at: '2026-12-05T10:00:00Z', heat_history: null }]];
+    results = [[{ id: 'a', grp: 'world', topic: 't', question: 'q?', heat: '40', peak_heat: '55', heat_flags: null, last_observed_at: null, created_at: '2026-12-05T10:00:00Z', heat_history: null,
+      status: 'published', last_verified_at: '2026-12-06T10:00:00Z', last_verify_failed_at: null }]];
     expect(await liveIntentsForRescore(CHAIN)).toEqual([{
       id: 'a', group: 'world', topic: 't', question: 'q?', heat: 40, peakHeat: 55, heatFlags: [],
       // An older row never observed falls back to when it was created.
       lastObservedAt: '2026-12-05T10:00:00.000Z', heatHistory: [],
+      // For the targeted recheck: published first, and nothing tried again within 24 hours.
+      status: 'published', lastVerifiedAt: '2026-12-06T10:00:00.000Z', lastVerifyFailedAt: null,
     }]);
     expect(calls[0].text).toMatch(/status in \('approved', 'published'\)/);
   });

@@ -6,7 +6,7 @@
  * out. There is no watchlist status in the store, so a watchlisted candidate cannot be compared yet.
  */
 import { deadlineMs, directionOf, numbersIn, officialSite, outcomeTypeOf } from '@/lib/x-intents-rules';
-import type { IntentStatus, RawIntentCandidate } from '@/lib/x-intents-types';
+import type { IntentStatus, RawIntentCandidate, VenueMatch } from '@/lib/x-intents-types';
 
 type Env = Record<string, string | undefined>;
 
@@ -159,6 +159,31 @@ export function compareOutcomes(a: Comparable, b: Comparable, env: Env = process
   if (!differ.length) differ.push('other words');
   if ((sameSite && sameDay) || shared >= RELATED_OVERLAP) return { relation: 'related', reasons: differ };
   return { relation: 'distinct', reasons: differ };
+}
+
+/**
+ * How a venue market found by the keyword search relates to a draft (spec 7.2). Only the venue's title and close time
+ * are known, so 'equivalent' means the title names the same numbers, direction and outcome type, shares most of its
+ * words, and the market closes on the same UTC day; the venue's rules, source and void terms are never compared, and the
+ * reasons say so. Anything less is 'related' (the search already required a similar title and a nearby close date).
+ */
+export function venueEquivalence(
+  c: Pick<Comparable, 'kind' | 'question' | 'deadline' | 'deadlineTime'>, v: Pick<VenueMatch, 'title' | 'closesAt'>,
+): { relation: 'equivalent' | 'related'; reasons: string[] } {
+  const titleOnly = 'title only: the venue rules, source and void terms are not compared';
+  const draftDay = closeDay({ ...c, rule: '', sourceUrl: '' });
+  const venueMs = v.closesAt ? Date.parse(v.closesAt) : NaN;
+  const differ: string[] = [];
+  if (!Number.isFinite(venueMs)) differ.push('the venue close time is unknown');
+  else if (new Date(venueMs).toISOString().slice(0, 10) !== draftDay) differ.push('another close day');
+  if (!sameSet(questionNumbers(c.question), questionNumbers(v.title))) differ.push('other numbers');
+  if (!sameSet(directionOf(c.question), directionOf(v.title))) differ.push('another direction');
+  if (!sameSet(outcomeTypeOf(c.question), outcomeTypeOf(v.title))) differ.push('another outcome type');
+  const shared = overlap(words(c.question), words(v.title));
+  if (shared < MIN_EVENT_OVERLAP) differ.push(`few shared words (${shared.toFixed(2)})`);
+  return differ.length
+    ? { relation: 'related', reasons: [...differ, titleOnly] }
+    : { relation: 'equivalent', reasons: ['same numbers, direction, outcome type and close day', titleOnly] };
 }
 
 /**

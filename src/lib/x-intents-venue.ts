@@ -261,8 +261,8 @@ export function pickVenueMatch(candidate: Pick<RawIntentCandidate, 'question' | 
     if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && gap < best.gap))) best = { market, score, gap };
   }
   if (!best) return null;
-  const { venue, url, title, yesPrice } = best.market;
-  return { venue, url, title, yesPrice };
+  const { venue, url, title, yesPrice, closesAt } = best.market;
+  return { venue, url, title, yesPrice, closesAt };
 }
 
 export type VenueDeps = { fetch?: VenueFetch; retryDelayMs?: number };

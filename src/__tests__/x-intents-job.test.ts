@@ -664,7 +664,7 @@ describe('quality score in shadow mode (Stage C)', () => {
     const out = await runXIntents(on.deps);
     expect(on.inserted.map((d) => d.question)).toEqual(off.inserted.map((d) => d.question));
     expect(off.inserted.every((d) => d.evidence?.quality === undefined)).toBe(true);
-    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-5' });
+    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-6' });
     expect(Object.values(out.quality ?? {}).reduce((a, b) => a + b, 0)).toBe(2);
     expect(off.deps.config.qualityShadow).toBeFalsy();
   });
@@ -724,5 +724,155 @@ describe('quality score in shadow mode (Stage C)', () => {
     expect(jobConfig({}).qualityShadow).toBe(false);
     expect(jobConfig({ X_INTENTS_QUALITY_SCORE: 'shadow' }).qualityShadow).toBe(true);
     expect(jobConfig({ X_INTENTS_QUALITY_SCORE: 'on' }).qualityShadow).toBe(false);
+  });
+});
+
+describe('Stage C shadow pipeline in the job (X_INTENTS_SHADOW_ENRICH, X_INTENTS_RECHECK)', () => {
+  const extraction = {
+    version: 'x-intents-debate-1', measurement: 'estimated', structure: 'scheduled_decision', rejectReason: null, matchesQuestion: true,
+    recent: null, whyGrowing: null, uncertainEvent: null, disputedOutcome: null, whyTradersCare: null,
+    yesArguments: [{ text: 'y1', postUrl: 'https://x.com/i/status/11', grounded: true }, { text: 'y2', postUrl: 'https://x.com/i/status/12', grounded: true }],
+    noArguments: [{ text: 'n1', postUrl: 'https://x.com/i/status/13', grounded: true }, { text: 'n2', postUrl: 'https://x.com/i/status/14', grounded: true }],
+    upcoming: null, settlementSource: null, countsConsistent: true,
+    counts: { postsRead: 60, relevant: 50, yes: 20, no: 20, neutral: 5, uncertain: 5, irrelevant: 10, yesAuthors: 18, noAuthors: 17, uniqueAuthors: 40, conversations: 3 },
+  };
+  const review = (final: string, rewrite: { question: string; rule: string } | null = null) =>
+    ({ version: 'x-intents-review-1', items: {}, strongestRejectReason: 'r', grokDecision: final, reasons: [], rewrite, final, finalReasons: [`reviewer: ${final}`] });
+  const shadowDeps = (over: Partial<NonNullable<XIntentsJobDeps['shadow']>> = {}): NonNullable<XIntentsJobDeps['shadow']> => ({
+    extractDebate: vi.fn(async (_c, ctl) => ((await attempt(ctl))
+      ? { ok: true as const, debate: extraction as never, model: 'grok-test', apiCitations: [] }
+      : { ok: false as const, error: 'not attempted' })),
+    checkSource: vi.fn(async (_c, ctl) => ((await attempt(ctl)) ? { ok: true as const, check: null, skipped: 'test' } : { ok: false as const, error: 'not attempted' })),
+    reviewDraft: vi.fn(async (_c, _ctx, ctl) => ((await attempt(ctl))
+      ? { ok: true as const, first: review('APPROVE') as never, second: null, calls: 1, final: 'APPROVE' as const, rewrite: null }
+      : { ok: false as const, error: 'not attempted', calls: 1 })),
+    sampleBaseline: vi.fn(async (topics, ctl) => ((await attempt(ctl))
+      ? { ok: true as const, posts: new Map<number, { url: string }[]>(topics.map((_t: unknown, i: number) => [i, []])), model: 'grok-test' }
+      : { ok: false as const, error: 'not attempted' })),
+    recheckIntent: vi.fn(async (_i, ctl) => ((await attempt(ctl)) ? { kind: 'no_evidence' as const, reasons: ['none'] } : { kind: 'failed' as const, error: 'not attempted' })),
+    ...over,
+  });
+  const on = { qualityShadow: true, shadow: { enrich: true, shortlist: 3, recheck: false } };
+  const two = { markets: scan('markets', [base(), base({ topic: 'CPI', question: 'Will US CPI for November 2026 exceed 3.0%?', rule: 'YES if the BLS reports CPI above 3.0%.', deadline: '2026-12-10' })]) };
+
+  it('records the enrichment on each shortlisted draft and compares shortlists; the stored rows are otherwise unchanged', async () => {
+    const off = harness({ scans: two, cfg: { qualityShadow: true } });
+    off.deps.shadow = shadowDeps();
+    await runXIntents(off.deps);
+    expect(off.deps.shadow.extractDebate).not.toHaveBeenCalled();
+
+    const h = harness({ scans: two, cfg: on });
+    h.deps.shadow = shadowDeps();
+    const out = await runXIntents(h.deps);
+    expect(h.inserted.map((r) => ({ ...r, evidence: { ...r.evidence, shadow: undefined } })))
+      .toEqual(off.inserted.map((r) => ({ ...r, evidence: { ...r.evidence, shadow: undefined } })));
+    for (const r of h.inserted) {
+      expect(r.evidence?.shadow).toMatchObject({ version: 'x-intents-shadow-1', debate: { status: 'done' }, review: { status: 'done', value: { final: 'APPROVE' } } });
+      // The test API cited nothing with an author, so independence is not claimed.
+      expect(r.evidence?.shadow?.debate.status === 'done' && r.evidence.shadow.debate.value.authors.independence).toBe('unverified');
+    }
+    expect(out.shadow).toMatchObject({ shortlistSize: 3, failed: 0, refused: 0 });
+    expect(out.shadow?.current.map((e) => e.topic)).toEqual(h.inserted.map((r) => r.topic));
+    expect(out.shadow?.shadow).toHaveLength(2);
+    // Scans 3, counter-cases 2, then per draft debate + source + review, and one baseline for the group.
+    expect(out.grokCalls).toBe(3 + 2 + 2 * 3 + 1);
+  });
+
+  it('a reviewer REWRITE is recorded as a suggestion and never replaces the stored question or rule', async () => {
+    const h = harness({ cfg: on });
+    const rewrite = { question: 'Will the FOMC raise rates on December 9, 2026?', rule: 'YES if it does.' };
+    h.deps.shadow = shadowDeps({
+      reviewDraft: vi.fn(async (_c, _ctx, ctl) => {
+        await attempt(ctl);
+        return { ok: true as const, first: review('REWRITE', rewrite) as never, second: null, calls: 1, final: 'REWRITE' as const, rewrite: { candidate: null, refused: ['test'] } };
+      }),
+    });
+    await runXIntents(h.deps);
+    expect(h.inserted[0].question).toBe(base().question);
+    expect(h.inserted[0].rule).toBe(base().rule);
+    expect(h.inserted[0].evidence?.shadow?.review).toEqual({ status: 'done', value: { final: 'REWRITE', reasons: ['reviewer: REWRITE'], suggestedRewrite: rewrite } });
+  });
+
+  it('a provider failure is recorded as failed, a budget or cap refusal as refused, and the draft is stored either way', async () => {
+    const h = harness({ cfg: on });
+    h.deps.shadow = shadowDeps({ extractDebate: vi.fn(async (_c, ctl) => { await attempt(ctl); return { ok: false as const, error: 'debate extraction failed: HTTP 503' }; }) });
+    const out = await runXIntents(h.deps);
+    expect(h.inserted[0].evidence?.shadow?.debate).toEqual({ status: 'failed', error: 'debate extraction failed: HTTP 503' });
+    expect(out.shadow?.failed).toBe(1);
+
+    // Cap 30 with 26 used: 3 scans leave 1 call, kept for the planned counter-case. Every shadow call is refused,
+    // sends nothing, and the counter-case is still written.
+    const tight = harness({ cfg: on, store: { grokCallsToday: vi.fn(async () => 26) } });
+    tight.deps.shadow = shadowDeps();
+    const tightOut = await runXIntents(tight.deps);
+    expect(tightOut.counterCases).toBe(1);
+    expect(tight.inserted[0].counterCase).toBe('against Fed December decision');
+    expect(tight.inserted[0].evidence?.shadow?.debate).toEqual({ status: 'refused', reason: expect.stringMatching(/kept for counter-cases|daily cap/) });
+    expect(tightOut.shadow).toMatchObject({ refused: 4, done: 0, calls: 0 });
+    expect(tightOut.grokCalls).toBe(4);
+  });
+
+  it('starts no shadow call after the time budget, and says so', async () => {
+    const h = harness({ cfg: on });
+    let clock = NOW.getTime();
+    h.deps.now = () => new Date(clock);
+    h.deps.timeBudgetMs = 1;
+    h.deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      await attempt(ctl);
+      clock += 10;
+      return scan(group, group === 'markets' ? [base()] : []);
+    });
+    h.deps.shadow = shadowDeps();
+    const out = await runXIntents(h.deps);
+    expect(h.deps.shadow.extractDebate).not.toHaveBeenCalled();
+    expect(h.inserted[0].evidence?.shadow?.debate).toEqual({ status: 'skipped_for_time' });
+    expect(out.shadow?.skippedForTime).toBeGreaterThanOrEqual(3);
+  });
+
+  describe('targeted recheck of live intents no scan saw', () => {
+    const liveOne = { id: 'old', group: 'markets' as const, topic: 'ECB', question: 'Will the ECB cut on December 17, 2026?', heat: 40, peakHeat: 50,
+      heatFlags: [], lastObservedAt: '2026-12-05T10:00:00Z', heatHistory: [], status: 'published' as const, lastVerifiedAt: null, lastVerifyFailedAt: null };
+    const run = async (recheck: NonNullable<XIntentsJobDeps['shadow']>['recheckIntent'], over: Partial<Store> = {}) => {
+      const h = harness({ cfg: { shadow: { enrich: false, shortlist: 3, recheck: true } }, store: { liveIntentsForRescore: vi.fn(async () => [liveOne]), ...over } });
+      h.deps.shadow = shadowDeps({ recheckIntent: recheck });
+      return { h, out: await runXIntents(h.deps) };
+    };
+
+    it('found nothing: the time-based state, recorded as a completed verification (so the cooldown applies)', async () => {
+      const { h, out } = await run(vi.fn(async (_i, ctl) => { await attempt(ctl); return { kind: 'no_evidence' as const, reasons: ['none'] }; }));
+      expect(h.store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'old', 'awaiting_update', null, NOW.toISOString());
+      expect(out.recheck).toMatchObject({ picked: 1, noEvidence: 1 });
+    });
+
+    it('observed: new heat from the recheck', async () => {
+      const heatInputs = { approxPosts: 5000, uniqueAuthors: 30, sampleSize: 40, top10AuthorShare: 0.2, newAccountShare: 0, sustained: true };
+      const { h, out } = await run(vi.fn(async (_i, ctl) => { await attempt(ctl); return { kind: 'observed' as const, heatInputs, groundedPosts: 5 }; }));
+      expect(h.store.recordObservation).toHaveBeenCalledWith(CHAIN, 'old', expect.objectContaining({ at: NOW.toISOString() }));
+      expect(out.recheck?.observed).toBe(1);
+    });
+
+    it('failed at the provider: unknown, with the failure time', async () => {
+      const { h, out } = await run(vi.fn(async (_i, ctl) => { await attempt(ctl); return { kind: 'failed' as const, error: 'recheck failed: HTTP 500' }; }));
+      expect(h.store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'old', 'unknown', NOW.toISOString(), null);
+      expect(out.verifyFailed).toBe(1);
+    });
+
+    it('refused before any request: the honest time-based state, no failure and no verification recorded', async () => {
+      const recheck = vi.fn(async (_i: unknown, ctl: GrokCallControl) => ((await attempt(ctl))
+        ? { kind: 'no_evidence' as const, reasons: [] } : { kind: 'failed' as const, error: 'not attempted' }));
+      const { h, out } = await run(recheck, { grokCallsToday: vi.fn(async () => 27) });
+      expect(h.store.recordActivityState).toHaveBeenCalledWith(CHAIN, 'old', 'awaiting_update', null);
+      expect(out.recheck).toMatchObject({ refused: 1, failed: 0 });
+      expect(out.verifyFailed).toBe(0);
+    });
+
+    it('skips an intent tried within 24 hours', async () => {
+      const recheck = vi.fn(async () => ({ kind: 'no_evidence' as const, reasons: [] }));
+      const h = harness({ cfg: { shadow: { enrich: false, shortlist: 3, recheck: true } },
+        store: { liveIntentsForRescore: vi.fn(async () => [{ ...liveOne, lastVerifiedAt: '2026-12-05T06:00:00Z' }]) } });
+      h.deps.shadow = shadowDeps({ recheckIntent: recheck });
+      await runXIntents(h.deps);
+      expect(recheck).not.toHaveBeenCalled();
+    });
   });
 });

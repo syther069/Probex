@@ -2,7 +2,7 @@
  * X Intents 7-day baseline sample (V2 Stage C, spec 2.2), the call: one x-only Grok call per group for the topics a
  * scan already found, so `windowCounts` has posts that reach back past the last few hours. Never throws.
  *
- * Built offline: nothing calls `sampleBaseline` yet. Wiring needs a budget hold (`x-intents.baseline`) and a call-cap slot.
+ * The job calls it once per group for the shortlist when X_INTENTS_SHADOW_ENRICH is true; every attempt goes through the job's budget gate (call cap and hold, low priority).
  */
 import type { ScanDeps } from '@/lib/x-intents-scan';
 import { baselinePrompt, parseBaseline } from '@/lib/x-intents-windows';

@@ -8,9 +8,20 @@
 import { DEFAULT_REJECTED_WINDOW_DAYS, findEquivalent, priceTwinKey, type ExistingIntent } from '@/lib/x-intents-equivalence';
 import { momentumOf, statusIdOf, windowCounts } from '@/lib/x-intents-windows';
 import { randomUUID } from 'node:crypto';
-import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
+import { attemptCost, type ModePolicy, type OperatingMode } from '@/lib/ai-usage';
 import { scoreQuality, type QualityBand, type QualityResult } from '@/lib/x-intents-quality';
 import type { AttemptGate, XaiUsageReporter } from '@/lib/xai';
+import { assessDebate, type DebateResult } from '@/lib/x-intents-debate';
+import type { BaselineResult } from '@/lib/x-intents-baseline';
+import { pickRechecks, recheckAction, type RecheckIntent, type RecheckOutcome } from '@/lib/x-intents-recheck';
+import type { ReviewOutcome } from '@/lib/x-intents-review';
+import type { ReviewContext } from '@/lib/x-intents-review-assess';
+import type { SourceCheckResult } from '@/lib/x-intents-source-check';
+import type { ValidateOptions } from '@/lib/x-intents-rules';
+import {
+  noCost, outcomeSupport, rankShadow, SHADOW_VERSION, shortlistOf, sideAuthors,
+  type ResearchCost, type ShadowConfig, type ShadowEvidence, type ShadowStep, type ShortlistEntry,
+} from '@/lib/x-intents-shadow';
 import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
 import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
@@ -24,6 +35,8 @@ import {
 export const SCAN_CALLS = INTENT_GROUPS.length;
 export const MAX_LADDER_STEPS = 3;
 const CONCURRENCY = 4;
+/** Stage C shadow calls in flight at once (they share the cap and the time budget with the counter-cases). */
+const SHADOW_CONCURRENCY = 2;
 /** No new counter-case starts after this long into a run, so the run ends inside the route's 300 s limit. */
 export const COUNTER_CASE_TIME_BUDGET_MS = 230_000;
 /** Scans are aborted this long into a run (each normally takes about two minutes). */
@@ -57,6 +70,8 @@ export type BudgetPlan = {
   policy: ModePolicy;
   scanEstimateUsd: number;
   counterEstimateUsd: number;
+  /** Estimates for the Stage C calls (debate, source check, review, baseline, recheck); 0 when absent. */
+  estimates?: Partial<Record<XIntentsFeature, number>>;
   notes: string[];
 };
 
@@ -76,6 +91,8 @@ export type JobConfig = {
   targetPerRun: number;
   /** X_INTENTS_QUALITY_SCORE=shadow: record the Stage C quality score with each draft. It changes nothing else. */
   qualityShadow?: boolean;
+  /** Stage C paid enrichment and the targeted recheck (x-intents-shadow.ts shadowConfig); both off when absent. */
+  shadow?: ShadowConfig;
 };
 
 const positive = (value: string | undefined, fallback: number, { integer = false, max = Infinity } = {}) => {
@@ -115,7 +132,7 @@ export type XIntentsJobDeps = {
     insertIntentDrafts(chainId: number, drafts: NewIntentDraft[], now?: Date): Promise<XIntent[]>;
     liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]>;
     recordObservation(chainId: number, id: string, o: { heat: number; flags: HeatScore['flags']; state: ActivityState; at: string; history: HeatPoint[] }): Promise<boolean>;
-    recordActivityState(chainId: number, id: string, state: ActivityState, failedAt: string | null): Promise<boolean>;
+    recordActivityState(chainId: number, id: string, state: ActivityState, failedAt: string | null, verifiedAt?: string | null): Promise<boolean>;
     /** Migration 016 is applied (Stage A columns exist). */
     xIntentsSchemaReady(): Promise<boolean>;
     draftsMissingCounterCase(chainId: number, limit: number): Promise<XIntent[]>;
@@ -124,10 +141,20 @@ export type XIntentsJobDeps = {
   scanGroup(group: IntentGroup, control?: GrokCallControl): Promise<ScanResult>;
   checkVenues(candidate: RawIntentCandidate): Promise<{ match: VenueMatch | null; complete: boolean }>;
   writeCounterCase(candidate: RawIntentCandidate, control?: GrokCallControl): Promise<CounterCase | null>;
+  /** Stage C calls (x-intents-debate, -source-check, -review, -baseline, -recheck). Used only when config.shadow enables them. */
+  shadow?: ShadowDeps;
   newId?: () => string;
   /** Override of COUNTER_CASE_TIME_BUDGET_MS (tests). */
   timeBudgetMs?: number;
   budget?: JobBudget;
+};
+
+export type ShadowDeps = {
+  extractDebate(candidate: RawIntentCandidate, control: GrokCallControl): Promise<DebateResult>;
+  checkSource(candidate: RawIntentCandidate, control: GrokCallControl): Promise<SourceCheckResult>;
+  reviewDraft(candidate: RawIntentCandidate, ctx: ReviewContext, control: GrokCallControl, validate: ValidateOptions): Promise<ReviewOutcome>;
+  sampleBaseline(topics: { topic: string; question: string }[], control: GrokCallControl): Promise<BaselineResult>;
+  recheckIntent(intent: RecheckIntent, control: GrokCallControl): Promise<RecheckOutcome>;
 };
 
 export type Rejection = { group: IntentGroup; question: string; reasons: string[] };
@@ -172,6 +199,17 @@ export type XIntentsRunResult = {
     refused: number;
     notes: string[];
   };
+  /**
+   * Stage C shadow enrichment (X_INTENTS_SHADOW_ENRICH): the current shortlist (top of the stored order) beside the
+   * shadow one (the same drafts ranked by the enriched score). For comparison only: nothing is dropped or reordered.
+   */
+  shadow?: {
+    shortlistSize: number; current: ShortlistEntry[]; shadow: ShortlistEntry[];
+    /** Steps by outcome; `calls` are granted HTTP attempts, also counted in grokCalls. */
+    calls: number; done: number; failed: number; refused: number; skippedForTime: number; cost: ResearchCost;
+  };
+  /** Targeted rechecks (X_INTENTS_RECHECK) of live intents no scan saw. */
+  recheck?: { picked: number; observed: number; noEvidence: number; failed: number; refused: number; skippedForTime: number };
 };
 
 /** A live intent not seen by any scan for this long is stale (its last heat is no longer current). */
@@ -263,7 +301,9 @@ function intentAsCandidate(x: XIntent): RawIntentCandidate {
 }
 
 /** The discovery evidence stored with a draft (plan 1.4). Every number is Grok's estimate (no X API). */
-export function buildEvidence(c: RawIntentCandidate, heat: HeatScore, model: string, now: Date, quality?: QualityResult): IntentEvidence {
+export function buildEvidence(
+  c: RawIntentCandidate, heat: HeatScore, model: string, now: Date, quality?: QualityResult, shadow?: ShadowEvidence,
+): IntentEvidence {
   const h = c.heatInputs;
   return {
     version: 1, topic: c.topic, whyTrending: c.whyTrending, discoveredAt: now.toISOString(),
@@ -276,6 +316,7 @@ export function buildEvidence(c: RawIntentCandidate, heat: HeatScore, model: str
     yesArguments: c.yesArguments ?? [], noArguments: c.noArguments ?? [], neutralPosts: c.neutralPosts ?? null,
     irrelevantPosts: c.irrelevantPosts ?? null, heatFlags: heat.flags, citations: c.citations,
     ...(quality ? { quality } : {}),
+    ...(shadow ? { shadow } : {}),
   };
 }
 
@@ -356,20 +397,48 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   };
   const usage = (feature: XIntentsFeature, holdId: string | null, estimateUsd: number) =>
     deps.budget?.reporter(feature, { runId, holdId, estimateUsd });
-  type Call = { control: GrokCallControl; attempts: number; refused: 'cap' | 'budget' | null };
+  type Call = { control: GrokCallControl; attempts: number; refused: 'cap' | 'budget' | null; holdsSlot: boolean };
+  // Counter-case calls planned but not granted yet: Stage C shadow calls (low priority) leave them their cap slots and
+  // their share of the allowance, so turning the shadow on never costs a draft its counter-case.
+  let counterPending = 0;
+  const releaseSlot = (c: Call) => {
+    if (!c.holdsSlot) return;
+    c.holdsSlot = false;
+    counterPending = Math.max(0, counterPending - 1);
+  };
+  type CallOptions = { lowPriority?: boolean; reservedSlot?: boolean; sink?: ResearchCost };
   /** One Grok call's control: its deadline and its per-attempt gate. `attempts` and `refused` say what happened. */
-  const call = (feature: XIntentsFeature, estimate: number, deadlineMs: number): Call => {
+  const call = (feature: XIntentsFeature, estimate: number, deadlineMs: number, opts: CallOptions = {}): Call => {
     const remaining = deadlineMs - (deps.now().getTime() - started);
-    const c: Call = { attempts: 0, refused: null, control: {} };
+    const c: Call = { attempts: 0, refused: null, control: {}, holdsSlot: Boolean(opts.reservedSlot) };
+    // Every attempt's cost (billed, estimated or unknown) is added to the sink, with or without budget hooks.
+    const tracked = (inner: XaiUsageReporter | undefined): XaiUsageReporter | undefined => (opts.sink
+      ? async (event) => {
+        const cost = attemptCost(event, estimate);
+        const sink = opts.sink as ResearchCost;
+        sink.attempts += 1;
+        if (cost.source === 'billed') sink.billedUsd += cost.usd;
+        else if (cost.source === 'estimated') sink.estimatedUsd += cost.usd;
+        else if (cost.source === 'unknown') sink.unknownAttempts += 1;
+        await inner?.(event);
+      }
+      : inner);
     const gate: AttemptGate = async () => {
-      if (capLeft <= 0) { c.refused = 'cap'; return { ok: false, reason: `the daily Grok call cap (${config.dailyCallCap}) is used up` }; }
+      const keep = opts.lowPriority ? counterPending : 0;
+      if (capLeft - keep <= 0) {
+        c.refused = 'cap';
+        return { ok: false, reason: opts.lowPriority && capLeft > 0
+          ? 'the Grok calls left today are kept for counter-cases' : `the daily Grok call cap (${config.dailyCallCap}) is used up` };
+      }
       capLeft -= 1;
       if (!deps.budget || !enforce) {
         c.attempts += 1;
         result.grokCalls += 1;
-        return { ok: true, onUsage: usage(feature, null, estimate) };
+        releaseSlot(c);
+        return { ok: true, onUsage: tracked(usage(feature, null, estimate)) };
       }
-      if (budgetStop || estimate > allowanceLeft + 1e-9) {
+      const keepUsd = opts.lowPriority ? counterPending * counterEstimate : 0;
+      if (budgetStop || estimate > allowanceLeft - keepUsd + 1e-9) {
         capLeft += 1;
         c.refused = 'budget';
         return { ok: false, reason: `budget: $${estimate.toFixed(2)} does not fit this run's allowance` };
@@ -388,9 +457,10 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       if (result.budget) result.budget.heldUsd = Math.round((result.budget.heldUsd + estimate) * 1e6) / 1e6;
       c.attempts += 1;
       result.grokCalls += 1;
-      return { ok: true, onUsage: usage(feature, holdId, estimate), settle: () => unhold(holdId) };
+      releaseSlot(c);
+      return { ok: true, onUsage: tracked(usage(feature, holdId, estimate)), settle: () => unhold(holdId) };
     };
-    c.control = { signal: AbortSignal.timeout(Math.max(1, remaining)), onUsage: usage(feature, null, estimate), beforeAttempt: gate };
+    c.control = { signal: AbortSignal.timeout(Math.max(1, remaining)), onUsage: tracked(usage(feature, null, estimate)), beforeAttempt: gate };
     return c;
   };
   /** A call refused before any attempt made no request: a budget refusal (or the cap), not a provider failure. */
@@ -503,9 +573,53 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       .sort((a, b) => Number(a.coordinated) - Number(b.coordinated) || b.heat - a.heat)
       .flatMap((u) => u.steps);
 
-    // 5. Counter-cases for the top drafts, in parallel. Each call takes one unit of the per-run limit and the daily
+    // 5. Shadow quality (X_INTENTS_QUALITY_SCORE=shadow): the equivalent-market check (spec 2.5) compares each draft with
+    // existing intents and with the drafts before it in this run, and the score is recorded. It drops nothing.
+    let existing: ExistingIntent[] = [];
+    if (config.qualityShadow && store.intentsForEquivalence) {
+      try {
+        existing = await store.intentsForEquivalence(chainId, DEFAULT_REJECTED_WINDOW_DAYS);
+      } catch (error) {
+        result.errors.push(`equivalence check: could not read existing intents: ${message(error)}`);
+      }
+    }
+    const earlier: ExistingIntent[] = [];
+    const qualities: (QualityResult | undefined)[] = ranked.map((d, i) => {
+      if (!config.qualityShadow) return undefined;
+      const c = d.candidate;
+      const equivalence = findEquivalent(c, [...existing, ...earlier], { now });
+      earlier.push({ ...c, id: `batch-${i + 1}`, status: 'batch' });
+      const quality = scoreQuality({
+        candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence,
+        // Free: the cited posts' own times, read from their ids (spec 2.2, 4.4).
+        momentum: momentumOf(windowCounts(c.citations, now, apiPostIds.get(c.group))),
+      });
+      result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };
+      return quality;
+    });
+
+    // 6. Live intents for the re-score (step 10), matched to this run's scans now, so the targeted recheck of the ones
+    // no scan saw can run beside the counter-cases.
+    let liveIntents: LiveIntentHeat[] | null = null;
+    try {
+      liveIntents = await store.liveIntentsForRescore(chainId);
+    } catch (error) {
+      result.errors.push(`re-score: ${message(error)}`);
+    }
+    const fresh = scanned.map((s) => ({ c: s.candidate, heat: scoreHeat(s.candidate.heatInputs) }));
+    const seen = new Map<string, HeatScore>();
+    for (const intent of liveIntents ?? []) {
+      let best: { score: number; heat: HeatScore } | null = null;
+      for (const f of fresh) {
+        const score = f.c.topic.trim().toLowerCase() === intent.topic.trim().toLowerCase() ? 1 : matchScore(intent.question, f.c.question);
+        if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && f.heat.heat > best.heat.heat))) best = { score, heat: f.heat };
+      }
+      if (best) seen.set(intent.id, best.heat);
+    }
+
+    // 7. Counter-cases for the top drafts, in parallel. Each call takes one unit of the per-run limit and the daily
     // cap (a failed call still counts), and none starts once the time budget is spent. Drafts without one are stored
-    // with counterCase null; a later run fills them (step 7).
+    // with counterCase null; a later run fills them (step 9).
     const modeCap = enforce ? plan?.policy.maxCounterCases ?? null : null;
     let perRunLeft = modeCap === null ? config.maxPerRun : Math.min(config.maxPerRun, modeCap);
     // Every scan attempt (retries included) already took its slot of the day's cap in the gate.
@@ -516,17 +630,22 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       perRunLeft -= 1;
       return 'ok';
     };
-    const counterCase = async (candidate: RawIntentCandidate): Promise<CounterCase | null> => {
+    /** `reserved`: one of this run's planned counter-cases, whose cap slot and allowance shadow work must leave alone. */
+    const counterCase = async (candidate: RawIntentCandidate, reserved = false): Promise<CounterCase | null> => {
       const take = takeCall();
       if (take === 'time') result.skippedForTime += 1;
-      if (take !== 'ok') return null;
-      const c = call('x-intents.counter-case', counterEstimate, GROK_DEADLINE_MS);
+      if (take !== 'ok') {
+        if (reserved) counterPending = Math.max(0, counterPending - 1);
+        return null;
+      }
+      const c = call('x-intents.counter-case', counterEstimate, GROK_DEADLINE_MS, { reservedSlot: reserved });
       try {
         return await deps.writeCounterCase(candidate, c.control);
       } catch (error) {
         result.errors.push(`counter-case failed for "${short(candidate.topic)}": ${message(error)}`);
         return null;
       } finally {
+        releaseSlot(c);
         if (refusedOutright(c)) {
           // Nothing was sent: give the per-run slot back; out of budget, start no further counter-case this run.
           perRunLeft += 1;
@@ -537,36 +656,197 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         }
       }
     };
-    await mapLimit(ranked.slice(0, Math.max(0, perRunLeft)), CONCURRENCY, async (d) => {
-      d.counter = await counterCase(d.candidate);
-      if (d.counter) result.counterCases += 1;
-    });
+    const firstBatch = ranked.slice(0, Math.max(0, perRunLeft));
+    counterPending = firstBatch.length;
 
-    // 6. Store.
-    // Shadow only: the equivalent-market check (spec 2.5) compares each draft with existing intents and with the drafts
-    // before it in this run. It is recorded in the quality score and drops nothing.
-    let existing: ExistingIntent[] = [];
-    if (config.qualityShadow && store.intentsForEquivalence) {
+    // Stage C paid work (spec phase 20, stage 2), off by default. Every call is low priority in the gate, starts only
+    // inside the time budget, and never throws into the run: a refusal, a failure or no time is recorded as such.
+    const estimateOf = (feature: XIntentsFeature) => plan?.estimates?.[feature] ?? 0;
+    const refusal = (c: Call) => (c.refused === 'cap'
+      ? 'no Grok call left for shadow work (the daily cap, or calls kept for counter-cases)'
+      : 'the budget did not allow it');
+    type Paid<T> = { status: 'done'; value: T } | { status: 'failed'; error: string } | { status: 'refused'; reason: string } | { status: 'skipped_for_time' };
+    const paid = async <T>(feature: XIntentsFeature, sink: ResearchCost, fn: (control: GrokCallControl) => Promise<T>): Promise<Paid<T>> => {
+      if (outOfTime()) return { status: 'skipped_for_time' };
+      const c = call(feature, estimateOf(feature), GROK_DEADLINE_MS, { lowPriority: true, sink });
+      let value: T;
       try {
-        existing = await store.intentsForEquivalence(chainId, DEFAULT_REJECTED_WINDOW_DAYS);
+        value = await fn(c.control);
       } catch (error) {
-        result.errors.push(`equivalence check: could not read existing intents: ${message(error)}`);
+        return refusedOutright(c) ? { status: 'refused', reason: refusal(c) } : { status: 'failed', error: message(error) };
       }
-    }
-    const earlier: ExistingIntent[] = [];
+      // A module that catches its own errors still made no request when the gate refused the first attempt.
+      return refusedOutright(c) ? { status: 'refused', reason: refusal(c) } : { status: 'done', value };
+    };
+    const shadowOn = Boolean(config.shadow?.enrich && config.qualityShadow && deps.shadow);
+    const recheckOn = Boolean(config.shadow?.recheck && deps.shadow);
+
+    const runShadow = async (): Promise<Map<Draft, ShadowEvidence>> => {
+      const out = new Map<Draft, ShadowEvidence>();
+      if (!shadowOn) return out;
+      const shadow = deps.shadow as ShadowDeps;
+      const n = config.shadow?.shortlist ?? 3;
+      const t: NonNullable<XIntentsRunResult['shadow']> = {
+        shortlistSize: n, current: [], shadow: [], calls: 0, done: 0, failed: 0, refused: 0, skippedForTime: 0, cost: noCost(),
+      };
+      result.shadow = t;
+      const tally = (step: { status: string }) => {
+        if (step.status === 'done') t.done += 1;
+        else if (step.status === 'failed') t.failed += 1;
+        else if (step.status === 'refused') t.refused += 1;
+        else if (step.status === 'skipped_for_time') t.skippedForTime += 1;
+      };
+      const entry = (d: Draft, q: QualityResult | undefined, review: ShortlistEntry['review']): ShortlistEntry => ({
+        topic: d.candidate.topic, question: d.candidate.question, heat: d.heat.heat,
+        lower: q?.lower ?? null, upper: q?.upper ?? null, decision: q?.decision ?? null, review,
+      });
+      try {
+        // Shortlist by the discovery-only score (activity estimates, duplicate checks, settlement terms).
+        const picked = shortlistOf(ranked.map((d, i) => ({ d, i, quality: qualities[i] as QualityResult })), n);
+        t.current = ranked.slice(0, n).map((d, i) => entry(d, qualities[i], null));
+
+        // The 7-day baseline: one x-only call per group for its shortlisted topics.
+        const byGroup = new Map<IntentGroup, typeof picked>();
+        for (const p of picked) byGroup.set(p.d.candidate.group, [...(byGroup.get(p.d.candidate.group) ?? []), p]);
+        const baselineWork = Promise.all([...byGroup].map(async ([group, items]) => {
+          const sink = noCost();
+          const step = await paid('x-intents.baseline', sink,
+            (control) => shadow.sampleBaseline(items.map((p) => ({ topic: p.d.candidate.topic, question: p.d.candidate.question })), control));
+          const mapped: ShadowStep<Map<number, { url: string }[]>> = step.status === 'done'
+            ? (step.value.ok ? { status: 'done', value: step.value.posts } : { status: 'failed', error: step.value.error })
+            : step;
+          tally(mapped);
+          return [group, { step: mapped, sink, items }] as const;
+        }));
+
+        const enrichOne = async (p: (typeof picked)[number]) => {
+          const c = p.d.candidate;
+          const sink = noCost();
+          const [debateStep, sourceStep] = await Promise.all([
+            paid('x-intents.debate', sink, (control) => shadow.extractDebate(c, control)),
+            c.kind === 'price'
+              ? Promise.resolve({ status: 'not_applicable', reason: 'settled by the price oracle; no source check' } as const)
+              : paid('x-intents.source-check', sink, (control) => shadow.checkSource(c, control)),
+          ]);
+          const debate: ShadowEvidence['debate'] = debateStep.status === 'done'
+            ? (debateStep.value.ok
+              ? { status: 'done', value: {
+                extraction: debateStep.value.debate, assessment: assessDebate(debateStep.value.debate),
+                authors: sideAuthors(debateStep.value.debate, debateStep.value.apiCitations), outcome: outcomeSupport(debateStep.value.debate),
+              } }
+              : { status: 'failed', error: debateStep.value.error })
+            : debateStep;
+          const sourceCheck: ShadowEvidence['sourceCheck'] = sourceStep.status === 'done'
+            ? (!sourceStep.value.ok
+              ? { status: 'failed', error: sourceStep.value.error }
+              : sourceStep.value.check
+                ? { status: 'done', value: sourceStep.value.check }
+                : { status: 'not_applicable', reason: 'skipped' in sourceStep.value ? sourceStep.value.skipped : 'no source check' })
+            : sourceStep;
+          tally(debate);
+          tally(sourceCheck);
+          const extraction = debate.status === 'done' ? debate.value.extraction : null;
+          const check = sourceCheck.status === 'done' ? sourceCheck.value : null;
+          // The independent review reads the debate and the source check when they exist, and says when they do not.
+          const reviewStep = await paid('x-intents.review', sink, (control) => shadow.reviewDraft(c, {
+            now, debate: extraction, venue: p.d.venue, venueSearchComplete: p.d.venueComplete, sourceCheck: check,
+          }, control, { now, network, liveQuestions: live, blockedElectionCountries: config.blockedElectionCountries }));
+          const review: ShadowEvidence['review'] = reviewStep.status === 'done'
+            ? (reviewStep.value.ok
+              ? { status: 'done', value: {
+                final: reviewStep.value.final,
+                reasons: (reviewStep.value.second ?? reviewStep.value.first).finalReasons,
+                // Recorded only: a rewrite never replaces the stored question or rule.
+                suggestedRewrite: reviewStep.value.first.rewrite,
+              } }
+              : { status: 'failed', error: reviewStep.value.error })
+            : reviewStep;
+          tally(review);
+          return { p, sink, debate, sourceCheck, review, extraction, check };
+        };
+        const [enriched, baselines] = await Promise.all([mapLimit(picked, SHADOW_CONCURRENCY, enrichOne), baselineWork]);
+        const baselineOf = new Map(baselines);
+
+        const scored = enriched.map((e) => {
+          const c = e.p.d.candidate;
+          const b = baselineOf.get(c.group);
+          const index = b ? b.items.indexOf(e.p) : -1;
+          const posts = b && b.step.status === 'done' ? b.step.value.get(index) ?? [] : [];
+          const grounded = new Set([...(apiPostIds.get(c.group) ?? []), ...posts.map((x) => statusIdOf(x.url)).filter((id): id is string => id !== null)]);
+          const momentum = momentumOf(windowCounts([...c.citations, ...posts], now, grounded));
+          const quality = scoreQuality({
+            candidate: c, heat: e.p.d.heat, venue: e.p.d.venue, venueSearchComplete: e.p.d.venueComplete, now,
+            equivalence: qualities[e.p.i]?.equivalence ?? null, momentum, debate: e.extraction, sourceCheck: e.check,
+          });
+          // The group's baseline call is shared: its cost is split evenly over the group's shortlisted drafts.
+          const share = b ? b.items.length : 1;
+          const cost: ResearchCost = {
+            attempts: e.sink.attempts + (b ? b.sink.attempts / share : 0),
+            billedUsd: e.sink.billedUsd + (b ? b.sink.billedUsd / share : 0),
+            estimatedUsd: e.sink.estimatedUsd + (b ? b.sink.estimatedUsd / share : 0),
+            unknownAttempts: e.sink.unknownAttempts + (b ? b.sink.unknownAttempts / share : 0),
+          };
+          const baseline: ShadowEvidence['momentum']['baseline'] = !b ? { status: 'not_applicable', reason: 'no baseline for this group' }
+            : b.step.status === 'done' ? { status: 'done', value: { posts: posts.length } } : b.step;
+          return {
+            e, quality, cost, review: e.review.status === 'done' ? e.review.value.final : null,
+            momentum: { source: posts.length ? 'scan citations and the 7-day baseline' : 'scan citations', baseline, value: momentum } as ShadowEvidence['momentum'],
+          };
+        });
+        const ranking = rankShadow(scored);
+        ranking.forEach((r, k) => {
+          out.set(r.e.p.d, {
+            version: SHADOW_VERSION, at: now.toISOString(), currentRank: r.e.p.i + 1, shadowRank: k + 1,
+            debate: r.e.debate, sourceCheck: r.e.sourceCheck, review: r.e.review, momentum: r.momentum, quality: r.quality, cost: r.cost,
+          });
+        });
+        t.shadow = ranking.map((r) => entry(r.e.p.d, r.quality, r.review));
+        t.current = t.current.map((x, i) => ({ ...x, review: out.get(ranked[i])?.review.status === 'done'
+          ? (out.get(ranked[i])?.review as { value: { final: ShortlistEntry['review'] } }).value.final : null }));
+        for (const sink of [...enriched.map((e) => e.sink), ...baselines.map(([, b]) => b.sink)]) {
+          t.cost.attempts += sink.attempts;
+          t.cost.billedUsd += sink.billedUsd;
+          t.cost.estimatedUsd += sink.estimatedUsd;
+          t.cost.unknownAttempts += sink.unknownAttempts;
+        }
+        t.calls = t.cost.attempts;
+      } catch (error) {
+        result.errors.push(`shadow enrichment: ${message(error)}`);
+      }
+      return out;
+    };
+
+    const runRechecks = async (): Promise<Map<string, Paid<RecheckOutcome>>> => {
+      const out = new Map<string, Paid<RecheckOutcome>>();
+      if (!recheckOn || !liveIntents) return out;
+      const shadow = deps.shadow as ShadowDeps;
+      try {
+        const intents: RecheckIntent[] = liveIntents.map((i) => ({
+          ...i, status: i.status ?? 'approved', lastVerifiedAt: i.lastVerifiedAt ?? null, lastVerifyFailedAt: i.lastVerifyFailedAt ?? null,
+        }));
+        const picks = pickRechecks(intents, { seenIds: new Set(seen.keys()), failedGroups, now });
+        result.recheck = { picked: picks.length, observed: 0, noEvidence: 0, failed: 0, refused: 0, skippedForTime: 0 };
+        await mapLimit(picks, SHADOW_CONCURRENCY, async (intent) => {
+          out.set(intent.id, await paid('x-intents.recheck', noCost(), (control) => shadow.recheckIntent(intent, control)));
+        });
+      } catch (error) {
+        result.errors.push(`recheck: ${message(error)}`);
+      }
+      return out;
+    };
+
+    const [, shadowOut, rechecks] = await Promise.all([
+      mapLimit(firstBatch, CONCURRENCY, async (d) => {
+        d.counter = await counterCase(d.candidate, true);
+        if (d.counter) result.counterCases += 1;
+      }),
+      runShadow(),
+      runRechecks(),
+    ]);
+
+    // 8. Store, in the current order. The shadow evidence rides in the draft's evidence; nothing else changes.
     const rows: NewIntentDraft[] = ranked.map((d, i) => {
       const c = d.candidate;
-      // Shadow only: recorded for comparison with the current ranking (spec phase 20, stage 2); nothing depends on it.
-      const equivalence = config.qualityShadow ? findEquivalent(c, [...existing, ...earlier], { now }) : undefined;
-      earlier.push({ ...c, id: `batch-${i + 1}`, status: 'batch' });
-      const quality = config.qualityShadow
-        ? scoreQuality({
-          candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence,
-          // Free: the cited posts' own times, read from their ids (spec 2.2, 4.4).
-          momentum: momentumOf(windowCounts(c.citations, now, apiPostIds.get(c.group))),
-        })
-        : undefined;
-      if (quality) result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };
       return {
         chainId, group: c.group, kind: c.kind, category: categoryFor(c), ladderId: d.ladderId, ladderStep: d.ladderStep,
         topic: c.topic, question: c.question, rule: c.rule, ifUnclear: c.ifUnclear, deadline: c.deadline,
@@ -574,7 +854,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         threshold: c.threshold ?? null, watchWord: c.watchWord ?? null, heat: d.heat.heat, heatFlags: d.heat.flags,
         xLean: c.xLean, xLeanState: c.xLeanState, approxPosts: c.heatInputs.approxPosts, venue: d.venue, counterCase: d.counter?.text ?? null,
         // Discovery and counter-case citations stay apart (plan 1.4); the settlement source is its own field.
-        citations: c.citations, counterCitations: d.counter?.citations ?? [], evidence: buildEvidence(c, d.heat, d.model, now, quality), model: d.model,
+        citations: c.citations, counterCitations: d.counter?.citations ?? [],
+        evidence: buildEvidence(c, d.heat, d.model, now, qualities[i], shadowOut.get(d)), model: d.model,
       };
     });
     result.drafted = rows.length;
@@ -585,7 +866,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     }
     for (const s of stored) if (result.groups[s.group]) result.groups[s.group].stored += 1;
 
-    // 7. Backfill: earlier fresh drafts still without a counter-case, while calls and time remain. Never fails the run.
+    // 9. Backfill: earlier fresh drafts still without a counter-case, while calls and time remain. Never fails the run.
     const backfillAllowed = !enforce || Boolean(plan?.policy.backfill);
     if (backfillAllowed && !budgetStop && perRunLeft > 0 && capLeft > 0 && !outOfTime()) {
       try {
@@ -602,37 +883,64 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       }
     }
 
-    // 8. Re-score live intents from this run's scans (idea 8, plan 1.5). Never fails the run. Seen: new heat, active or
-    // cooling. Not seen: heat kept, awaiting_update, then stale after STALE_AFTER_MS. Its group's scan failed: unknown.
-    // Not being seen never makes an intent inactive. The targeted recheck (x-intents-recheck.ts, a paid call) is built but
-    // not wired: it needs a budget hold and call-cap slots.
-    try {
-      const at = now.toISOString();
-      const fresh = scanned.map((s) => ({ c: s.candidate, heat: scoreHeat(s.candidate.heatInputs) }));
-      for (const intent of await store.liveIntentsForRescore(chainId)) {
-        let best: { score: number; heat: HeatScore } | null = null;
-        for (const f of fresh) {
-          const score = f.c.topic.trim().toLowerCase() === intent.topic.trim().toLowerCase() ? 1 : matchScore(intent.question, f.c.question);
-          if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && f.heat.heat > best.heat.heat))) best = { score, heat: f.heat };
-        }
-        if (best) {
-          const peak = Math.max(intent.peakHeat, best.heat.heat);
-          await store.recordObservation(chainId, intent.id, {
-            heat: best.heat.heat, flags: best.heat.flags, state: isCooling(best.heat.heat, peak) ? 'cooling' : 'active', at,
-            history: [...intent.heatHistory, { at, heat: best.heat.heat }],
-          });
-          result.rescored += 1;
-        } else if (failedGroups.has(intent.group)) {
-          await store.recordActivityState(chainId, intent.id, 'unknown', at);
-          result.verifyFailed += 1;
-        } else {
+    // 10. Re-score live intents (idea 8, plan 1.5). Never fails the run. Seen: new heat, active or cooling. Its group's
+    // scan failed: unknown. Not seen: the targeted recheck's answer when one ran (X_INTENTS_RECHECK); otherwise, or when
+    // it was refused or out of time, heat kept, awaiting_update, then stale after STALE_AFTER_MS. A recheck that failed
+    // at the provider is unknown with its time. Not being seen never makes an intent inactive.
+    if (liveIntents) {
+      try {
+        const at = now.toISOString();
+        for (const intent of liveIntents) {
+          const heat = seen.get(intent.id);
+          if (heat) {
+            const peak = Math.max(intent.peakHeat, heat.heat);
+            await store.recordObservation(chainId, intent.id, {
+              heat: heat.heat, flags: heat.flags, state: isCooling(heat.heat, peak) ? 'cooling' : 'active', at,
+              history: [...intent.heatHistory, { at, heat: heat.heat }],
+            });
+            result.rescored += 1;
+            continue;
+          }
+          if (failedGroups.has(intent.group)) {
+            await store.recordActivityState(chainId, intent.id, 'unknown', at);
+            result.verifyFailed += 1;
+            continue;
+          }
+          const r = rechecks.get(intent.id);
+          const tally = result.recheck;
+          if (r?.status === 'done') {
+            const action = recheckAction(intent, r.value, now);
+            if (action.record === 'observation') {
+              await store.recordObservation(chainId, intent.id, { heat: action.heat, flags: action.flags, state: action.state, at: action.at, history: action.history });
+              result.rescored += 1;
+              if (tally) tally.observed += 1;
+            } else {
+              await store.recordActivityState(chainId, intent.id, action.state, action.failedAt, action.verifiedAt);
+              if (action.state === 'unknown') {
+                result.verifyFailed += 1;
+                if (tally) tally.failed += 1;
+              } else {
+                result.unseen += 1;
+                if (tally) tally.noEvidence += 1;
+              }
+            }
+            continue;
+          }
+          if (r?.status === 'failed') {
+            await store.recordActivityState(chainId, intent.id, 'unknown', at);
+            result.verifyFailed += 1;
+            if (tally) tally.failed += 1;
+            continue;
+          }
+          if (tally && r?.status === 'refused') tally.refused += 1;
+          if (tally && r?.status === 'skipped_for_time') tally.skippedForTime += 1;
           const stale = now.getTime() - Date.parse(intent.lastObservedAt) >= STALE_AFTER_MS;
           await store.recordActivityState(chainId, intent.id, stale ? 'stale' : 'awaiting_update', null);
           result.unseen += 1;
         }
+      } catch (error) {
+        result.errors.push(`re-score: ${message(error)}`);
       }
-    } catch (error) {
-      result.errors.push(`re-score: ${message(error)}`);
     }
     result.callsToday = callsBefore + result.grokCalls;
     return result;

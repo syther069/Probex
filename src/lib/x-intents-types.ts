@@ -92,7 +92,11 @@ export type RawIntentCandidate = {
 export type ValidationResult = { ok: true } | { ok: false; reasons: string[] };
 
 /** Idea 5: a similar market on a venue, display only. */
-export type VenueMatch = { venue: 'kalshi' | 'polymarket'; url: string; title: string; yesPrice: number | null };
+export type VenueMatch = {
+  venue: 'kalshi' | 'polymarket'; url: string; title: string; yesPrice: number | null;
+  /** When the venue market closes (ISO), if the venue said; absent on rows stored before it was kept. */
+  closesAt?: string | null;
+};
 
 /**
  * Where an intent's activity stands (plan 1.5). active / cooling: seen in a recent scan. awaiting_update: the last scans
@@ -135,6 +139,11 @@ export type IntentEvidence = {
    * changes no ranking and drops nothing. Never read at publish, so it cannot change any committed terms.
    */
   quality?: QualityResult;
+  /**
+   * Stage C shadow enrichment for a shortlisted draft (X_INTENTS_SHADOW_ENRICH): debate, source check, review, sampled
+   * momentum, the enriched score and its research cost. Recorded for comparison; never read at publish.
+   */
+  shadow?: import('@/lib/x-intents-shadow').ShadowEvidence;
 };
 
 export type HeatPoint = { at: string; heat: number };

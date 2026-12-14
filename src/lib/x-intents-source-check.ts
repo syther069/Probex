@@ -3,7 +3,7 @@
  * Price drafts make no call: the CoinGecko oracle settles them and the named page is display only. Never throws.
  * One check can serve every step of a ladder (same source and rule shape) once wired.
  *
- * Built offline: nothing calls `checkSource` yet.
+ * The job calls it for shortlisted drafts when X_INTENTS_SHADOW_ENRICH is true; every attempt goes through the job's budget gate (call cap and hold, low priority).
  */
 import { parseSourceCheck, sourceCheckPrompt, type SourceCheck } from '@/lib/x-intents-source-terms';
 import type { ScanDeps } from '@/lib/x-intents-scan';
