@@ -5,6 +5,7 @@
  * Every dependency is injected so the whole run is testable without a database, Grok or the venues. The job only
  * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
  */
+import { DEFAULT_REJECTED_WINDOW_DAYS, findEquivalent, type ExistingIntent } from '@/lib/x-intents-equivalence';
 import { randomUUID } from 'node:crypto';
 import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
 import { scoreQuality, type QualityBand, type QualityResult } from '@/lib/x-intents-quality';
@@ -101,6 +102,8 @@ export type XIntentsJobDeps = {
     finishRun(chainId: number, id: string, summary: IntentRunSummary): Promise<void>;
     expireOldDrafts(chainId: number): Promise<number>;
     liveIntentQuestions(chainId: number): Promise<string[]>;
+    /** Existing intents for the equivalent-market check (shadow only); optional so a store without it compares within the run. */
+    intentsForEquivalence?(chainId: number, sinceDays: number): Promise<XIntent[]>;
     insertIntentDrafts(chainId: number, drafts: NewIntentDraft[], now?: Date): Promise<XIntent[]>;
     liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]>;
     recordObservation(chainId: number, id: string, o: { heat: number; flags: HeatScore['flags']; state: ActivityState; at: string; history: HeatPoint[] }): Promise<boolean>;
@@ -504,11 +507,24 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     });
 
     // 6. Store.
-    const rows: NewIntentDraft[] = ranked.map((d) => {
+    // Shadow only: the equivalent-market check (spec 2.5) compares each draft with existing intents and with the drafts
+    // before it in this run. It is recorded in the quality score and drops nothing.
+    let existing: ExistingIntent[] = [];
+    if (config.qualityShadow && store.intentsForEquivalence) {
+      try {
+        existing = await store.intentsForEquivalence(chainId, DEFAULT_REJECTED_WINDOW_DAYS);
+      } catch (error) {
+        result.errors.push(`equivalence check: could not read existing intents: ${message(error)}`);
+      }
+    }
+    const earlier: ExistingIntent[] = [];
+    const rows: NewIntentDraft[] = ranked.map((d, i) => {
       const c = d.candidate;
       // Shadow only: recorded for comparison with the current ranking (spec phase 20, stage 2); nothing depends on it.
+      const equivalence = config.qualityShadow ? findEquivalent(c, [...existing, ...earlier], { now }) : undefined;
+      earlier.push({ ...c, id: `batch-${i + 1}`, status: 'batch' });
       const quality = config.qualityShadow
-        ? scoreQuality({ candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now })
+        ? scoreQuality({ candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence })
         : undefined;
       if (quality) result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };
       return {

@@ -5,13 +5,14 @@
  * when the unknown part cannot move the score into another band; otherwise it is "incomplete".
  */
 import { deadlineMs, sampleAdequate, titleRuleProblems } from '@/lib/x-intents-rules';
+import type { EquivalenceResult } from '@/lib/x-intents-equivalence';
 import { settlementChecklist, type ChecklistKey, type SettlementChecklist, type SourceCheck } from '@/lib/x-intents-source-terms';
 import { assessDebate, type DebateExtraction } from '@/lib/x-intents-debate-assess';
 import type { HeatScore, LeanState, RawIntentCandidate, VenueMatch } from '@/lib/x-intents-types';
 import { addCalendarYearUtc } from '@/lib/x-intents-window';
 
 /** 2: disagreement and upcoming read the debate call when there is one, and its reject is a hard rejection. */
-export const QUALITY_SCORE_VERSION = 'x-intents-quality-3';
+export const QUALITY_SCORE_VERSION = 'x-intents-quality-4';
 
 const DAY_MS = 86_400_000;
 
@@ -74,6 +75,8 @@ export type QualityInput = {
   debate?: DebateExtraction | null;
   /** The web source check (x-intents-source-check.ts), when one was made. */
   sourceCheck?: SourceCheck | null;
+  /** The equivalent-market check (x-intents-equivalence.ts) against existing intents, when made. */
+  equivalence?: EquivalenceResult | null;
 };
 
 export type QualityResult = {
@@ -87,6 +90,8 @@ export type QualityResult = {
   horizon: Horizon | null;
   lengthBand: LengthBand;
   venueRelation: VenueRelation;
+  /** Recorded as given: a blocking equivalent is also a hard rejection. */
+  equivalence?: EquivalenceResult;
 };
 
 const distinct = (list: string[] | undefined) => new Set((list ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean)).size;
@@ -256,6 +261,7 @@ export function scoreQuality(input: QualityInput): QualityResult {
   // Settlement that would read the wrong thing: another price venue or time than the oracle, posts, or a result public while trading.
   hardRejections.push(...checklist.conflicts.map((r) => `settlement: ${r}`));
   if (input.sourceCheck?.verdict === 'before_close') hardRejections.push('settlement: the result is published before trading closes (web check)');
+  if (input.equivalence?.blocking) hardRejections.push(`duplicate: ${input.equivalence.reasons[0]}`);
   if (input.debate) {
     const a = assessDebate(input.debate);
     if (a.verdict === 'reject') hardRejections.push(...a.reasons.map((r) => `debate: ${r}`));
@@ -264,5 +270,8 @@ export function scoreQuality(input: QualityInput): QualityResult {
   const upper = lower + components.reduce((s, x) => s + x.unknown, 0);
   const decision = hardRejections.length ? 'reject'
     : qualityBand(lower) === qualityBand(upper) ? qualityBand(lower) : 'incomplete';
-  return { version: QUALITY_SCORE_VERSION, components, lower, upper, decision, hardRejections, horizon, lengthBand, venueRelation: relation };
+  return {
+    version: QUALITY_SCORE_VERSION, components, lower, upper, decision, hardRejections, horizon, lengthBand, venueRelation: relation,
+    ...(input.equivalence ? { equivalence: input.equivalence } : {}),
+  };
 }

@@ -587,9 +587,37 @@ describe('quality score in shadow mode (Stage C)', () => {
     const out = await runXIntents(on.deps);
     expect(on.inserted.map((d) => d.question)).toEqual(off.inserted.map((d) => d.question));
     expect(off.inserted.every((d) => d.evidence?.quality === undefined)).toBe(true);
-    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-3' });
+    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-4' });
     expect(Object.values(out.quality ?? {}).reduce((a, b) => a + b, 0)).toBe(2);
     expect(off.deps.config.qualityShadow).toBeFalsy();
+  });
+
+  it('records an equivalent existing intent or earlier draft in this run, and still stores every draft', async () => {
+    const first = base();
+    const twin = base({ topic: 'Same', question: `${first.question.replace(/\?$/, '')} ?` });
+    const existing = { ...base({ topic: 'Old' }), id: 'old-1', status: 'published', decidedAt: null } as unknown as XIntent;
+    const intentsForEquivalence = vi.fn(async () => [existing]);
+    const on = harness({ scans: { markets: scan('markets', [first, twin]) }, cfg: { qualityShadow: true }, store: { intentsForEquivalence } });
+    await runXIntents(on.deps);
+    const off = harness({ scans: { markets: scan('markets', [first, twin]) } });
+    await runXIntents(off.deps);
+    expect(on.inserted.map((d) => d.question)).toEqual(off.inserted.map((d) => d.question));
+    const eq = on.inserted.map((d) => d.evidence?.quality?.equivalence);
+    expect(eq[0]).toMatchObject({ relation: 'equivalent', blocking: true, match: { id: 'old-1', status: 'published' } });
+    expect(on.inserted[0].evidence?.quality?.hardRejections.join(' ')).toMatch(/duplicate: equivalent to published intent old-1/);
+    expect(intentsForEquivalence).toHaveBeenCalledWith(CHAIN, 14);
+    expect(off.inserted.every((d) => d.evidence?.quality === undefined)).toBe(true);
+  });
+
+  it('compares within the run when the store cannot read existing intents, and never fails the run for it', async () => {
+    const first = base();
+    const twin = base({ topic: 'Same', question: `${first.question.replace(/\?$/, '')} ?` });
+    const failing = vi.fn(async () => { throw new Error('db down'); });
+    const on = harness({ scans: { markets: scan('markets', [first, twin]) }, cfg: { qualityShadow: true }, store: { intentsForEquivalence: failing } });
+    const out = await runXIntents(on.deps);
+    expect(out.errors.join(' ')).toMatch(/equivalence check.*db down/);
+    const later = on.inserted.map((d) => d.evidence?.quality?.equivalence).find((e) => e?.match);
+    expect(later).toMatchObject({ relation: 'equivalent', blocking: true, match: { status: 'batch' } });
   });
 
   it('is switched on only by X_INTENTS_QUALITY_SCORE=shadow', () => {

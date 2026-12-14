@@ -19,7 +19,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import {
-  approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, listIntents, liveIntentQuestions,
+  approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions,
   markIntentFailed, markIntentPublished, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
 } from '@/lib/x-intents-store';
@@ -253,6 +253,16 @@ describe('liveIntentQuestions', () => {
     expect(await liveIntentQuestions(CHAIN)).toEqual(['will a happen?', 'will b happen?']);
     expect(calls[0].text).toMatch(/select lower\(question\) as q from x_intents where chain_id = \? and status in \('draft', 'approved', 'published'\)/);
     expect(calls[0].values).toEqual([CHAIN]);
+  });
+});
+
+describe('intentsForEquivalence', () => {
+  it('reads live rows and rows created within the window, newest first and bounded, read-only', async () => {
+    results = [[]];
+    expect(await intentsForEquivalence(CHAIN, 30)).toEqual([]);
+    expect(calls[0].text).toMatch(/^select \* from x_intents where chain_id = \? and \(status in \('draft', 'approved', 'published'\) or created_at > now\(\) - \?::int \* interval '1 day'\)/);
+    expect(calls[0].text).toMatch(/order by created_at desc limit 500$/);
+    expect(calls[0].values).toEqual([CHAIN, 30]);
   });
 });
 
