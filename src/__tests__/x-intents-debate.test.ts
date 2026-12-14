@@ -13,6 +13,16 @@ const reply = (obj: unknown, wrap: 'fenced' | 'prose' | 'bare' = 'bare') => {
   const json = JSON.stringify(obj);
   return wrap === 'fenced' ? `\`\`\`json\n${json}\n\`\`\`` : wrap === 'prose' ? `Here is what I found.\n${json}\nHope this helps.` : json;
 };
+// Citations that name each post's author (the API's usual x.com/i/status form names none).
+const apiNamed = [
+  { url: 'https://x.com/econA/status/1001' }, { url: 'https://x.com/econB/status/1002' },
+  { url: 'https://x.com/econC/status/1003' }, { url: 'https://twitter.com/econD/status/1004' },
+];
+const named = (obj: unknown, cites: { url: string }[] = apiNamed): DebateExtraction => {
+  const r = parseDebate(reply(obj), cites);
+  if (!('debate' in r)) throw new Error(r.error);
+  return r.debate;
+};
 const parsed = (obj: unknown, wrap: 'fenced' | 'prose' | 'bare' = 'bare'): DebateExtraction => {
   const r = parseDebate(reply(obj, wrap), api);
   if (!('debate' in r)) throw new Error(r.error);
@@ -109,8 +119,8 @@ describe('parseDebate: not reported stays null, never 0 or []', () => {
 });
 
 describe('assessDebate: the code decides, not Grok (spec 4.2, 4.3)', () => {
-  it('supports a debate with 2 grounded arguments a side, 30+ authors and several conversations; lean from author counts', () => {
-    const a = assessDebate(parsed(fixtures.good));
+  it('supports a debate with 2 grounded arguments a side from 4 named authors, 30+ authors and several conversations; lean from author counts', () => {
+    const a = assessDebate(named(fixtures.good));
     expect(a.verdict).toBe('supported');
     expect(a.groundedYes).toBe(2);
     expect(a.groundedNo).toBe(2);
@@ -151,6 +161,49 @@ describe('assessDebate: the code decides, not Grok (spec 4.2, 4.3)', () => {
     expect([b.groundedYes, b.groundedNo]).toEqual([1, 2]);
   });
 
+  it('takes each author only from the API citation; the URL the reply wrote never names one', () => {
+    const r = parseDebate(reply({ ...fixtures.good, yesArguments: [
+      { text: 'one', postUrl: 'https://x.com/fake/status/2001' }, { text: 'two', postUrl: 'https://x.com/claimed/status/2002' },
+      { text: 'three', postUrl: 'https://x.com/i/status/2003' },
+    ] }), [{ url: 'https://x.com/Real_Name/status/2001' }, { url: 'https://x.com/i/status/2002' }, { url: 'https://x.com/i/status/2003' }]);
+    if (!('debate' in r)) throw new Error(r.error);
+    expect(r.debate.yesArguments!.map((x) => x.author)).toEqual(['real_name', null, null]);
+  });
+
+  it('counts independent speakers, not posts: one author\'s posts count once, unknown authors are not speakers', () => {
+    const sameAuthor = { ...fixtures.good, yesArguments: [
+      { text: 'first', postUrl: 'https://x.com/econA/status/1001' }, { text: 'second', postUrl: 'https://x.com/econA/status/1002' },
+    ] };
+    // The citations, not the reply, say both posts are econA's.
+    const a = assessDebate(named(sameAuthor, [{ url: 'https://x.com/econA/status/1001' }, { url: 'https://x.com/econA/status/1002' }, ...apiNamed.slice(2)]));
+    expect([a.groundedYes, a.independentYes]).toEqual([2, 1]);
+    expect(a.verdict).toBe('watchlist');
+    expect(a.reasons).toContain('fewer than 2 independent YES speakers (2 supported posts, 1 known author, 0 unknown)');
+    const unknown = { ...fixtures.good, yesArguments: [
+      { text: 'first', postUrl: 'https://x.com/i/status/1001' }, { text: 'second', postUrl: 'https://x.com/i/status/1002' },
+    ] };
+    const u = assessDebate(parsed(unknown));
+    expect([u.independentYes, u.unknownAuthorYes]).toEqual([0, 2]);
+    expect(u.reasons).toContain('fewer than 2 independent YES speakers (2 supported posts, 0 known authors, 2 unknown)');
+  });
+
+  it('an author on both sides is overlap and counts for neither', () => {
+    const overlap = { ...fixtures.good, noArguments: [
+      { text: 'n1', postUrl: 'https://x.com/econA/status/1003' }, { text: 'n2', postUrl: 'https://twitter.com/econD/status/1004' },
+    ] };
+    const a = assessDebate(named(overlap, [...apiNamed.slice(0, 2), { url: 'https://x.com/econA/status/1003' }, apiNamed[3]]));
+    expect(a.authorOverlap).toEqual(['econa']);
+    expect([a.independentYes, a.independentNo]).toEqual([1, 1]);
+    expect(a.reasons).toContain('1 author argued both sides; counted for neither');
+  });
+
+  it('with the API\'s usual citations (no author) the speakers stay unknown, so the debate is never supported', () => {
+    const a = assessDebate(parsed(fixtures.good));
+    expect([a.groundedYes, a.independentYes, a.unknownAuthorYes]).toEqual([2, 0, 2]);
+    expect(a.verdict).toBe('watchlist');
+    expect(a.reasons).toContain('fewer than 2 independent YES speakers (2 supported posts, 0 known authors, 2 unknown)');
+  });
+
   it('is incomplete when arguments or counts were not reported, and never invents a lean', () => {
     const a = assessDebate(parsed(fixtures.missing));
     expect(a.verdict).toBe('incomplete');
@@ -161,7 +214,7 @@ describe('assessDebate: the code decides, not Grok (spec 4.2, 4.3)', () => {
 
   it('does not force a 50/50 split: a 75/25 debate can be supported', () => {
     const s = { ...fixtures.good, sample: { ...fixtures.good.sample, yes: 24, no: 8, neutral: 2, uncertain: 2, yesAuthors: 24, noAuthors: 8 } };
-    const a = assessDebate(parsed(s));
+    const a = assessDebate(named(s));
     expect(a.verdict).toBe('supported');
     expect(a.lean).toBeCloseTo(0.75, 6);
   });
@@ -170,7 +223,7 @@ describe('assessDebate: the code decides, not Grok (spec 4.2, 4.3)', () => {
 describe('extractDebate: one paid call, never throws', () => {
   it('sends the prompt with x and web search, reports usage, and parses with the API citations', async () => {
     const onUsage = vi.fn();
-    const search = vi.fn().mockResolvedValue({ text: reply(fixtures.good, 'fenced'), citations: api.map((c) => ({ ...c, kind: 'x' })), model: 'grok-4.7' });
+    const search = vi.fn().mockResolvedValue({ text: reply(fixtures.good, 'fenced'), citations: apiNamed.map((c) => ({ ...c, title: null, kind: 'x' })), model: 'grok-4.7' });
     const r = await extractDebate(candidate, { grokSearch: search as never, now: new Date('2026-12-11T00:00:00Z'), onUsage });
     expect(r).toMatchObject({ ok: true, model: 'grok-4.7' });
     if (r.ok) expect(assessDebate(r.debate).verdict).toBe('supported');

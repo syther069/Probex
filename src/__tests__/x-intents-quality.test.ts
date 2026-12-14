@@ -136,7 +136,8 @@ describe('scoreQuality (spec 8): 100 points, unknown never counted as low', () =
     expect(r.components.map((c) => [c.key, c.max])).toEqual([
       ['disagreement', 20], ['momentum', 15], ['demand', 15], ['clarity', 15], ['settlement', 15], ['sustained', 10], ['originality', 5], ['upcoming', 5],
     ]);
-    expect(part(r, 'disagreement')).toMatchObject({ points: 20, unknown: 0, basis: 'estimated' }); // 2+2 arguments, 30/70 lean
+    // 2+2 scan arguments (one speaker a side verified at most) and a 30/70 split read by the model: never full marks.
+    expect(part(r, 'disagreement')).toMatchObject({ points: 11, unknown: 9, basis: 'estimated' });
     expect(part(r, 'momentum')).toMatchObject({ points: 0, unknown: 15, basis: 'missing' });
     expect(part(r, 'clarity')).toMatchObject({ points: 15, unknown: 0, basis: 'measured' });
     expect(part(r, 'settlement')).toMatchObject({ points: 10, unknown: 4, basis: 'measured' }); // source unchecked; no late-publication policy
@@ -168,7 +169,7 @@ describe('scoreQuality (spec 8): 100 points, unknown never counted as low', () =
     const missing = scoreQuality(input(base({ yesArguments: undefined, noArguments: undefined, xLean: null, xLeanState: 'unknown' })));
     expect(part(missing, 'disagreement')).toMatchObject({ points: 0, unknown: 20, basis: 'missing' });
     const oneSided = scoreQuality(input(base({ yesArguments: ['a', 'b', 'c'], noArguments: [], xLean: 0.97 })));
-    expect(part(oneSided, 'disagreement')).toMatchObject({ points: 6, unknown: 0 });
+    expect(part(oneSided, 'disagreement')).toMatchObject({ points: 3, unknown: 3 });
   });
 
   it('arguments Grok left out count as unknown after parsing, not as zero', () => {
@@ -229,21 +230,38 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
 
   it('takes disagreement from the debate: grounded arguments and the author split', () => {
     const r = scoreQuality(input(base({ yesArguments: [], noArguments: [] }), { debate: debate(debateFixtures.good) }));
-    expect(r.version).toBe('x-intents-quality-6');
-    expect(part(r, 'disagreement')).toMatchObject({ points: 20, unknown: 0, basis: 'estimated' });
+    expect(r.version).toBe('x-intents-quality-7');
+    // Two distinct authors a side, but named only in the reply (the API citations carry no author): unverified.
+    expect(part(r, 'disagreement')).toMatchObject({ points: 11, unknown: 9, basis: 'estimated' });
     expect(part(r, 'disagreement').reasons.join(' ')).toMatch(/debate/);
   });
 
   it('counts only grounded debate arguments, whatever the scan said', () => {
     const ungrounded = { ...debateFixtures.good, noArguments: [{ text: 'a', postUrl: 'https://x.com/q/status/7777' }] };
     const r = scoreQuality(input(base(), { debate: debate(ungrounded) }));
-    expect(part(r, 'disagreement').points).toBe(3 * 2 + 0 + 8);
+    expect(part(r, 'disagreement')).toMatchObject({ points: 3 + 0 + 5, unknown: 3 + 0 + 3 });
   });
 
   it('falls back to the scan for each debate part that was not reported', () => {
     const withScan = scoreQuality(input(base(), { debate: debate(debateFixtures.missing) }));
-    expect(part(withScan, 'disagreement')).toMatchObject({ points: 20, unknown: 0 });
+    expect(part(withScan, 'disagreement')).toMatchObject({ points: 11, unknown: 9 });
     expect(part(withScan, 'disagreement').reasons.join(' ')).toMatch(/scan/);
+  });
+
+  it('author independence (pre-live audit 1.4): verified distinct authors earn the second speaker, the model-read split never full marks', () => {
+    const cited = [1001, 1002, 1003, 1004].map((n, i) => ({ url: `https://x.com/${['econA', 'econB', 'econC', 'econD'][i]}/status/${n}` }));
+    const r = parseDebate(JSON.stringify(debateFixtures.good), cited);
+    if (!('debate' in r)) throw new Error(r.error);
+    const verified = part(scoreQuality(input(base(), { debate: r.debate })), 'disagreement');
+    expect(verified).toMatchObject({ points: 12 + 5, unknown: 3 });
+    expect(verified.points).toBeLessThan(20);
+    // The same author twice is one speaker, however many posts.
+    const one = { ...debateFixtures.good, yesArguments: [
+      { text: 'a', postUrl: 'https://x.com/econA/status/1001' }, { text: 'b', postUrl: 'https://x.com/econA/status/1002' },
+    ] };
+    const same = parseDebate(JSON.stringify(one), [{ url: 'https://x.com/econA/status/1001' }, { url: 'https://x.com/econA/status/1002' }, ...cited.slice(2)]);
+    if (!('debate' in same)) throw new Error(same.error);
+    expect(part(scoreQuality(input(base(), { debate: same.debate })), 'disagreement')).toMatchObject({ points: 3 + 6 + 5, unknown: 3 });
   });
 
   it('keeps parts unknown when neither the debate nor the scan reported them', () => {

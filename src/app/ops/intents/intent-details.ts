@@ -2,6 +2,7 @@
  * Pure helpers for the review details of one draft: which stored score to show, plain text for a research step and its
  * cost, and the latest current-versus-shadow shortlist. Display only: nothing here ranks, drops or approves a draft.
  */
+import type { EvidenceLevel, SourceCheck } from '@/lib/x-intents-source-terms';
 import type { QualityResult } from '@/lib/x-intents-quality';
 import type { ResearchCost, ShadowStep } from '@/lib/x-intents-shadow';
 import type { XIntent } from '@/lib/x-intents-types';
@@ -35,6 +36,28 @@ export function stepText(s: Exclude<ShadowStep<unknown>, { status: 'done' }>): s
     case 'skipped_for_time': return 'Not run: out of time in this run';
     case 'not_applicable': return `Not applicable: ${s.reason}`;
   }
+}
+
+const LEVEL_TEXT: Record<EvidenceLevel, string> = {
+  exact_outcome: 'Exact outcome verified', upcoming_schedule: 'Upcoming schedule verified', official_source: 'Official source verified',
+  historical_publication: 'Historical publication verified', schedule_mismatch: 'Schedule mismatch', cannot_tell: 'Cannot tell',
+};
+
+/**
+ * Pre-live audit 1.3: the source check's evidence, each state on its own line, so a historical example is never read as
+ * a confirmed release. Null for a check stored before the states existed.
+ */
+export function sourceEvidenceLines(check: SourceCheck): { headline: string; states: string[] } | null {
+  const e = check.evidence;
+  if (!e) return null;
+  const state = (label: string, ok: boolean) => `${label}: ${ok ? 'verified' : 'not verified'}`;
+  return {
+    headline: `${LEVEL_TEXT[e.level]} (read by the model; ${e.scheduled ? 'scheduled release' : 'unscheduled event'})`,
+    states: [
+      state('Official source', e.officialSource), state('Historical publication', e.historicalPublication),
+      ...(e.scheduled ? [state('Upcoming schedule', e.upcomingSchedule)] : []), state('Exact outcome', e.exactOutcome),
+    ],
+  };
 }
 
 const usd = (v: number) => `$${v.toFixed(2)}`;

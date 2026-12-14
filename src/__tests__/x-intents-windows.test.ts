@@ -87,7 +87,7 @@ describe('the score reads momentum (shadow only)', () => {
     expect(score(dec)).toMatchObject({ points: 2, unknown: 0, basis: 'estimated' });
     expect(score(momentumOf(windowCounts(cite(1, 2), NOW)))).toMatchObject({ points: 0, unknown: 15 });
     expect(scoreQuality({ candidate: c, heat: scoreHeat(c.heatInputs), venue: null, venueSearchComplete: true, now: new Date(NOW), env: {} }).version)
-      .toBe('x-intents-quality-6');
+      .toBe('x-intents-quality-7');
   });
 });
 

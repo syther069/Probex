@@ -4,7 +4,7 @@
  * independent review on the shortlist, samples a 7-day baseline per group, and rescores. Everything is recorded in the
  * draft's evidence for comparison: nothing here drops, reorders or rewrites a draft, and operator approval is unchanged.
  */
-import { MIN_ARGUMENTS_PER_SIDE, postId, type DebateArgument, type DebateExtraction } from '@/lib/x-intents-debate-assess';
+import { authorOf, MIN_ARGUMENTS_PER_SIDE, postId, type DebateArgument, type DebateExtraction } from '@/lib/x-intents-debate-assess';
 import type { QualityResult } from '@/lib/x-intents-quality';
 import type { ReviewDecision } from '@/lib/x-intents-review-assess';
 
@@ -34,15 +34,8 @@ export function shadowConfig(env: Env = process.env): ShadowConfig {
 // ---------------------------------------------------------------------------------------------------------------
 // Debate checks (spec 3.2)
 
-const NOT_A_HANDLE = new Set(['i', 'intent', 'home', 'search', 'hashtag', 'share']);
-
-/** The author handle in an X post URL (lower case), or null when the URL does not name one (e.g. x.com/i/status/1). */
-export function authorOf(url: string | null | undefined): string | null {
-  const handle = url?.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status(?:es)?\/\d+/i)?.[1];
-  if (!handle) return null;
-  const lower = handle.toLowerCase();
-  return NOT_A_HANDLE.has(lower) ? null : lower;
-}
+/** The author handle of an X post URL (shared with the debate parser). */
+export { authorOf };
 
 export type Independence = 'verified' | 'not_independent' | 'unverified';
 export type SideAuthors = {

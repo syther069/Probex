@@ -137,6 +137,68 @@ describe('parseSourceCheck: the code decides from grounded evidence', () => {
   });
 });
 
+describe('parseSourceCheck: evidence states are kept apart (pre-live audit 1.3)', () => {
+  it('a historical example alone never confirms an upcoming scheduled release', () => {
+    const h = check(fixtures.historyOnly);
+    expect(h.verdict).toBe('partial');
+    expect(h.evidence).toMatchObject({ level: 'historical_publication', officialSource: false, historicalPublication: true, upcomingSchedule: false, exactOutcome: false });
+    // A schedule time with only a past example behind it is not a verified schedule.
+    expect(check(fixtures.historyWithUngroundedTime)).toMatchObject({ verdict: 'partial', evidence: { upcomingSchedule: false, exactOutcome: false } });
+  });
+
+  it('a grounded schedule without the exact indicator and period is a verified schedule, not a verified outcome', () => {
+    const s = check(fixtures.scheduleNoDetail);
+    expect(s).toMatchObject({ verdict: 'partial', evidence: { level: 'upcoming_schedule', officialSource: true, upcomingSchedule: true, exactOutcome: false } });
+    expect(s.reasons.join(' ')).toMatch(/indicator/);
+  });
+
+  it('the full set (official page, schedule at the close, indicator, period, institution) is the exact outcome', () => {
+    expect(check(fixtures.confirmed)).toMatchObject({
+      verdict: 'confirmed',
+      evidence: { level: 'exact_outcome', officialSource: true, historicalPublication: true, upcomingSchedule: true, exactOutcome: true },
+    });
+  });
+
+  it('a different reference period or institution is not the exact outcome', () => {
+    expect(check(fixtures.wrongPeriod)).toMatchObject({ verdict: 'partial', reasons: expect.arrayContaining([expect.stringMatching(/reference period/)]) });
+    expect(check(fixtures.otherInstitution)).toMatchObject({ verdict: 'partial', reasons: expect.arrayContaining([expect.stringMatching(/institution/)]) });
+  });
+
+  it('keeps schedule mismatch and cannot tell as their own states', () => {
+    expect(check(fixtures.dayLate).evidence).toMatchObject({ level: 'schedule_mismatch', exactOutcome: false });
+    expect(check(fixtures.missing).evidence).toMatchObject({ level: 'cannot_tell', exactOutcome: false });
+  });
+
+  it('an unscheduled event is supported: an official result page and the institution are enough', () => {
+    const opm: RawIntentCandidate = {
+      ...event, question: 'Will OPM report federal offices in Washington closed on December 16, 2026?', deadlineTime: null, releaseTime: null,
+      rule: 'YES if the OPM operating status page shows federal offices in Washington closed for December 16, 2026. NO otherwise.',
+      sourceName: 'U.S. Office of Personnel Management', sourceUrl: 'https://www.opm.gov/policy-data-oversight/snow-dismissal-procedures/current-status/',
+    };
+    expect(check(fixtures.unscheduled, opm)).toMatchObject({ verdict: 'confirmed', evidence: { level: 'exact_outcome', upcomingSchedule: false } });
+  });
+
+  it('the prompt asks for the institution, indicator, reference period and schedule page', () => {
+    const p = sourceCheckPrompt(event);
+    for (const k of ['"institution"', '"indicator"', '"referencePeriod"', '"scheduleUrl"', '"scheduled"']) expect(p).toContain(k);
+  });
+
+  it('only the exact outcome scores full source points; a partial check scores part and keeps the rest unknown', () => {
+    const settle = (c: SourceCheck) => scoreQuality({ candidate: event, heat: scoreHeat(event.heatInputs), venue: null, venueSearchComplete: true, now: NOW, env, sourceCheck: c })
+      .components.find((x) => x.key === 'settlement')!;
+    expect(settle(check(fixtures.confirmed))).toMatchObject({ points: 15, unknown: 0 });
+    expect(settle(check(fixtures.scheduleNoDetail))).toMatchObject({ points: 13, unknown: 2 });
+    expect(settle(check(fixtures.historyOnly))).toMatchObject({ points: 12, unknown: 3 });
+    expect(settle(check(fixtures.historyOnly)).reasons.join(' ')).toMatch(/historical publication only/);
+  });
+
+  it('the reviewer passes the source only on the exact outcome; partial evidence stays unverified', () => {
+    const r = parseReview(JSON.stringify(reviewFixtures.approve), { now: NOW, venue: null, venueSearchComplete: true, env, sourceCheck: check(fixtures.historyOnly) }, event);
+    if (!('review' in r)) throw new Error(r.error);
+    expect(r.review.items.sourcePublishesResult).toMatchObject({ verdict: 'cannot_tell', unverified: true });
+  });
+});
+
 describe('checkSource: one web-only call for event and Word Watch drafts, never throws', () => {
   it('makes a web-only call with usage reporting', async () => {
     const search = vi.fn().mockResolvedValue({ text: JSON.stringify(fixtures.confirmed), citations: fixtures.apiCitations.map((c) => ({ ...c, kind: 'web' })), model: 'grok-4.7' });
@@ -182,7 +244,7 @@ describe('the source check feeds the reviewer and the score', () => {
 
   it('scores settlement from the checklist, with the source part unknown until it is checked', () => {
     const r = score(event);
-    expect(r.version).toBe('x-intents-quality-6');
+    expect(r.version).toBe('x-intents-quality-7');
     expect(settlement(r)).toMatchObject({ points: 11, unknown: 4 });
     expect(settlement(score(event))).toMatchObject({ basis: 'measured' });
     expect(settlement(score(event, check(fixtures.confirmed)))).toMatchObject({ points: 15, unknown: 0, basis: 'estimated' });
@@ -207,7 +269,10 @@ describe('budget for the source check', () => {
 
 describe('grounding and price wording edge cases', () => {
   const cite = (...urls: string[]) => urls.map((url) => ({ url }));
-  const yes = (url: string) => JSON.stringify({ publishesResult: 'yes', resultPageUrl: url, scheduledPublication: '2026-12-16T19:00:00Z' });
+  const yes = (url: string) => JSON.stringify({
+    publishesResult: 'yes', resultPageUrl: url, scheduleUrl: url, scheduledPublication: '2026-12-16T19:00:00Z', scheduled: 'yes',
+    institution: 'Federal Reserve', indicator: 'federal funds target range', referencePeriod: 'December 2026',
+  });
   const on = (sourceUrl: string): RawIntentCandidate => ({ ...event, sourceUrl });
 
   it('matches a cited URL across scheme, www, host case, trailing slash and fragment, but not a different query', () => {

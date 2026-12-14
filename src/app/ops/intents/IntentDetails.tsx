@@ -3,7 +3,7 @@ import type { ComponentKey, Horizon, QualityBand, VenueRelation } from '@/lib/x-
 import type { Independence } from '@/lib/x-intents-shadow';
 import type { XIntent } from '@/lib/x-intents-types';
 import { EDIT_LIMITS } from './intent-view';
-import { costText, qualityView, stepText } from './intent-details';
+import { costText, qualityView, sourceEvidenceLines, stepText } from './intent-details';
 
 /** The Stage C research for one draft: score breakdown, review, debate, source check, venue, momentum and cost. Read only. */
 
@@ -105,7 +105,13 @@ export function IntentDetails({ intent, onUseRewrite }: {
       </Block>
       <Block title="Official source">
         {sh.sourceCheck.status === 'done' ? <>
-          <p className="text-ink">{sh.sourceCheck.value.verdict.replace('_', ' ')} (read by the model)</p>
+          {(() => {
+            const lines = sourceEvidenceLines(sh.sourceCheck.value);
+            return lines ? <>
+              <p className="text-ink">{lines.headline}</p>
+              <ul className="mt-1">{lines.states.map((t) => <li key={t}>{t}</li>)}</ul>
+            </> : <p className="text-ink">{sh.sourceCheck.value.verdict.replace('_', ' ')} (read by the model)</p>;
+          })()}
           <Reasons items={sh.sourceCheck.value.reasons} />
           {sh.sourceCheck.value.evidenceUrl ? <a href={sh.sourceCheck.value.evidenceUrl} target="_blank" rel="noreferrer nofollow" className="text-ink underline">Evidence</a> : null}
         </> : <p>{stepText(sh.sourceCheck)}</p>}

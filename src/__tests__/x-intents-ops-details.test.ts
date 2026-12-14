@@ -8,7 +8,7 @@ import { costText, qualityView, shortlistComparison, stepText } from '@/app/ops/
 import { IntentDetails } from '@/app/ops/intents/IntentDetails';
 
 const quality = (over: Partial<QualityResult> = {}): QualityResult => ({
-  version: 'x-intents-quality-6', lower: 36, upper: 93, decision: 'incomplete', hardRejections: [], horizon: 'short',
+  version: 'x-intents-quality-7', lower: 36, upper: 93, decision: 'incomplete', hardRejections: [], horizon: 'short',
   lengthBand: 'preferred', venueRelation: 'related',
   components: [
     { key: 'disagreement', max: 20, points: 12, unknown: 0, basis: 'estimated', reasons: ['both sides argued'] },
@@ -130,6 +130,20 @@ describe('IntentDetails', () => {
 
   it('offers no rewrite button where wording cannot be edited', () => {
     expect(html(intent({ evidence: evidence({ shadow: shadow() }) }))).not.toContain('Use this wording');
+  });
+
+  it('shows which source evidence was verified, never a historical example as a confirmed release', () => {
+    const check = {
+      version: 'x-intents-source-check-2', measurement: 'model-read' as const, verdict: 'partial' as const, grokSaid: 'yes' as const, notes: null,
+      reasons: ['historical publication only: no upcoming schedule verified on the source site'], evidenceUrl: 'https://www.bls.gov/news.release/cpi.htm', scheduledPublication: null,
+      evidence: { level: 'historical_publication' as const, scheduled: true, officialSource: false, historicalPublication: true, upcomingSchedule: false, exactOutcome: false, institution: 'BLS', indicator: 'CPI', referencePeriod: 'November 2026' },
+    };
+    const out = html(intent({ evidence: evidence({ shadow: shadow({ sourceCheck: { status: 'done', value: check } }) }) }));
+    expect(out).toContain('Historical publication verified');
+    expect(out).toContain('Official source: not verified');
+    expect(out).toContain('Upcoming schedule: not verified');
+    expect(out).toContain('Exact outcome: not verified');
+    expect(out).toContain('historical publication only');
   });
 
   it('shows nothing for a draft that was never scored', () => {

@@ -162,7 +162,7 @@ export function parseReview(reply: string, ctx: ReviewContext, draft: RawIntentC
   if (sc) {
     const why = `web check (model-read): ${sc.reasons.join('; ')}`;
     items.sourcePublishesResult = sc.verdict === 'confirmed' ? { verdict: 'pass', reason: why, unverified: false }
-      : sc.verdict === 'cannot_tell' ? { verdict: 'cannot_tell', reason: why, unverified: true }
+      : sc.verdict === 'cannot_tell' || sc.verdict === 'partial' ? { verdict: 'cannot_tell', reason: why, unverified: true }
         : { verdict: 'fail', reason: why, unverified: sc.verdict === 'not_found' };
     if (sc.verdict === 'before_close') items.answerNotPublicBeforeClose = { verdict: 'fail', reason: why };
   }

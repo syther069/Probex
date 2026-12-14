@@ -13,7 +13,7 @@ import type { HeatScore, LeanState, RawIntentCandidate, VenueMatch } from '@/lib
 import { addCalendarYearUtc } from '@/lib/x-intents-window';
 
 /** 2: disagreement and upcoming read the debate call when there is one, and its reject is a hard rejection. */
-export const QUALITY_SCORE_VERSION = 'x-intents-quality-6';
+export const QUALITY_SCORE_VERSION = 'x-intents-quality-7';
 
 const DAY_MS = 86_400_000;
 
@@ -109,9 +109,14 @@ const RELATIVE_WORDS = /\b(?:at or above|at or below|or more|or less|or higher|o
 // an ISO date, a year, or a scheduled event word.
 const NAMED_TIME = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?|\bmay\s+\d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b|\b(?:19|20)\d{2}\b|\b(?:today|tomorrow|this (?:week|month|year|season)|meeting|season|quarter|q[1-4])\b/i;
 
-/** What the disagreement score reads: argument counts per side (null: not reported) and a lean with its state. */
+/**
+ * What the disagreement score reads (pre-live audit 1.4): per side, one speaker when anyone argued it, and whether a second
+ * independent speaker is verified (a different author named by the API citation) or only possible (posts with unknown
+ * authors, scan texts, which name no author). Posts are never speakers by themselves. Then the lean with its state.
+ */
+type SideReading = { speakers: number; second: 'verified' | 'unverified' | 'none' };
 type DebateReading = {
-  yes: number | null; no: number | null; argSource: 'scan' | 'debate';
+  yes: SideReading | null; no: SideReading | null; argSource: 'scan' | 'debate';
   lean: number | null; leanState: LeanState; leanSource: 'scan' | 'debate';
 };
 
@@ -119,42 +124,60 @@ function scanReading(c: RawIntentCandidate): DebateReading {
   // The parser turns an omitted list into [], so "none on either side" cannot be told apart from "not reported":
   // both empty is unknown, never a measured 0. One side empty with the other filled is a measured one-sided debate.
   const reported = distinct(c.yesArguments) + distinct(c.noArguments) > 0;
+  // Scan arguments are texts, not posts with authors: never two independent speakers on their own.
+  const side = (n: number): SideReading => ({ speakers: Math.min(n, 1), second: n >= 2 ? 'unverified' : 'none' });
   return {
-    yes: reported ? distinct(c.yesArguments) : null, no: reported ? distinct(c.noArguments) : null, argSource: 'scan',
+    yes: reported ? side(distinct(c.yesArguments)) : null, no: reported ? side(distinct(c.noArguments)) : null, argSource: 'scan',
     lean: c.xLean, leanState: c.xLeanState, leanSource: 'scan',
   };
 }
 
 /**
- * From the debate call: only arguments backed by a post the API returned, and the lean from author counts. A part the
- * debate reply left out falls back to the scan's, so a poor reply never scores worse than no debate call.
+ * From the debate call: speakers behind posts the API returned, and the lean from author counts. A part the debate reply
+ * left out falls back to the scan's, so a poor reply never scores worse than no debate call.
  */
 function debateReading(d: DebateExtraction, c: RawIntentCandidate): DebateReading {
   const a = assessDebate(d);
   const scan = scanReading(c);
-  const args = a.groundedYes !== null && a.groundedNo !== null
-    ? { yes: a.groundedYes, no: a.groundedNo, argSource: 'debate' as const } : { yes: scan.yes, no: scan.no, argSource: scan.argSource };
+  // A supported post shows at least one speaker; a second counts only as a different author the API named.
+  const side = (known: number, unknown: number): SideReading => ({
+    speakers: known + unknown > 0 ? 1 : 0,
+    second: known >= 2 ? 'verified' : known + unknown >= 2 ? 'unverified' : 'none',
+  });
+  const args = a.independentYes !== null && a.independentNo !== null
+    ? { yes: side(a.independentYes, a.unknownAuthorYes ?? 0), no: side(a.independentNo, a.unknownAuthorNo ?? 0), argSource: 'debate' as const }
+    : { yes: scan.yes, no: scan.no, argSource: scan.argSource };
   const lean = a.leanState !== 'unknown'
     ? { lean: a.lean, leanState: a.leanState, leanSource: 'debate' as const } : { lean: scan.lean, leanState: scan.leanState, leanSource: scan.leanSource };
   return { ...args, ...lean };
 }
 
+/** The split comes from counts Grok reports, never verified: at most 5 of its 8 points, the rest stays unknown. */
+const MAX_MODEL_READ_LEAN_POINTS = 5;
+
 function disagreement(r: DebateReading): QualityComponent {
   const reasons: string[] = [];
   let points = 0;
   let unknown = 0;
-  const what = r.argSource === 'debate' ? 'supported (debate call)' : 'distinct (scan)';
   if (r.yes === null || r.no === null) {
     unknown += 12;
     reasons.push(`arguments for each side were not reported (${r.argSource})`);
   } else {
-    points += 3 * (Math.min(2, r.yes) + Math.min(2, r.no));
-    reasons.push(`${r.yes} YES and ${r.no} NO arguments ${what}; 2 each wanted`);
+    for (const s of [r.yes, r.no]) {
+      points += 3 * s.speakers + (s.second === 'verified' ? 3 : 0);
+      if (s.second === 'unverified') unknown += 3;
+    }
+    const say = (s: SideReading) => (s.speakers === 0 ? 'none' : s.second === 'verified' ? '2+ verified' : s.second === 'unverified' ? '1, a second not verified' : '1');
+    reasons.push(r.argSource === 'debate'
+      ? `independent speakers (debate call): YES ${say(r.yes)}, NO ${say(r.no)}; 2 verified authors a side wanted`
+      : `arguments (scan, no authors): YES ${say(r.yes)}, NO ${say(r.no)}; 2 verified authors a side wanted`);
   }
   if (r.leanState === 'available' && r.lean !== null) {
     const minority = Math.min(r.lean, 1 - r.lean);
-    points += minority >= 0.25 ? 8 : minority >= 0.15 ? 5 : minority >= 0.05 ? 2 : 0;
-    reasons.push(`smaller side holds ${Math.round(minority * 100)}% of expressed opinion (${r.leanSource})`);
+    const tier = minority >= 0.25 ? 8 : minority >= 0.15 ? 5 : minority >= 0.05 ? 2 : 0;
+    points += Math.min(tier, MAX_MODEL_READ_LEAN_POINTS);
+    unknown += tier - Math.min(tier, MAX_MODEL_READ_LEAN_POINTS);
+    reasons.push(`smaller side holds ${Math.round(minority * 100)}% of expressed opinion (${r.leanSource}, model-read counts, not verified)`);
   } else {
     unknown += 8;
     reasons.push(`opinion split not trusted (${r.leanState}, ${r.leanSource})`);
@@ -206,6 +229,15 @@ function settlement(list: SettlementChecklist, c: RawIntentCandidate, sourceChec
     points += 4;
     basis = 'estimated';
     reasons.push(`source confirmed on the web (model-read): ${sourceCheck.evidenceUrl}`);
+  } else if (sourceCheck?.verdict === 'partial') {
+    // Pre-live audit 1.3: part of the evidence is verified, not the exact outcome. The rest of the source part stays unknown.
+    const part = sourceCheck.evidence?.level === 'upcoming_schedule' || sourceCheck.evidence?.level === 'official_source' ? 2
+      : sourceCheck.evidence?.level === 'historical_publication' ? 1 : 0;
+    points += part;
+    unknown += 4 - part;
+    basis = 'estimated';
+    const what = (sourceCheck.evidence?.level ?? 'cannot_tell').replace(/_/g, ' ');
+    reasons.push(`source ${what} verified, not the exact outcome (model-read): ${sourceCheck.reasons.join('; ')}`);
   } else if (sourceCheck?.verdict === 'schedule_mismatch') {
     points += 2;
     basis = 'estimated';

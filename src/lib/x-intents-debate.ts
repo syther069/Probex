@@ -13,7 +13,7 @@ import { coerceNumber, samplePosts, type ScanDeps } from '@/lib/x-intents-scan';
 import { grokSearch as defaultGrokSearch } from '@/lib/xai';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
 import {
-  DEBATE_REJECT_REASONS, DEBATE_STRUCTURES, postId, type DebateArgument, type DebateCounts, type DebateExtraction,
+  DEBATE_REJECT_REASONS, DEBATE_STRUCTURES, authorOf, postId, type DebateArgument, type DebateCounts, type DebateExtraction,
 } from '@/lib/x-intents-debate-assess';
 
 // Types and the verdict rules live in a pure module, so the quality score never loads the Grok client.
@@ -73,7 +73,7 @@ function oneOf<T extends string>(list: readonly T[], v: unknown): T | 'unknown' 
 }
 
 
-function argumentsOf(v: unknown, grounded: Set<string>): DebateArgument[] | null {
+function argumentsOf(v: unknown, grounded: Map<string, string | null>): DebateArgument[] | null {
   if (!Array.isArray(v)) return null;
   const seen = new Set<string>();
   const out: DebateArgument[] = [];
@@ -84,7 +84,9 @@ function argumentsOf(v: unknown, grounded: Set<string>): DebateArgument[] | null
     seen.add(t.toLowerCase());
     const url = obj ? text(obj.postUrl, 500) : null;
     const id = postId(url);
-    out.push({ text: t, postUrl: url, grounded: id !== null && grounded.has(id) });
+    const isGrounded = id !== null && grounded.has(id);
+    // Only the API's own citation names the author; the reply's URL could name anyone. Unnamed stays unknown (null).
+    out.push({ text: t, postUrl: url, grounded: isGrounded, author: isGrounded ? grounded.get(id as string) ?? null : null });
     if (out.length === 5) break;
   }
   return out;
@@ -113,7 +115,11 @@ export function parseDebate(reply: string, apiCitations: { url: string }[]): { d
   const extracted = extractJsonObject(reply);
   if ('error' in extracted) return { error: extracted.error };
   const obj = extracted.value;
-  const grounded = new Set(apiCitations.map((c) => postId(c.url)).filter((id): id is string => id !== null));
+  const grounded = new Map<string, string | null>();
+  for (const c of apiCitations) {
+    const id = postId(c.url);
+    if (id !== null && !grounded.get(id)) grounded.set(id, authorOf(c.url));
+  }
   const src = obj.settlementSource && typeof obj.settlementSource === 'object' ? obj.settlementSource as Record<string, unknown> : null;
   const srcUrl = src ? text(src.url, 500) : null;
   const upcoming = Array.isArray(obj.upcoming)
