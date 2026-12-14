@@ -109,9 +109,10 @@ describe('reserve', () => {
 });
 
 describe('holds and summaries', () => {
-  it('releases only an open hold', async () => {
+  it('closes only an open hold, against its own usage record: released when its attempt was recorded, else unreconciled', async () => {
     await release('h1');
-    expect(calls[0].text).toMatch(/set status = 'released' where id = \? and kind = 'reservation' and status = 'reserved'/);
+    expect(calls[0].text).toMatch(/set status = case when exists \(select 1 from ai_usage a where a.kind = 'attempt' and a.reservation_id = r.id\) then 'released' else 'unreconciled' end/);
+    expect(calls[0].text).toMatch(/where r.id = \? and r.kind = 'reservation' and r.status = 'reserved'/);
   });
 
   it('closes old holds: released when their call recorded an attempt, otherwise unreconciled and still counted', async () => {

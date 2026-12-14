@@ -115,7 +115,7 @@ export async function recheckIntent(intent: RecheckIntent, deps: ScanDeps = {}):
   try {
     const result = await search({
       prompt: recheckPrompt(intent, now), sources: ['x'], lookbackDays: 2, maxTurns: 2, now,
-      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
+      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true,
     });
     return parseRecheck(String(result.text ?? ''), result.citations ?? [], intent, now);
   } catch (error) {

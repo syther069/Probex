@@ -3,7 +3,7 @@ import legacyScan from './fixtures/xai/x-intents-scan-2026-12-05.json';
 import liveScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
 import { parseScan, type ScanResult } from '@/lib/x-intents-scan';
 import {
-  assignLadders, jobConfig, questionStem, runXIntents, type XIntentsJobDeps,
+  assignLadders, jobConfig, questionStem, runXIntents, type GrokCallControl, type XIntentsJobDeps,
 } from '@/lib/x-intents-job';
 import type { IntentGroup, NewIntentDraft, RawIntentCandidate, XIntent } from '@/lib/x-intents-types';
 import type { GrokSearchResult } from '@/lib/xai';
@@ -20,6 +20,14 @@ const base = (over: Partial<RawIntentCandidate> = {}): RawIntentCandidate => ({
   symbol: null, threshold: null, watchWord: null, citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
   ...over,
 });
+
+/** One HTTP attempt through the job's gate, as the xAI client makes it. Refused: no request, and false. */
+const attempt = async (ctl?: GrokCallControl): Promise<boolean> => {
+  const permit = ctl?.beforeAttempt ? await ctl.beforeAttempt({ keySlot: 'main' }) : null;
+  if (permit && !permit.ok) return false;
+  await permit?.settle?.();
+  return true;
+};
 
 const scan = (group: IntentGroup, candidates: RawIntentCandidate[], errors: string[] = []): ScanResult =>
   ({ group, candidates: candidates.map((c) => ({ ...c, group })), errors, model: 'grok-test' });
@@ -56,13 +64,17 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
     now: () => NOW,
     config: { intervalHours: 4, dailyCallCap: 30, maxPerRun: 8, targetPerRun: 1, blockedElectionCountries: [], ...over.cfg },
     store,
-    scanGroup: vi.fn(async (group: IntentGroup) => {
+    scanGroup: vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      // Like the real scanGroup: a refused attempt is reported as an error, never thrown.
+      if (!(await attempt(ctl))) return scan(group, [], [`${group}: not attempted`]);
       const s = scans[group];
       if (s instanceof Error) throw s;
       return s;
     }),
     checkVenues: vi.fn(async () => ({ match: null, complete: true })),
-    writeCounterCase: vi.fn(async (c: RawIntentCandidate) => ({ text: `against ${c.topic}`, citations: [{ url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' as const }] })),
+    writeCounterCase: vi.fn(async (c: RawIntentCandidate, ctl?: GrokCallControl) => ((await attempt(ctl))
+      ? { text: `against ${c.topic}`, citations: [{ url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' as const }] }
+      : null)),
     newId: () => `L${++ids}`,
   };
   return { deps, store, inserted };
@@ -202,7 +214,7 @@ describe('a run', () => {
 
   it('counts a failed counter-case call against the cap and stores the draft without one', async () => {
     const { deps, inserted } = harness();
-    deps.writeCounterCase = vi.fn(async () => null);
+    deps.writeCounterCase = vi.fn(async (_c: RawIntentCandidate, ctl?: GrokCallControl) => { await attempt(ctl); return null; });
     const out = await runXIntents(deps);
     expect(inserted[0].counterCase).toBeNull();
     expect(out.grokCalls).toBe(4);
@@ -390,8 +402,9 @@ describe('time budget and backfill', () => {
     deps.now = () => new Date(clockMs);
     deps.timeBudgetMs = 230_000;
     // Each counter-case takes 100 s of the clock as soon as it starts.
-    deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate) => {
+    deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate, ctl?: GrokCallControl) => {
       clockMs += 100_000;
+      await attempt(ctl);
       return { text: `against ${c.topic}`, citations: [] };
     });
     const out = await runXIntents(deps);
@@ -405,14 +418,14 @@ describe('time budget and backfill', () => {
   it('gives every Grok call a deadline signal and counts retries toward the daily cap', async () => {
     const { deps } = harness();
     const seen: AbortSignal[] = [];
-    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: { signal?: AbortSignal; onAttempt?: () => void }) => {
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
       seen.push(ctl!.signal!);
-      ctl!.onAttempt!(); ctl!.onAttempt!(); // one retry
+      await attempt(ctl); await attempt(ctl); // one retry
       return scan(group, group === 'markets' ? [base()] : []);
     });
-    deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate, ctl?: { signal?: AbortSignal; onAttempt?: () => void }) => {
+    deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate, ctl?: GrokCallControl) => {
       seen.push(ctl!.signal!);
-      ctl!.onAttempt!(); ctl!.onAttempt!(); ctl!.onAttempt!(); // two retries
+      await attempt(ctl); await attempt(ctl); await attempt(ctl); // two retries
       return { text: `against ${c.topic}`, citations: [] };
     });
     const out = await runXIntents(deps);
@@ -428,8 +441,8 @@ describe('time budget and backfill', () => {
   it('charges scan retries to the daily cap before any counter-case starts', async () => {
     // Cap 30, 24 used earlier: 3 scans + 3 scan retries reach 30, so no counter-case may run.
     const { deps, inserted } = harness({ store: { grokCallsToday: vi.fn(async () => 24) } });
-    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: { signal?: AbortSignal; onAttempt?: () => void }) => {
-      ctl!.onAttempt!(); ctl!.onAttempt!(); // one retry each
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      await attempt(ctl); await attempt(ctl); // one retry each
       return scan(group, group === 'markets' ? [base()] : []);
     });
     const out = await runXIntents(deps);
@@ -544,7 +557,9 @@ describe('budget (Stage B, plan phase 15)', () => {
     const b = budget(plan(), (feature) => feature === 'x-intents.counter-case');
     deps.budget = b;
     const out = await runXIntents(deps);
-    expect(deps.writeCounterCase).not.toHaveBeenCalled();
+    // The counter-case gate refused before any request: no attempt was granted and no counter-case written.
+    expect(out.counterCases).toBe(0);
+    expect(b.release).toHaveBeenCalledTimes(3); // the three scan holds only
     expect(inserted).toHaveLength(2);
     expect(out.budget?.refused).toBeGreaterThanOrEqual(1);
     expect(out.grokCalls).toBe(3);
@@ -557,6 +572,39 @@ describe('budget (Stage B, plan phase 15)', () => {
     expect(out.budget?.skippedGroups).toEqual(['markets']);
     expect(out.verifyFailed).toBe(0);
     expect(out.grokCalls).toBe(2);
+  });
+
+  it('every attempt, retries included, takes its own hold and reports to it (audit 2)', async () => {
+    const { deps } = harness();
+    const b = budget(plan());
+    deps.budget = b;
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      await attempt(ctl); await attempt(ctl); // one retry
+      return scan(group, group === 'markets' ? [base()] : []);
+    });
+    const out = await runXIntents(deps);
+    expect(b.reserve.mock.calls.map((c) => c[0])).toEqual([...Array(6).fill('x-intents.scan'), 'x-intents.counter-case']);
+    expect(b.release).toHaveBeenCalledTimes(7);
+    const holds = b.reporter.mock.calls.map((c) => (c as unknown as [string, { holdId: string | null }])[1].holdId).filter(Boolean);
+    expect(new Set(holds).size).toBe(7);
+    expect(out.grokCalls).toBe(7);
+    expect(out.budget?.heldUsd).toBe(12.25);
+  });
+
+  it('the last slot: a retry after a retryable failure is refused and sends nothing (audit 2)', async () => {
+    // Cap 30, 27 used: the 3 first scan attempts take the last slots; every retry is refused before any request.
+    const { deps } = harness({ store: { grokCallsToday: vi.fn(async () => 27) } });
+    let requests = 0;
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      if (await attempt(ctl)) requests += 1; // the first attempt fails with a 503...
+      if (await attempt(ctl)) requests += 1; // ...and the retry asks the gate again
+      return scan(group, group === 'markets' ? [base()] : []);
+    });
+    const out = await runXIntents(deps);
+    expect(requests).toBe(3);
+    expect(out.grokCalls).toBe(3);
+    expect(out.callsToday).toBe(30);
+    expect(out.counterCases).toBe(0);
   });
 
   it('skips the run (fails closed) when the budget cannot be read', async () => {

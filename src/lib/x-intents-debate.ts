@@ -148,7 +148,7 @@ export async function extractDebate(c: RawIntentCandidate, deps: ScanDeps = {}):
   try {
     const result = await search({
       prompt: debatePrompt(c, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 3, now,
-      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
+      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true,
     });
     const parsed = parseDebate(String(result.text ?? ''), result.citations ?? []);
     return 'debate' in parsed ? { ok: true, debate: parsed.debate, model: result.model ?? null } : { ok: false, error: parsed.error };

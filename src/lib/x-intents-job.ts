@@ -10,7 +10,7 @@ import { momentumOf, statusIdOf, windowCounts } from '@/lib/x-intents-windows';
 import { randomUUID } from 'node:crypto';
 import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
 import { scoreQuality, type QualityBand, type QualityResult } from '@/lib/x-intents-quality';
-import type { XaiUsageReporter } from '@/lib/xai';
+import type { AttemptGate, XaiUsageReporter } from '@/lib/xai';
 import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
 import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
@@ -34,8 +34,12 @@ export const SCAN_TIME_BUDGET_MS = 200_000;
  */
 export const GROK_DEADLINE_MS = 255_000;
 
-/** Passed to every Grok call: an abort signal for the run's deadline and a callback per HTTP attempt (retries too). */
-export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter };
+/**
+ * Passed to every Grok call: an abort signal for the run's deadline and the budget gate, asked before every HTTP attempt
+ * (retries and the backup key too). The gate takes a daily-cap slot and, when enforcing, a spending hold per attempt;
+ * each attempt reports to its own permit, so its hold is reconciled with its own usage record.
+ */
+export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter; beforeAttempt?: AttemptGate };
 
 export type XIntentsFeature = 'x-intents.scan' | 'x-intents.counter-case' | 'x-intents.debate' | 'x-intents.review' | 'x-intents.source-check'
   | 'x-intents.baseline' | 'x-intents.recheck';
@@ -292,18 +296,6 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   };
   const started = now.getTime();
   const timeBudget = deps.timeBudgetMs ?? COUNTER_CASE_TIME_BUDGET_MS;
-  /** First attempt of each call is counted up front; every retry is counted here, and `onRetry` charges it elsewhere. */
-  const control = (deadlineMs: number, onRetry: () => void = () => undefined): GrokCallControl => {
-    const remaining = deadlineMs - (deps.now().getTime() - started);
-    let attempts = 0;
-    return {
-      signal: AbortSignal.timeout(Math.max(1, remaining)),
-      onAttempt: () => {
-        attempts += 1;
-        if (attempts > 1) { result.grokCalls += 1; onRetry(); }
-      },
-    };
-  };
 
   // Stage A writes the columns of migration 016: without them the run would fail at the insert, so it does not start.
   if (!(await store.xIntentsSchemaReady())) {
@@ -352,26 +344,57 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   if (!runId) return { ...result, skipped: 'another run started first' };
   result.runId = runId;
 
-  // Every paid call takes a hold first when enforcing (refused: the call is not made), and records its attempts.
+  // Audit 2: every HTTP attempt (retries and the backup key included) first takes a daily-cap slot and, when enforcing,
+  // a spending hold of the call's estimate. A refused attempt sends nothing. Slots and the allowance are taken before
+  // any await, so concurrent attempts cannot share the last one. Off: usage is only recorded, as before.
   let allowanceLeft = enforce && plan?.allowanceUsd != null ? plan.allowanceUsd : Infinity;
   let budgetStop = false;
-  const hold = async (feature: XIntentsFeature, estimate: number): Promise<{ ok: boolean; holdId: string | null }> => {
-    if (!deps.budget || !enforce) return { ok: true, holdId: null };
-    if (budgetStop || estimate > allowanceLeft + 1e-9) return { ok: false, holdId: null };
-    allowanceLeft -= estimate;
-    const holdId = await deps.budget.reserve(feature, estimate, runId).catch((error) => {
-      result.errors.push(`budget hold failed: ${message(error)}`);
-      return null;
-    });
-    if (!holdId) { allowanceLeft += estimate; return { ok: false, holdId: null }; }
-    if (result.budget) result.budget.heldUsd = Math.round((result.budget.heldUsd + estimate) * 1e6) / 1e6;
-    return { ok: true, holdId };
-  };
+  // result.grokCalls counts granted attempts; the cap left is shared by every call of the run.
+  let capLeft = Math.max(0, config.dailyCallCap - callsBefore);
   const unhold = async (holdId: string | null) => {
     if (holdId && deps.budget) await deps.budget.release(holdId).catch((error) => { result.errors.push(`budget release failed: ${message(error)}`); });
   };
   const usage = (feature: XIntentsFeature, holdId: string | null, estimateUsd: number) =>
     deps.budget?.reporter(feature, { runId, holdId, estimateUsd });
+  type Call = { control: GrokCallControl; attempts: number; refused: 'cap' | 'budget' | null };
+  /** One Grok call's control: its deadline and its per-attempt gate. `attempts` and `refused` say what happened. */
+  const call = (feature: XIntentsFeature, estimate: number, deadlineMs: number): Call => {
+    const remaining = deadlineMs - (deps.now().getTime() - started);
+    const c: Call = { attempts: 0, refused: null, control: {} };
+    const gate: AttemptGate = async () => {
+      if (capLeft <= 0) { c.refused = 'cap'; return { ok: false, reason: `the daily Grok call cap (${config.dailyCallCap}) is used up` }; }
+      capLeft -= 1;
+      if (!deps.budget || !enforce) {
+        c.attempts += 1;
+        result.grokCalls += 1;
+        return { ok: true, onUsage: usage(feature, null, estimate) };
+      }
+      if (budgetStop || estimate > allowanceLeft + 1e-9) {
+        capLeft += 1;
+        c.refused = 'budget';
+        return { ok: false, reason: `budget: $${estimate.toFixed(2)} does not fit this run's allowance` };
+      }
+      allowanceLeft -= estimate;
+      const holdId = await deps.budget.reserve(feature, estimate, runId).catch((error) => {
+        result.errors.push(`budget hold failed: ${message(error)}`);
+        return null;
+      });
+      if (!holdId) {
+        capLeft += 1;
+        allowanceLeft += estimate;
+        c.refused = 'budget';
+        return { ok: false, reason: `budget: a $${estimate.toFixed(2)} hold would pass a limit` };
+      }
+      if (result.budget) result.budget.heldUsd = Math.round((result.budget.heldUsd + estimate) * 1e6) / 1e6;
+      c.attempts += 1;
+      result.grokCalls += 1;
+      return { ok: true, onUsage: usage(feature, holdId, estimate), settle: () => unhold(holdId) };
+    };
+    c.control = { signal: AbortSignal.timeout(Math.max(1, remaining)), onUsage: usage(feature, null, estimate), beforeAttempt: gate };
+    return c;
+  };
+  /** A call refused before any attempt made no request: a budget refusal (or the cap), not a provider failure. */
+  const refusedOutright = (c: Call) => c.attempts === 0 && c.refused !== null;
   const scanEstimate = plan?.scanEstimateUsd ?? 0;
   const counterEstimate = plan?.counterEstimateUsd ?? 0;
 
@@ -381,18 +404,15 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     // 1. Scan the groups at once (each call takes about two minutes). A group whose hold is refused is not scanned.
     const budgetSkipped = new Set<IntentGroup>();
     const scanOne = async (group: IntentGroup): Promise<ScanResult | null> => {
-      const h = await hold('x-intents.scan', scanEstimate);
-      if (!h.ok) {
+      const c = call('x-intents.scan', scanEstimate, SCAN_TIME_BUDGET_MS);
+      const out = await deps.scanGroup(group, c.control);
+      if (refusedOutright(c)) {
+        // No request was made: the group is unseen this run, never failed.
         budgetSkipped.add(group);
         if (result.budget) result.budget.refused += 1;
         return null;
       }
-      result.grokCalls += 1;
-      try {
-        return await deps.scanGroup(group, { ...control(SCAN_TIME_BUDGET_MS), onUsage: usage('x-intents.scan', h.holdId, scanEstimate) });
-      } finally {
-        await unhold(h.holdId);
-      }
+      return out;
     };
     const scans = await Promise.allSettled(groups.map(scanOne));
     if (result.budget && budgetSkipped.size) result.budget.skippedGroups.push(...groups.filter((g) => budgetSkipped.has(g)));
@@ -488,40 +508,33 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     // with counterCase null; a later run fills them (step 7).
     const modeCap = enforce ? plan?.policy.maxCounterCases ?? null : null;
     let perRunLeft = modeCap === null ? config.maxPerRun : Math.min(config.maxPerRun, modeCap);
-    // result.grokCalls is the 3 scans plus any scan retries: all of them count against the day's cap.
-    let capLeft = Math.max(0, config.dailyCallCap - callsBefore - result.grokCalls);
+    // Every scan attempt (retries included) already took its slot of the day's cap in the gate.
     const outOfTime = () => deps.now().getTime() - started >= timeBudget;
     const takeCall = (): 'ok' | 'calls' | 'time' => {
       if (perRunLeft <= 0 || capLeft <= 0 || budgetStop) return 'calls';
       if (outOfTime()) return 'time';
       perRunLeft -= 1;
-      capLeft -= 1;
       return 'ok';
     };
     const counterCase = async (candidate: RawIntentCandidate): Promise<CounterCase | null> => {
       const take = takeCall();
       if (take === 'time') result.skippedForTime += 1;
       if (take !== 'ok') return null;
-      // Without enforcement nothing is awaited here, so a call starts in the same tick its slot was taken.
-      const h = enforce ? await hold('x-intents.counter-case', counterEstimate) : { ok: true, holdId: null };
-      if (!h.ok) {
-        // Out of budget: give the slot back and start no further counter-case this run.
-        perRunLeft += 1;
-        capLeft += 1;
-        budgetStop = true;
-        if (result.budget) result.budget.refused += 1;
-        return null;
-      }
-      result.grokCalls += 1;
+      const c = call('x-intents.counter-case', counterEstimate, GROK_DEADLINE_MS);
       try {
-        return await deps.writeCounterCase(candidate, {
-          ...control(GROK_DEADLINE_MS, () => { capLeft -= 1; }), onUsage: usage('x-intents.counter-case', h.holdId, counterEstimate),
-        });
+        return await deps.writeCounterCase(candidate, c.control);
       } catch (error) {
         result.errors.push(`counter-case failed for "${short(candidate.topic)}": ${message(error)}`);
         return null;
       } finally {
-        await unhold(h.holdId);
+        if (refusedOutright(c)) {
+          // Nothing was sent: give the per-run slot back; out of budget, start no further counter-case this run.
+          perRunLeft += 1;
+          if (c.refused === 'budget') {
+            budgetStop = true;
+            if (result.budget) result.budget.refused += 1;
+          }
+        }
       }
     };
     await mapLimit(ranked.slice(0, Math.max(0, perRunLeft)), CONCURRENCY, async (d) => {

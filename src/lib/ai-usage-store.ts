@@ -132,9 +132,15 @@ export async function reserve(input: {
   return rows.length ? { ok: true, id: String(rows[0].id) } : { ok: false, reason: `$${est.toFixed(2)} would pass a budget limit` };
 }
 
-/** Ends a hold once its call is over: the call's attempts now carry its cost. */
+/**
+ * Ends a hold once its attempt is over, reconciled with its own usage record: released when an attempt carrying this
+ * hold's id was recorded (it now holds the cost, billed or estimated), otherwise unreconciled, so the estimate stays
+ * counted (the record may have been lost while the attempt was still billed).
+ */
 export async function release(id: string): Promise<void> {
-  await getSql()`update ai_usage set status = 'released' where id = ${id} and kind = 'reservation' and status = 'reserved'`;
+  await getSql()`update ai_usage r set status = case when exists (select 1 from ai_usage a
+        where a.kind = 'attempt' and a.reservation_id = r.id) then 'released' else 'unreconciled' end
+    where r.id = ${id} and r.kind = 'reservation' and r.status = 'reserved'`;
 }
 
 /**

@@ -23,6 +23,14 @@ export class XaiError extends Error {
   }
 }
 
+/** An attempt the caller's budget gate refused: no HTTP request was made for it. */
+export class XaiBudgetError extends XaiError {
+  constructor(reason: string) {
+    super(`not attempted: ${reason}`);
+    this.name = 'XaiBudgetError';
+  }
+}
+
 export function xaiModel(): string {
   return process.env.XAI_MODEL?.trim() || DEFAULT_XAI_MODEL;
 }
@@ -91,6 +99,14 @@ async function report(onUsage: XaiUsageReporter | undefined, event: XaiUsageEven
 
 const keySlot = (key: string): 'main' | 'backup' => (key === process.env.XAI_API_KEY ? 'main' : 'backup');
 
+/**
+ * Granted before one HTTP attempt: that attempt's own usage reporter (so its record carries its own hold) and `settle`,
+ * called once after the attempt has been reported, to reconcile the hold with that record.
+ */
+export type AttemptPermit = { ok: true; onUsage?: XaiUsageReporter; settle?: () => Promise<void> } | { ok: false; reason: string };
+/** Asked before every HTTP attempt, retries and backup-key attempts included. A refusal sends nothing. */
+export type AttemptGate = (info: { keySlot: 'main' | 'backup' }) => Promise<AttemptPermit>;
+
 export type XaiCallOptions = {
   /** Aborts the request and any retry; no attempt starts once it has fired. */
   signal?: AbortSignal;
@@ -100,6 +116,8 @@ export type XaiCallOptions = {
   onUsage?: XaiUsageReporter;
   /** Market creation only: when the main key is out of credits or rejected, try XAI_API_KEY_BACKUP. */
   useBackupKey?: boolean;
+  /** Budget gate, asked before each HTTP attempt (request cap and spending hold). Refused: XaiBudgetError, no request. */
+  beforeAttempt?: AttemptGate;
 };
 
 /**
@@ -120,14 +138,22 @@ export async function xaiPost(path: string, body: unknown, retries = RETRY_DELAY
 }
 
 async function xaiPostWithKey(key: string, path: string, body: unknown, retries: number, options: XaiCallOptions): Promise<any> {
-  const { signal, onAttempt, onUsage } = options;
+  const { signal, onAttempt } = options;
   const slot = keySlot(key);
   let lastError: unknown;
   for (let attempt = 0; attempt < Math.max(1, retries); attempt++) {
     if (signal?.aborted) throw abortReason(signal);
+    const permit = options.beforeAttempt ? await options.beforeAttempt({ keySlot: slot }) : null;
+    if (permit && !permit.ok) {
+      const after = lastError instanceof Error ? ` (after: ${lastError.message.slice(0, 160)})` : '';
+      throw new XaiBudgetError(`${permit.reason}${after}`);
+    }
+    if (signal?.aborted) { await permit?.settle?.().catch(() => undefined); throw abortReason(signal); }
     onAttempt?.();
+    const onUsage = permit?.onUsage ?? options.onUsage;
     const startedAt = Date.now();
     const base = { keySlot: slot, responseId: null, model: null, usage: null } as const;
+    try {
     try {
       const response = await fetch(`${BASE_URL}${path}`, {
         method: 'POST',
@@ -159,6 +185,10 @@ async function xaiPostWithKey(key: string, path: string, body: unknown, retries:
       }
       if (signal?.aborted) throw abortReason(signal);
       lastError = error;
+    }
+    } finally {
+      // After the attempt's report: its hold is reconciled with its own usage record.
+      await permit?.settle?.().catch(() => undefined);
     }
     if (attempt < retries - 1) await sleep(RETRY_DELAYS[attempt] ?? 4000, signal);
   }
@@ -223,6 +253,7 @@ type GrokSearchInput = {
   onAttempt?: () => void;
   onUsage?: XaiUsageReporter;
   useBackupKey?: boolean;
+  beforeAttempt?: AttemptGate;
 };
 
 function searchRequestBody(input: GrokSearchInput): Record<string, unknown> {
@@ -248,6 +279,7 @@ function searchRequestBody(input: GrokSearchInput): Record<string, unknown> {
 export async function grokSearch(input: GrokSearchInput): Promise<GrokSearchResult> {
   const json = await xaiPost('/responses', searchRequestBody(input), RETRY_DELAYS.length, {
     signal: input.signal, onAttempt: input.onAttempt, onUsage: input.onUsage, useBackupKey: input.useBackupKey,
+    beforeAttempt: input.beforeAttempt,
   });
   const { text, citations } = parseResponsesOutput(json);
   if (!text) throw new XaiError('Grok returned no answer text');

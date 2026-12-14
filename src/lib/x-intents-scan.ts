@@ -10,7 +10,7 @@
  */
 import { outcomeWindow } from '@/lib/x-intents-window';
 import { leanStateFor } from '@/lib/x-intents-rules';
-import { citationKind, grokSearch as defaultGrokSearch, type GrokSearchResult, type XaiUsageReporter } from '@/lib/xai';
+import { citationKind, grokSearch as defaultGrokSearch, type AttemptGate, type GrokSearchResult, type XaiUsageReporter } from '@/lib/xai';
 import type {
   HeatInputs, IntentCitation, IntentGroup, IntentKind, RawIntentCandidate,
 } from '@/lib/x-intents-types';
@@ -38,7 +38,7 @@ const GROUP_BRIEF: Record<IntentGroup, string> = {
 
 type GrokSearchFn = (input: {
   prompt: string; sources?: ('x' | 'web')[]; lookbackDays?: number; maxTurns?: number; now?: Date;
-  signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter; useBackupKey?: boolean;
+  signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter; useBackupKey?: boolean; beforeAttempt?: AttemptGate;
 }) => Promise<GrokSearchResult>;
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -321,7 +321,11 @@ export function parseScan(group: IntentGroup, text: string): { candidates: RawIn
 }
 
 /** `signal` and `onAttempt` come from the job: the run's deadline and a counter for every billed attempt. */
-export type ScanDeps = { grokSearch?: GrokSearchFn; now?: Date; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter };
+export type ScanDeps = {
+  grokSearch?: GrokSearchFn; now?: Date; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter;
+  /** The job's budget gate, asked before every HTTP attempt. */
+  beforeAttempt?: AttemptGate;
+};
 export type ScanResult = {
   group: IntentGroup; candidates: RawIntentCandidate[]; errors: string[]; model: string | null;
   /** What the API itself cited for the whole scan. Topic citations are written by the model. */
@@ -334,7 +338,7 @@ export async function scanGroup(group: IntentGroup, deps: ScanDeps = {}): Promis
   const now = deps.now ?? new Date();
   try {
     const result = await search({
-      prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
+      prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true,
     });
     return { group, ...parseScan(group, result.text), model: result.model, apiCitations: (result.citations ?? []).map((c) => ({ url: c.url })) };
   } catch (error) {
@@ -374,7 +378,7 @@ export async function writeCounterCase(candidate: RawIntentCandidate, deps: Scan
   try {
     const result = await search({
       prompt: counterCasePrompt(candidate), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 2, now: deps.now,
-      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
+      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true,
     });
     const words = String(result.text ?? '')
       .replace(/\[\[\d+\]\]\([^)]*\)/g, '')

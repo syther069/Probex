@@ -8,15 +8,17 @@
 import { checkRewrite, parseReview, reviewPrompt, type Review, type ReviewContext, type ReviewDecision } from '@/lib/x-intents-review-assess';
 import type { ValidateOptions } from '@/lib/x-intents-rules';
 import type { RawIntentCandidate } from '@/lib/x-intents-types';
-import { parseResponsesOutput, xaiModel, xaiPost, type XaiUsageReporter } from '@/lib/xai';
+import { parseResponsesOutput, xaiModel, xaiPost, type AttemptGate, type XaiUsageReporter } from '@/lib/xai';
 
-export type AskInput = { prompt: string; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter; useBackupKey?: boolean };
+export type AskInput = {
+  prompt: string; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter; useBackupKey?: boolean; beforeAttempt?: AttemptGate;
+};
 export type AskFn = (input: AskInput) => Promise<{ text: string; model: string | null }>;
 
 /** A Grok call with no search tools: billed for tokens only. */
 export const grokAsk: AskFn = async (input) => {
   const json = await xaiPost('/responses', { model: xaiModel(), input: [{ role: 'user', content: input.prompt }] }, undefined, {
-    signal: input.signal, onAttempt: input.onAttempt, onUsage: input.onUsage, useBackupKey: input.useBackupKey,
+    signal: input.signal, onAttempt: input.onAttempt, onUsage: input.onUsage, useBackupKey: input.useBackupKey, beforeAttempt: input.beforeAttempt,
   });
   const { text } = parseResponsesOutput(json);
   if (!text) throw new Error('Grok returned no answer text');
@@ -24,7 +26,7 @@ export const grokAsk: AskFn = async (input) => {
 };
 
 export type ReviewDeps = {
-  ask?: AskFn; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter;
+  ask?: AskFn; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter; beforeAttempt?: AttemptGate;
   /** For the full validation a rewrite must pass. */
   validate: ValidateOptions;
 };
@@ -42,7 +44,7 @@ export async function reviewDraft(c: RawIntentCandidate, ctx: ReviewContext, dep
   let calls = 0;
   const run = async (candidate: RawIntentCandidate): Promise<Review | string> => {
     calls += 1;
-    const res = await ask({ prompt: reviewPrompt(candidate, ctx), signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true });
+    const res = await ask({ prompt: reviewPrompt(candidate, ctx), signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true });
     const parsed = parseReview(String(res.text ?? ''), ctx, candidate);
     return 'review' in parsed ? parsed.review : parsed.error;
   };

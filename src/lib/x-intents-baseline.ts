@@ -17,7 +17,7 @@ export async function sampleBaseline(topics: { topic: string; question: string }
   try {
     const result = await search({
       prompt: baselinePrompt(topics, now), sources: ['x'], lookbackDays: 7, maxTurns: 3, now,
-      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
+      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true,
     });
     return { ok: true, posts: parseBaseline(String(result.text ?? ''), result.citations ?? [], topics.length), model: result.model ?? null };
   } catch (error) {

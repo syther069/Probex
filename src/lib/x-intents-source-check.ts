@@ -21,7 +21,7 @@ export async function checkSource(c: RawIntentCandidate, deps: ScanDeps = {}): P
   try {
     const result = await search({
       prompt: sourceCheckPrompt(c), sources: ['web'], maxTurns: 2, now: deps.now,
-      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
+      signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, beforeAttempt: deps.beforeAttempt, useBackupKey: true,
     });
     return { ok: true, check: parseSourceCheck(String(result.text ?? ''), result.citations ?? [], c), model: result.model ?? null };
   } catch (error) {
