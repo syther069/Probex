@@ -6,6 +6,7 @@
  * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
  */
 import { DEFAULT_REJECTED_WINDOW_DAYS, findEquivalent, priceTwinKey, type ExistingIntent } from '@/lib/x-intents-equivalence';
+import { momentumOf, windowCounts } from '@/lib/x-intents-windows';
 import { randomUUID } from 'node:crypto';
 import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
 import { scoreQuality, type QualityBand, type QualityResult } from '@/lib/x-intents-quality';
@@ -36,7 +37,8 @@ export const GROK_DEADLINE_MS = 255_000;
 /** Passed to every Grok call: an abort signal for the run's deadline and a callback per HTTP attempt (retries too). */
 export type GrokCallControl = { signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter };
 
-export type XIntentsFeature = 'x-intents.scan' | 'x-intents.counter-case' | 'x-intents.debate' | 'x-intents.review' | 'x-intents.source-check';
+export type XIntentsFeature = 'x-intents.scan' | 'x-intents.counter-case' | 'x-intents.debate' | 'x-intents.review' | 'x-intents.source-check'
+  | 'x-intents.baseline' | 'x-intents.recheck';
 
 /** The budget for one run, read once at its start (Stage B, plan phase 15). */
 export type BudgetPlan = {
@@ -542,7 +544,11 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       const equivalence = config.qualityShadow ? findEquivalent(c, [...existing, ...earlier], { now }) : undefined;
       earlier.push({ ...c, id: `batch-${i + 1}`, status: 'batch' });
       const quality = config.qualityShadow
-        ? scoreQuality({ candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence })
+        ? scoreQuality({
+          candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence,
+          // Free: the cited posts' own times, read from their ids (spec 2.2, 4.4).
+          momentum: momentumOf(windowCounts(c.citations, now)),
+        })
         : undefined;
       if (quality) result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };
       return {

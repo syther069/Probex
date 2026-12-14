@@ -3,6 +3,7 @@
  * recorded whenever the ledger exists. Limits apply only with X_INTENTS_BUDGET_ENFORCE=true; then a missing ledger or
  * no configured limit means no paid call, never unlimited.
  */
+import { BASELINE_POSTS_PER_TOPIC } from '@/lib/x-intents-windows';
 import {
   budgetConfig, estimateFor, modePolicy, operatingMode, runAllowance, XAI_PRICING, type BudgetConfig, type SpendSummary,
 } from '@/lib/ai-usage';
@@ -23,6 +24,10 @@ export const COUNTER_CASE_ESTIMATE_USD = 0.25;
 export const REVIEW_ESTIMATE_USD = 0.05;
 /** Source check (x-intents-source-check.ts): web only, 1 or 2 searches at $0.005 plus tokens. A guess until real bills. */
 export const SOURCE_CHECK_ESTIMATE_USD = 0.05;
+/** 7-day baseline sample (x-intents-baseline.ts): posts asked for at $0.005 each plus tokens. A guess until real bills. */
+export function baselineEstimate(topics: number): number {
+  return Math.max(0, topics) * BASELINE_POSTS_PER_TOPIC * 0.005 + 0.1;
+}
 /** Debate extraction (x-intents-debate.ts): the sampled posts plus about $0.10 of tokens. */
 export function debateEstimateDefault(env: Env = process.env): number {
   return samplePosts(env) * XAI_PRICING.xPostPerItem + 0.1;

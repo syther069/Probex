@@ -616,7 +616,7 @@ describe('quality score in shadow mode (Stage C)', () => {
     const out = await runXIntents(on.deps);
     expect(on.inserted.map((d) => d.question)).toEqual(off.inserted.map((d) => d.question));
     expect(off.inserted.every((d) => d.evidence?.quality === undefined)).toBe(true);
-    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-4' });
+    for (const d of on.inserted) expect(d.evidence?.quality).toMatchObject({ version: 'x-intents-quality-5' });
     expect(Object.values(out.quality ?? {}).reduce((a, b) => a + b, 0)).toBe(2);
     expect(off.deps.config.qualityShadow).toBeFalsy();
   });
@@ -647,6 +647,16 @@ describe('quality score in shadow mode (Stage C)', () => {
     expect(out.errors.join(' ')).toMatch(/equivalence check.*db down/);
     const later = on.inserted.map((d) => d.evidence?.quality?.equivalence).find((e) => e?.match);
     expect(later).toMatchObject({ relation: 'equivalent', blocking: true, match: { status: 'batch' } });
+  });
+
+  it('records momentum from the cited post times, with the window counts, at no extra call', async () => {
+    const on = harness({ cfg: { qualityShadow: true } });
+    const out = await runXIntents(on.deps);
+    expect(on.inserted[0].evidence?.quality?.momentum).toMatchObject({
+      state: 'unavailable', basis: 'estimated', sample: { timedPosts: expect.any(Number), counts: { h1: expect.any(Number), d7: expect.any(Number) } },
+    });
+    const off = harness();
+    expect(out.grokCalls).toBe((await runXIntents(off.deps)).grokCalls);
   });
 
   it('is switched on only by X_INTENTS_QUALITY_SCORE=shadow', () => {

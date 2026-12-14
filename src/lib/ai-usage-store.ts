@@ -20,6 +20,8 @@ export const FEATURE_PRIORITY = {
   'x-intents.debate': 4,
   'x-intents.review': 4,
   'x-intents.source-check': 4,
+  'x-intents.baseline': 4,
+  'x-intents.recheck': 4,
   'x-intents.scan': 5,
   'trend-draft': 5,
 } as const;

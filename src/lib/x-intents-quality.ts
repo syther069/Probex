@@ -6,13 +6,14 @@
  */
 import { deadlineMs, sampleAdequate, titleRuleProblems } from '@/lib/x-intents-rules';
 import type { EquivalenceResult } from '@/lib/x-intents-equivalence';
+import type { Momentum, MomentumState } from '@/lib/x-intents-windows';
 import { settlementChecklist, type ChecklistKey, type SettlementChecklist, type SourceCheck } from '@/lib/x-intents-source-terms';
 import { assessDebate, type DebateExtraction } from '@/lib/x-intents-debate-assess';
 import type { HeatScore, LeanState, RawIntentCandidate, VenueMatch } from '@/lib/x-intents-types';
 import { addCalendarYearUtc } from '@/lib/x-intents-window';
 
 /** 2: disagreement and upcoming read the debate call when there is one, and its reject is a hard rejection. */
-export const QUALITY_SCORE_VERSION = 'x-intents-quality-4';
+export const QUALITY_SCORE_VERSION = 'x-intents-quality-5';
 
 const DAY_MS = 86_400_000;
 
@@ -77,6 +78,8 @@ export type QualityInput = {
   sourceCheck?: SourceCheck | null;
   /** The equivalent-market check (x-intents-equivalence.ts) against existing intents, when made. */
   equivalence?: EquivalenceResult | null;
+  /** Momentum from cited post times (x-intents-windows.ts), when read. */
+  momentum?: Momentum | null;
 };
 
 export type QualityResult = {
@@ -92,6 +95,8 @@ export type QualityResult = {
   venueRelation: VenueRelation;
   /** Recorded as given: a blocking equivalent is also a hard rejection. */
   equivalence?: EquivalenceResult;
+  /** Recorded as given, with the sampled window counts. */
+  momentum?: Momentum;
 };
 
 const distinct = (list: string[] | undefined) => new Set((list ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean)).size;
@@ -213,6 +218,16 @@ function settlement(list: SettlementChecklist, c: RawIntentCandidate, sourceChec
   return { key: 'settlement', max: 15, points, unknown, basis, reasons };
 }
 
+const MOMENTUM_POINTS: Record<Exclude<MomentumState, 'unavailable'>, number> = { accelerating: 15, sustained: 11, stable: 7, declining: 2 };
+
+/** Spec 4.4 from sampled post times: estimated when the sample can say, unknown otherwise. */
+function momentumPart(m: Momentum | null | undefined): QualityComponent {
+  if (!m || m.state === 'unavailable') {
+    return { key: 'momentum', max: 15, points: 0, unknown: 15, basis: 'missing', reasons: m ? m.reasons : ['growth against a baseline was not read'] };
+  }
+  return { key: 'momentum', max: 15, points: MOMENTUM_POINTS[m.state], unknown: 0, basis: 'estimated', reasons: [`${m.state}: ${m.reasons.join('; ')}`] };
+}
+
 function sustained(c: RawIntentCandidate, heat: HeatScore): QualityComponent {
   if (heat.flags.includes('coordinated')) {
     return { key: 'sustained', max: 10, points: 0, unknown: 0, basis: 'estimated', reasons: ['activity looks coordinated'] };
@@ -239,7 +254,7 @@ export function scoreQuality(input: QualityInput): QualityResult {
 
   const components: QualityComponent[] = [
     disagreement(input.debate ? debateReading(input.debate, c) : scanReading(c)),
-    { key: 'momentum', max: 15, points: 0, unknown: 15, basis: 'missing', reasons: ['growth against a baseline is not measured yet (multi-window discovery)'] },
+    momentumPart(input.momentum),
     relation === 'related'
       ? { key: 'demand', max: 15, points: 6, unknown: 9, basis: 'estimated', reasons: ['a similar market trades elsewhere; its recent volume and Probex interest are not measured'] }
       : relation === 'none'
@@ -273,5 +288,6 @@ export function scoreQuality(input: QualityInput): QualityResult {
   return {
     version: QUALITY_SCORE_VERSION, components, lower, upper, decision, hardRejections, horizon, lengthBand, venueRelation: relation,
     ...(input.equivalence ? { equivalence: input.equivalence } : {}),
+    ...(input.momentum ? { momentum: input.momentum } : {}),
   };
 }

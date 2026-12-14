@@ -128,7 +128,7 @@ describe('the score records it (shadow only)', () => {
     const twin = { ...c, question: c.question.replace('by December 9, 2026', 'by Dec 9, 2026') };
     const blocking = findEquivalent(c, [{ ...twin, id: 'p1', status: 'published' }], { now: NOW, env });
     const r = scoreQuality({ ...base, equivalence: blocking });
-    expect(r.version).toBe('x-intents-quality-4');
+    expect(r.version).toBe('x-intents-quality-5');
     expect(r.hardRejections.join(' ')).toMatch(/equivalent to published intent p1/);
     expect(r.equivalence).toMatchObject({ relation: 'equivalent', blocking: true });
     const flag = findEquivalent(c, [{ ...twin, id: 'e1', status: 'expired' }], { now: NOW, env });

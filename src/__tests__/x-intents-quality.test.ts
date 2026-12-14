@@ -213,7 +213,7 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
 
   it('takes disagreement from the debate: grounded arguments and the author split', () => {
     const r = scoreQuality(input(base({ yesArguments: [], noArguments: [] }), { debate: debate(debateFixtures.good) }));
-    expect(r.version).toBe('x-intents-quality-4');
+    expect(r.version).toBe('x-intents-quality-5');
     expect(part(r, 'disagreement')).toMatchObject({ points: 20, unknown: 0, basis: 'estimated' });
     expect(part(r, 'disagreement').reasons.join(' ')).toMatch(/debate/);
   });
