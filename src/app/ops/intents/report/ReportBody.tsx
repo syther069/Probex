@@ -1,0 +1,112 @@
+import React from 'react';
+import type { IntentReport } from '@/lib/x-intents-report';
+import { usd } from '@/app/ops/costs/cost-view';
+
+const pct = (v: number | null) => (v === null ? 'n/a' : `${Math.round(v * 100)}%`);
+const hrs = (v: number | null) => (v === null ? 'n/a' : v < 48 ? `${v.toFixed(1)} h` : `${(v / 24).toFixed(1)} days`);
+const money = (v: number | null) => (v === null ? 'n/a' : usd(v));
+const utc = (v: string | null) => (v ? `${v.slice(0, 16).replace('T', ' ')} UTC` : 'never');
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="space-y-2 rounded-2xl border border-rule bg-panel p-4">
+    <h2 className="text-lg font-semibold">{title}</h2>
+    {children}
+  </section>;
+}
+
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div className="flex justify-between gap-4 border-t border-rule py-1 text-sm first:border-t-0"><span className="text-ink-2">{label}</span><span>{value}</span></div>;
+}
+
+const COST_NOTE: Record<IntentReport['cost']['status'], string> = {
+  recorded: 'Total X Intents spend in the usage ledger for this window, divided by the counts above. An average, not a cost per item.',
+  no_usage: 'The usage ledger has no X Intents calls in this window, so there is nothing to average.',
+  ledger_missing: 'The usage ledger (migration 017) is not applied, so spend is unknown.',
+};
+
+/** The X Intents performance report. Display only: nothing here changes scoring or publishing. */
+export default function ReportBody({ report }: { report: IntentReport }) {
+  const d = report.discovery;
+  const t = report.trading;
+  const s = report.settlement;
+  const c = report.cost;
+  return <div className="space-y-6">
+    <p className="text-sm text-ink-2">
+      {report.testnet ? 'Arc testnet' : 'Arc mainnet'} (chain {report.chainId}), drafts and runs from the last {report.windowDays} days.
+      Figures count only what is stored; nothing here changes scoring or publishing.
+    </p>
+
+    <Card title="Discovery and review">
+      <Row label="Runs" value={`${d.runs} (${d.grokCalls} Grok calls, ${d.runErrors} run errors)`} />
+      <Row label="Drafts saved" value={d.drafts} />
+      <Row label="Dropped by the checks before saving" value={d.codeRejected} />
+      <Row label="Decided by you" value={`${d.decided} (${d.approved} approved, ${d.rejected} rejected)`} />
+      <Row label="Approval rate" value={pct(d.approvalRate)} />
+      <Row label="Approved with edited wording" value={`${d.edited} (recorded from 14 Dec 2026)`} />
+      <Row label="Median time from draft to decision" value={hrs(d.medianHoursToDecision)} />
+      <Row label="Waiting for review / expired unreviewed" value={`${d.pending} / ${d.expired}`} />
+      {d.rejectionReasons.length ? <>
+        <h3 className="pt-2 text-sm font-semibold">Why the checks dropped candidates</h3>
+        <ul className="space-y-1 text-sm">{d.rejectionReasons.slice(0, 12).map((r) => <li key={r.reason}><span className="font-mono">{r.count}×</span> {r.reason}</li>)}</ul>
+      </> : null}
+    </Card>
+
+    <Card title="By category">
+      {report.byCategory.length ? <table className="w-full text-left text-sm">
+        <thead className="text-xs text-ink-2"><tr><th className="py-1">Category</th><th>Drafts</th><th>Approved</th><th>Rejected</th><th>Published</th></tr></thead>
+        <tbody>{report.byCategory.map((r) => <tr key={r.category} className="border-t border-rule">
+          <td className="py-1">{r.category}</td><td>{r.drafts}</td><td>{r.approved}</td><td>{r.rejected}</td><td>{r.published}</td>
+        </tr>)}</tbody>
+      </table> : <p className="text-sm text-ink-2">No drafts in this window.</p>}
+    </Card>
+
+    <Card title="Trading on published markets">
+      {t.status === 'not_indexed'
+        ? <p role="note" className="text-sm text-ink-2">Not measured: the event index holds no buy or sell events on this network, so a zero here would mean
+            &quot;not indexed&quot;, not &quot;no trades&quot;. Index last updated: {utc(t.indexUpdatedAt)}.</p>
+        : <>
+          <Row label="Markets" value={t.summary.markets} />
+          <Row label="With at least one trade" value={t.summary.withTrades} />
+          <Row label="Traded on both sides" value={t.summary.bothSides} />
+          <Row label="No trades" value={t.summary.zeroTrades} />
+          <Row label="Median volume" value={t.summary.medianVolumeUsdc === null ? 'n/a' : `${t.summary.medianVolumeUsdc.toFixed(2)} USDC`} />
+          {t.markets.length ? <table className="w-full text-left text-xs">
+            <thead className="text-ink-2"><tr><th className="py-1">Question</th><th>State</th><th>Trades</th><th>Volume (USDC)</th><th>Traders</th><th>Both sides</th></tr></thead>
+            <tbody>{t.markets.map((m) => <tr key={m.intentId} className="border-t border-rule">
+              <td className="py-1 pr-2">{m.question}</td>
+              {m.trades === null
+                ? <td colSpan={5} className="text-ink-2">Not in the market index yet</td>
+                : <><td>{m.marketState}</td><td>{m.trades}</td><td>{m.volumeUsdc?.toFixed(2)}</td><td>{m.traders}</td><td>{m.bothSides ? 'yes' : 'no'}</td></>}
+            </tr>)}</tbody>
+          </table> : <p className="text-sm text-ink-2">No published markets in this window.</p>}
+          <p className="text-xs text-ink-2">Volume is USDC paid in by router buys plus USDC paid out by router sells. Collateral, starting liquidity and direct pool swaps
+            are not counted. Index last updated: {utc(t.indexUpdatedAt)}.</p>
+        </>}
+    </Card>
+
+    <Card title="Settlement">
+      <Row label="Open / closed / resolved / voided" value={`${s.byState.OPEN} / ${s.byState.CLOSED} / ${s.byState.RESOLVED} / ${s.byState.VOIDED}`} />
+      {s.byState.unknown ? <Row label="Not in the market index" value={s.byState.unknown} /> : null}
+      <Row label="Outcomes YES / NO / undetermined" value={`${s.outcomes.YES} / ${s.outcomes.NO} / ${s.outcomes.UNDETERMINED}`} />
+      {s.publishFailures.length ? <>
+        <h3 className="pt-2 text-sm font-semibold">Approved but not published</h3>
+        <ul className="space-y-1 text-sm">{s.publishFailures.map((f) => <li key={f.intentId}>{f.question} <span className="text-ink-2">({f.error ?? 'no reason stored'})</span></li>)}</ul>
+      </> : null}
+      <p className="text-xs text-ink-2">States come from the market index, last updated {utc(t.indexUpdatedAt)}; a market that closed since then still reads open here.</p>
+    </Card>
+
+    <Card title="Research cost">
+      <Row label="X Intents spend" value={c.totalUsd === null ? 'unknown' : `${usd(c.totalUsd)} over ${c.attempts} calls`} />
+      {c.unknownAttempts ? <Row label="Calls with unknown cost (counted as $0)" value={c.unknownAttempts} /> : null}
+      <Row label="Per draft saved" value={money(c.perDraftUsd)} />
+      <Row label="Per approved market" value={money(c.perApprovedUsd)} />
+      <Row label="Per published market" value={money(c.perPublishedUsd)} />
+      <p className="text-xs text-ink-2">{COST_NOTE[c.status]}</p>
+    </Card>
+
+    <Card title="Not measured">
+      <ul className="space-y-1 text-sm">{report.notMeasured.map((m) => <li key={m.metric}><strong>{m.metric}</strong>: <span className="text-ink-2">{m.why}</span></li>)}</ul>
+    </Card>
+    <p className="text-xs text-ink-2">Report made {utc(report.generatedAt)}.</p>
+  </div>;
+}
