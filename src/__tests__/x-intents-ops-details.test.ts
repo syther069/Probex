@@ -21,7 +21,7 @@ const shadow = (over: Partial<ShadowEvidence> = {}): ShadowEvidence => ({
   version: 'x-intents-shadow-1', at: '2026-12-05T10:00:00.000Z', currentRank: 1, shadowRank: 2,
   debate: { status: 'failed', error: 'debate extraction failed: HTTP 503' },
   sourceCheck: { status: 'not_applicable', reason: 'price markets settle from CoinGecko' },
-  review: { status: 'done', value: { final: 'REWRITE', reasons: ['reviewer: REWRITE'], suggestedRewrite: { question: 'Will the FOMC raise rates on December 9, 2026?', rule: 'YES if it does.' } } },
+  review: { status: 'done', value: { final: 'REWRITE', reasons: ['reviewer: REWRITE'], suggestedRewrite: { question: 'Will the FOMC raise rates on December 9, 2026?', rule: 'YES if it does.' }, rewriteRefused: null } },
   momentum: { source: 'scan citations', baseline: { status: 'refused', reason: 'the budget did not allow it' },
     value: { state: 'unavailable', basis: 'estimated', growth: null, reasons: ['too few posts'], sample: { timedPosts: 3, untimed: 0, counts: {} as never, asOf: '2026-12-05T10:00:00.000Z' } } },
   quality: quality({ lower: 58, upper: 86 }),
@@ -113,6 +113,19 @@ describe('IntentDetails', () => {
     expect(out).toContain('Failed: debate extraction failed: HTTP 503');
     expect(out).toContain('Not run: the budget did not allow it');
     expect(out).toContain('$0.31 billed');
+  });
+
+  it('a rewrite the code refused is shown with its reasons and offers no button', () => {
+    const refused = shadow({ review: { status: 'done', value: { final: 'REWRITE', reasons: [], suggestedRewrite: { question: 'Will it be 4%?', rule: 'YES if 4%.' },
+      rewriteRefused: ['the rewrite changes the numbers in the question'] } } });
+    const out = html(intent({ evidence: evidence({ shadow: refused }) }), () => undefined);
+    expect(out).toContain('Refused by the checks: the rewrite changes the numbers in the question');
+    expect(out).not.toContain('Use this wording');
+  });
+
+  it('the out-of-date mark shows in the collapsed summary line', () => {
+    const out = html(intent({ status: 'approved', evidence: evidence({ editedAt: '2026-12-05T11:30:00.000Z' }) }));
+    expect(out).toMatch(/<summary[^>]*>[^<]*out of date/);
   });
 
   it('offers no rewrite button where wording cannot be edited', () => {

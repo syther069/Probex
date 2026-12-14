@@ -148,6 +148,8 @@ export type ShadowEvidence = {
     final: ReviewDecision | 'INCOMPLETE';
     reasons: string[];
     suggestedRewrite: { question: string; rule: string } | null;
+    /** Why the code refused the suggested rewrite (changed numbers, direction, outcome type, failed checks); null if none. */
+    rewriteRefused: string[] | null;
   }>;
   /** Sampled from the times of cited posts: an estimate, kept apart from the model's post counts. */
   momentum: {

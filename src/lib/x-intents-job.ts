@@ -769,6 +769,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
                 reasons: (reviewStep.value.second ?? reviewStep.value.first).finalReasons,
                 // Recorded only: a rewrite never replaces the stored question or rule.
                 suggestedRewrite: reviewStep.value.first.rewrite,
+                rewriteRefused: reviewStep.value.rewrite?.refused.length ? reviewStep.value.rewrite.refused : null,
               } }
               : { status: 'failed', error: reviewStep.value.error })
             : reviewStep;

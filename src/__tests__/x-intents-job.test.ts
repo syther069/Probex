@@ -793,7 +793,7 @@ describe('Stage C shadow pipeline in the job (X_INTENTS_SHADOW_ENRICH, X_INTENTS
     // A rule-only rewrite keeps the question: the rewrite check must not treat the draft as its own duplicate.
     const validate = vi.mocked(h.deps.shadow!.reviewDraft).mock.calls[0][3];
     expect(validate.liveQuestions?.has(base().question.trim().toLowerCase())).toBe(false);
-    expect(h.inserted[0].evidence?.shadow?.review).toEqual({ status: 'done', value: { final: 'REWRITE', reasons: ['reviewer: REWRITE'], suggestedRewrite: rewrite } });
+    expect(h.inserted[0].evidence?.shadow?.review).toEqual({ status: 'done', value: { final: 'REWRITE', reasons: ['reviewer: REWRITE'], suggestedRewrite: rewrite, rewriteRefused: ['test'] } });
   });
 
   it('a provider failure is recorded as failed, a budget or cap refusal as refused, and the draft is stored either way', async () => {

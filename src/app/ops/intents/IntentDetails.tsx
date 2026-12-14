@@ -2,6 +2,7 @@ import React from 'react';
 import type { ComponentKey, Horizon, QualityBand, VenueRelation } from '@/lib/x-intents-quality';
 import type { Independence } from '@/lib/x-intents-shadow';
 import type { XIntent } from '@/lib/x-intents-types';
+import { EDIT_LIMITS } from './intent-view';
 import { costText, qualityView, stepText } from './intent-details';
 
 /** The Stage C research for one draft: score breakdown, review, debate, source check, venue, momentum and cost. Read only. */
@@ -42,10 +43,13 @@ export function IntentDetails({ intent, onUseRewrite }: {
   if (!view) return null;
   const { score: q } = view;
   const sh = intent.evidence?.shadow;
-  const rewrite = sh?.review.status === 'done' ? sh.review.value.suggestedRewrite : null;
+  const refused = sh?.review.status === 'done' ? sh.review.value.rewriteRefused : null;
+  // Only a rewrite the code accepted, and that fits the edit fields, can fill them; approval checks the wording again.
+  const rewrite = sh?.review.status === 'done' && !refused ? sh.review.value.suggestedRewrite : null;
+  const usable = rewrite && rewrite.question.length <= EDIT_LIMITS.question && rewrite.rule.length <= EDIT_LIMITS.rule ? rewrite : null;
   return <details className="mt-3 rounded-lg border border-rule bg-sunken/40 p-3" open={intent.status === 'draft'}>
     <summary className="cursor-pointer text-xs text-ink">
-      Quality {q.lower}–{q.upper} of 100 · {DECISION[q.decision]}
+      {view.stale ? 'Score out of date (edited after scoring) · ' : ''}Quality {q.lower}–{q.upper} of 100 · {DECISION[q.decision]}
       {sh?.review.status === 'done' ? ` · Reviewer ${sh.review.value.final}` : ''}
     </summary>
     {view.stale ? <p className="mt-2 text-xs text-warning">{view.stale}</p> : null}
@@ -76,7 +80,8 @@ export function IntentDetails({ intent, onUseRewrite }: {
             <p className="text-ink">Suggested: {sh.review.value.suggestedRewrite.question}</p>
             <p className="mt-1">{sh.review.value.suggestedRewrite.rule}</p>
             <p className="mt-1">A suggestion only: the stored draft is unchanged.</p>
-            {onUseRewrite && rewrite ? <button type="button" onClick={() => onUseRewrite(rewrite)}
+            {refused ? <p className="mt-1 text-warning">Refused by the checks: {refused.join('; ')}</p> : null}
+            {onUseRewrite && usable ? <button type="button" onClick={() => onUseRewrite(usable)}
               className="mt-2 rounded border border-ink-3 px-2 py-1 text-ink">Use this wording</button> : null}
           </div> : null}
         </> : <p>{stepText(sh.review)}</p>}
