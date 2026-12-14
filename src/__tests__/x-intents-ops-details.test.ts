@@ -1,0 +1,125 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { IntentEvidence, XIntent } from '@/lib/x-intents-types';
+import type { QualityResult } from '@/lib/x-intents-quality';
+import type { ShadowEvidence } from '@/lib/x-intents-shadow';
+import { costText, qualityView, shortlistComparison, stepText } from '@/app/ops/intents/intent-details';
+import { IntentDetails } from '@/app/ops/intents/IntentDetails';
+
+const quality = (over: Partial<QualityResult> = {}): QualityResult => ({
+  version: 'x-intents-quality-6', lower: 36, upper: 93, decision: 'incomplete', hardRejections: [], horizon: 'short',
+  lengthBand: 'preferred', venueRelation: 'related',
+  components: [
+    { key: 'disagreement', max: 20, points: 12, unknown: 0, basis: 'estimated', reasons: ['both sides argued'] },
+    { key: 'demand', max: 15, points: 0, unknown: 15, basis: 'missing', reasons: ['venue volume is not measured'] },
+  ],
+  ...over,
+});
+
+const shadow = (over: Partial<ShadowEvidence> = {}): ShadowEvidence => ({
+  version: 'x-intents-shadow-1', at: '2026-12-05T10:00:00.000Z', currentRank: 1, shadowRank: 2,
+  debate: { status: 'failed', error: 'debate extraction failed: HTTP 503' },
+  sourceCheck: { status: 'not_applicable', reason: 'price markets settle from CoinGecko' },
+  review: { status: 'done', value: { final: 'REWRITE', reasons: ['reviewer: REWRITE'], suggestedRewrite: { question: 'Will the FOMC raise rates on December 9, 2026?', rule: 'YES if it does.' } } },
+  momentum: { source: 'scan citations', baseline: { status: 'refused', reason: 'the budget did not allow it' },
+    value: { state: 'unavailable', basis: 'estimated', growth: null, reasons: ['too few posts'], sample: { timedPosts: 3, untimed: 0, counts: {} as never, asOf: '2026-12-05T10:00:00.000Z' } } },
+  quality: quality({ lower: 58, upper: 86 }),
+  cost: { attempts: 3, billedUsd: 0.31, estimatedUsd: 0.05, unknownAttempts: 1 },
+  ...over,
+});
+
+const evidence = (over: Partial<IntentEvidence> = {}): IntentEvidence => ({ quality: quality(), ...over } as IntentEvidence);
+
+const intent = (over: Partial<XIntent> = {}): XIntent => ({
+  id: '11111111-1111-4111-8111-111111111111', chainId: 5042002, status: 'draft', group: 'world', kind: 'event', category: 'POLITICS',
+  ladderId: null, ladderStep: null, topic: 'Fed', question: 'Will the Fed raise rates in December 2026?', rule: 'YES if it does.',
+  ifUnclear: 'NO', deadline: '2026-12-12', deadlineTime: null, sourceName: 'Fed', sourceUrl: 'https://www.federalreserve.gov',
+  symbol: null, threshold: null, watchWord: null, heat: 50, heatFlags: [], peakHeat: 50, xLean: 0.42, xLeanState: 'available',
+  counterCitations: [], evidence: null, activityState: null, lastObservedAt: null, lastVerifiedAt: null, lastVerifyFailedAt: null,
+  heatHistory: [], approxPosts: 1200, venue: null, counterCase: null, citations: [], model: 'grok-4',
+  createdAt: '2026-12-05T10:00:00.000Z', decidedAt: null, publishedMarketId: null, error: null,
+  ...over,
+});
+
+describe('qualityView', () => {
+  it('none without a stored score', () => {
+    expect(qualityView(intent())).toBeNull();
+  });
+
+  it('prefers the enriched score and says which one it shows', () => {
+    const v = qualityView(intent({ evidence: evidence({ shadow: shadow() }) }));
+    expect(v).toMatchObject({ source: 'enriched', score: { lower: 58, upper: 86 }, stale: null });
+    expect(qualityView(intent({ evidence: evidence() }))).toMatchObject({ source: 'discovery', score: { lower: 36 } });
+  });
+
+  it('marks a score out of date once the wording was edited after scoring', () => {
+    const v = qualityView(intent({ evidence: evidence({ editedAt: '2026-12-05T11:30:00.000Z' }) }));
+    expect(v?.stale).toMatch(/edited .*2026-12-05 11:30 UTC.*before the edit/);
+  });
+});
+
+describe('stepText and costText', () => {
+  it('names each state plainly, never as a pass', () => {
+    expect(stepText({ status: 'failed', error: 'HTTP 503' })).toBe('Failed: HTTP 503');
+    expect(stepText({ status: 'refused', reason: 'daily cap' })).toBe('Not run: daily cap');
+    expect(stepText({ status: 'skipped_for_time' })).toBe('Not run: out of time in this run');
+    expect(stepText({ status: 'not_applicable', reason: 'price' })).toBe('Not applicable: price');
+  });
+
+  it('separates billed, estimated and unknown cost', () => {
+    expect(costText({ attempts: 3, billedUsd: 0.31, estimatedUsd: 0.05, unknownAttempts: 1 }))
+      .toBe('3 calls: $0.31 billed, $0.05 estimated, 1 with unknown cost');
+    expect(costText({ attempts: 0, billedUsd: 0, estimatedUsd: 0, unknownAttempts: 0 })).toBe('No paid calls');
+  });
+});
+
+describe('shortlistComparison', () => {
+  it('current: the run\'s top drafts by heat, enriched or not; shadow: the enriched ones by research score; older runs ignored', () => {
+    // Drafts of one run share created_at (one insert transaction).
+    const a = intent({ id: 'a', heat: 53, evidence: evidence({ shadow: shadow({ currentRank: 1, shadowRank: 2 }) }) });
+    const b = intent({ id: 'b', heat: 48, evidence: evidence({ shadow: shadow({ currentRank: 3, shadowRank: 1 }) }) });
+    const notEnriched = intent({ id: 'n', heat: 50 });
+    const low = intent({ id: 'low', heat: 10 });
+    const old = intent({ id: 'c', heat: 99, createdAt: '2026-12-04T10:00:00.000Z',
+      evidence: evidence({ shadow: shadow({ at: '2026-12-04T10:00:00.000Z', currentRank: 1, shadowRank: 1 }) }) });
+    const cmp = shortlistComparison([old, a, b, notEnriched, low]);
+    expect(cmp?.at).toBe('2026-12-05T10:00:00.000Z');
+    expect(cmp?.current.map((i) => i.id)).toEqual(['a', 'n']);
+    expect(cmp?.shadow.map((i) => i.id)).toEqual(['b', 'a']);
+    expect(shortlistComparison([intent()])).toBeNull();
+  });
+});
+
+describe('IntentDetails', () => {
+  const html = (i: XIntent, onUseRewrite?: (r: { question: string; rule: string }) => void) =>
+    renderToStaticMarkup(createElement(IntentDetails, { intent: i, onUseRewrite }));
+
+  it('shows the score range, each part with its reasons, the unknown points and the decision', () => {
+    const out = html(intent({ evidence: evidence() }));
+    expect(out).toContain('36–93');
+    expect(out).toContain('Disagreement');
+    expect(out).toContain('12 of 20');
+    expect(out).toContain('15 unknown');
+    expect(out).toContain('venue volume is not measured');
+    expect(out).toMatch(/Incomplete/);
+  });
+
+  it('shows the review, a failed debate, the not-run baseline and the research cost', () => {
+    const out = html(intent({ evidence: evidence({ shadow: shadow() }) }), () => undefined);
+    expect(out).toContain('REWRITE');
+    expect(out).toContain('Will the FOMC raise rates on December 9, 2026?');
+    expect(out).toContain('Use this wording');
+    expect(out).toContain('Failed: debate extraction failed: HTTP 503');
+    expect(out).toContain('Not run: the budget did not allow it');
+    expect(out).toContain('$0.31 billed');
+  });
+
+  it('offers no rewrite button where wording cannot be edited', () => {
+    expect(html(intent({ evidence: evidence({ shadow: shadow() }) }))).not.toContain('Use this wording');
+  });
+
+  it('shows nothing for a draft that was never scored', () => {
+    expect(html(intent())).toBe('');
+  });
+});

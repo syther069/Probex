@@ -162,6 +162,15 @@ describe('decideIntent', () => {
     expect(values).toEqual(expect.arrayContaining(['New Q?', 'New rule', 'YES']));
   });
 
+  it('marks the edited row\'s evidence with the edit time, so its stored score is shown as out of date', async () => {
+    await decideIntent(CHAIN, 'a', 'approved', { rule: 'New rule' });
+    const { text, values } = calls[0];
+    expect(text).toMatch(/evidence = case when id = \? and \?::boolean and evidence is not null then evidence \|\| jsonb_build_object\('editedAt', now\(\)\) else evidence end/);
+    expect(values).toContain(true);
+    await decideIntent(CHAIN, 'a', 'approved');
+    expect(calls[1].values).toContain(false);
+  });
+
   it('passes null for missing edits so the stored wording is kept', async () => {
     await decideIntent(CHAIN, 'a', 'rejected');
     expect(calls[0].values).toContain('rejected');

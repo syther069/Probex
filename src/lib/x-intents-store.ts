@@ -127,7 +127,10 @@ export async function decideIntent(
   const question = edits.question ?? null;
   const rule = edits.rule ?? null;
   const ifUnclear = edits.ifUnclear ?? null;
+  // An edited row's stored score was computed for the old wording: the edit time marks it out of date on the review page.
+  const edited = question !== null || rule !== null || ifUnclear !== null;
   const rows = await getSql()`update x_intents set status = ${decision}, decided_at = now(),
+      evidence = case when id = ${id} and ${edited}::boolean and evidence is not null then evidence || jsonb_build_object('editedAt', now()) else evidence end,
       question = case when id = ${id} then coalesce(${question}, question) else question end,
       rule = case when id = ${id} then coalesce(${rule}, rule) else rule end,
       if_unclear = case when id = ${id} then coalesce(${ifUnclear}, if_unclear) else if_unclear end

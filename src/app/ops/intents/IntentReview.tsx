@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { XIntent } from '@/lib/x-intents-types';
 import { IntentCard } from './IntentCard';
 import SettlePanel from './SettlePanel';
+import { shortlistComparison } from './intent-details';
 import { awaitingProposal, EDIT_LIMITS, organizeIntents, type IntentCardGroup, type IntentEditInput } from './intent-view';
 
 const KEY = 'arcsignal.opsSecret';
@@ -75,6 +76,7 @@ export default function IntentReview() {
 
   const view = useMemo(() => (data ? organizeIntents(data.intents) : null), [data]);
   const proposals = useMemo(() => (data ? awaitingProposal(data.intents) : []), [data]);
+  const comparison = useMemo(() => (data ? shortlistComparison(data.intents) : null), [data]);
 
   async function decide(group: IntentCardGroup, decision: 'approved' | 'rejected') {
     const lead = group.steps[0];
@@ -94,9 +96,13 @@ export default function IntentReview() {
 
   const renderGroup = (g: IntentCardGroup, actions: boolean) => <div key={g.key} className={g.ladderId ? 'space-y-2 rounded-2xl border border-rule-strong p-3' : ''}>
     {g.ladderId ? <p className="text-xs uppercase tracking-wider text-ink">Ladder of {g.steps.length} steps: decided as one unit</p> : null}
-    {g.steps.map((i) => <IntentCard key={i.id} intent={i}>
+    {g.steps.map((i) => <IntentCard key={i.id} intent={i}
+      onUseRewrite={actions && !g.ladderId && i.kind !== 'price' ? (r) => setEdits((all) => ({ ...all, [i.id]: { ...all[i.id], question: r.question, rule: r.rule } })) : undefined}>
       {i.status === 'published' && (i.kind === 'event' || i.kind === 'word_watch') && i.publishedMarketId ? <SettlePanel intent={i} call={call} /> : null}
       {actions && !g.ladderId ? <EditFields intent={i} value={edits[i.id] ?? {}} onChange={(v) => setEdits((all) => ({ ...all, [i.id]: v }))} /> : null}
+      {actions && !g.ladderId && i.evidence?.quality && Object.keys(changedEdits(i, edits[i.id])).length ? <p className="mt-2 text-xs text-warning">
+        The score above is for the stored wording, not your edit. Your edit is checked again when you approve, and its score is then marked out of date.
+      </p> : null}
     </IntentCard>)}
     {actions ? <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} onClick={() => void decide(g, 'approved')}
@@ -119,6 +125,19 @@ export default function IntentReview() {
     </p> : null}
     {message ? <p role="status" className="text-sm text-ink-2">{message}</p> : null}
     {view ? <>
+      {comparison ? <Section title="Shortlist comparison (shadow)"
+        note={`Latest Stage C run, ${comparison.at.slice(0, 16).replace('T', ' ')} UTC. The current order is what you see below; the shadow order uses the research. Nothing is reordered.`}>
+        <div className="grid gap-3 text-sm sm:grid-cols-2">
+          {([['Current (by heat)', comparison.current], ['Shadow (by research score)', comparison.shadow]] as const).map(([label, list]) => <div key={label} className="rounded-xl border border-rule bg-panel p-3">
+            <p className="text-xs uppercase tracking-wider text-ink-2">{label}</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5">{list.map((i) => {
+              const sh = i.evidence?.shadow;
+              return <li key={i.id}>{i.topic} <span className="text-xs text-ink-2">· heat {Math.round(i.heat)}
+                {sh ? ` · ${sh.quality.lower}–${sh.quality.upper}${sh.review.status === 'done' ? ` · ${sh.review.value.final}` : ''}` : ' · not researched'} · {i.status}</span></li>;
+            })}</ol>
+          </div>)}
+        </div>
+      </Section> : null}
       <Section title="Waiting for review" note="Drafts expire 12 hours after Grok writes them.">
         {view.waiting.length ? view.waiting.map((g) => renderGroup(g, true)) : <p className="text-sm text-ink-2">Nothing waiting.</p>}
       </Section>

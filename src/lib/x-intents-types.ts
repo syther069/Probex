@@ -144,6 +144,8 @@ export type IntentEvidence = {
    * momentum, the enriched score and its research cost. Recorded for comparison; never read at publish.
    */
   shadow?: import('@/lib/x-intents-shadow').ShadowEvidence;
+  /** Set when the operator approved with edited wording: the scores above describe the wording before the edit. */
+  editedAt?: string;
 };
 
 export type HeatPoint = { at: string; heat: number };

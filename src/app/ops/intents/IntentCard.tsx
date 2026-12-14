@@ -1,4 +1,5 @@
 import React from 'react';
+import { IntentDetails } from './IntentDetails';
 import type { ActivityState, HeatFlag, IntentCitation, IntentGroup, IntentStatus, XIntent } from '@/lib/x-intents-types';
 
 /** Read-only view of one intent. The review component wraps it with the edit fields and buttons. */
@@ -36,7 +37,9 @@ function Links({ items }: { items: IntentCitation[] }) {
 }
 const utcTime = (iso: string) => `${new Date(iso).toISOString().slice(11, 16)} UTC`;
 
-export function IntentCard({ intent: i, children }: { intent: XIntent; children?: React.ReactNode }) {
+export function IntentCard({ intent: i, children, onUseRewrite }: {
+  intent: XIntent; children?: React.ReactNode; onUseRewrite?: (rewrite: { question: string; rule: string }) => void;
+}) {
   return <article className="rounded-xl border border-rule bg-panel p-4 text-sm">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <p className="text-xs uppercase tracking-wider text-ink-2">
@@ -86,6 +89,7 @@ export function IntentCard({ intent: i, children }: { intent: XIntent; children?
       <p className="text-xs uppercase tracking-wider text-ink-2">The other side</p>
       <p className="mt-1 text-ink-2">{i.counterCase}</p>
     </div> : null}
+    <IntentDetails intent={i} onUseRewrite={onUseRewrite} />
     {i.citations.length ? <p className="mt-2 flex flex-wrap gap-3 text-xs">
       <span className="text-ink-2">Discovery:</span><Links items={i.citations} />
     </p> : null}
