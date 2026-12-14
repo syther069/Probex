@@ -534,6 +534,17 @@ describe('budget (Stage B, plan phase 15)', () => {
   };
   const two = { markets: scan('markets', [base(), base({ topic: 'CPI', question: 'Will US CPI for November 2026 exceed 3.0%?', deadline: '2026-12-10' })]) };
 
+  it('enforcing: an attempt that cannot be counted takes no spending hold (pre-live audit 1.7)', async () => {
+    const { deps } = harness({ store: { recordGrokAttempt: vi.fn(async () => { throw new Error('db down'); }) } });
+    const b = budget(plan());
+    deps.budget = b;
+    const out = await runXIntents(deps);
+    expect(out.grokCalls).toBe(0);
+    // Counted first, held second: a hold released with no attempt would stay counted as unreconciled.
+    expect(b.reserve).not.toHaveBeenCalled();
+    expect(b.release).not.toHaveBeenCalled();
+  });
+
   it('records usage with no holds when enforcement is off', async () => {
     const { deps } = harness();
     const b = budget(plan({ enforce: false }));

@@ -465,6 +465,13 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         return { ok: false, reason: `budget: $${estimate.toFixed(2)} does not fit this run's allowance` };
       }
       allowanceLeft -= estimate;
+      // Counted before held: a hold released with no attempt recorded would stay counted as unreconciled.
+      if (!(await recordAttempt())) {
+        capLeft += 1;
+        allowanceLeft += estimate;
+        c.refused = 'cap';
+        return { ok: false, reason: 'the attempt could not be counted, so it was not sent' };
+      }
       const holdId = await deps.budget.reserve(feature, estimate, runId).catch((error) => {
         result.errors.push(`budget hold failed: ${message(error)}`);
         return null;
@@ -474,13 +481,6 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         allowanceLeft += estimate;
         c.refused = 'budget';
         return { ok: false, reason: `budget: a $${estimate.toFixed(2)} hold would pass a limit` };
-      }
-      if (!(await recordAttempt())) {
-        capLeft += 1;
-        allowanceLeft += estimate;
-        await unhold(holdId);
-        c.refused = 'cap';
-        return { ok: false, reason: 'the attempt could not be counted, so it was not sent' };
       }
       if (result.budget) result.budget.heldUsd = Math.round((result.budget.heldUsd + estimate) * 1e6) / 1e6;
       c.attempts += 1;
