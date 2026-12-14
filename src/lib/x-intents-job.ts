@@ -23,6 +23,7 @@ import {
   type ResearchCost, type ShadowConfig, type ShadowEvidence, type ShadowStep, type ShortlistEntry,
 } from '@/lib/x-intents-shadow';
 import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
+import { canonicalPriceWording } from '@/lib/x-intents-price-terms';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
 import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
 import { matchScore, MIN_OVERLAP } from '@/lib/x-intents-venue';
@@ -517,7 +518,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       if (key && !priceTwins.has(key)) priceTwins.set(key, `${p.status} intent ${p.id}`);
     }
     const valid: { candidate: RawIntentCandidate; model: string }[] = [];
-    for (const item of scanned) {
+    for (const scannedItem of scanned) {
+      let item = scannedItem;
       const check = validateCandidate(item.candidate, {
         now, network, liveQuestions: live, blockedElectionCountries: config.blockedElectionCountries,
       });
@@ -525,6 +527,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: check.reasons });
         continue;
       }
+      // A price draft that passed is stored with wording written from its oracle parameters (asset, threshold, exact
+      // UTC time), so the question and rule say exactly what settles it. One whose text contradicted them was refused.
       const twinKey = priceTwinKey(item.candidate);
       const twin = twinKey ? priceTwins.get(twinKey) : undefined;
       if (twin) {
@@ -533,6 +537,16 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
           reasons: [`duplicate price market: same coin, threshold and time as ${twin}`],
         });
         continue;
+      }
+      if (item.candidate.kind === 'price') {
+        const canon = canonicalPriceWording(item.candidate);
+        if (canon) {
+          if (live.has(canon.question.toLowerCase())) {
+            result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: ['duplicate of a live intent'] });
+            continue;
+          }
+          item = { ...item, candidate: { ...item.candidate, ...canon } };
+        }
       }
       if (twinKey) priceTwins.set(twinKey, 'an earlier draft in this run');
       live.add(item.candidate.question.trim().toLowerCase());

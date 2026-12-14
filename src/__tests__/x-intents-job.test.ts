@@ -655,6 +655,33 @@ describe('no second identical price market (live rule)', () => {
   });
 });
 
+describe('price drafts are stored with wording written from the oracle parameters', () => {
+  it('replaces a valid price draft\'s question and rule with the canonical wording', async () => {
+    const h = harness({ scans: { markets: scan('markets', [base({
+      kind: 'price', topic: 'BTC', question: 'Will BTC be at or above $100,000 at 12:00 UTC on Dec 20?', deadline: '2026-12-20',
+      deadlineTime: '2026-12-20T12:00:00Z', rule: 'YES if the CoinGecko BTC/USD price at 2026-12-20 12:00 UTC is at or above $100,000.',
+      sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', symbol: 'BTC', threshold: 100_000,
+    })]) } });
+    await runXIntents(h.deps);
+    expect(h.inserted).toHaveLength(1);
+    expect(h.inserted[0]).toMatchObject({
+      question: 'Will Bitcoin (BTC) be at or above $100,000 at 12:00 UTC on December 20, 2026?',
+      rule: 'YES if the CoinGecko USD price of BTC is at or above $100,000 at 12:00 UTC on December 20, 2026 (2026-12-20T12:00:00Z). NO otherwise.',
+    });
+  });
+
+  it('rejects a price draft whose wording contradicts its oracle time instead of rewriting it', async () => {
+    const h = harness({ scans: { markets: scan('markets', [base({
+      kind: 'price', topic: 'BTC', question: 'Will Bitcoin be at or above $100,000 at 09:00 ET on December 20, 2026?', deadline: '2026-12-20',
+      deadlineTime: '2026-12-20T12:00:00Z', rule: 'YES if the CoinGecko BTC/USD price at 2026-12-20 12:00 UTC is at or above $100,000.',
+      sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', symbol: 'BTC', threshold: 100_000,
+    })]) } });
+    const out = await runXIntents(h.deps);
+    expect(h.inserted).toHaveLength(0);
+    expect(out.rejected[0].reasons.join(' ')).toMatch(/09:00 ET/);
+  });
+});
+
 describe('quality score in shadow mode (Stage C)', () => {
   it('stores the score with each draft and counts decisions, without changing what is stored or its order', async () => {
     const two = { markets: scan('markets', [base(), base({ topic: 'CPI', question: 'Will US CPI for November 2026 exceed 3.0%?', rule: 'YES if the BLS reports CPI above 3.0%.', deadline: '2026-12-10' })]) };

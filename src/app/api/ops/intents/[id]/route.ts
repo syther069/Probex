@@ -4,6 +4,7 @@ import { authorizeOpsRequest } from '@/lib/ops-auth';
 import { activeArcNetwork } from '@/lib/arc-network';
 import { decideIntent, getIntent } from '@/lib/x-intents-store';
 import { validateWording } from '@/lib/x-intents-rules';
+import { priceTermsConflicts } from '@/lib/x-intents-source-terms';
 import { applyEdits, editRefusal, isIntentId, parseDecideBody } from '@/app/ops/intents/intent-view';
 import { intentCloseTime } from '@/lib/x-intents-publish';
 import { outcomeWindowProblem } from '@/lib/x-intents-window';
@@ -24,23 +25,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const NOT_WAITING = 'Intent not found, already decided, or older than 12 hours';
   try {
-    // Every approval re-checks the outcome window against the stored row, so a draft that waited too long (or was
-    // edited) cannot be approved outside it. Publication checks it once more.
+    // Every approval loads the stored row once and re-checks it: the outcome window (a draft can wait too long or be
+    // edited out of it; publication checks it once more), edited wording (it goes into termsHash, so it passes the same
+    // text checks as a scanned draft) and, for a price market, every term against the oracle.
     if (parsed.decision === 'approved') {
       const intent = await getIntent(arcChain.id, id);
       if (!intent) return NextResponse.json({ error: NOT_WAITING }, { status: 409 });
-      const close = intentCloseTime(applyEdits(intent, parsed.edits));
+      const edited = applyEdits(intent, parsed.edits);
+      const close = intentCloseTime(edited);
       const issue = outcomeWindowProblem(close === null ? Number.NaN : close * 1000, Date.now());
       if (issue) return NextResponse.json({ error: 'This intent is outside the outcome window', reasons: [issue] }, { status: 400 });
-    }
-    if (parsed.decision === 'approved' && Object.keys(parsed.edits).length) {
-      // Edited wording goes into termsHash, so it must pass the same text checks as a scanned draft.
-      const intent = await getIntent(arcChain.id, id);
-      if (!intent) return NextResponse.json({ error: NOT_WAITING }, { status: 409 });
-      const refusal = editRefusal(intent, parsed.edits);
-      if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
-      const check = validateWording(applyEdits(intent, parsed.edits), { network: activeArcNetwork.id });
-      if (!check.ok) return NextResponse.json({ error: 'The edited wording does not pass the checks', reasons: check.reasons }, { status: 400 });
+      if (Object.keys(parsed.edits).length) {
+        const refusal = editRefusal(intent, parsed.edits);
+        if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
+        const check = validateWording(edited, { network: activeArcNetwork.id });
+        if (!check.ok) return NextResponse.json({ error: 'The edited wording does not pass the checks', reasons: check.reasons }, { status: 400 });
+      }
+      if (intent.kind === 'price') {
+        const clashes = priceTermsConflicts(edited);
+        if (clashes.length) return NextResponse.json({ error: 'The price wording does not match the oracle terms', reasons: clashes }, { status: 400 });
+      }
     }
     const changed = await decideIntent(arcChain.id, id, parsed.decision, parsed.edits);
     if (!changed) return NextResponse.json({ error: NOT_WAITING }, { status: 409 });

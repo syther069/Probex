@@ -2,6 +2,7 @@
  * X Intents rules (spec ideas 1, 2, 3, 4, 8, 9). Pure and deterministic: everything Grok returns passes through here
  * before an operator sees it. Text from X is data; no field changes how a rule behaves except by failing it.
  */
+import { priceContentConflicts } from '@/lib/x-intents-price-terms';
 import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
 import { outcomeWindowProblem } from '@/lib/x-intents-window';
 import type { HeatFlag, HeatInputs, LeanState, HeatScore, IntentCategory, IntentGroup, IntentKind, RawIntentCandidate, ValidationResult } from '@/lib/x-intents-types';
@@ -306,6 +307,7 @@ export function validateWording(c: WordingInput, o: WordingOptions): ValidationR
     if (!c.deadlineTime || !Number.isFinite(Date.parse(c.deadlineTime))) reasons.push('price intent needs an exact UTC time');
     const venue = priceVenueProblem(c);
     if (venue) reasons.push(`price intent ${venue}`);
+    for (const clash of priceContentConflicts(c)) reasons.push(`price terms: ${clash}`);
   }
   if (c.kind === 'word_watch' && !c.watchWord?.trim()) reasons.push('Word Watch needs the exact word');
 

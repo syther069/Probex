@@ -129,7 +129,11 @@ describe('POST /api/ops/intents/[id]', () => {
   });
 
   it('refuses question or rule edits on a price intent, allows ifUnclear', async () => {
-    store.getIntent.mockResolvedValue(stored({ kind: 'price', symbol: 'BTC', threshold: 100000, deadlineTime: '2026-12-12T16:00:00Z' }));
+    store.getIntent.mockResolvedValue(stored({
+      kind: 'price', symbol: 'BTC', threshold: 100000, deadlineTime: '2026-12-12T16:00:00Z',
+      question: 'Will Bitcoin (BTC) be at or above $100,000 at 16:00 UTC on December 12, 2026?',
+      rule: 'YES if the CoinGecko USD price of BTC is at or above $100,000 at 16:00 UTC on December 12, 2026. NO otherwise.',
+    }));
     for (const edits of [{ question: 'Will BTC be below $100,000?' }, { rule: 'YES if BTC is below.' }]) {
       const res = await POST(post({ decision: 'approved', edits }), ctx());
       expect(res.status).toBe(400);
@@ -210,5 +214,27 @@ describe('POST /api/ops/intents/[id]: the outcome window is checked again on eve
   it('without the switch a deadline more than 45 days out is refused at approval', async () => {
     store.getIntent.mockResolvedValue(stored({ deadline: '2027-02-01' }));
     expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(400);
+  });
+});
+
+describe('POST /api/ops/intents/[id]: price terms are checked on every approval', () => {
+  const price = (question: string) => stored({
+    kind: 'price', symbol: 'BTC', threshold: 100_000, deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00.000Z',
+    question, rule: 'YES if the CoinGecko USD price of BTC is at or above $100,000 at 00:00 UTC on December 31, 2026. NO otherwise.',
+    sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin',
+  });
+
+  it('refuses a stored price draft whose wording contradicts the oracle, even without edits', async () => {
+    store.getIntent.mockResolvedValue(price('Will Bitcoin be at or above $100,000 at 09:00 ET on December 31, 2026?'));
+    const res = await POST(post({ decision: 'approved' }), ctx());
+    expect(res.status).toBe(400);
+    expect((await res.json()).reasons.join(' ')).toMatch(/09:00 ET/);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('approves a price draft whose wording matches the oracle', async () => {
+    store.getIntent.mockResolvedValue(price('Will Bitcoin (BTC) be at or above $100,000 at 00:00 UTC on December 31, 2026?'));
+    store.decideIntent.mockResolvedValue(1);
+    expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
   });
 });
