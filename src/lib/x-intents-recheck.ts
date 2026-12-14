@@ -49,6 +49,19 @@ const lastTried = (i: RecheckIntent) => Math.max(Date.parse(i.lastVerifiedAt ?? 
  * Unseen this run, group scan succeeded, not tried within RECHECK_COOLDOWN_MS; published first, then the longest
  * unobserved; at most `max`. The cooldown spreads the calls, so a few dead topics do not take every run's slots.
  */
+/** Market states whose trading is over: resolution follows the oracle and the settlement keeper, not X activity. */
+const FINISHED_STATES = new Set(['CLOSED', 'RESOLVED', 'VOIDED']);
+
+/**
+ * Pre-live audit 1.6: a paid social recheck only for an intent whose market can still trade. Closed, resolved and voided
+ * markets, and any intent past its close (the index can lag behind the clock), are left to resolution monitoring.
+ */
+function socialActivityMatters(i: RecheckIntent, now: number): boolean {
+  if (i.marketState && FINISHED_STATES.has(i.marketState.toUpperCase())) return false;
+  const close = i.closesAt ? Date.parse(i.closesAt) : Number.NaN;
+  return !(Number.isFinite(close) && close <= now);
+}
+
 export function pickRechecks(
   intents: RecheckIntent[],
   opts: { seenIds: Set<string>; failedGroups: Set<string>; max?: number; now?: Date },
@@ -56,6 +69,7 @@ export function pickRechecks(
   const now = (opts.now ?? new Date()).getTime();
   return intents
     .filter((i) => !opts.seenIds.has(i.id) && !opts.failedGroups.has(i.group) && now - lastTried(i) >= RECHECK_COOLDOWN_MS)
+    .filter((i) => socialActivityMatters(i, now))
     .sort((a, b) => (a.status === b.status ? Date.parse(a.lastObservedAt) - Date.parse(b.lastObservedAt) : a.status === 'published' ? -1 : 1))
     .slice(0, opts.max ?? MAX_RECHECKS_PER_RUN);
 }

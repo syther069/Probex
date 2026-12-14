@@ -46,6 +46,20 @@ describe('pickRechecks: who gets the paid recheck', () => {
     ];
     expect(pickRechecks(list, { seenIds: new Set(), failedGroups: new Set(), now: NOW }).map((i) => i.id)).toEqual(['due']);
   });
+  it('never pays to recheck a market that is closed, resolved, voided or past its close (pre-live audit 1.6)', () => {
+    const list = [
+      intent({ id: 'open', status: 'published', marketState: 'OPEN', closesAt: '2026-12-20T00:00:00Z' }),
+      intent({ id: 'closed', status: 'published', marketState: 'CLOSED', closesAt: '2026-12-20T00:00:00Z' }),
+      intent({ id: 'resolved', status: 'published', marketState: 'RESOLVED', closesAt: '2026-12-01T00:00:00Z' }),
+      intent({ id: 'voided', status: 'published', marketState: 'VOIDED', closesAt: '2026-12-20T00:00:00Z' }),
+      // The index may lag: a market whose close time has passed is not rechecked even while the index still says OPEN.
+      intent({ id: 'expired', status: 'published', marketState: 'OPEN', closesAt: '2026-12-10T00:00:00Z' }),
+      intent({ id: 'approved-expired', status: 'approved', marketState: null, closesAt: '2026-12-10T11:00:00Z' }),
+      intent({ id: 'approved-live', status: 'approved', marketState: null, closesAt: '2026-12-15T00:00:00Z' }),
+    ];
+    expect(pickRechecks(list, { seenIds: new Set(), failedGroups: new Set(), now: NOW, max: 10 }).map((i) => i.id).sort())
+      .toEqual(['approved-live', 'open']);
+  });
 });
 
 describe('recheckPrompt', () => {

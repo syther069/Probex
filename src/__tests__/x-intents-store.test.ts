@@ -440,15 +440,19 @@ describe('job runs (T5)', () => {
 
   it('lists approved and published intents for re-scoring', async () => {
     results = [[{ id: 'a', grp: 'world', topic: 't', question: 'q?', heat: '40', peak_heat: '55', heat_flags: null, last_observed_at: null, created_at: '2026-12-05T10:00:00Z', heat_history: null,
-      status: 'published', last_verified_at: '2026-12-06T10:00:00Z', last_verify_failed_at: null }]];
+      status: 'published', last_verified_at: '2026-12-06T10:00:00Z', last_verify_failed_at: null,
+      kind: 'event', deadline: '2026-12-20', deadline_time: null, market_state: 'CLOSED' }]];
     expect(await liveIntentsForRescore(CHAIN)).toEqual([{
       id: 'a', group: 'world', topic: 't', question: 'q?', heat: 40, peakHeat: 55, heatFlags: [],
       // An older row never observed falls back to when it was created.
       lastObservedAt: '2026-12-05T10:00:00.000Z', heatHistory: [],
       // For the targeted recheck: published first, and nothing tried again within 24 hours.
       status: 'published', lastVerifiedAt: '2026-12-06T10:00:00.000Z', lastVerifyFailedAt: null,
+      // Pre-live audit 1.6: the close and the indexed market state, so no paid recheck goes to a closed market.
+      closesAt: '2026-12-20T23:59:59.000Z', marketState: 'CLOSED',
     }]);
     expect(calls[0].text).toMatch(/status in \('approved', 'published'\)/);
+    expect(calls[0].text).toMatch(/left join markets_v2 m on m\.chain_id = x\.chain_id and lower\(m\.market_id\) = lower\(x\.published_market_id\)/);
   });
 
   it('scopes every run statement to the chain', async () => {

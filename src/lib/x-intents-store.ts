@@ -321,13 +321,26 @@ export type LiveIntentHeat = {
   status?: 'approved' | 'published';
   lastVerifiedAt?: string | null;
   lastVerifyFailedAt?: string | null;
+  /** When the outcome closes (deadline time, else the end of the deadline day, UTC); null when unreadable. */
+  closesAt?: string | null;
+  /** The published market's state in the index (OPEN, CLOSED, RESOLVED, VOIDED); null when not published or not indexed. */
+  marketState?: string | null;
 };
+
+/** The intent's close: its deadline time, else the end of its deadline day (UTC), as x-intents-rules deadlineMs. */
+function closesAtOf(deadline: unknown, deadlineTime: unknown): string | null {
+  const at = deadlineTime ? Date.parse(String(deadlineTime instanceof Date ? deadlineTime.toISOString() : deadlineTime))
+    : /^\d{4}-\d{2}-\d{2}$/.test(String(deadline ?? '')) ? Date.parse(`${String(deadline)}T23:59:59Z`) : Number.NaN;
+  return Number.isFinite(at) ? new Date(at).toISOString() : null;
+}
 
 /** Approved and published intents on this chain, for re-scoring heat (spec idea 8, plan 1.5). */
 export async function liveIntentsForRescore(chainId: number): Promise<LiveIntentHeat[]> {
-  const rows = await getSql()`select id, grp, topic, question, heat, peak_heat, heat_flags, last_observed_at, created_at, heat_history,
-      status, last_verified_at, last_verify_failed_at from x_intents
-    where chain_id = ${chainId} and status in ('approved', 'published')`;
+  const rows = await getSql()`select x.id, x.grp, x.topic, x.question, x.heat, x.peak_heat, x.heat_flags, x.last_observed_at, x.created_at,
+      x.heat_history, x.status, x.last_verified_at, x.last_verify_failed_at, x.kind, x.deadline, x.deadline_time, m.market_state
+    from x_intents x
+    left join markets_v2 m on m.chain_id = x.chain_id and lower(m.market_id) = lower(x.published_market_id)
+    where x.chain_id = ${chainId} and x.status in ('approved', 'published')`;
   return rows.map((r) => ({
     id: String(r.id), group: r.grp as IntentGroup, topic: String(r.topic), question: String(r.question), heat: Number(r.heat),
     peakHeat: Number(r.peak_heat ?? r.heat), heatFlags: (r.heat_flags ?? []) as HeatFlag[],
@@ -335,6 +348,7 @@ export async function liveIntentsForRescore(chainId: number): Promise<LiveIntent
     heatHistory: Array.isArray(r.heat_history) ? r.heat_history as HeatPoint[] : [],
     status: r.status === 'published' ? 'published' : 'approved',
     lastVerifiedAt: nullableIso(r.last_verified_at), lastVerifyFailedAt: nullableIso(r.last_verify_failed_at),
+    closesAt: closesAtOf(r.deadline, r.deadline_time), marketState: r.market_state ? String(r.market_state) : null,
   }));
 }
 
