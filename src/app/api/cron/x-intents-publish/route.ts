@@ -13,7 +13,7 @@ import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
 import { approvedIntentsToPublish, livePriceIntents, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
 import {
-  buildIntentMarket, checkLiquidityBounds, priceTwinsToFail, creationParams, intentFundingPlan, intentInitialLiquidity, publishNetworkGuard, publishUnit, PublishPendingError, selectPublishUnits, shouldStartUnit,
+  buildIntentMarket, checkLiquidityBounds, creationParams, intentFundingPlan, intentInitialLiquidity, planPublish, publishNetworkGuard, publishUnit, PublishPendingError, shouldStartUnit,
   X_INTENTS_PUBLISH_PAGE,
   RECEIPT_TIMEOUT_MS, X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
 } from '@/lib/x-intents-publish';
@@ -81,12 +81,10 @@ async function run(request: Request) {
 
     const approved = await approvedIntentsToPublish(arcChain.id, X_INTENTS_PUBLISH_PAGE);
     // Never a second price market with the same coin, threshold and time: the market id comes from the intent id, so the
-    // chain would accept the copy. Such a row is marked failed below and never built.
-    const twins = approved.some((r) => r.kind === 'price')
-      ? priceTwinsToFail(approved, (await livePriceIntents(arcChain.id)).filter((p) => p.status === 'published'))
-      : new Map<string, string>();
-    const rows = approved.filter((r) => !twins.has(r.id));
-    const units = selectPublishUnits(rows, { perRun: X_INTENTS_PUBLISH_PER_RUN, pageFull: rows.length >= X_INTENTS_PUBLISH_PAGE });
+    // chain would accept the copy. Judged per publish unit on the whole page (audit 1.1): a ladder with a duplicate step
+    // is failed whole, never published in part, and a ladder cut by the page boundary waits.
+    const published = approved.some((r) => r.kind === 'price') ? (await livePriceIntents(arcChain.id)).filter((p) => p.status === 'published') : [];
+    const { units, duplicates } = planPublish(approved, published, { perRun: X_INTENTS_PUBLISH_PER_RUN, page: X_INTENTS_PUBLISH_PAGE });
 
     // Readiness once per oracle policy: price intents use policy 1, event and word_watch policy 2 (spec §7).
     const policies = {
@@ -125,11 +123,10 @@ async function run(request: Request) {
       return { hash, blockNumber: receipt.blockNumber, addresses };
     };
 
-    const now = new Date();
     const results: (UnitResult | { status: 'skipped' | 'duplicate'; intentIds: string[]; reason: string })[] = [];
-    for (const [id, reason] of twins) {
-      await markIntentFailed(arcChain.id, id, reason);
-      results.push({ status: 'duplicate', intentIds: [id], reason });
+    for (const { intentId, reason } of duplicates) {
+      await markIntentFailed(arcChain.id, intentId, reason);
+      results.push({ status: 'duplicate', intentIds: [intentId], reason });
     }
     for (const unit of units) {
       // Review A: stop starting units while maxDuration cannot cover one (re-checked below when approve is needed).
@@ -179,7 +176,9 @@ async function run(request: Request) {
       }
 
       results.push(await publishUnit(unit, {
-        build: (intent) => buildIntentMarket(intent, now, { target, initialLiquidity }),
+        // `at` is a fresh clock read right before sending; null reconciles a market already on chain (audit 1.3).
+        build: (intent, at) => buildIntentMarket(intent, at ?? new Date(), { target, initialLiquidity, reconcile: at === null }),
+        now: () => new Date(),
         createMarkets,
         indexMarket: (market, created) => upsertGeneratedMarketIndex({
           marketId: market.marketId, category: market.category, question: market.question, analysisJson: market.analysisJson,
@@ -190,9 +189,9 @@ async function run(request: Request) {
         }),
         markPublished: (id, marketId) => markIntentPublished(arcChain.id, id, marketId),
         markFailed: (id, error) => markIntentFailed(arcChain.id, id, error),
-        lookupMarkets: async (markets) => new Map(await Promise.all(markets.map(async (m) => [
-          m.marketId.toLowerCase(),
-          await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'marketById', args: [m.marketId] }) as Address,
+        lookupMarkets: async (marketIds) => new Map(await Promise.all(marketIds.map(async (id) => [
+          id.toLowerCase(),
+          await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'marketById', args: [id] }) as Address,
         ] as const))),
       }));
     }

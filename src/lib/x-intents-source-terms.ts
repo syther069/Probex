@@ -77,25 +77,70 @@ function statedTimes(text: string, utcOnly = false): string[] {
   return times;
 }
 
+/** Names each oracle asset goes by: its symbol (upper case, as written) and its common names (any case). */
+const ASSET_NAMES: Record<string, RegExp> = {
+  BTC: /\bBTC\b|\bbitcoin\b/i, ETH: /\bETH\b|\bether(?:eum)?\b/i, SOL: /\bSOL\b|\bsolana\b/i, XRP: /\bXRP\b|\bripple\b/i,
+  SUI: /\bSUI\b/, AVAX: /\bAVAX\b|\bavalanche\b/i, DOGE: /\bDOGE\b|\bdogecoin\b/i, BNB: /\bBNB\b|\bbinance[ -]?coin\b/i,
+  LINK: /\bLINK\b|\bchainlink\b/i, TON: /\bTON\b|\btoncoin\b/i,
+};
+// A parenthetical that gives a local time ("(7:00 PM ET Dec 30)") restates the UTC moment; its date is local, not a clash.
+const LOCAL_ASIDE = /\([^)]*\b(?:ET|EST|EDT|CT|CST|CDT|PT|PST|PDT|CET|CEST|BST|IST|JST|AEST|AEDT|SGT|HKT|local)\b[^)]*\)/g;
+const ISO_DAY = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+const MONTH_DAY = new RegExp(`\\b(${MONTHS.map((m) => `${m}|${m.slice(0, 3)}`).join('|')})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b|\\b(\\d{1,2})\\s+(${MONTHS.map((m) => `${m}|${m.slice(0, 3)}`).join('|')})\\b`, 'gi');
+
+/** UTC calendar days (MM-DD) stated in text, ignoring local-time asides. */
+function statedDays(text: string): string[] {
+  const t = text.replace(LOCAL_ASIDE, ' ');
+  const days = [...t.matchAll(ISO_DAY)].map((m) => `${m[2]}-${m[3]}`);
+  for (const m of t.matchAll(MONTH_DAY)) {
+    const name = (m[1] ?? m[4]).slice(0, 3).toLowerCase();
+    const month = MONTHS.findIndex((x) => x.slice(0, 3).toLowerCase() === name) + 1;
+    const day = Number(m[2] ?? m[3]);
+    if (month > 0 && day >= 1 && day <= 31) days.push(`${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+  }
+  return [...new Set(days)];
+}
+
+/**
+ * Where the question or rule contradicts what the price oracle reads: another asset, another comparator or threshold,
+ * another price source, another observation date or another UTC time. Missing wording is not a contradiction (the
+ * checklist reports gaps). A local time given in parentheses alongside UTC is not a clash. Used at publication.
+ */
+export function priceTermsConflicts(c: Pick<RawIntentCandidate, 'question' | 'rule' | 'sourceName' | 'sourceUrl' | 'deadlineTime' | 'symbol' | 'threshold'>): string[] {
+  const out: string[] = [];
+  const texts = [c.question, c.rule];
+  if (!priceWordingOk({ question: c.question, rule: c.rule, threshold: c.threshold })) out.push('the wording does not match the at-or-above threshold the oracle checks');
+  const venue = priceVenueProblem(c);
+  if (venue) out.push(`the draft ${venue}`);
+  const symbol = (c.symbol ?? '').toUpperCase();
+  const others = Object.keys(ASSET_NAMES).filter((s) => s !== symbol && texts.some((x) => ASSET_NAMES[s].test(x)));
+  if (others.length) out.push(`the text names ${others.join(', ')} but the oracle reads ${symbol || 'another asset'}`);
+  else if (ASSET_NAMES[symbol] && !ASSET_NAMES[symbol].test(c.question)) out.push(`the title does not name ${symbol}, the asset the oracle reads`);
+  const t = c.deadlineTime ? Date.parse(c.deadlineTime) : Number.NaN;
+  if (Number.isFinite(t)) {
+    const time = iso(t).slice(11, 16);
+    const wrongTimes = [...new Set(texts.flatMap((x) => statedTimes(x, true)))].filter((x) => x !== time);
+    if (wrongTimes.length) out.push(`the text states ${wrongTimes.join(', ')} but the oracle reads the price at ${time} UTC`);
+    const day = iso(t).slice(5, 10);
+    const wrongDays = [...new Set(texts.flatMap(statedDays))].filter((x) => x !== day);
+    if (wrongDays.length) out.push(`the text states the date ${wrongDays.join(', ')} but the oracle reads the price on ${iso(t).slice(0, 10)} UTC`);
+  }
+  return out;
+}
+
 /** Price wording: gaps (not saying the oracle's terms) are a checklist fail; contradictions are also conflicts. */
 function priceTerms(c: RawIntentCandidate, conflicts: string[]): ChecklistItem {
   const reasons: string[] = [];
   if (!priceWordingOk(c)) reasons.push('question and rule must both say "at or above" the threshold');
-  const venue = priceVenueProblem(c);
-  if (venue) {
-    reasons.push(`the draft ${venue}`);
-    conflicts.push(`the draft ${venue}`);
+  for (const clash of priceTermsConflicts(c)) {
+    if (clash.startsWith('the wording')) continue; // a comparator gap is reported above, as before
+    reasons.push(clash);
+    conflicts.push(clash);
   }
   const t = c.deadlineTime ? Date.parse(c.deadlineTime) : Number.NaN;
   if (!Number.isFinite(t)) reasons.push('no exact UTC observation time');
   else {
     const time = iso(t).slice(11, 16);
-    const wrong = [...new Set([c.question, c.rule].flatMap((x) => statedTimes(x, true)))].filter((x) => x !== time);
-    if (wrong.length) {
-      const clash = `the text states ${wrong.join(', ')} but the oracle reads the price at ${time} UTC`;
-      reasons.push(clash);
-      conflicts.push(clash);
-    }
     const states = (text: string) => statedTimes(text).includes(time) && /\bUTC\b|Z\b/.test(text) && statesDate(text, t);
     if (![c.question, c.rule].every(states)) reasons.push(`question and rule must state the oracle time ${time} UTC and its date`);
   }

@@ -13,7 +13,7 @@ import { creationTarget, type CreationTarget } from '@/lib/v2-creation-target';
 import { v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import type { ArcNetworkId } from '@/lib/arc-network';
 import { priceTwinKey } from '@/lib/x-intents-equivalence';
-import { priceVenueProblem, priceWordingOk } from '@/lib/x-intents-rules';
+import { priceTermsConflicts } from '@/lib/x-intents-source-terms';
 import type { IntentCategory, XIntent } from '@/lib/x-intents-types';
 
 /** Registry ids from script/DeployArcSignalV2_1.s.sol `_registerCategories`. */
@@ -128,6 +128,8 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value);
 }
 const v2MarketId = (legacyMarketId: string): Hash => keccak256(toBytes(`arcsignal:v2:${legacyMarketId}`));
+/** The V2.1 market id of an intent: fixed by its id alone, so a retry can ask the factory before building anything. */
+export const intentMarketId = (intentId: string): Hash => v2MarketId(`${X_INTENT_MARKET_PREFIX}-${intentId}`);
 const commitmentHash = (value: unknown): Hash => keccak256(toBytes(stableJson(value)));
 
 /**
@@ -193,7 +195,14 @@ function intentAnalysis(intent: XIntent, closeTime: number): Record<string, unkn
 export function buildIntentMarket(
   intent: XIntent,
   now: Date,
-  options: { target: PublishTarget | null; disputeBond?: bigint; cryptoPolicyVersion?: number; initialLiquidity?: bigint } = { target: creationTarget() },
+  options: {
+    target: PublishTarget | null; disputeBond?: bigint; cryptoPolicyVersion?: number; initialLiquidity?: bigint;
+    /**
+     * The market is already on chain (a retry found it): build the same params for indexing, without the time and wording
+     * checks that only decide whether a new market may be created.
+     */
+    reconcile?: boolean;
+  } = { target: creationTarget() },
 ): BuildResult {
   try {
     const target = options.target;
@@ -208,22 +217,24 @@ export function buildIntentMarket(
     if (close === null) return { ok: false, error: `invalid deadline for a ${intent.kind} intent` };
     // The outcome window is checked again right before creation and on every retry, so an approval that waited too
     // long (a 24-hour minimum can be crossed while a draft waits for review) fails here.
-    const windowIssue = outcomeWindowProblem(close * 1000, now.getTime());
+    const windowIssue = options.reconcile ? null : outcomeWindowProblem(close * 1000, now.getTime());
     if (windowIssue) return { ok: false, error: `outside the outcome window: ${windowIssue}` };
     const categoryId = INTENT_CATEGORY_IDS[intent.category];
     if (!categoryId) return { ok: false, error: `unknown category ${intent.category}` };
 
     const isPrice = intent.kind === 'price';
-    // The crypto oracle is always comparator gte on threshold: wording that reads another way would settle inverted.
-    if (isPrice && !priceWordingOk(intent)) return { ok: false, error: 'price wording does not match at-or-above threshold' };
-    const venue = isPrice ? priceVenueProblem(intent) : null;
-    if (venue) return { ok: false, error: `price intent ${venue}` };
+    // The crypto oracle reads one asset, at or above one threshold, from CoinGecko, at one UTC moment: a title or rule
+    // that says otherwise would settle against what traders read. Skipped only when reconciling a market already created.
+    if (isPrice && !options.reconcile) {
+      const conflicts = priceTermsConflicts(intent);
+      if (conflicts.length) return { ok: false, error: `price terms disagree with the oracle: ${conflicts.join('; ')}`.slice(0, 300) };
+    }
     const closeTime = BigInt(close);
     const timing = target.timing(closeTime, isPrice ? 'crypto' : 'event');
     const tradingCutoff = timing.extraParams.tradingCutoff;
     if (tradingCutoff === undefined) return { ok: false, error: 'the creation target has no trading cutoff' };
     const nowSeconds = Math.floor(now.getTime() / 1000);
-    if (close < nowSeconds + Number(tradingCutoff) + MIN_OPEN_SECONDS_AFTER_CUTOFF) {
+    if (!options.reconcile && close < nowSeconds + Number(tradingCutoff) + MIN_OPEN_SECONDS_AFTER_CUTOFF) {
       return { ok: false, error: 'closes too soon: under 1 h of trading left after the cutoff' };
     }
 
@@ -336,7 +347,34 @@ export function priceTwinsToFail(approved: XIntent[], published: XIntent[]): Map
   return fails;
 }
 
-export function selectPublishUnits(rows: XIntent[], opts: { perRun: number; pageFull: boolean }): PublishUnit[] {
+/**
+ * What one publish run does with a page of approved rows (oldest decision first). Units are grouped from the whole page,
+ * so the page boundary is the real one: a ladder that may continue on the next page waits. A unit with any duplicate
+ * step is never published, in part or whole: every step is reported (the duplicate with its twin, the others as
+ * "ladder not published"). Duplicate units take no publish slot.
+ */
+export function planPublish(
+  approved: XIntent[], published: XIntent[], opts: { perRun: number; page: number },
+): { units: PublishUnit[]; duplicates: { intentId: string; reason: string }[] } {
+  const twins = priceTwinsToFail(approved, published);
+  const duplicates: { intentId: string; reason: string }[] = [];
+  const clean: PublishUnit[] = [];
+  for (const unit of groupUnits(approved, approved.length >= opts.page)) {
+    const dupSteps = unit.intents.filter((i) => twins.has(i.id));
+    if (!dupSteps.length) { clean.push(unit); continue; }
+    const first = dupSteps[0];
+    for (const i of unit.intents) {
+      duplicates.push({
+        intentId: i.id,
+        reason: twins.get(i.id) ?? `ladder not published: step ${first.ladderStep ?? '?'} is a duplicate (${twins.get(first.id)})`.slice(0, 200),
+      });
+    }
+  }
+  return { units: takeUnits(clean, opts.perRun), duplicates };
+}
+
+/** Rows as units (a single intent, or every step of a ladder in step order); with `pageFull`, a trailing ladder waits. */
+function groupUnits(rows: XIntent[], pageFull: boolean): PublishUnit[] {
   const units: PublishUnit[] = [];
   const byLadder = new Map<string, PublishUnit>();
   for (const row of rows) {
@@ -349,16 +387,24 @@ export function selectPublishUnits(rows: XIntent[], opts: { perRun: number; page
   }
   for (const unit of byLadder.values()) unit.intents.sort((a, b) => (a.ladderStep ?? 0) - (b.ladderStep ?? 0));
   const last = units.at(-1);
-  if (opts.pageFull && last?.ladderId && rows.at(-1)?.ladderId === last.ladderId) units.pop();
+  if (pageFull && last?.ladderId && rows.at(-1)?.ladderId === last.ladderId) units.pop();
+  return units;
+}
 
+/** Whole units in order until `perRun` intents; a unit that does not fit stops the selection (it keeps its place). */
+function takeUnits(units: PublishUnit[], perRun: number): PublishUnit[] {
   const selected: PublishUnit[] = [];
   let count = 0;
   for (const unit of units) {
-    if (count + unit.intents.length > opts.perRun) break;
+    if (count + unit.intents.length > perRun) break;
     selected.push(unit);
     count += unit.intents.length;
   }
   return selected;
+}
+
+export function selectPublishUnits(rows: XIntent[], opts: { perRun: number; pageFull: boolean }): PublishUnit[] {
+  return takeUnits(groupUnits(rows, opts.pageFull), opts.perRun);
 }
 
 export type CreatedBatch = { hash: Hash; blockNumber: bigint; addresses: Map<string, Address> };
@@ -406,14 +452,20 @@ export function shouldStartUnit(startedAtMs: number, nowMs: number, maxDurationS
 }
 
 export type PublishDeps = {
-  build: (intent: XIntent) => BuildResult;
+  /**
+   * Builds the createMarket params. `now` is a fresh clock read right before sending; null means the market is already on
+   * chain and is only being reconciled (no time or wording checks).
+   */
+  build: (intent: XIntent, now: Date | null) => BuildResult;
+  /** The clock, read again right before a new transaction. */
+  now: () => Date;
   /** Sends every market of the unit in one createMarkets transaction; the map is keyed by lowercase market id. */
   createMarkets: (markets: IntentMarket[]) => Promise<CreatedBatch>;
   indexMarket: (market: IntentMarket, created: { blockNumber: bigint; contractAddress: Address }) => Promise<void>;
   markPublished: (intentId: string, marketId: string) => Promise<boolean>;
   markFailed: (intentId: string, error: string) => Promise<boolean>;
-  /** Factory marketById for each market (lowercase id -> address, null when not created). */
-  lookupMarkets: (markets: IntentMarket[]) => Promise<Map<string, Address | null>>;
+  /** Factory marketById for each deterministic market id (lowercase id -> address, null when not created). */
+  lookupMarkets: (marketIds: Hash[]) => Promise<Map<string, Address | null>>;
 };
 
 export type UnitResult = {
@@ -429,20 +481,44 @@ export type UnitResult = {
 const shortError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 200);
 
 /**
- * Publishes one unit, all or nothing: every step is built first; if any cannot be built, or the batch transaction
- * fails, every step is marked failed and nothing (or nothing more) is on chain. Index errors are warnings only.
+ * Publishes one unit, all or nothing. Order (audit 1.3): the factory is asked first, by the deterministic market ids, so
+ * a market a previous run created is reconciled as published even after the outcome window has closed; an unreadable
+ * factory leaves the rows approved for the next run. Only for a new transaction are the steps built, with the clock read
+ * again right before sending; if any step cannot be built, or the batch fails, every step is marked failed and nothing
+ * (or nothing more) is on chain. Index errors are warnings only.
  */
 export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise<UnitResult> {
   const intentIds = unit.intents.map((i) => i.id);
+  const marketIds = unit.intents.map((i) => intentMarketId(i.id));
   const warnings: string[] = [];
   const fail = async (error: string): Promise<UnitResult> => {
     for (const id of intentIds) await deps.markFailed(id, error).catch(() => false);
     return { status: 'failed', intentIds, marketIds: [], error, warnings };
   };
+  const unknown = (error: string, hash?: Hash): UnitResult => ({ status: 'unknown', intentIds, marketIds: [], hash, error, warnings });
+  const onChain = async (): Promise<{ all: Map<string, Address> | null; some: boolean } | null> => {
+    const found = await deps.lookupMarkets(marketIds).catch(() => null);
+    if (!found) return null;
+    const present = new Map<string, Address>();
+    for (const id of marketIds) {
+      const address = found.get(id.toLowerCase());
+      if (address && !/^0x0{40}$/i.test(address)) present.set(id.toLowerCase(), address);
+    }
+    return { all: present.size === marketIds.length ? present : null, some: present.size > 0 };
+  };
+  const partly = () => `${unit.ladderId ? 'ladder' : 'market'} partly on chain: operator check needed`;
 
+  // Review A and audit 1.3: a market may already exist from a run that was cut off after sending. Never send twice, and
+  // never fail a landed market for a check (such as the 24-hour minimum) that only applies to new markets.
+  const before = await onChain();
+  if (!before) return unknown('could not read the factory: try again next run');
+  if (before.all) return finish(before.all, 0n, undefined, reconciled());
+  if (before.some) { console.error(`X Intents: ${partly()} (${intentIds.join(', ')})`); return fail(partly()); }
+
+  const now = deps.now();
   const markets: IntentMarket[] = [];
   for (const intent of unit.intents) {
-    const built = deps.build(intent);
+    const built = deps.build(intent, now);
     if (!built.ok) {
       return fail(unit.ladderId
         ? `ladder not published: step ${intent.ladderStep ?? '?'} ${built.error}`.slice(0, 200)
@@ -451,32 +527,13 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
     markets.push(built.market);
   }
 
-  const unknown = (error: string, hash?: Hash): UnitResult => ({ status: 'unknown', intentIds, marketIds: [], hash, error, warnings });
-  const onChain = async (): Promise<{ all: Map<string, Address> | null; some: boolean } | null> => {
-    const found = await deps.lookupMarkets(markets).catch(() => null);
-    if (!found) return null;
-    const present = new Map<string, Address>();
-    for (const m of markets) {
-      const address = found.get(m.marketId.toLowerCase());
-      if (address && !/^0x0{40}$/i.test(address)) present.set(m.marketId.toLowerCase(), address);
-    }
-    return { all: present.size === markets.length ? present : null, some: present.size > 0 };
-  };
-  const partly = () => `${unit.ladderId ? 'ladder' : 'market'} partly on chain: operator check needed`;
-
-  // Review A: a market may already exist from a run that was cut off after sending. Never send twice.
-  const before = await onChain();
-  if (!before) return unknown('could not read the factory: try again next run');
-  if (before.all) return finish(before.all, 0n);
-  if (before.some) { console.error(`X Intents: ${partly()} (${intentIds.join(', ')})`); return fail(partly()); }
-
   let batch: CreatedBatch;
   try {
     batch = await deps.createMarkets(markets);
   } catch (error) {
     // The transaction may have landed anyway: ask the factory before recording anything.
     const after = await onChain();
-    if (after?.all) return finish(after.all, 0n);
+    if (after?.all) return finish(after.all, 0n, undefined, markets);
     if (error instanceof PublishPendingError || !after) {
       return unknown(`outcome unknown: ${shortError(error)}`.slice(0, 200), error instanceof PublishPendingError ? error.hash : undefined);
     }
@@ -488,24 +545,38 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
     const address = batch.addresses.get(m.marketId.toLowerCase());
     if (address) fromReceipt.set(m.marketId.toLowerCase(), address);
   }
-  if (fromReceipt.size === markets.length) return finish(fromReceipt, batch.blockNumber, batch.hash);
+  if (fromReceipt.size === markets.length) return finish(fromReceipt, batch.blockNumber, batch.hash, markets);
   const after = await onChain();
-  if (after?.all) return finish(after.all, batch.blockNumber, batch.hash);
+  if (after?.all) return finish(after.all, batch.blockNumber, batch.hash, markets);
   // The transaction succeeded; if the factory cannot be read now, the next run's existence check settles it.
   if (!after) return unknown('created, but the factory could not be read to confirm: try again next run', batch.hash);
   return fail(`market created event missing for ${markets.filter((m) => !fromReceipt.has(m.marketId.toLowerCase())).map((m) => m.legacyMarketId).join(', ')}`.slice(0, 200));
 
-  async function finish(addresses: Map<string, Address>, blockNumber: bigint, hash?: Hash): Promise<UnitResult> {
-    for (const market of markets) {
-      const contractAddress = addresses.get(market.marketId.toLowerCase())!;
-      await deps.indexMarket(market, { blockNumber, contractAddress })
-        .catch((error) => warnings.push(`[${market.legacyMarketId}] index update failed: ${shortError(error)}`));
+  /** The params of markets already on chain, for the index: built without the checks for new markets. */
+  function reconciled(): (IntentMarket | { intentId: string; marketId: Hash; legacyMarketId: string; error: string })[] {
+    return unit.intents.map((intent, n) => {
+      const built = deps.build(intent, null);
+      return built.ok ? built.market : { intentId: intent.id, marketId: marketIds[n], legacyMarketId: `${X_INTENT_MARKET_PREFIX}-${intent.id}`, error: built.error };
+    });
+  }
+
+  async function finish(
+    addresses: Map<string, Address>, blockNumber: bigint, hash: Hash | undefined,
+    list: (IntentMarket | { intentId: string; marketId: Hash; legacyMarketId: string; error: string })[],
+  ): Promise<UnitResult> {
+    for (const market of list) {
+      if ('error' in market) warnings.push(`[${market.legacyMarketId}] on chain but not indexed: ${market.error}`.slice(0, 200));
+      else {
+        const contractAddress = addresses.get(market.marketId.toLowerCase())!;
+        await deps.indexMarket(market, { blockNumber, contractAddress })
+          .catch((error) => warnings.push(`[${market.legacyMarketId}] index update failed: ${shortError(error)}`));
+      }
       const marked = await deps.markPublished(market.intentId, market.marketId).catch((error) => {
         warnings.push(`[${market.legacyMarketId}] on chain but not marked published: ${shortError(error)}`);
         return true;
       });
       if (!marked) warnings.push(`[${market.legacyMarketId}] on chain but the intent was no longer approved`);
     }
-    return { status: 'published', intentIds, marketIds: markets.map((m) => m.marketId), hash, warnings };
+    return { status: 'published', intentIds, marketIds: list.map((m) => m.marketId), hash, warnings };
   }
 }

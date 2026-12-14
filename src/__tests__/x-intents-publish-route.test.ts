@@ -151,3 +151,20 @@ describe('x-intents publish route: no second identical price market', () => {
     expect(publicClient.simulateContract).not.toHaveBeenCalled();
   });
 });
+
+describe('x-intents publish route: a duplicate step stops the whole ladder (audit 1.1)', () => {
+  it('fails both steps of a two-step ladder whose first step is a duplicate, and creates nothing', async () => {
+    reads_({ allowance: 100_000_000n, balanceOf: 100_000_000n });
+    const step = (n: number, threshold: number) => ({ ...row, id: `3333333${n}-2222-3333-4444-555555555555`, kind: 'price', symbol: 'BTC', threshold,
+      deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z', ladderId: 'L', ladderStep: n });
+    store.approvedIntentsToPublish.mockResolvedValue([step(1, 50_000), step(2, 55_000)]);
+    store.livePriceIntents.mockResolvedValue([{ ...step(1, 50_000), id: 'published-1', status: 'published', ladderId: null, ladderStep: null }]);
+    store.markIntentFailed.mockResolvedValue(true);
+    const body = await (await call()).json();
+    expect(store.markIntentFailed).toHaveBeenCalledTimes(2);
+    expect(store.markIntentFailed).toHaveBeenCalledWith(arcChain.id, step(2, 55_000).id, expect.stringMatching(/ladder not published: step 1 is a duplicate/));
+    expect(body.units).toBe(0);
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    expect(publicClient.simulateContract).not.toHaveBeenCalled();
+  });
+});
