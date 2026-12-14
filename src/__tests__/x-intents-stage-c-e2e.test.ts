@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import recordedScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
 import debateFx from './fixtures/xai/x-intents-debate-handwritten.json';
 import sourceFx from './fixtures/xai/x-intents-source-check-handwritten.json';
+import reviewFx from './fixtures/xai/x-intents-review-handwritten.json';
 import kalshiSearch from './fixtures/providers/kalshi-search-2026-12-05.json';
 import polymarketSearch from './fixtures/providers/polymarket-search-2026-12-05.json';
 import { runXIntents, type XIntentsFeature, type XIntentsJobDeps } from '@/lib/x-intents-job';
@@ -17,8 +18,8 @@ import type { NewIntentDraft, XIntent } from '@/lib/x-intents-types';
 
 // Step 4 of the audit plan: the real job entry point and the real call modules and xAI client, with only fetch, the
 // store and the budget stubbed. The markets scan is the recorded 2026-12-05 reply; the debate and source-check replies
-// are the hand-written fixtures (no recorded ones exist). The world scan fails at the provider (HTTP 400) and every
-// review hold is refused by the budget.
+// and review replies are the hand-written fixtures (no recorded ones exist). The world scan fails at the provider
+// (HTTP 400) and the budget refuses the first review hold.
 
 const NOW = new Date('2026-12-05T10:12:00Z');
 const CHAIN = 5042002;
@@ -44,6 +45,7 @@ function kindOf(prompt: string): Kind {
 }
 
 const sent: Kind[] = [];
+const reviewPrompts: string[] = [];
 const xaiFetch = vi.fn(async (_url: string, init?: RequestInit) => {
   const prompt = String(JSON.parse(String(init?.body ?? '{}')).input?.[0]?.content ?? '');
   const kind = kindOf(prompt);
@@ -55,6 +57,9 @@ const xaiFetch = vi.fn(async (_url: string, init?: RequestInit) => {
     case 'counter-case': return reply('The case against: the data may not move as expected.', ['https://www.bls.gov/cpi/'], 0.05);
     case 'debate': return reply(JSON.stringify(debateFx.good), debateFx.apiCitations.map((c) => c.url), 0.25);
     case 'source-check': return reply(JSON.stringify(sourceFx.confirmed), sourceFx.apiCitations.map((c) => c.url), 0.03);
+    case 'review':
+      reviewPrompts.push(prompt);
+      return reply(JSON.stringify(reviewFx.approve), [], 0.02);
     case 'baseline': {
       const n = (prompt.match(/^\d+\. /gm) ?? []).length || 1;
       const topics = Array.from({ length: n }, (_, i) => ({ index: i + 1, posts: xUrls.slice(i * 3, i * 3 + 3) }));
@@ -130,9 +135,9 @@ function setup(shadow: { enrich: boolean; recheck: boolean }) {
         scanEstimateUsd: 2, counterEstimateUsd: 0.25,
         estimates: { 'x-intents.debate': 0.3, 'x-intents.source-check': 0.05, 'x-intents.review': 0.05, 'x-intents.baseline': 0.4, 'x-intents.recheck': 0.15 },
       }),
-      // The budget refuses every review hold: a refusal must send nothing and be recorded as a refusal.
+      // The budget refuses the first review hold: a refusal must send nothing and be recorded as a refusal.
       reserve: async (feature) => {
-        if (feature === 'x-intents.review') {
+        if (feature === 'x-intents.review' && !holds.refused.includes(feature)) {
           holds.refused.push(feature);
           return null;
         }
@@ -149,6 +154,7 @@ function setup(shadow: { enrich: boolean; recheck: boolean }) {
 
 beforeEach(() => {
   sent.length = 0;
+  reviewPrompts.length = 0;
   xaiFetch.mockClear();
   vi.stubEnv('XAI_API_KEY', 'test-key');
   vi.stubEnv('XAI_API_KEY_BACKUP', '');
@@ -162,7 +168,7 @@ afterEach(() => {
 const withoutShadow = (rows: NewIntentDraft[]) => rows.map((r) => ({ ...r, evidence: r.evidence ? { ...r.evidence, shadow: undefined } : r.evidence }));
 
 describe('Stage C through the real job entry point (recorded scan, mocked fetch, store and budget)', () => {
-  it('discovers, shortlists, debates, checks sources, reviews (refused), samples a baseline, scores and stores', async () => {
+  it('discovers, shortlists, debates, checks sources, reviews (one refused), samples a baseline, scores and stores', async () => {
     const on = setup({ enrich: true, recheck: true });
     const result = await runXIntents(on.deps);
 
@@ -175,14 +181,21 @@ describe('Stage C through the real job entry point (recorded scan, mocked fetch,
     expect(s.current).toHaveLength(3);
     expect(s.shadow).toHaveLength(3);
 
-    // The budget refused every review: no review request went out, and each is recorded as refused, not failed.
-    expect(sent).not.toContain('review');
-    expect(on.holds.refused.filter((f) => f === 'x-intents.review')).toHaveLength(3);
+    // The budget refused one review: that one sent nothing and is recorded as refused, not failed. The other two went
+    // through the real reviewDraft, grokAsk and parseReview, with the debate's reading of X in the prompt.
+    expect(on.holds.refused).toEqual(['x-intents.review']);
+    expect(sent.filter((k) => k === 'review')).toHaveLength(2);
+    for (const prompt of reviewPrompts) {
+      expect(prompt).toContain('a separate reading of X posts');
+      expect(prompt).toContain(debateFx.good.yesArguments[0].text);
+    }
     const enriched = on.inserted.filter((r) => r.evidence?.shadow);
     expect(enriched).toHaveLength(3);
+    const reviews = enriched.map((r) => r.evidence!.shadow!.review);
+    expect(reviews.filter((x) => x.status === 'refused')).toEqual([{ status: 'refused', reason: 'the budget did not allow it' }]);
+    expect(reviews.filter((x) => x.status === 'done')).toHaveLength(2);
     for (const r of enriched) {
       const sh = r.evidence!.shadow!;
-      expect(sh.review).toEqual({ status: 'refused', reason: 'the budget did not allow it' });
       expect(sh.debate.status).toBe('done');
       if (sh.debate.status === 'done') {
         // The hand-written replies cite x.com/i/status links: no author, so independence stays unverified.
@@ -195,7 +208,7 @@ describe('Stage C through the real job entry point (recorded scan, mocked fetch,
       expect(sh.cost.billedUsd).toBeGreaterThan(0);
       expect(sh.currentRank).toBeGreaterThan(0);
     }
-    expect(s.refused).toBe(3);
+    expect(s.refused).toBe(1);
     expect(s.cost.billedUsd).toBeGreaterThan(0);
 
     // Every hold the budget granted was released after its own attempt was recorded with it.
@@ -208,8 +221,8 @@ describe('Stage C through the real job entry point (recorded scan, mocked fetch,
     expect(result.recheck).toMatchObject({ picked: 1, noEvidence: 1 });
 
     if (process.env.SHOW_SHADOW) {
-      const row = (e: { topic: string; heat: number; lower: number | null; upper: number | null; decision: string | null }) =>
-        `${e.topic.padEnd(22)} heat ${String(e.heat).padStart(3)}  score ${e.lower}-${e.upper} ${e.decision}`;
+      const row = (e: { topic: string; heat: number; lower: number | null; upper: number | null; decision: string | null; review: string | null }) =>
+        `${e.topic.padEnd(22)} heat ${String(e.heat).padStart(3)}  score ${e.lower}-${e.upper} ${e.decision}  review ${e.review ?? '-'}`;
       console.log(['current shortlist:', ...s.current.map(row), 'shadow shortlist:', ...s.shadow.map(row)].join('\n'));
     }
   });

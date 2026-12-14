@@ -790,6 +790,9 @@ describe('Stage C shadow pipeline in the job (X_INTENTS_SHADOW_ENRICH, X_INTENTS
     await runXIntents(h.deps);
     expect(h.inserted[0].question).toBe(base().question);
     expect(h.inserted[0].rule).toBe(base().rule);
+    // A rule-only rewrite keeps the question: the rewrite check must not treat the draft as its own duplicate.
+    const validate = vi.mocked(h.deps.shadow!.reviewDraft).mock.calls[0][3];
+    expect(validate.liveQuestions?.has(base().question.trim().toLowerCase())).toBe(false);
     expect(h.inserted[0].evidence?.shadow?.review).toEqual({ status: 'done', value: { final: 'REWRITE', reasons: ['reviewer: REWRITE'], suggestedRewrite: rewrite } });
   });
 
@@ -810,6 +813,25 @@ describe('Stage C shadow pipeline in the job (X_INTENTS_SHADOW_ENRICH, X_INTENTS
     expect(tight.inserted[0].evidence?.shadow?.debate).toEqual({ status: 'refused', reason: expect.stringMatching(/kept for counter-cases|daily cap/) });
     expect(tightOut.shadow).toMatchObject({ refused: 4, done: 0, calls: 0 });
     expect(tightOut.grokCalls).toBe(4);
+  });
+
+  it('follows the budget mode: only in normal mode when enforcing, and never past the per-candidate cap', async () => {
+    const plan = (mode: 'normal' | 'efficient' | 'conservation', maxCounterCases: number | null) => ({
+      plan: vi.fn(async () => ({
+        enforce: true, mode, limiting: 'X Intents daily budget', remaining: 0.5, allowanceUsd: null, notes: [],
+        policy: { paidAllowed: true, scanGroups: ['markets', 'world', 'trending'] as IntentGroup[], maxCounterCases, backfill: false },
+        scanEstimateUsd: 1, counterEstimateUsd: 0.25,
+      })),
+      reserve: vi.fn(async () => 'h'), release: vi.fn(async () => undefined), reporter: vi.fn(() => async () => undefined),
+    });
+    for (const [mode, cap, runs] of [['normal', null, true], ['efficient', null, false], ['conservation', 3, false], ['normal', 0, false]] as const) {
+      const h = harness({ cfg: { ...on, shadow: { enrich: true, shortlist: 3, recheck: true } } });
+      h.deps.shadow = shadowDeps();
+      h.deps.budget = plan(mode, cap);
+      const out = await runXIntents(h.deps);
+      expect(vi.mocked(h.deps.shadow.extractDebate).mock.calls.length > 0).toBe(runs);
+      if (!runs) expect(out.budget?.notes.join(' ')).toMatch(/Stage C shadow work skipped/);
+    }
   });
 
   it('starts no shadow call after the time budget, and says so', async () => {

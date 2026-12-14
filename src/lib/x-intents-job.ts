@@ -678,8 +678,15 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       // A module that catches its own errors still made no request when the gate refused the first attempt.
       return refusedOutright(c) ? { status: 'refused', reason: refusal(c) } : { status: 'done', value };
     };
-    const shadowOn = Boolean(config.shadow?.enrich && config.qualityShadow && deps.shadow);
-    const recheckOn = Boolean(config.shadow?.recheck && deps.shadow);
+    // Enforcing: optional Stage C work runs only in normal mode, and not when the per-candidate cap already stops
+    // counter-cases (maxCounterCases 0). Record-only runs are unaffected.
+    const shadowAllowed = !enforce || (plan?.mode === 'normal' && plan.policy.maxCounterCases !== 0);
+    const shadowWanted = Boolean((config.shadow?.enrich && config.qualityShadow) || config.shadow?.recheck) && Boolean(deps.shadow);
+    if (shadowWanted && !shadowAllowed && result.budget) {
+      result.budget.notes.push(`Stage C shadow work skipped: budget mode ${plan?.mode}${plan?.policy.maxCounterCases === 0 ? ', counter-cases blocked' : ''}`);
+    }
+    const shadowOn = shadowAllowed && Boolean(config.shadow?.enrich && config.qualityShadow && deps.shadow);
+    const recheckOn = shadowAllowed && Boolean(config.shadow?.recheck && deps.shadow);
 
     const runShadow = async (): Promise<Map<Draft, ShadowEvidence>> => {
       const out = new Map<Draft, ShadowEvidence>();
@@ -750,7 +757,11 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
           // The independent review reads the debate and the source check when they exist, and says when they do not.
           const reviewStep = await paid('x-intents.review', sink, (control) => shadow.reviewDraft(c, {
             now, debate: extraction, venue: p.d.venue, venueSearchComplete: p.d.venueComplete, sourceCheck: check,
-          }, control, { now, network, liveQuestions: live, blockedElectionCountries: config.blockedElectionCountries }));
+          }, control, {
+            // A rewrite may keep the draft's own question (a rule-only change): it is not a duplicate of itself.
+            now, network, liveQuestions: new Set([...live].filter((q) => q !== c.question.trim().toLowerCase())),
+            blockedElectionCountries: config.blockedElectionCountries,
+          }));
           const review: ShadowEvidence['review'] = reviewStep.status === 'done'
             ? (reviewStep.value.ok
               ? { status: 'done', value: {
