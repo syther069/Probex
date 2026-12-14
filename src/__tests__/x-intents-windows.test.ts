@@ -45,6 +45,10 @@ describe('windowCounts: cited posts per window, by their real post time', () => 
 describe('momentumOf: only from an adequate sample, against a floored baseline', () => {
   const m = (hours: number[]) => momentumOf(windowCounts(cite(...hours), NOW));
 
+  it('is unavailable for the whole recorded scan: 32 of 39 posts in 6 hours is how a latest-first search looks', () => {
+    expect(momentumOf(windowCounts(liveScan.citations, NOW))).toMatchObject({ state: 'unavailable', reasons: [expect.stringMatching(/7 posts older than 6 hours/)] });
+  });
+
   it('is unavailable for each recorded topic: 3 or 4 cited posts', () => {
     for (const c of parseScan('markets', liveScan.text).candidates) {
       expect(momentumOf(windowCounts(c.citations, NOW)).state).toBe('unavailable');
@@ -64,7 +68,7 @@ describe('momentumOf: only from an adequate sample, against a floored baseline',
   });
 
   it('floors a tiny baseline so a quiet topic does not show huge growth', () => {
-    const r = m([...many(30, 2), 150]);
+    const r = m([...many(30, 2), ...many(10, 160)]);
     expect(r.growth).toBeCloseTo(30 / 6 / MIN_BASELINE_PER_HOUR, 5);
   });
 });
@@ -116,6 +120,12 @@ describe('7-day baseline call (built offline, not called by any run)', () => {
     expect(r.get(0)?.map((c) => c.url)).toEqual([a, b]);
     expect(r.get(1)).toEqual([]);
     expect(r.size).toBe(2);
+  });
+
+  it('reads a reply with inline citation markers', () => {
+    const a = post(2);
+    const reply = `Here: {"topics":[{"index":1,"posts":["${a}"] [[1]](${a})}]}`;
+    expect(parseBaseline(reply, api(a), 1).get(0)?.map((c) => c.url)).toEqual([a]);
   });
 
   it('reads an unusable reply as no posts, and ignores instructions inside post text', () => {

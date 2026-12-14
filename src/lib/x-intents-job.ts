@@ -6,7 +6,7 @@
  * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
  */
 import { DEFAULT_REJECTED_WINDOW_DAYS, findEquivalent, priceTwinKey, type ExistingIntent } from '@/lib/x-intents-equivalence';
-import { momentumOf, windowCounts } from '@/lib/x-intents-windows';
+import { momentumOf, statusIdOf, windowCounts } from '@/lib/x-intents-windows';
 import { randomUUID } from 'node:crypto';
 import type { ModePolicy, OperatingMode } from '@/lib/ai-usage';
 import { scoreQuality, type QualityBand, type QualityResult } from '@/lib/x-intents-quality';
@@ -397,6 +397,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     const scans = await Promise.allSettled(groups.map(scanOne));
     if (result.budget && budgetSkipped.size) result.budget.skippedGroups.push(...groups.filter((g) => budgetSkipped.has(g)));
     const scanned: { candidate: RawIntentCandidate; model: string }[] = [];
+    /** Post ids the API cited, per group: only these are timed (a model-written id would give a made-up time). */
+    const apiPostIds = new Map<IntentGroup, Set<string>>();
     /** Groups whose scan failed (or returned nothing usable): their live intents cannot be verified this run. */
     const failedGroups = new Set<IntentGroup>();
     scans.forEach((outcome, i) => {
@@ -411,6 +413,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       // No usable topics (an unparseable reply, or every item malformed): nothing in this group could be verified.
       if (!value.candidates.length) failedGroups.add(group);
       result.errors.push(...value.errors);
+      apiPostIds.set(group, new Set((value.apiCitations ?? []).map((c) => statusIdOf(c.url)).filter((id): id is string => id !== null)));
       result.groups[group].scanned = value.candidates.length;
       for (const candidate of value.candidates) scanned.push({ candidate: { ...candidate, group }, model: value.model ?? 'unknown' });
     });
@@ -547,7 +550,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         ? scoreQuality({
           candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence,
           // Free: the cited posts' own times, read from their ids (spec 2.2, 4.4).
-          momentum: momentumOf(windowCounts(c.citations, now)),
+          momentum: momentumOf(windowCounts(c.citations, now, apiPostIds.get(c.group))),
         })
         : undefined;
       if (quality) result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };

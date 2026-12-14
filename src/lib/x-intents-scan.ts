@@ -322,7 +322,11 @@ export function parseScan(group: IntentGroup, text: string): { candidates: RawIn
 
 /** `signal` and `onAttempt` come from the job: the run's deadline and a counter for every billed attempt. */
 export type ScanDeps = { grokSearch?: GrokSearchFn; now?: Date; signal?: AbortSignal; onAttempt?: () => void; onUsage?: XaiUsageReporter };
-export type ScanResult = { group: IntentGroup; candidates: RawIntentCandidate[]; errors: string[]; model: string | null };
+export type ScanResult = {
+  group: IntentGroup; candidates: RawIntentCandidate[]; errors: string[]; model: string | null;
+  /** What the API itself cited for the whole scan. Topic citations are written by the model. */
+  apiCitations?: { url: string }[];
+};
 
 /** One Grok scan for one group (x + web, 48 h). Never throws: a failed call comes back as an error. */
 export async function scanGroup(group: IntentGroup, deps: ScanDeps = {}): Promise<ScanResult> {
@@ -332,7 +336,7 @@ export async function scanGroup(group: IntentGroup, deps: ScanDeps = {}): Promis
     const result = await search({
       prompt: scanPrompt(group, now), sources: ['x', 'web'], lookbackDays: 2, maxTurns: 4, now, signal: deps.signal, onAttempt: deps.onAttempt, onUsage: deps.onUsage, useBackupKey: true,
     });
-    return { group, ...parseScan(group, result.text), model: result.model };
+    return { group, ...parseScan(group, result.text), model: result.model, apiCitations: (result.citations ?? []).map((c) => ({ url: c.url })) };
   } catch (error) {
     return { group, candidates: [], errors: [`${group}: scan failed: ${error instanceof Error ? error.message : String(error)}`], model: null };
   }

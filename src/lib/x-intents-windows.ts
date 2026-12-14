@@ -9,6 +9,8 @@
  * makes every topic look recent, so momentum is given only for an adequate sample that also reaches back past 6 hours,
  * and it is labelled estimated. Thresholds are pilot guesses.
  */
+import { extractJsonObject } from '@/lib/json-reply';
+
 const SNOWFLAKE_EPOCH = 1288834974657n;
 /** Time-based ids started on 2010-11-04; anything that decodes earlier is not one. */
 const FIRST_SNOWFLAKE_MS = Date.parse('2010-11-04T21:00:00Z');
@@ -21,8 +23,13 @@ export const DISCOVERY_WINDOWS = [
   { key: 'h1', hours: 1 }, { key: 'h6', hours: 6 }, { key: 'h24', hours: 24 }, { key: 'h48', hours: 48 }, { key: 'd7', hours: 168 },
 ] as const;
 export type WindowKey = (typeof DISCOVERY_WINDOWS)[number]['key'];
-/** Fewest posts with a known time before momentum is read. A guess. */
+/** Fewest posts in the week before momentum is read. A guess. */
 export const MIN_TIMED_POSTS = 20;
+/**
+ * Fewest posts older than 6 hours. A search that returns the latest posts first puts nearly the whole sample in the last
+ * hours of any topic, busy or not; a handful of older posts is not a baseline. A guess.
+ */
+export const MIN_BASELINE_POSTS = 10;
 /** Posts per hour a baseline is never taken below, so a near-silent week cannot show huge growth. A guess. */
 export const MIN_BASELINE_PER_HOUR = 0.1;
 
@@ -43,7 +50,8 @@ export type Momentum = {
   sample: { timedPosts: number; untimed: number; counts: Record<WindowKey, number>; asOf: string };
 };
 
-const idOf = (url: string): string | null => {
+/** The status id of an X post URL; null for anything else. */
+export function statusIdOf(url: string): string | null {
   try {
     const u = new URL(url);
     const host = u.hostname.toLowerCase().replace(/^(www|mobile)\./, '');
@@ -52,7 +60,8 @@ const idOf = (url: string): string | null => {
   } catch {
     return null;
   }
-};
+}
+const idOf = statusIdOf;
 
 /** When an X post was made, from its status id; null for anything else. */
 export function postTimeMs(url: string): number | null {
@@ -62,8 +71,11 @@ export function postTimeMs(url: string): number | null {
   return Number.isFinite(t) && t >= FIRST_SNOWFLAKE_MS ? t : null;
 }
 
-/** Cited X posts per window, counted back from `now` (the scan time). Each post once. */
-export function windowCounts(citations: { url: string }[], now: number | Date): WindowCounts {
+/**
+ * Cited X posts per window, counted back from `now` (the scan time). Each post once. With `grounded`, a post whose id
+ * the API did not cite counts as untimed.
+ */
+export function windowCounts(citations: { url: string }[], now: number | Date, grounded?: Set<string>): WindowCounts {
   const at = typeof now === 'number' ? now : now.getTime();
   const seen = new Set<string>();
   const times: number[] = [];
@@ -73,7 +85,7 @@ export function windowCounts(citations: { url: string }[], now: number | Date): 
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const t = postTimeMs(c.url);
-    if (t === null || t > at + SKEW_MS) untimed += 1;
+    if (t === null || t > at + SKEW_MS || (grounded && !grounded.has(id))) untimed += 1;
     else times.push(t);
   }
   const counts = Object.fromEntries(DISCOVERY_WINDOWS.map((w) => [w.key, times.filter((t) => at - t <= w.hours * HOUR).length])) as Record<WindowKey, number>;
@@ -91,12 +103,15 @@ export function momentumOf(w: WindowCounts): Momentum {
 
 function readMomentum(w: WindowCounts): Omit<Momentum, 'sample'> {
   const { h6, h24, h48, d7 } = w.counts;
-  if (w.timedPosts < MIN_TIMED_POSTS) {
-    return { state: 'unavailable', basis: 'estimated', growth: null, reasons: [`${w.timedPosts} timed posts; ${MIN_TIMED_POSTS} needed`] };
+  if (d7 < MIN_TIMED_POSTS) {
+    return { state: 'unavailable', basis: 'estimated', growth: null, reasons: [`${d7} timed posts in the week; ${MIN_TIMED_POSTS} needed`] };
   }
   const older = d7 - h6;
-  if (older <= 0) {
-    return { state: 'unavailable', basis: 'estimated', growth: null, reasons: ['no baseline: every sampled post is from the last 6 hours, which a latest-first search also produces'] };
+  if (older < MIN_BASELINE_POSTS) {
+    return {
+      state: 'unavailable', basis: 'estimated', growth: null,
+      reasons: [`no baseline: ${older} posts older than 6 hours; ${MIN_BASELINE_POSTS} needed (a latest-first search also crowds the sample into the last hours)`],
+    };
   }
   const recent = h6 / 6;
   const baseline = Math.max(older / (168 - 6), MIN_BASELINE_PER_HOUR);
@@ -132,14 +147,9 @@ Reply with one JSON object and nothing else, in this shape (the <...> parts desc
 export function parseBaseline(reply: string, apiCitations: { url: string }[], topicCount: number): Map<number, { url: string }[]> {
   const out = new Map<number, { url: string }[]>(Array.from({ length: topicCount }, (_, i) => [i, []]));
   const cited = new Set(apiCitations.map((c) => idOf(c.url)).filter((id): id is string => id !== null));
-  const match = reply.match(/\{[\s\S]*\}/);
-  let parsed: unknown = null;
-  try {
-    parsed = match ? JSON.parse(match[0]) : null;
-  } catch {
-    parsed = null;
-  }
-  const items = parsed && typeof parsed === 'object' && Array.isArray((parsed as { topics?: unknown }).topics) ? (parsed as { topics: unknown[] }).topics : [];
+  const parsed = extractJsonObject(String(reply ?? ''));
+  const topics = 'value' in parsed ? parsed.value.topics : null;
+  const items: unknown[] = Array.isArray(topics) ? topics : [];
   const owners = new Map<string, Set<number>>();
   const urlOf = new Map<string, string>();
   for (const item of items) {

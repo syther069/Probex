@@ -659,6 +659,19 @@ describe('quality score in shadow mode (Stage C)', () => {
     expect(out.grokCalls).toBe((await runXIntents(off.deps)).grokCalls);
   });
 
+  it('times only the topic posts the API itself cited, never ids the model wrote', async () => {
+    const id = (hoursAgo: number) => String((BigInt(NOW.getTime() - hoursAgo * 3_600_000) - 1288834974657n) << 22n);
+    const cited = `https://x.com/a/status/${id(2)}`;
+    const written = `https://x.com/b/status/${id(3)}`;
+    const c = base({ citations: [{ url: cited, title: null, kind: 'x' }, { url: written, title: null, kind: 'x' }] });
+    const on = harness({ cfg: { qualityShadow: true }, scans: { markets: { ...scan('markets', [c]), apiCitations: [{ url: cited }] } } });
+    await runXIntents(on.deps);
+    expect(on.inserted[0].evidence?.quality?.momentum?.sample).toMatchObject({ timedPosts: 1, untimed: 1 });
+    const none = harness({ cfg: { qualityShadow: true }, scans: { markets: scan('markets', [c]) } });
+    await runXIntents(none.deps);
+    expect(none.inserted[0].evidence?.quality?.momentum?.sample).toMatchObject({ timedPosts: 0, untimed: 2 });
+  });
+
   it('is switched on only by X_INTENTS_QUALITY_SCORE=shadow', () => {
     expect(jobConfig({}).qualityShadow).toBe(false);
     expect(jobConfig({ X_INTENTS_QUALITY_SCORE: 'shadow' }).qualityShadow).toBe(true);
