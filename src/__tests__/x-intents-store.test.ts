@@ -257,10 +257,10 @@ describe('liveIntentQuestions', () => {
 });
 
 describe('intentsForEquivalence', () => {
-  it('reads live rows and rows created within the window, newest first and bounded, read-only', async () => {
+  it('reads live rows and rows decided (or created) within the window, newest first and bounded, read-only', async () => {
     results = [[]];
     expect(await intentsForEquivalence(CHAIN, 30)).toEqual([]);
-    expect(calls[0].text).toMatch(/^select \* from x_intents where chain_id = \? and \(status in \('draft', 'approved', 'published'\) or created_at > now\(\) - \?::int \* interval '1 day'\)/);
+    expect(calls[0].text).toMatch(/^select \* from x_intents where chain_id = \? and \(status in \('draft', 'approved', 'published'\) or coalesce\(decided_at, created_at\) > now\(\) - \?::int \* interval '1 day'\)/);
     expect(calls[0].text).toMatch(/order by created_at desc limit 500$/);
     expect(calls[0].values).toEqual([CHAIN, 30]);
   });

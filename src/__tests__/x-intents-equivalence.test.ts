@@ -44,8 +44,24 @@ describe('compareOutcomes: structural keys decide "equivalent"; word overlap is 
     expect(rel(ww, { ...ww, watchWord: 'tariff' })).toBe('distinct');
   });
 
-  it('the same NVIDIA 10-Q filing drafted by two scans with different wording is equivalent (recorded)', () => {
-    expect(rel(find(/NVIDIA file its October 25/), find(/NVIDIA.s Form 10-Q for the quarter/))).toBe('equivalent');
+  it('the same NVIDIA 10-Q filing drafted by two scans in different words is a likely duplicate, flagged not blocked (recorded)', () => {
+    const r = compareOutcomes(find(/NVIDIA file its October 25/), find(/NVIDIA.s Form 10-Q for the quarter/), env);
+    expect(r).toMatchObject({ relation: 'related', reasons: [expect.stringMatching(/^likely duplicate/)] });
+  });
+
+  it('an event reworded only in form (date style, "on" or "by", aliases) is equivalent', () => {
+    const fomc = find(/FOMC raise the federal funds target range/);
+    expect(rel(fomc, { ...fomc, question: 'Will the Fed raise the federal funds target range by Dec 9, 2026?' })).toBe('equivalent');
+  });
+
+  it('different outcomes on the same site and day are never equivalent', () => {
+    const sep = find(/SEP median funds rate/);
+    expect(rel(sep, { ...sep, question: sep.question.replace('for 2027', 'for 2028') })).not.toBe('equivalent');
+    const nv = find(/NVIDIA file its October 25/);
+    expect(rel(nv, { ...nv, question: nv.question.replace('October 25, 2026', 'July 26, 2026') })).not.toBe('equivalent');
+    const cpi = find(/all-items CPI rise month to month/);
+    expect(rel(cpi, { ...cpi, question: cpi.question.replace('all-items', 'core') })).not.toBe('equivalent');
+    expect(rel(cpi, { ...cpi, question: cpi.question.replace('month to month', 'year over year') })).not.toBe('equivalent');
   });
 
   it('the FOMC rate decision and the Fed SEP projection on the same site and day are not equivalent (recorded)', () => {
@@ -69,12 +85,12 @@ describe('compareOutcomes: structural keys decide "equivalent"; word overlap is 
     expect(rel(sep, { ...sep, question: sep.question.replace('4.4', '4.6') })).not.toBe('equivalent');
   });
 
-  it('finds no false equivalent among the recorded drafts besides the NVIDIA filing pair', () => {
+  it('finds no equivalent among the recorded drafts (the one real duplicate pair is worded differently)', () => {
     const pairs: string[] = [];
     recorded.forEach((a, i) => recorded.slice(i + 1).forEach((b) => {
       if (rel(a, b) === 'equivalent') pairs.push(`${a.question} == ${b.question}`);
     }));
-    expect(pairs).toEqual([expect.stringMatching(/NVIDIA file its .* == Will NVIDIA.s Form 10-Q/)]);
+    expect(pairs).toEqual([]);
   });
 });
 
@@ -109,7 +125,7 @@ describe('the score records it (shadow only)', () => {
   it('a blocking equivalent is a hard rejection; a flag is a reason only', () => {
     const c = find(/NVIDIA file its October 25/);
     const base = { candidate: c, heat: scoreHeat(c.heatInputs), venue: null, venueSearchComplete: true, now: NOW, env };
-    const twin = find(/NVIDIA.s Form 10-Q for the quarter/);
+    const twin = { ...c, question: c.question.replace('by December 9, 2026', 'by Dec 9, 2026') };
     const blocking = findEquivalent(c, [{ ...twin, id: 'p1', status: 'published' }], { now: NOW, env });
     const r = scoreQuality({ ...base, equivalence: blocking });
     expect(r.version).toBe('x-intents-quality-4');

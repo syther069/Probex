@@ -216,10 +216,10 @@ export async function liveIntentQuestions(chainId: number): Promise<string[]> {
 
 /**
  * Intents to compare new drafts against (equivalent-market check, spec 2.5): every draft, approved and published row,
- * plus any row created within `sinceDays` (recent rejections, expiries, failures). Read-only, newest first, bounded.
+ * plus any row decided (or, undecided, created) within `sinceDays`: recent rejections, expiries, failures. Read-only, newest first, bounded.
  */
 export async function intentsForEquivalence(chainId: number, sinceDays: number): Promise<XIntent[]> {
-  const rows = await getSql()`select * from x_intents where chain_id = ${chainId} and (status in ('draft', 'approved', 'published') or created_at > now() - ${Math.max(0, Math.floor(sinceDays))}::int * interval '1 day') order by created_at desc limit 500`;
+  const rows = await getSql()`select * from x_intents where chain_id = ${chainId} and (status in ('draft', 'approved', 'published') or coalesce(decided_at, created_at) > now() - ${Math.max(0, Math.floor(sinceDays))}::int * interval '1 day') order by created_at desc limit 500`;
   return rows.map(toIntent);
 }
 

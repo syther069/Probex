@@ -1,8 +1,8 @@
 /**
  * X Intents equivalent-market check (V2 Stage C, spec 2.5). Pure and deterministic: no call.
  *
- * Only a structural match is "equivalent": the same kind, settlement site, close and outcome terms. Word overlap alone is
- * at most "related", which is a flag and never a block. The spec's semantic comparison would be a paid call; it is left
+ * Only a structural match is "equivalent": the same kind, settlement site, close and outcome terms, and for events the
+ * same dates, numbers, names and normalised words. Anything less is at most "related", a flag and never a block. The spec's semantic comparison would be a paid call; it is left
  * out. There is no watchlist status in the store, so a watchlisted candidate cannot be compared yet.
  */
 import { deadlineMs, directionOf, numbersIn, officialSite, outcomeTypeOf } from '@/lib/x-intents-rules';
@@ -30,7 +30,7 @@ export type EquivalenceResult = {
 /** How long a rejection blocks an equivalent re-draft. The spec says "recently"; 14 days is a guess. */
 export const DEFAULT_REJECTED_WINDOW_DAYS = 14;
 const BLOCKING: ReadonlySet<ExistingIntent['status']> = new Set(['draft', 'approved', 'published', 'batch']);
-/** Shared question words needed (with every structural key equal) for two events to count as one outcome. */
+/** Shared question words for a likely duplicate (every structural key equal, wording different). Tuned on one pair. */
 const MIN_EVENT_OVERLAP = 0.4;
 /** Shared question words that flag two events as related whatever their site or date. */
 const RELATED_OVERLAP = 0.5;
@@ -66,6 +66,20 @@ const closeDay = (c: Comparable) => {
   return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : null;
 };
 const stripDates = (text: string) => DATES.reduce((t, re) => t.replace(re, ' '), text);
+
+/** The dates and years a question names, in one form ("Dec 9, 2026" and "2026-12-09" both read 12:9-2026). */
+function dateKeys(question: string): string[] {
+  const keys: string[] = [];
+  DATES.reduce((t, re) => t.replace(re, (m) => {
+    const digits = m.match(/\d+/g) ?? [];
+    const iso = /^\d{4}-\d{2}-\d{2}/.test(m);
+    const month = iso ? Number(digits[1]) : MONTHS.findIndex((x) => m.toLowerCase().includes(x.slice(0, 3))) + 1;
+    const rest = iso ? [String(Number(digits[2])), digits[0]] : digits.map((d) => String(Number(d)));
+    keys.push(`${month || ''}:${rest.join('-')}`);
+    return ' ';
+  }), question);
+  return keys;
+}
 const normalWords = (text: string) => text
   .replace(/['’]s\b/g, '')
   .replace(/\bfederal reserve\b/gi, 'federalreserve')
@@ -121,7 +135,9 @@ export function compareOutcomes(a: Comparable, b: Comparable, env: Env = process
     return sameSite && sameWord ? { relation: 'related', reasons: ['same word and source on another date'] } : { relation: 'distinct', reasons: ['another document or word'] };
   }
 
-  const shared = overlap(words(a.question), words(b.question));
+  const wordsA = words(a.question);
+  const wordsB = words(b.question);
+  const shared = overlap(wordsA, wordsB);
   const labels = new Set((site ?? '').split('.'));
   const namesA = names(a.question, labels);
   const namesB = names(b.question, labels);
@@ -129,11 +145,18 @@ export function compareOutcomes(a: Comparable, b: Comparable, env: Env = process
   if (!sameSite) differ.push('another settlement site');
   if (!sameDay) differ.push('another close date');
   if (!sameSet(questionNumbers(a.question), questionNumbers(b.question))) differ.push('other numbers');
+  if (!sameSet(dateKeys(a.question), dateKeys(b.question))) differ.push('other dates named');
   if (!sameSet(directionOf(a.question), directionOf(b.question))) differ.push('another direction');
   if (!sameSet(outcomeTypeOf(a.question), outcomeTypeOf(b.question))) differ.push('another outcome type');
   if (!sameSet(namesA, namesB)) differ.push('another name or place');
+  if (!differ.length && sameSet(wordsA, wordsB)) return { relation: 'equivalent', reasons: ['same site, close date, dates, numbers, names and words'] };
+  // Every key matches but the wording differs: a qualifier ("core", "year over year") can change the outcome, so this
+  // is a likely duplicate for a person to look at, never a block.
+  if (!differ.length && shared >= MIN_EVENT_OVERLAP) {
+    return { relation: 'related', reasons: [`likely duplicate: same site, close date, dates, numbers and names; shared words ${shared.toFixed(2)}`] };
+  }
   if (shared < MIN_EVENT_OVERLAP) differ.push(`few shared words (${shared.toFixed(2)})`);
-  if (!differ.length) return { relation: 'equivalent', reasons: [`same site, close date, numbers and terms; shared words ${shared.toFixed(2)}`] };
+  if (!differ.length) differ.push('other words');
   if ((sameSite && sameDay) || shared >= RELATED_OVERLAP) return { relation: 'related', reasons: differ };
   return { relation: 'distinct', reasons: differ };
 }
