@@ -3,8 +3,8 @@
  * figures. It reports only; nothing here feeds scoring or publishing. A figure that nothing records is listed under
  * notMeasured, never shown as zero.
  * Trades are pool Swap events (the indexer reads every market's pool; each router buy or sell makes one swap, and adding
- * liquidity makes none). USDC volume and traders need the router's Bought/Sold events, which the indexer does not read
- * today, so they stay null until it does. Volume is never collateral or liquidity.
+ * liquidity makes none). USDC volume and traders need the router's Bought/Sold events (index-v2_1 stores them); while the
+ * index holds none on the network they stay null. Volume is never collateral or liquidity.
  */
 
 export type ReportIntent = {
@@ -65,7 +65,7 @@ export type MarketTrading = {
 const APPROVED = new Set(['approved', 'published', 'failed']);
 const STATES = ['OPEN', 'CLOSED', 'RESOLVED', 'VOIDED'] as const;
 
-const ROUTER_NOT_MEASURED = { metric: 'USDC volume and unique traders', why: 'The indexer does not read the router, where buys and sells are paid in USDC.' };
+const ROUTER_NOT_MEASURED = { metric: 'USDC volume and unique traders', why: 'The index holds no router buys or sells on this network yet. The V2.1 indexer reads them, but only runs where V2.1 is enabled.' };
 
 const NOT_MEASURED = [
   { metric: 'Market detail views', why: 'No page-view tracking exists.' },

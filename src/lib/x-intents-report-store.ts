@@ -57,7 +57,7 @@ export async function loadReportInput(chainId: number, testnet: boolean, windowD
     swaps = rows.map((r) => ({ eventName: String(r.event_name), contractAddress: String(r.contract_address), payload: r.payload }));
   }
 
-  // null = the index holds no router events on this network at all (the indexer does not read the router today), so
+  // null = the index holds no router events on this network at all (index-v2_1 stores them, but runs only where V2.1 is enabled), so
   // volume and traders are unknown rather than zero.
   const anyRows = await sql`
     select exists(select 1 from indexed_events_v2 where chain_id = ${chainId} and canonical and event_name in ('Bought', 'Sold')) as any`;

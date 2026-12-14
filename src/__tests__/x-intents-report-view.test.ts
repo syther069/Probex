@@ -19,7 +19,7 @@ describe('ReportBody', () => {
   it('counts pool trades and says volume and traders are not recorded while the router is not indexed', () => {
     const out = html({ ...base, swaps: [{ eventName: 'Swap', contractAddress: AMM, payload: { tokenIn: '0xa1' } }] });
     expect(out).toContain('Will the Fed cut?');
-    expect(out).toContain('the indexer does not read the router');
+    expect(out).toContain('the index holds no router buys or sells on this network yet');
     expect(out).toContain('not recorded');
     expect(out).toContain('Index last updated: 2026-12-07 14:19 UTC');
     expect(out).toContain('States come from the market index, last updated 2026-12-07 14:19 UTC');

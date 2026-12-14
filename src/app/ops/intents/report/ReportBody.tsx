@@ -79,7 +79,7 @@ export default function ReportBody({ report }: { report: IntentReport }) {
       </table> : <p className="text-sm text-ink-2">No published markets in this window.</p>}
       <p className="text-xs text-ink-2">A trade is one swap in the market&apos;s pool: every buy or sell makes one, adding liquidity makes none.
         {t.router === 'not_indexed'
-          ? ' USDC volume and unique traders are not recorded: the indexer does not read the router, where buys and sells are paid.'
+          ? ' USDC volume and unique traders are not recorded: the index holds no router buys or sells on this network yet.'
           : ' Volume is USDC paid in by router buys plus USDC paid out by router sells; collateral and starting liquidity are not counted.'}
         {' '}Index last updated: {utc(t.indexUpdatedAt)}; trades since then are not counted.</p>
     </Card>
