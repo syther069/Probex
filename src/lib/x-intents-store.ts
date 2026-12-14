@@ -119,7 +119,7 @@ export type IntentEdits = { question?: string; rule?: string; ifUnclear?: string
 
 /**
  * Approve or reject a fresh draft (under 12 h). A ladder is decided as one unit: every row with the same ladder_id
- * moves together. Wording edits apply only to the row with this id. Returns the number of rows changed.
+ * moves together, and only while every one of them is still a fresh draft (one statement, so never in part). Wording edits apply only to the row with this id. Returns the number of rows changed.
  */
 export async function decideIntent(
   chainId: number, id: string, decision: 'approved' | 'rejected', edits: IntentEdits = {},
@@ -137,6 +137,8 @@ export async function decideIntent(
     where chain_id = ${chainId} and status = 'draft' and created_at > now() - interval '12 hours'
       and (id = ${id} or (ladder_id is not null
         and ladder_id = (select ladder_id from x_intents where chain_id = ${chainId} and id = ${id})))
+      and not exists (select 1 from x_intents o where o.chain_id = ${chainId} and o.ladder_id is not null
+        and o.ladder_id = x_intents.ladder_id and (o.status <> 'draft' or o.created_at <= now() - interval '12 hours'))
     returning id`;
   return rows.length;
 }
@@ -149,20 +151,49 @@ export async function approvedIntentsToPublish(chainId: number, limit: number): 
 }
 
 /**
- * An approved row becomes published. A failed row can too: an overlapping publish run may have marked it failed after
- * its own createMarkets reverted on the duplicate market id, while this run's transaction created the market.
+ * Every step of a publish unit becomes published in one statement (pre-live audit 1.2), each with its own market id.
+ * A failed row can become published too: an overlapping publish run may have marked it failed after its own createMarkets
+ * reverted on the duplicate market id, while this run's transaction created the market. Returns the rows changed.
  */
-export async function markIntentPublished(chainId: number, id: string, marketId: string): Promise<boolean> {
-  const rows = await getSql()`update x_intents set status = 'published', published_market_id = ${marketId}, error = null
-    where chain_id = ${chainId} and id = ${id} and status in ('approved', 'failed') returning id`;
-  return rows.length > 0;
+export async function markIntentsPublished(chainId: number, entries: { intentId: string; marketId: string }[]): Promise<number> {
+  if (!entries.length) return 0;
+  const rows = await getSql()`update x_intents x set status = 'published', published_market_id = v.market_id, error = null
+    from unnest(${entries.map((e) => e.intentId)}::text[], ${entries.map((e) => e.marketId)}::text[]) as v(id, market_id)
+    where x.chain_id = ${chainId} and x.id::text = v.id and x.status in ('approved', 'failed') returning x.id`;
+  return rows.length;
 }
 
-/** Only an approved row can fail to publish. The error is trimmed to 300 characters. */
-export async function markIntentFailed(chainId: number, id: string, error: string): Promise<boolean> {
+/** Every step of a publish unit fails in one statement (approved rows only). The error is trimmed to 300 characters. */
+export async function markIntentsFailed(chainId: number, ids: string[], error: string): Promise<number> {
+  if (!ids.length) return 0;
   const rows = await getSql()`update x_intents set status = 'failed', error = ${error.slice(0, 300)}
-    where chain_id = ${chainId} and id = ${id} and status = 'approved' returning id`;
-  return rows.length > 0;
+    where chain_id = ${chainId} and id::text = any(${ids}::text[]) and status = 'approved' returning id`;
+  return rows.length;
+}
+
+/** Every stored row of these ladders, any status, keyed by ladder id: the publish plan checks a ladder is whole. */
+export async function ladderMembers(chainId: number, ladderIds: string[]): Promise<Map<string, { id: string; ladderStep: number | null; status: string }[]>> {
+  const out = new Map<string, { id: string; ladderStep: number | null; status: string }[]>();
+  if (!ladderIds.length) return out;
+  const rows = await getSql()`select id, ladder_id, ladder_step, status from x_intents
+    where chain_id = ${chainId} and ladder_id::text = any(${ladderIds}::text[]) order by ladder_id, ladder_step`;
+  for (const r of rows) {
+    const key = String(r.ladder_id);
+    out.set(key, [...(out.get(key) ?? []), { id: String(r.id), ladderStep: r.ladder_step === null ? null : Number(r.ladder_step), status: String(r.status) }]);
+  }
+  return out;
+}
+
+/**
+ * Steps that fail with their own reasons (a ladder with a duplicate step), in one statement. Approved rows only; each
+ * error is trimmed to 300 characters. Returns the rows changed.
+ */
+export async function markIntentsFailedEach(chainId: number, entries: { intentId: string; error: string }[]): Promise<number> {
+  if (!entries.length) return 0;
+  const rows = await getSql()`update x_intents x set status = 'failed', error = v.error
+    from unnest(${entries.map((e) => e.intentId)}::text[], ${entries.map((e) => e.error.slice(0, 300))}::text[]) as v(id, error)
+    where x.chain_id = ${chainId} and x.id::text = v.id and x.status = 'approved' returning x.id`;
+  return rows.length;
 }
 
 /** Drafts not decided within 12 h become expired. Returns how many. */

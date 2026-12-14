@@ -20,7 +20,7 @@ vi.mock('@/lib/db', () => ({
 
 import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions, livePriceIntents,
-  markIntentFailed, markIntentPublished, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
+  markIntentsFailed, markIntentsFailedEach, markIntentsPublished, ladderMembers, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
 } from '@/lib/x-intents-store';
 
@@ -148,8 +148,9 @@ describe('decideIntent', () => {
     expect(text).toMatch(/created_at > now\(\) - interval '12 hours'/);
     // The ladder lookup is chain scoped as well.
     expect(text).toMatch(/ladder_id = \(select ladder_id from x_intents where chain_id = \? and id = \?\)/);
-    expect(text.match(/chain_id = \?/g)).toHaveLength(2);
-    expect(values.filter((v) => v === CHAIN)).toHaveLength(2);
+    // Three chain filters: the rows, the ladder lookup and the whole-ladder guard.
+    expect(text.match(/chain_id = \?/g)).toHaveLength(3);
+    expect(values.filter((v) => v === CHAIN)).toHaveLength(3);
     expect(values).toContain('approved');
   });
 
@@ -190,21 +191,50 @@ describe('publish bookkeeping', () => {
     expect(calls[0].text).toMatch(/where chain_id = \? and status = 'approved' order by decided_at asc, ladder_id, ladder_step limit \?/);
     expect(calls[0].values).toEqual([CHAIN, 4]);
   });
+});
 
-  it('marks an approved row published with its market id', async () => {
-    results = [[{ id: 'a' }]];
-    expect(await markIntentPublished(CHAIN, 'a', '0xabc')).toBe(true);
-    // An overlapping run may have marked it failed first (its duplicate createMarkets reverted): published still wins.
-    expect(calls[0].text).toMatch(/set status = 'published', published_market_id = \?, error = null where chain_id = \? and id = \? and status in \('approved', 'failed'\)/);
-    expect(calls[0].values).toEqual(['0xabc', CHAIN, 'a']);
-    expect(await markIntentPublished(CHAIN, 'a', '0xabc')).toBe(false);
+describe('ladder status moves together (pre-live audit 1.2)', () => {
+  it('decides a ladder only when every one of its rows is still a fresh draft, so it never moves in part', async () => {
+    await decideIntent(CHAIN, 'a', 'approved');
+    const { text } = calls[0];
+    expect(text).toMatch(/and not exists \(select 1 from x_intents o where o\.chain_id = \? and o\.ladder_id is not null and o\.ladder_id = x_intents\.ladder_id and \(o\.status <> 'draft' or o\.created_at <= now\(\) - interval '12 hours'\)\)/);
   });
 
-  it('marks an approved row failed with a trimmed error', async () => {
-    await markIntentFailed(CHAIN, 'a', 'x'.repeat(1000));
-    expect(calls[0].text).toMatch(/set status = 'failed', error = \? where chain_id = \? and id = \? and status = 'approved'/);
+  it('marks every step of a unit published in one statement, each with its own market id', async () => {
+    results = [[{ id: 'a' }, { id: 'b' }]];
+    expect(await markIntentsPublished(CHAIN, [{ intentId: 'a', marketId: '0x1' }, { intentId: 'b', marketId: '0x2' }])).toBe(2);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].text).toMatch(/update x_intents x set status = 'published', published_market_id = v\.market_id, error = null from unnest\(\?::text\[\], \?::text\[\]\) as v\(id, market_id\) where x\.chain_id = \? and x\.id::text = v\.id and x\.status in \('approved', 'failed'\)/);
+    expect(calls[0].values).toEqual([['a', 'b'], ['0x1', '0x2'], CHAIN]);
+    expect(await markIntentsPublished(CHAIN, [])).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('marks every step of a unit failed in one statement, approved rows only, with a trimmed error', async () => {
+    results = [[{ id: 'a' }, { id: 'b' }, { id: 'c' }]];
+    expect(await markIntentsFailed(CHAIN, ['a', 'b', 'c'], 'x'.repeat(1000))).toBe(3);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].text).toMatch(/set status = 'failed', error = \? where chain_id = \? and id::text = any\(\?::text\[\]\) and status = 'approved'/);
     expect((calls[0].values[0] as string).length).toBe(300);
-    expect(calls[0].values.slice(1)).toEqual([CHAIN, 'a']);
+    expect(calls[0].values.slice(1)).toEqual([CHAIN, ['a', 'b', 'c']]);
+  });
+
+  it('fails duplicate steps with their own reasons in one statement, approved rows only', async () => {
+    results = [[{ id: 'a' }, { id: 'b' }]];
+    expect(await markIntentsFailedEach(CHAIN, [{ intentId: 'a', error: 'dup' }, { intentId: 'b', error: 'x'.repeat(400) }])).toBe(2);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].text).toMatch(/update x_intents x set status = 'failed', error = v\.error from unnest\(\?::text\[\], \?::text\[\]\) as v\(id, error\) where x\.chain_id = \? and x\.id::text = v\.id and x\.status = 'approved'/);
+    expect(calls[0].values[0]).toEqual(['a', 'b']);
+    expect((calls[0].values[1] as string[])[1]).toHaveLength(300);
+  });
+
+  it('reads every stored row of the given ladders, any status', async () => {
+    results = [[{ id: 'a', ladder_id: 'L', ladder_step: 1, status: 'approved' }, { id: 'b', ladder_id: 'L', ladder_step: 2, status: 'failed' }]];
+    const m = await ladderMembers(CHAIN, ['L']);
+    expect(m.get('L')).toEqual([{ id: 'a', ladderStep: 1, status: 'approved' }, { id: 'b', ladderStep: 2, status: 'failed' }]);
+    expect(calls[0].text).toMatch(/select id, ladder_id, ladder_step, status from x_intents where chain_id = \? and ladder_id::text = any\(\?::text\[\]\)/);
+    expect((await ladderMembers(CHAIN, [])).size).toBe(0);
+    expect(calls).toHaveLength(1);
   });
 });
 
@@ -297,13 +327,15 @@ describe('every call is chain scoped', () => {
     await listIntents(CHAIN, { status: 'approved', limit: 5 });
     await decideIntent(CHAIN, 'a', 'approved');
     await approvedIntentsToPublish(CHAIN, 3);
-    await markIntentPublished(CHAIN, 'a', 'm');
-    await markIntentFailed(CHAIN, 'a', 'e');
+    await markIntentsPublished(CHAIN, [{ intentId: 'a', marketId: 'm' }]);
+    await markIntentsFailed(CHAIN, ['a'], 'e');
+    await markIntentsFailedEach(CHAIN, [{ intentId: 'a', error: 'e' }]);
+    await ladderMembers(CHAIN, ['L']);
     await expireOldDrafts(CHAIN);
     await recordObservation(CHAIN, 'a', { heat: 1, flags: [], state: 'active', at: '2026-12-05T10:00:00.000Z', history: [] });
     await recordActivityState(CHAIN, 'a', 'stale', null);
     await liveIntentQuestions(CHAIN);
-    expect(calls).toHaveLength(11);
+    expect(calls).toHaveLength(13);
     for (const c of calls) {
       expect(c.text).toMatch(/chain_id/);
       expect(c.values).toContain(CHAIN);

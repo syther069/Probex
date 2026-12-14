@@ -11,7 +11,7 @@ import { checkV2SettlementReady, v2OraclePolicyVersion } from '@/lib/v2-settleme
 import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
 import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
-import { approvedIntentsToPublish, livePriceIntents, markIntentFailed, markIntentPublished } from '@/lib/x-intents-store';
+import { approvedIntentsToPublish, ladderMembers, livePriceIntents, markIntentsFailed, markIntentsFailedEach, markIntentsPublished } from '@/lib/x-intents-store';
 import {
   buildIntentMarket, checkLiquidityBounds, creationParams, intentFundingPlan, intentInitialLiquidity, planPublish, publishNetworkGuard, publishUnit, PublishPendingError, shouldStartUnit,
   X_INTENTS_PUBLISH_PAGE,
@@ -84,7 +84,10 @@ async function run(request: Request) {
     // chain would accept the copy. Judged per publish unit on the whole page (audit 1.1): a ladder with a duplicate step
     // is failed whole, never published in part, and a ladder cut by the page boundary waits.
     const published = approved.some((r) => r.kind === 'price') ? (await livePriceIntents(arcChain.id)).filter((p) => p.status === 'published') : [];
-    const { units, duplicates } = planPublish(approved, published, { perRun: X_INTENTS_PUBLISH_PER_RUN, page: X_INTENTS_PUBLISH_PAGE });
+    // Pre-live audit 1.2: every stored row of each ladder on the page, so a ladder is published only when it is whole.
+    const ladderIds = [...new Set(approved.map((r) => r.ladderId).filter((id): id is string => !!id))];
+    const members = await ladderMembers(arcChain.id, ladderIds);
+    const { units, duplicates } = planPublish(approved, published, { perRun: X_INTENTS_PUBLISH_PER_RUN, page: X_INTENTS_PUBLISH_PAGE, members });
 
     // Readiness once per oracle policy: price intents use policy 1, event and word_watch policy 2 (spec §7).
     const policies = {
@@ -124,58 +127,50 @@ async function run(request: Request) {
     };
 
     const results: (UnitResult | { status: 'skipped' | 'duplicate'; intentIds: string[]; reason: string })[] = [];
-    for (const { intentId, reason } of duplicates) {
-      await markIntentFailed(arcChain.id, intentId, reason);
-      results.push({ status: 'duplicate', intentIds: [intentId], reason });
-    }
+    // One write for every duplicate step, so a ladder with a duplicate step is failed whole, never in part.
+    await markIntentsFailedEach(arcChain.id, duplicates.map((d) => ({ intentId: d.intentId, error: d.reason })));
+    for (const { intentId, reason } of duplicates) results.push({ status: 'duplicate', intentIds: [intentId], reason });
     for (const unit of units) {
       // Review A: stop starting units while maxDuration cannot cover one (re-checked below when approve is needed).
       if (!shouldStartUnit(startedAt, Date.now(), maxDuration)) {
         results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: 'time budget: next run' });
         continue;
       }
-      const kinds = new Set(unit.intents.map((i) => (i.kind === 'price' ? 'crypto' as const : 'event' as const)));
-      let notReady: string | null = null;
-      for (const kind of kinds) {
-        const r = await ready(kind);
-        if (!r.ready) { notReady = r.reason; break; }
-      }
-      // Not ready is not the intent's fault: it stays approved and is tried again next run.
-      if (notReady) { results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: notReady }); continue; }
-
-      // The factory pulls oracleReward + initialLiquidity per market from the operator with transferFrom.
-      if (initialLiquidity > 0n) {
+      // Audit 1.5: publishUnit asks the factory first; this runs only when a new transaction is needed, so a market that
+      // already exists is reconciled whatever the readiness, balance or allowance. A reason leaves the rows approved.
+      const beforeSend = async (): Promise<string | null> => {
+        const kinds = new Set(unit.intents.map((i) => (i.kind === 'price' ? 'crypto' as const : 'event' as const)));
+        for (const kind of kinds) {
+          const r = await ready(kind);
+          // Not ready is not the intent's fault: it stays approved and is tried again next run.
+          if (!r.ready) return r.reason;
+        }
+        // The factory pulls oracleReward + initialLiquidity per market from the operator with transferFrom.
+        if (initialLiquidity <= 0n) return null;
         const [balance, allowance] = await Promise.all([
           publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] }),
           publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'allowance', args: [account.address, target.address] }),
         ]);
         const funding = intentFundingPlan({ amount: initialLiquidity, marketCount: unit.intents.length, balance, allowance });
         // Short on USDC is not the intent's fault: it stays approved and is tried again next run.
-        if (!funding.ok) { results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: funding.reason }); continue; }
+        if (!funding.ok) return funding.reason;
+        if (!funding.needsApprove) return null;
         // approve + createMarkets wait for two receipts; never start the pair unless both fit, so a unit is not cut off
         // between them. The unit stays approved and the next run retries it (publishUnit's marketById check).
-        if (funding.needsApprove && !shouldStartUnit(startedAt, Date.now(), maxDuration, true)) {
-          results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: 'time budget: next run' });
-          continue;
-        }
-        if (funding.needsApprove) {
-          // An approve that fails or is not confirmed skips this unit only (it stays approved for the next run); it must
-          // not abort the run and lose what earlier units already published.
-          const approveError = await (async () => {
-            const approveHash = await walletClient.writeContract({
-              address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, funding.total],
-            });
-            const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS });
-            return approval.status === 'success' ? null : `USDC approve reverted: ${approveHash}`;
-          })().catch((error) => (error instanceof Error ? error.message : String(error)));
-          if (approveError) {
-            results.push({ status: 'skipped', intentIds: unit.intents.map((i) => i.id), reason: `approve not confirmed: ${approveError}`.replace(/\s+/g, ' ').slice(0, 200) });
-            continue;
-          }
-        }
-      }
+        if (!shouldStartUnit(startedAt, Date.now(), maxDuration, true)) return 'time budget: next run';
+        // An approve that fails or is not confirmed skips this unit only (it stays approved for the next run); it must
+        // not abort the run and lose what earlier units already published.
+        const approveError = await (async () => {
+          const approveHash = await walletClient.writeContract({
+            address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, funding.total],
+          });
+          const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS });
+          return approval.status === 'success' ? null : `USDC approve reverted: ${approveHash}`;
+        })().catch((error) => (error instanceof Error ? error.message : String(error)));
+        return approveError ? `approve not confirmed: ${approveError}`.replace(/\s+/g, ' ').slice(0, 200) : null;
+      };
 
-      results.push(await publishUnit(unit, {
+      const outcome = await publishUnit(unit, {
         // `at` is a fresh clock read right before sending; null reconciles a market already on chain (audit 1.3).
         build: (intent, at) => buildIntentMarket(intent, at ?? new Date(), { target, initialLiquidity, reconcile: at === null }),
         now: () => new Date(),
@@ -187,13 +182,16 @@ async function run(request: Request) {
           oraclePolicyId: market.oraclePolicyId, oraclePolicyVersion: market.oraclePolicyVersion, termsHash: market.termsHash,
           resolutionSourceHash: market.resolutionSourceHash,
         }),
-        markPublished: (id, marketId) => markIntentPublished(arcChain.id, id, marketId),
-        markFailed: (id, error) => markIntentFailed(arcChain.id, id, error),
+        markPublished: (entries) => markIntentsPublished(arcChain.id, entries),
+        markFailed: (intentIds, error) => markIntentsFailed(arcChain.id, intentIds, error),
+        beforeSend,
         lookupMarkets: async (marketIds) => new Map(await Promise.all(marketIds.map(async (id) => [
           id.toLowerCase(),
           await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'marketById', args: [id] }) as Address,
         ] as const))),
-      }));
+      });
+      // A unit not sent (beforeSend) keeps the run's skipped shape: its rows stay approved.
+      results.push(outcome.status === 'skipped' ? { status: 'skipped', intentIds: outcome.intentIds, reason: outcome.error ?? '' } : outcome);
     }
 
     if (results.some((r) => r.status === 'published')) {

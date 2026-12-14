@@ -318,7 +318,14 @@ export function publishNetworkGuard(input: {
   return { ok: true };
 }
 
-export type PublishUnit = { ladderId: string | null; intents: XIntent[] };
+/**
+ * One publish unit. `incomplete` is set when the ladder's stored members are not exactly these approved steps 1..n:
+ * such a unit never sends a transaction; it is reconciled when every step is already on chain, otherwise failed whole.
+ */
+export type PublishUnit = { ladderId: string | null; intents: XIntent[]; incomplete?: string };
+
+/** Every stored row of a ladder (any status), from ladderMembers in the store. */
+export type LadderMember = { id: string; ladderStep: number | null; status: string };
 
 /**
  * Splits approved rows into units (a single intent, or every step of a ladder in step order) and keeps whole units
@@ -354,12 +361,14 @@ export function priceTwinsToFail(approved: XIntent[], published: XIntent[]): Map
  * "ladder not published"). Duplicate units take no publish slot.
  */
 export function planPublish(
-  approved: XIntent[], published: XIntent[], opts: { perRun: number; page: number },
+  approved: XIntent[], published: XIntent[], opts: { perRun: number; page: number; members?: Map<string, LadderMember[]> },
 ): { units: PublishUnit[]; duplicates: { intentId: string; reason: string }[] } {
   const twins = priceTwinsToFail(approved, published);
   const duplicates: { intentId: string; reason: string }[] = [];
   const clean: PublishUnit[] = [];
-  for (const unit of groupUnits(approved, approved.length >= opts.page)) {
+  for (const grouped of groupUnits(approved, approved.length >= opts.page)) {
+    const unit = opts.members ? withMembership(grouped, opts.members) : grouped;
+    if (!unit) continue; // an approved step is on a later page: the ladder waits
     const dupSteps = unit.intents.filter((i) => twins.has(i.id));
     if (!dupSteps.length) { clean.push(unit); continue; }
     const first = dupSteps[0];
@@ -371,6 +380,26 @@ export function planPublish(
     }
   }
   return { units: takeUnits(clean, opts.perRun), duplicates };
+}
+
+/**
+ * Pre-live audit 1.2: a ladder is published only when its stored members are exactly the approved steps 1..n (n >= 2).
+ * Null when an approved member is missing from this page (it waits). Otherwise the unit, marked `incomplete` when a member
+ * is in another status or the steps are not 1..n, so it is never published as a shorter ladder.
+ */
+function withMembership(unit: PublishUnit, members: Map<string, LadderMember[]>): PublishUnit | null {
+  if (!unit.ladderId) return unit;
+  const stored = members.get(unit.ladderId) ?? unit.intents.map((i) => ({ id: i.id, ladderStep: i.ladderStep, status: i.status }));
+  const onPage = new Set(unit.intents.map((i) => i.id));
+  const others = stored.filter((m) => !onPage.has(m.id));
+  if (others.some((m) => m.status === 'approved')) return null;
+  const other = others.sort((a, b) => (a.ladderStep ?? 0) - (b.ladderStep ?? 0))[0];
+  if (other) return { ...unit, incomplete: `ladder incomplete: step ${other.ladderStep ?? '?'} is ${other.status}` };
+  const steps = unit.intents.map((i) => i.ladderStep ?? 0);
+  if (steps.length < 2 || steps.some((n, k) => n !== k + 1)) {
+    return { ...unit, incomplete: `ladder incomplete: steps ${steps.join(', ')} are not a whole ladder` };
+  }
+  return unit;
 }
 
 /** Rows as units (a single intent, or every step of a ladder in step order); with `pageFull`, a trailing ladder waits. */
@@ -462,15 +491,23 @@ export type PublishDeps = {
   /** Sends every market of the unit in one createMarkets transaction; the map is keyed by lowercase market id. */
   createMarkets: (markets: IntentMarket[]) => Promise<CreatedBatch>;
   indexMarket: (market: IntentMarket, created: { blockNumber: bigint; contractAddress: Address }) => Promise<void>;
-  markPublished: (intentId: string, marketId: string) => Promise<boolean>;
-  markFailed: (intentId: string, error: string) => Promise<boolean>;
+  /** Marks every step of the unit published in one write; returns the rows changed. */
+  markPublished: (entries: { intentId: string; marketId: string }[]) => Promise<number>;
+  /** Marks every step of the unit failed in one write; returns the rows changed. */
+  markFailed: (intentIds: string[], error: string) => Promise<number>;
   /** Factory marketById for each deterministic market id (lowercase id -> address, null when not created). */
   lookupMarkets: (marketIds: Hash[]) => Promise<Map<string, Address | null>>;
+  /**
+   * Readiness, funding and approve: run only when a new transaction is needed, after the on-chain check (audit 1.5), so a
+   * market that already exists is reconciled whatever the balance, allowance or readiness. A reason skips the unit; its
+   * rows stay approved.
+   */
+  beforeSend?: () => Promise<string | null>;
 };
 
 export type UnitResult = {
-  /** unknown: the outcome could not be settled this run; the rows stay approved for the next run. */
-  status: 'published' | 'failed' | 'unknown';
+  /** unknown: the outcome could not be settled this run; skipped: not sent (beforeSend). The rows stay approved. */
+  status: 'published' | 'failed' | 'unknown' | 'skipped';
   intentIds: string[];
   marketIds: string[];
   hash?: Hash;
@@ -492,7 +529,7 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
   const marketIds = unit.intents.map((i) => intentMarketId(i.id));
   const warnings: string[] = [];
   const fail = async (error: string): Promise<UnitResult> => {
-    for (const id of intentIds) await deps.markFailed(id, error).catch(() => false);
+    await deps.markFailed(intentIds, error).catch((e) => { warnings.push(`not marked failed: ${shortError(e)}`); return 0; });
     return { status: 'failed', intentIds, marketIds: [], error, warnings };
   };
   const unknown = (error: string, hash?: Hash): UnitResult => ({ status: 'unknown', intentIds, marketIds: [], hash, error, warnings });
@@ -514,6 +551,9 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
   if (!before) return unknown('could not read the factory: try again next run');
   if (before.all) return finish(before.all, 0n, undefined, reconciled());
   if (before.some) { console.error(`X Intents: ${partly()} (${intentIds.join(', ')})`); return fail(partly()); }
+  if (unit.incomplete) return fail(unit.incomplete.slice(0, 200));
+  const skip = deps.beforeSend ? await deps.beforeSend() : null;
+  if (skip) return { status: 'skipped', intentIds, marketIds: [], error: skip, warnings };
 
   const now = deps.now();
   const markets: IntentMarket[] = [];
@@ -571,12 +611,14 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
         await deps.indexMarket(market, { blockNumber, contractAddress })
           .catch((error) => warnings.push(`[${market.legacyMarketId}] index update failed: ${shortError(error)}`));
       }
-      const marked = await deps.markPublished(market.intentId, market.marketId).catch((error) => {
-        warnings.push(`[${market.legacyMarketId}] on chain but not marked published: ${shortError(error)}`);
-        return true;
-      });
-      if (!marked) warnings.push(`[${market.legacyMarketId}] on chain but the intent was no longer approved`);
     }
+    // One write for every step (audit 1.2): a ladder is never left part published, part approved. If the write fails the
+    // rows stay approved and the next run's on-chain check marks them published without a second transaction.
+    const marked = await deps.markPublished(list.map((m) => ({ intentId: m.intentId, marketId: m.marketId }))).catch((error) => {
+      warnings.push(`on chain but not marked published: ${shortError(error)}`.slice(0, 200));
+      return list.length;
+    });
+    if (marked < list.length) warnings.push(`on chain, but ${list.length - marked} of ${list.length} rows were no longer approved`);
     return { status: 'published', intentIds, marketIds: list.map((m) => m.marketId), hash, warnings };
   }
 }

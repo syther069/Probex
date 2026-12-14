@@ -12,7 +12,10 @@ const publicClient = vi.hoisted(() => ({
   waitForTransactionReceipt: vi.fn(),
 }));
 const walletClient = vi.hoisted(() => ({ writeContract: vi.fn() }));
-const store = vi.hoisted(() => ({ approvedIntentsToPublish: vi.fn(), markIntentFailed: vi.fn(), markIntentPublished: vi.fn(), livePriceIntents: vi.fn() }));
+const store = vi.hoisted(() => ({
+  approvedIntentsToPublish: vi.fn(), markIntentsFailedEach: vi.fn(), livePriceIntents: vi.fn(),
+  markIntentsFailed: vi.fn(), markIntentsPublished: vi.fn(), ladderMembers: vi.fn(),
+}));
 
 vi.mock('viem', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -45,7 +48,7 @@ function reads_(over: Partial<Record<string, unknown>>) {
   const values: Record<string, unknown> = {
     MARKET_CREATOR_ROLE: '0x' + '11'.repeat(32), hasRole: true,
     MIN_INITIAL_LIQUIDITY: 1_000n, maxInitialLiquidity: 1_000_000_000n,
-    balanceOf: 100_000_000n, allowance: 0n, ...over,
+    balanceOf: 100_000_000n, allowance: 0n, marketById: '0x' + '0'.repeat(40), ...over,
   };
   reads.handler = ({ functionName }) => {
     if (!(functionName in values)) throw new Error(`unexpected read ${functionName}`);
@@ -66,11 +69,17 @@ beforeEach(() => {
   publicClient.waitForTransactionReceipt.mockClear();
   walletClient.writeContract.mockReset();
   store.approvedIntentsToPublish.mockReset();
-  store.markIntentFailed.mockReset();
-  store.markIntentPublished.mockReset();
+  store.markIntentsFailedEach.mockReset();
+  store.markIntentsFailedEach.mockImplementation(async (_c: number, e: unknown[]) => e.length);
   store.approvedIntentsToPublish.mockResolvedValue([row]);
   store.livePriceIntents.mockReset();
   store.livePriceIntents.mockResolvedValue([]);
+  store.markIntentsFailed.mockReset();
+  store.markIntentsFailed.mockImplementation(async (_c: number, ids: string[]) => ids.length);
+  store.markIntentsPublished.mockReset();
+  store.markIntentsPublished.mockImplementation(async (_c: number, e: unknown[]) => e.length);
+  store.ladderMembers.mockReset();
+  store.ladderMembers.mockResolvedValue(new Map());
 });
 afterEach(() => { vi.useRealTimers(); process.env = { ...env }; });
 
@@ -84,7 +93,7 @@ describe('x-intents publish route: liquidity limits come from the factory', () =
     expect((await res.json()).error).toContain('maxInitialLiquidity');
     expect(store.approvedIntentsToPublish).not.toHaveBeenCalled();
     expect(walletClient.writeContract).not.toHaveBeenCalled();
-    expect(store.markIntentFailed).not.toHaveBeenCalled();
+    expect(store.markIntentsFailed).not.toHaveBeenCalled();
   });
 
   it('reads both limits exactly once per run', async () => {
@@ -109,8 +118,8 @@ describe('x-intents publish route: time budget around approve + create', () => {
     expect(body.results).toEqual([{ status: 'skipped', intentIds: [row.id], reason: 'time budget: next run' }]);
     expect(walletClient.writeContract).not.toHaveBeenCalled();
     expect(publicClient.waitForTransactionReceipt).not.toHaveBeenCalled();
-    expect(store.markIntentFailed).not.toHaveBeenCalled();
-    expect(store.markIntentPublished).not.toHaveBeenCalled();
+    expect(store.markIntentsFailed).not.toHaveBeenCalled();
+    expect(store.markIntentsPublished).not.toHaveBeenCalled();
   });
 
   it('an approve that is not confirmed skips that unit only: no 500, the rows stay approved', async () => {
@@ -123,7 +132,7 @@ describe('x-intents publish route: time budget around approve + create', () => {
     expect(body.results).toHaveLength(1);
     expect(body.results[0]).toMatchObject({ status: 'skipped', intentIds: [row.id] });
     expect(body.results[0].reason).toContain('approve not confirmed');
-    expect(store.markIntentFailed).not.toHaveBeenCalled();
+    expect(store.markIntentsFailed).not.toHaveBeenCalled();
     expect(publicClient.simulateContract).not.toHaveBeenCalled();
   });
 
@@ -143,9 +152,8 @@ describe('x-intents publish route: no second identical price market', () => {
       deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z' };
     store.approvedIntentsToPublish.mockResolvedValue([twin]);
     store.livePriceIntents.mockResolvedValue([{ ...twin, id: 'published-1', status: 'published' }]);
-    store.markIntentFailed.mockResolvedValue(true);
     const body = await (await call()).json();
-    expect(store.markIntentFailed).toHaveBeenCalledWith(arcChain.id, twin.id, expect.stringMatching(/duplicate: .*published intent published-1/));
+    expect(store.markIntentsFailedEach).toHaveBeenCalledWith(arcChain.id, [{ intentId: twin.id, error: expect.stringMatching(/duplicate: .*published intent published-1/) }]);
     expect(body.results).toEqual([{ status: 'duplicate', intentIds: [twin.id], reason: expect.stringMatching(/duplicate/) }]);
     expect(walletClient.writeContract).not.toHaveBeenCalled();
     expect(publicClient.simulateContract).not.toHaveBeenCalled();
@@ -159,12 +167,50 @@ describe('x-intents publish route: a duplicate step stops the whole ladder (audi
       deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z', ladderId: 'L', ladderStep: n });
     store.approvedIntentsToPublish.mockResolvedValue([step(1, 50_000), step(2, 55_000)]);
     store.livePriceIntents.mockResolvedValue([{ ...step(1, 50_000), id: 'published-1', status: 'published', ladderId: null, ladderStep: null }]);
-    store.markIntentFailed.mockResolvedValue(true);
     const body = await (await call()).json();
-    expect(store.markIntentFailed).toHaveBeenCalledTimes(2);
-    expect(store.markIntentFailed).toHaveBeenCalledWith(arcChain.id, step(2, 55_000).id, expect.stringMatching(/ladder not published: step 1 is a duplicate/));
+    // Both steps in one write.
+    expect(store.markIntentsFailedEach).toHaveBeenCalledTimes(1);
+    expect(store.markIntentsFailedEach.mock.calls[0][1]).toHaveLength(2);
+    expect(store.markIntentsFailedEach.mock.calls[0][1][1]).toEqual({ intentId: step(2, 55_000).id, error: expect.stringMatching(/ladder not published: step 1 is a duplicate/) });
     expect(body.units).toBe(0);
     expect(walletClient.writeContract).not.toHaveBeenCalled();
     expect(publicClient.simulateContract).not.toHaveBeenCalled();
+  });
+});
+
+describe('x-intents publish route: on-chain markets are reconciled before funding and readiness (pre-live audit 1.5)', () => {
+  it('a market already on chain is marked published with no balance, allowance or approve step, even with no USDC', async () => {
+    reads_({ marketById: '0x' + '1'.repeat(40), balanceOf: () => { throw new Error('balance must not be read'); }, allowance: () => { throw new Error('allowance must not be read'); } });
+    const body = await (await call()).json();
+    expect(body.results[0]).toMatchObject({ status: 'published', intentIds: [row.id] });
+    expect(store.markIntentsPublished).toHaveBeenCalledTimes(1);
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    expect(publicClient.simulateContract).not.toHaveBeenCalled();
+  });
+
+  it('a new market with too little USDC is skipped and stays approved', async () => {
+    reads_({ balanceOf: 0n, allowance: 0n });
+    const body = await (await call()).json();
+    expect(body.results[0]).toMatchObject({ status: 'skipped', intentIds: [row.id] });
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    expect(store.markIntentsFailed).not.toHaveBeenCalled();
+  });
+});
+
+describe('x-intents publish route: a ladder is published only when complete (pre-live audit 1.2)', () => {
+  it('fails the approved steps of a ladder whose third step is no longer approved, in one write, and sends nothing', async () => {
+    reads_({ allowance: 100_000_000n, balanceOf: 100_000_000n });
+    const step = (n: number) => ({ ...row, id: `4444444${n}-2222-3333-4444-555555555555`, ladderId: 'L', ladderStep: n });
+    store.approvedIntentsToPublish.mockResolvedValue([step(1), step(2)]);
+    store.ladderMembers.mockResolvedValue(new Map([['L', [
+      { id: step(1).id, ladderStep: 1, status: 'approved' }, { id: step(2).id, ladderStep: 2, status: 'approved' },
+      { id: step(3).id, ladderStep: 3, status: 'failed' },
+    ]]]));
+    const body = await (await call()).json();
+    expect(store.ladderMembers).toHaveBeenCalledWith(arcChain.id, ['L']);
+    expect(store.markIntentsFailed).toHaveBeenCalledTimes(1);
+    expect(store.markIntentsFailed).toHaveBeenCalledWith(arcChain.id, [step(1).id, step(2).id], expect.stringMatching(/ladder incomplete: step 3 is failed/));
+    expect(body.results[0]).toMatchObject({ status: 'failed' });
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
   });
 });
