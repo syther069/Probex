@@ -21,7 +21,7 @@ vi.mock('@/lib/db', () => ({
 import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions, livePriceIntents,
   markIntentsFailed, markIntentsFailedEach, markIntentsPublished, ladderMembers, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
-  finishRun, grokCallsToday, lastRunStartedAt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
+  finishRun, grokCallsToday, lastRunStartedAt, recordGrokAttempt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
 } from '@/lib/x-intents-store';
 
 const CHAIN = 5042002;
@@ -235,6 +235,16 @@ describe('ladder status moves together (pre-live audit 1.2)', () => {
     expect(calls[0].text).toMatch(/select id, ladder_id, ladder_step, status from x_intents where chain_id = \? and ladder_id::text = any\(\?::text\[\]\)/);
     expect((await ladderMembers(CHAIN, [])).size).toBe(0);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('recordGrokAttempt (pre-live audit 1.7)', () => {
+  it('raises the run\'s call count to at least this attempt\'s number, never lowering it', async () => {
+    results = [[{ id: 'r' }]];
+    expect(await recordGrokAttempt(CHAIN, 'r', 5)).toBe(true);
+    expect(calls[0].text).toMatch(/update x_intents_runs set grok_calls = greatest\(grok_calls, \?\) where chain_id = \? and id = \? returning id/);
+    expect(calls[0].values).toEqual([5, CHAIN, 'r']);
+    expect(await recordGrokAttempt(CHAIN, 'gone', 1)).toBe(false);
   });
 });
 

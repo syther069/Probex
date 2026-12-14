@@ -13,7 +13,7 @@ import { reviewDraft } from '@/lib/x-intents-review';
 import { checkSource } from '@/lib/x-intents-source-check';
 import { shadowConfig } from '@/lib/x-intents-shadow';
 import {
-  draftsMissingCounterCase, expireOldDrafts, finishRun, grokCallsToday, insertIntentDrafts, intentsForEquivalence, lastRunStartedAt, liveIntentQuestions, livePriceIntents,
+  draftsMissingCounterCase, expireOldDrafts, finishRun, grokCallsToday, recordGrokAttempt, insertIntentDrafts, intentsForEquivalence, lastRunStartedAt, liveIntentQuestions, livePriceIntents,
   liveIntentsForRescore, setCounterCase, startRun, recordObservation, recordActivityState, xIntentsSchemaReady,
 } from '@/lib/x-intents-store';
 import { checkVenues } from '@/lib/x-intents-venue';
@@ -41,7 +41,7 @@ async function run(request: Request) {
       // Stage C paid work is off unless X_INTENTS_SHADOW_ENRICH or X_INTENTS_RECHECK is true.
       config: { ...jobConfig(), shadow: shadowConfig() },
       store: {
-        lastRunStartedAt, grokCallsToday, startRun, finishRun, expireOldDrafts, liveIntentQuestions, livePriceIntents, intentsForEquivalence, insertIntentDrafts,
+        lastRunStartedAt, grokCallsToday, startRun, recordGrokAttempt, finishRun, expireOldDrafts, liveIntentQuestions, livePriceIntents, intentsForEquivalence, insertIntentDrafts,
         liveIntentsForRescore, recordObservation, recordActivityState, xIntentsSchemaReady, draftsMissingCounterCase, setCounterCase,
       },
       scanGroup: (group, control) => scanGroup(group, control),

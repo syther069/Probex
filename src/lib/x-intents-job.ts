@@ -123,6 +123,8 @@ export type XIntentsJobDeps = {
     lastRunStartedAt(chainId: number): Promise<string | null>;
     grokCallsToday(chainId: number): Promise<number>;
     startRun(chainId: number, minIntervalHours: number, plannedCalls: number): Promise<string | null>;
+    /** Counts a granted attempt in the run row before it is sent (pre-live audit 1.7). */
+    recordGrokAttempt(chainId: number, runId: string, attempt: number): Promise<boolean>;
     finishRun(chainId: number, id: string, summary: IntentRunSummary): Promise<void>;
     expireOldDrafts(chainId: number): Promise<number>;
     liveIntentQuestions(chainId: number): Promise<string[]>;
@@ -402,6 +404,19 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   // Counter-case calls planned but not granted yet: Stage C shadow calls (low priority) leave them their cap slots and
   // their share of the allowance, so turning the shadow on never costs a draft its counter-case.
   let counterPending = 0;
+  // Pre-live audit 1.7: every granted attempt is written to the run row before the request goes out, so a run that
+  // dies part way leaves its attempts counted toward the daily cap. An attempt that cannot be recorded is not sent.
+  let attemptSeq = 0;
+  const recordAttempt = async (): Promise<boolean> => {
+    const seq = ++attemptSeq;
+    try {
+      await store.recordGrokAttempt(chainId, runId, seq);
+      return true;
+    } catch (error) {
+      result.errors.push(`could not record the Grok attempt: ${message(error)}`);
+      return false;
+    }
+  };
   const releaseSlot = (c: Call) => {
     if (!c.holdsSlot) return;
     c.holdsSlot = false;
@@ -433,6 +448,11 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       }
       capLeft -= 1;
       if (!deps.budget || !enforce) {
+        if (!(await recordAttempt())) {
+          capLeft += 1;
+          c.refused = 'cap';
+          return { ok: false, reason: 'the attempt could not be counted, so it was not sent' };
+        }
         c.attempts += 1;
         result.grokCalls += 1;
         releaseSlot(c);
@@ -454,6 +474,13 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         allowanceLeft += estimate;
         c.refused = 'budget';
         return { ok: false, reason: `budget: a $${estimate.toFixed(2)} hold would pass a limit` };
+      }
+      if (!(await recordAttempt())) {
+        capLeft += 1;
+        allowanceLeft += estimate;
+        await unhold(holdId);
+        c.refused = 'cap';
+        return { ok: false, reason: 'the attempt could not be counted, so it was not sent' };
       }
       if (result.budget) result.budget.heldUsd = Math.round((result.budget.heldUsd + estimate) * 1e6) / 1e6;
       c.attempts += 1;

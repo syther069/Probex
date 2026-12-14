@@ -300,6 +300,16 @@ export async function finishRun(chainId: number, id: string, summary: IntentRunS
     where chain_id = ${chainId} and id = ${id}`;
 }
 
+/**
+ * Pre-live audit 1.7: records a granted Grok attempt in its run row before the request goes out, so a run that dies
+ * part way still counts every attempt it made toward the daily call cap (finishRun writes the exact count at the end).
+ * `attempt` is the run's running number; the count never goes down. False when the run row is gone.
+ */
+export async function recordGrokAttempt(chainId: number, runId: string, attempt: number): Promise<boolean> {
+  const rows = await getSql()`update x_intents_runs set grok_calls = greatest(grok_calls, ${Math.max(0, Math.floor(attempt))}) where chain_id = ${chainId} and id = ${runId} returning id`;
+  return rows.length > 0;
+}
+
 /** When the last run on this chain started (ISO), or null. */
 export async function lastRunStartedAt(chainId: number): Promise<string | null> {
   const rows = await getSql()`select max(started_at) as started_at from x_intents_runs where chain_id = ${chainId}`;

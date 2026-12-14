@@ -41,6 +41,7 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
     grokCallsToday: vi.fn(async () => 0),
     startRun: vi.fn(async () => 'run-1'),
     finishRun: vi.fn(async () => undefined),
+    recordGrokAttempt: vi.fn(async () => true),
     expireOldDrafts: vi.fn(async () => 2),
     liveIntentQuestions: vi.fn(async () => []),
     livePriceIntents: vi.fn(async () => []),
@@ -224,6 +225,47 @@ describe('a run', () => {
     const { deps, store } = harness({ store: { insertIntentDrafts: vi.fn(async () => { throw new Error('db down'); }) } });
     await expect(runXIntents(deps)).rejects.toThrow('db down');
     expect(store.finishRun).toHaveBeenCalledWith(CHAIN, 'run-1', expect.objectContaining({ errors: expect.arrayContaining([expect.stringMatching(/db down/)]) }));
+  });
+});
+
+describe('crash-resistant call accounting (pre-live audit 1.7)', () => {
+  it('records each granted attempt in the run row before the request goes out, with the run\'s running count', async () => {
+    // Scans run in parallel: each request may go out only after at least as many attempts were recorded as sent.
+    let recorded = 0;
+    let sent = 0;
+    const lateSends: number[] = [];
+    const { deps, store } = harness({ store: { recordGrokAttempt: vi.fn(async () => { recorded += 1; return true; }) } });
+    const realScan = deps.scanGroup;
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      const gate = ctl?.beforeAttempt;
+      const wrapped: GrokCallControl = { ...ctl, beforeAttempt: gate && (async (a) => {
+        const permit = await gate(a);
+        if (permit.ok) { sent += 1; if (recorded < sent) lateSends.push(sent); }
+        return permit;
+      }) };
+      return realScan(group, wrapped);
+    });
+    const out = await runXIntents(deps);
+    expect(store.recordGrokAttempt).toHaveBeenCalledTimes(out.grokCalls);
+    expect(sent).toBeGreaterThan(0);
+    expect(lateSends).toEqual([]);
+    const counts = (store.recordGrokAttempt as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[2]).sort((a, b) => a - b);
+    expect(counts).toEqual(Array.from({ length: out.grokCalls }, (_, k) => k + 1));
+  });
+
+  it('an attempt that cannot be recorded is not sent: the call is refused and the slot given back', async () => {
+    const { deps, store } = harness({ store: { recordGrokAttempt: vi.fn(async () => { throw new Error('db down'); }) } });
+    const out = await runXIntents(deps);
+    expect(out.grokCalls).toBe(0);
+    expect(out.errors.join(' ')).toMatch(/could not record the Grok attempt: db down/);
+    expect(store.insertIntentDrafts).not.toHaveBeenCalled();
+    expect(store.finishRun).toHaveBeenCalledWith(CHAIN, 'run-1', expect.objectContaining({ grokCalls: 0 }));
+  });
+
+  it('a run that dies after its calls leaves them counted: the records were written as each call went out', async () => {
+    const { deps, store } = harness({ store: { insertIntentDrafts: vi.fn(async () => { throw new Error('killed'); }) } });
+    await expect(runXIntents(deps)).rejects.toThrow('killed');
+    expect((store.recordGrokAttempt as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
   });
 });
 

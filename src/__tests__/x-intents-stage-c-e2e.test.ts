@@ -88,6 +88,7 @@ function setup(shadow: { enrich: boolean; recheck: boolean }) {
     lastRunStartedAt: vi.fn(async () => null),
     grokCallsToday: vi.fn(async () => 0),
     startRun: vi.fn(async () => 'run-e2e'),
+    recordGrokAttempt: vi.fn(async () => true),
     finishRun: vi.fn(async () => undefined),
     expireOldDrafts: vi.fn(async () => 0),
     liveIntentQuestions: vi.fn(async () => []),
