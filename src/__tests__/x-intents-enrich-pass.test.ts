@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  buildEvidence, LAST_CALL_START_MS, runXIntents, type GrokCallControl, type XIntentsJobDeps,
+  buildEvidence, draftFromStored, LAST_CALL_START_MS, runXIntents, type GrokCallControl, type XIntentsJobDeps,
 } from '@/lib/x-intents-job';
 import { shadowConfig } from '@/lib/x-intents-shadow';
 import { scoreHeat } from '@/lib/x-intents-rules';
+import { scoreQuality } from '@/lib/x-intents-quality';
+import { momentumOf, windowCounts } from '@/lib/x-intents-windows';
 import type { ScanResult } from '@/lib/x-intents-scan';
 import type { IntentGroup, NewIntentDraft, RawIntentCandidate, XIntent } from '@/lib/x-intents-types';
 
@@ -191,6 +193,30 @@ describe('scan pass with X_INTENTS_ENRICH_PASS', () => {
   });
 });
 
+describe('a stored draft rebuilt for the enrich pass', () => {
+  it('scores exactly as the scan scored it', async () => {
+    const withShares = base({
+      heatInputs: { approxPosts: 5400, uniqueAuthors: 31, sampleSize: 44, top10AuthorShare: 0.35, newAccountShare: 0.1, repeatedTextShare: 0.05, topThreadShare: 0.2, sustained: false },
+      yesArguments: ['a'], noArguments: ['b', 'c'], neutralPosts: 4, irrelevantPosts: 2,
+      citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }, { url: 'https://x.com/b/status/2', title: null, kind: 'x' }],
+    });
+    const h = harness({ scans: { markets: scan('markets', [withShares], [{ url: 'https://x.com/a/status/1' }]) } });
+    await runXIntents(h.deps);
+    const row = h.inserted[0];
+    const x = { ...row, id: 'd1', status: 'draft', peakHeat: row.heat, activityState: 'active', lastObservedAt: null, lastVerifiedAt: null,
+      lastVerifyFailedAt: null, heatHistory: [], createdAt: NOW.toISOString(), decidedAt: null, publishedMarketId: null, error: null } as XIntent;
+    const d = draftFromStored(x)!;
+    expect(d.candidate.heatInputs).toEqual(withShares.heatInputs);
+    expect(row.evidence?.groundedPostIds).toEqual(['1']);
+    const again = scoreQuality({
+      candidate: d.candidate, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now: NOW,
+      equivalence: row.evidence?.quality?.equivalence ?? null,
+      momentum: momentumOf(windowCounts(d.candidate.citations, NOW, new Set(row.evidence?.groundedPostIds))),
+    });
+    expect(again).toEqual(row.evidence?.quality);
+  });
+});
+
 describe('enrich pass (pass=enrich)', () => {
   const enrich = (h: ReturnType<typeof harness>) => runXIntents({ ...h.deps, pass: 'enrich' });
 
@@ -298,6 +324,17 @@ describe('enrich pass (pass=enrich)', () => {
       expect(h.store.setCounterCase).toHaveBeenCalled();
       expect(out.budget!.heldUsd).toBeLessThanOrEqual(0.6 + 1e-9);
       expect(out.shadow!.refused).toBeGreaterThan(0);
+    });
+
+    it.each([
+      ['efficient', { mode: 'efficient' as const }],
+      ['counter-cases blocked', { policy: { paidAllowed: true, scanGroups: ['markets'], maxCounterCases: 0, backfill: false } }],
+    ])('does not claim the drafts when the budget does not allow Stage C (%s): a later pass can still enrich them', async (_label, over) => {
+      const h = harness();
+      const out = await runXIntents({ ...h.deps, pass: 'enrich', budget: budget(plan(over as Partial<Plan>)) });
+      expect(out.skipped).toMatch(/Stage C/);
+      expect(h.store.claimDraftsForEnrich).not.toHaveBeenCalled();
+      expect(out.grokCalls).toBe(0);
     });
 
     it('makes no paid call when the plan allows none', async () => {

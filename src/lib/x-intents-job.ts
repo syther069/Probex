@@ -354,7 +354,7 @@ const emptyGroups = (): Record<IntentGroup, GroupCounts> =>
 // ---------------------------------------------------------------------------------------------------------------
 // The run
 
-type Draft = LadderItem & { heat: HeatScore; model: string; venue: VenueMatch | null; venueComplete: boolean; counter: CounterCase | null };
+export type Draft = LadderItem & { heat: HeatScore; model: string; venue: VenueMatch | null; venueComplete: boolean; counter: CounterCase | null };
 
 /** Coordinated last, then heat; a ladder ranks by its hottest step and its steps stay together, in step order. */
 function rankDrafts(drafts: Draft[]): Draft[] {
@@ -377,7 +377,7 @@ function rankDrafts(drafts: Draft[]): Draft[] {
  * Enrich pass: a stored draft rebuilt as the scan made it. The heat inputs, arguments and venue-search result come from
  * its evidence (never the zeroed inputs of intentAsCandidate); null when the row has no evidence.
  */
-function draftFromStored(x: XIntent): Draft | null {
+export function draftFromStored(x: XIntent): Draft | null {
   const e = x.evidence;
   if (!e) return null;
   const candidate: RawIntentCandidate = {
@@ -455,6 +455,10 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     };
     if (!plan.policy.paidAllowed) {
       return { ...result, skipped: `Budget mode ${plan.mode}: no paid X Intents call this run (${plan.limiting ?? 'no budget is set'})` };
+    }
+    if (enrichPass && (plan.mode !== 'normal' || plan.policy.maxCounterCases === 0)) {
+      // The claim is once per draft: a pass that could not do the Stage C work must not use it up.
+      return { ...result, skipped: `Budget mode ${plan.mode}: Stage C work is not allowed now${plan.policy.maxCounterCases === 0 ? ' (counter-cases blocked)' : ''}; the drafts stay unclaimed for a later pass` };
     }
     if (!enrichPass) {
       groups = INTENT_GROUPS.filter((g) => plan.policy.scanGroups.includes(g));
