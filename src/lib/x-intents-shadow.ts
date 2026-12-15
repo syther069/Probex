@@ -19,6 +19,11 @@ export type ShadowConfig = {
   shortlist: number;
   /** X_INTENTS_RECHECK=true: a targeted search for live intents no scan saw. It writes their activity state. */
   recheck: boolean;
+  /**
+   * X_INTENTS_ENRICH_PASS=true: the scan leaves the Stage C work above to a separate enrich pass
+   * (/api/cron/x-intents?pass=enrich), which enriches the last scan's stored drafts with time of its own.
+   */
+  enrichPass?: boolean;
 };
 
 export function shadowConfig(env: Env = process.env): ShadowConfig {
@@ -28,6 +33,7 @@ export function shadowConfig(env: Env = process.env): ShadowConfig {
     enrich: env.X_INTENTS_SHADOW_ENRICH?.trim().toLowerCase() === 'true' && env.X_INTENTS_QUALITY_SCORE?.trim().toLowerCase() === 'shadow',
     shortlist,
     recheck: env.X_INTENTS_RECHECK?.trim().toLowerCase() === 'true',
+    enrichPass: env.X_INTENTS_ENRICH_PASS?.trim().toLowerCase() === 'true',
   };
 }
 

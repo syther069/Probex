@@ -47,6 +47,13 @@ export const SCAN_TIME_BUDGET_MS = 200_000;
  * write-back and finishRun always happen inside the route's 300 s limit.
  */
 export const GROK_DEADLINE_MS = 255_000;
+/**
+ * A Grok call needs about this long to finish. Live run 2026-12-14: a counter-case took 37 s, and debates and the
+ * baseline were still running 45 s in when the deadline aborted them (and may still be billed).
+ */
+export const MIN_CALL_HEADROOM_MS = 60_000;
+/** No call (counter-case or Stage C) starts later than this into a pass, so none is cut off by GROK_DEADLINE_MS. */
+export const LAST_CALL_START_MS = GROK_DEADLINE_MS - MIN_CALL_HEADROOM_MS;
 
 /**
  * Passed to every Grok call: an abort signal for the run's deadline and the budget gate, asked before every HTTP attempt
@@ -140,7 +147,20 @@ export type XIntentsJobDeps = {
     xIntentsSchemaReady(): Promise<boolean>;
     draftsMissingCounterCase(chainId: number, limit: number): Promise<XIntent[]>;
     setCounterCase(chainId: number, id: string, text: string, citations: IntentCitation[]): Promise<boolean>;
+    /** Enrich pass: the newest run row on this chain (finishedAt null while it runs). */
+    latestRun?(chainId: number): Promise<{ id: string; startedAt: string; finishedAt: string | null } | null>;
+    /** Enrich pass: marks that run's drafts claimed (evidence.enrich) and returns them, once: a second call gets none. */
+    claimDraftsForEnrich?(chainId: number, run: { id: string; startedAt: string; finishedAt: string }, at: string): Promise<XIntent[]>;
+    /** Enrich pass: counts one more attempt on the scan's run row (grok_calls + 1) before it is sent. */
+    addGrokAttempt?(chainId: number, runId: string): Promise<boolean>;
+    /** Enrich pass: stores a draft's Stage C evidence, while it is still a draft. */
+    setShadowEvidence?(chainId: number, id: string, shadow: ShadowEvidence): Promise<boolean>;
   };
+  /**
+   * 'scan' (default): discover and store drafts. 'enrich': no scan and no new run row; the counter-cases and Stage C work
+   * for the last scan's drafts, with a time budget of its own (X_INTENTS_ENRICH_PASS).
+   */
+  pass?: 'scan' | 'enrich';
   scanGroup(group: IntentGroup, control?: GrokCallControl): Promise<ScanResult>;
   checkVenues(candidate: RawIntentCandidate): Promise<{ match: VenueMatch | null; complete: boolean }>;
   writeCounterCase(candidate: RawIntentCandidate, control?: GrokCallControl): Promise<CounterCase | null>;
@@ -179,6 +199,8 @@ export type XIntentsRunResult = {
   /** Counter-cases written for this run's drafts, and for earlier drafts that had none (backfill). */
   counterCases: number;
   backfilled: number;
+  /** Scan pass with X_INTENTS_ENRICH_PASS: Stage C work was left to the enrich pass. */
+  shadowDeferred?: boolean;
   /** Counter-cases not started because the run's time budget ran out. */
   skippedForTime: number;
   /** Grok calls on this chain today (UTC), including this run's own once it has finished. */
@@ -306,6 +328,8 @@ function intentAsCandidate(x: XIntent): RawIntentCandidate {
 /** The discovery evidence stored with a draft (plan 1.4). Every number is Grok's estimate (no X API). */
 export function buildEvidence(
   c: RawIntentCandidate, heat: HeatScore, model: string, now: Date, quality?: QualityResult, shadow?: ShadowEvidence,
+  /** What the enrich pass needs to score the draft later as the scan would have. */
+  forEnrich?: { venueSearchComplete: boolean; groundedPostIds: string[] },
 ): IntentEvidence {
   const h = c.heatInputs;
   return {
@@ -320,6 +344,7 @@ export function buildEvidence(
     irrelevantPosts: c.irrelevantPosts ?? null, heatFlags: heat.flags, citations: c.citations,
     ...(quality ? { quality } : {}),
     ...(shadow ? { shadow } : {}),
+    ...(forEnrich ?? {}),
   };
 }
 
@@ -330,6 +355,45 @@ const emptyGroups = (): Record<IntentGroup, GroupCounts> =>
 // The run
 
 type Draft = LadderItem & { heat: HeatScore; model: string; venue: VenueMatch | null; venueComplete: boolean; counter: CounterCase | null };
+
+/** Coordinated last, then heat; a ladder ranks by its hottest step and its steps stay together, in step order. */
+function rankDrafts(drafts: Draft[]): Draft[] {
+  const units = new Map<string, Draft[]>();
+  drafts.forEach((d, i) => {
+    const key = d.ladderId ?? `single:${i}`;
+    units.set(key, [...(units.get(key) ?? []), d]);
+  });
+  return [...units.values()]
+    .map((steps) => ({
+      steps: [...steps].sort((a, b) => (a.ladderStep ?? 0) - (b.ladderStep ?? 0)),
+      heat: Math.max(...steps.map((s) => s.heat.heat)),
+      coordinated: steps.some((s) => s.heat.flags.includes('coordinated')),
+    }))
+    .sort((a, b) => Number(a.coordinated) - Number(b.coordinated) || b.heat - a.heat)
+    .flatMap((u) => u.steps);
+}
+
+/**
+ * Enrich pass: a stored draft rebuilt as the scan made it. The heat inputs, arguments and venue-search result come from
+ * its evidence (never the zeroed inputs of intentAsCandidate); null when the row has no evidence.
+ */
+function draftFromStored(x: XIntent): Draft | null {
+  const e = x.evidence;
+  if (!e) return null;
+  const candidate: RawIntentCandidate = {
+    ...intentAsCandidate(x), whyTrending: e.whyTrending,
+    heatInputs: {
+      approxPosts: e.approxPosts, uniqueAuthors: e.uniqueAuthors, sampleSize: e.sampleSize, top10AuthorShare: e.top10AuthorShare,
+      newAccountShare: e.newAccountShare, repeatedTextShare: e.repeatedTextShare, topThreadShare: e.topThreadShare, sustained: e.momentum === 'sustained',
+    },
+    yesArguments: e.yesArguments, noArguments: e.noArguments, neutralPosts: e.neutralPosts, irrelevantPosts: e.irrelevantPosts,
+  };
+  return {
+    candidate, ladderId: x.ladderId, ladderStep: x.ladderStep, heat: { heat: x.heat, flags: x.heatFlags }, model: x.model,
+    venue: x.venue, venueComplete: e.venueSearchComplete ?? false,
+    counter: x.counterCase ? { text: x.counterCase, citations: x.counterCitations } : null,
+  };
+}
 
 export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
   const { chainId, network, config, store } = deps;
@@ -345,9 +409,31 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   if (!(await store.xIntentsSchemaReady())) {
     return { ...result, skipped: 'Database migration 016 (x_intents evidence) is not applied yet' };
   }
-  const last = await store.lastRunStartedAt(chainId);
-  if (last && now.getTime() - Date.parse(last) < config.intervalHours * 3_600_000) {
-    return { ...result, skipped: `A run started within the last ${config.intervalHours} hours (${last})` };
+  const enrichPass = deps.pass === 'enrich';
+  type EnrichStore = Required<Pick<XIntentsJobDeps['store'], 'latestRun' | 'claimDraftsForEnrich' | 'addGrokAttempt' | 'setShadowEvidence'>>;
+  let enrichStore: EnrichStore | null = null;
+  let target: { id: string; startedAt: string; finishedAt: string } | null = null;
+  if (enrichPass) {
+    // The enrich pass opens no run row (the interval guard would refuse it, or push back the next scan): it works on
+    // the last scan's drafts and counts its attempts on that scan's row.
+    const skip = (reason: string) => ({ ...result, skipped: reason });
+    if (!config.shadow?.enrichPass) return skip('X_INTENTS_ENRICH_PASS is not true');
+    if (!store.latestRun || !store.claimDraftsForEnrich || !store.addGrokAttempt || !store.setShadowEvidence) return skip('this store has no enrich pass');
+    enrichStore = store as EnrichStore;
+    const run = await enrichStore.latestRun(chainId);
+    if (!run) return skip('no scan run to enrich');
+    if (!run.finishedAt) return skip(`the last scan run (${run.id}) has not finished`);
+    if (now.getTime() - Date.parse(run.startedAt) > config.intervalHours * 3_600_000) {
+      return skip(`the last scan run started more than ${config.intervalHours} hours ago`);
+    }
+    // The daily call cap counts a run's attempts on the UTC day the run started: a pass on a later day would hide its calls.
+    if (run.startedAt.slice(0, 10) !== now.toISOString().slice(0, 10)) return skip('the last scan run started on an earlier UTC day');
+    target = { id: run.id, startedAt: run.startedAt, finishedAt: run.finishedAt };
+  } else {
+    const last = await store.lastRunStartedAt(chainId);
+    if (last && now.getTime() - Date.parse(last) < config.intervalHours * 3_600_000) {
+      return { ...result, skipped: `A run started within the last ${config.intervalHours} hours (${last})` };
+    }
   }
   // Budget: which groups this run may scan, and how much it may hold. Without enforcement every group is scanned.
   let plan: BudgetPlan | null = null;
@@ -360,7 +446,9 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     }
   }
   const enforce = Boolean(plan?.enforce);
-  let groups: IntentGroup[] = [...INTENT_GROUPS];
+  // The enrich pass scans nothing. Its allowance is a fresh plan, so the daily and monthly budgets bound scan and enrich
+  // together; the per-run cap applies to each pass on its own.
+  let groups: IntentGroup[] = enrichPass ? [] : [...INTENT_GROUPS];
   if (plan && enforce) {
     result.budget = {
       enforce, mode: plan.mode, limiting: plan.limiting, allowanceUsd: plan.allowanceUsd, heldUsd: 0, skippedGroups: [], refused: 0, notes: [...plan.notes],
@@ -368,12 +456,14 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     if (!plan.policy.paidAllowed) {
       return { ...result, skipped: `Budget mode ${plan.mode}: no paid X Intents call this run (${plan.limiting ?? 'no budget is set'})` };
     }
-    groups = INTENT_GROUPS.filter((g) => plan.policy.scanGroups.includes(g));
-    if (plan.allowanceUsd !== null) groups = groups.slice(0, Math.floor(plan.allowanceUsd / Math.max(0.01, plan.scanEstimateUsd)));
-    if (!groups.length) {
-      return { ...result, skipped: `Budget: this run's share ($${(plan.allowanceUsd ?? 0).toFixed(2)}) does not cover one scan (about $${plan.scanEstimateUsd.toFixed(2)})` };
+    if (!enrichPass) {
+      groups = INTENT_GROUPS.filter((g) => plan.policy.scanGroups.includes(g));
+      if (plan.allowanceUsd !== null) groups = groups.slice(0, Math.floor(plan.allowanceUsd / Math.max(0.01, plan.scanEstimateUsd)));
+      if (!groups.length) {
+        return { ...result, skipped: `Budget: this run's share ($${(plan.allowanceUsd ?? 0).toFixed(2)}) does not cover one scan (about $${plan.scanEstimateUsd.toFixed(2)})` };
+      }
+      result.budget.skippedGroups = INTENT_GROUPS.filter((g) => !groups.includes(g));
     }
-    result.budget.skippedGroups = INTENT_GROUPS.filter((g) => !groups.includes(g));
   } else if (plan) {
     result.budget = { enforce, mode: plan.mode, limiting: plan.limiting, allowanceUsd: plan.allowanceUsd, heldUsd: 0, skippedGroups: [], refused: 0, notes: [...plan.notes] };
   }
@@ -381,10 +471,10 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   // `callsBefore` is the count from earlier runs only; the cap maths use it. `callsToday` is what the run reports.
   const callsBefore = await store.grokCallsToday(chainId);
   result.callsToday = callsBefore;
-  if (callsBefore + groups.length > config.dailyCallCap) {
+  if (callsBefore + (enrichPass ? 1 : groups.length) > config.dailyCallCap) {
     return { ...result, skipped: `The daily Grok call cap (${config.dailyCallCap}) would be passed: ${callsBefore} used today` };
   }
-  const runId = await store.startRun(chainId, config.intervalHours, groups.length);
+  const runId = target ? target.id : await store.startRun(chainId, config.intervalHours, groups.length);
   if (!runId) return { ...result, skipped: 'another run started first' };
   result.runId = runId;
 
@@ -410,6 +500,12 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   const recordAttempt = async (): Promise<boolean> => {
     const seq = ++attemptSeq;
     try {
+      if (enrichStore) {
+        // Added to the scan's count (grok_calls + 1): a sequence from 1 would sit under it and count nothing.
+        if (await enrichStore.addGrokAttempt(chainId, runId)) return true;
+        result.errors.push(`could not record the Grok attempt: run ${runId} was not found`);
+        return false;
+      }
       await store.recordGrokAttempt(chainId, runId, seq);
       return true;
     } catch (error) {
@@ -497,165 +593,186 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   const counterEstimate = plan?.counterEstimateUsd ?? 0;
 
   try {
-    result.expired = await store.expireOldDrafts(chainId).catch((error) => { result.errors.push(`expire: ${message(error)}`); return 0; });
+    if (!enrichPass) result.expired = await store.expireOldDrafts(chainId).catch((error) => { result.errors.push(`expire: ${message(error)}`); return 0; });
 
-    // 1. Scan the groups at once (each call takes about two minutes). A group whose hold is refused is not scanned.
-    const budgetSkipped = new Set<IntentGroup>();
-    const scanOne = async (group: IntentGroup): Promise<ScanResult | null> => {
-      const c = call('x-intents.scan', scanEstimate, SCAN_TIME_BUDGET_MS);
-      const out = await deps.scanGroup(group, c.control);
-      if (refusedOutright(c)) {
-        // No request was made: the group is unseen this run, never failed.
-        budgetSkipped.add(group);
-        if (result.budget) result.budget.refused += 1;
-        return null;
-      }
-      return out;
-    };
-    const scans = await Promise.allSettled(groups.map(scanOne));
-    if (result.budget && budgetSkipped.size) result.budget.skippedGroups.push(...groups.filter((g) => budgetSkipped.has(g)));
+    // Scan pass: steps 1 to 6 below. Enrich pass: the last scan's drafts, claimed once, in their place.
     const scanned: { candidate: RawIntentCandidate; model: string }[] = [];
     /** Post ids the API cited, per group: only these are timed (a model-written id would give a made-up time). */
     const apiPostIds = new Map<IntentGroup, Set<string>>();
     /** Groups whose scan failed (or returned nothing usable): their live intents cannot be verified this run. */
     const failedGroups = new Set<IntentGroup>();
-    scans.forEach((outcome, i) => {
-      const group = groups[i];
-      if (outcome.status === 'fulfilled' && outcome.value === null) return; // not scanned for budget: unseen, not failed
-      if (outcome.status === 'rejected') {
-        result.errors.push(`${group}: scan failed: ${message(outcome.reason)}`);
-        failedGroups.add(group);
-        return;
-      }
-      const value = outcome.value as ScanResult;
-      // No usable topics (an unparseable reply, or every item malformed): nothing in this group could be verified.
-      if (!value.candidates.length) failedGroups.add(group);
-      result.errors.push(...value.errors);
-      apiPostIds.set(group, new Set((value.apiCitations ?? []).map((c) => statusIdOf(c.url)).filter((id): id is string => id !== null)));
-      result.groups[group].scanned = value.candidates.length;
-      for (const candidate of value.candidates) scanned.push({ candidate: { ...candidate, group }, model: value.model ?? 'unknown' });
-    });
-
-    // 2. Validate (rules, idea 9 and 3). A question accepted earlier in this batch counts as live.
     const live = new Set(await store.liveIntentQuestions(chainId));
-    // One price market per coin, threshold and time, however worded (another threshold is a ladder step and stays).
-    const priceTwins = new Map<string, string>();
-    for (const p of await store.livePriceIntents(chainId)) {
-      const key = priceTwinKey(p);
-      if (key && !priceTwins.has(key)) priceTwins.set(key, `${p.status} intent ${p.id}`);
-    }
-    const valid: { candidate: RawIntentCandidate; model: string }[] = [];
-    for (const scannedItem of scanned) {
-      let item = scannedItem;
-      const check = validateCandidate(item.candidate, {
-        now, network, liveQuestions: live, blockedElectionCountries: config.blockedElectionCountries,
+    let ranked: Draft[] = [];
+    let qualities: (QualityResult | undefined)[] = [];
+    let liveIntents: LiveIntentHeat[] | null = null;
+    const seen = new Map<string, HeatScore>();
+    /** Enrich pass: the stored row behind each claimed draft. */
+    const storedIdOf = new Map<Draft, string>();
+    if (enrichStore && target) {
+      const claimed = await enrichStore.claimDraftsForEnrich(chainId, target, now.toISOString());
+      const drafts: Draft[] = [];
+      const evidenceOf = new Map<Draft, IntentEvidence>();
+      for (const x of claimed) {
+        const d = draftFromStored(x);
+        if (!d || !x.evidence) {
+          result.errors.push(`enrich: draft ${x.id} has no discovery evidence`);
+          continue;
+        }
+        drafts.push(d);
+        storedIdOf.set(d, x.id);
+        evidenceOf.set(d, x.evidence);
+        // Older rows kept no grounded ids: their scan citations stay untimed (momentum reads the baseline alone).
+        const ids = apiPostIds.get(x.group) ?? new Set<string>();
+        for (const id of x.evidence.groundedPostIds ?? []) ids.add(id);
+        apiPostIds.set(x.group, ids);
+      }
+      if (!drafts.length) return { ...result, skipped: "nothing to enrich: the last scan run's drafts are already claimed, decided or have no evidence" };
+      ranked = rankDrafts(drafts);
+      // Scored again now, as the scan scored them; the scan's equivalence check is reused, not repeated.
+      qualities = ranked.map((d) => (config.qualityShadow ? scoreQuality({
+        candidate: d.candidate, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now,
+        equivalence: evidenceOf.get(d)?.quality?.equivalence ?? null,
+        momentum: momentumOf(windowCounts(d.candidate.citations, now, apiPostIds.get(d.candidate.group))),
+      }) : undefined));
+    } else {
+      // 1. Scan the groups at once (each call takes about two minutes). A group whose hold is refused is not scanned.
+      const budgetSkipped = new Set<IntentGroup>();
+      const scanOne = async (group: IntentGroup): Promise<ScanResult | null> => {
+        const c = call('x-intents.scan', scanEstimate, SCAN_TIME_BUDGET_MS);
+        const out = await deps.scanGroup(group, c.control);
+        if (refusedOutright(c)) {
+          // No request was made: the group is unseen this run, never failed.
+          budgetSkipped.add(group);
+          if (result.budget) result.budget.refused += 1;
+          return null;
+        }
+        return out;
+      };
+      const scans = await Promise.allSettled(groups.map(scanOne));
+      if (result.budget && budgetSkipped.size) result.budget.skippedGroups.push(...groups.filter((g) => budgetSkipped.has(g)));
+      scans.forEach((outcome, i) => {
+        const group = groups[i];
+        if (outcome.status === 'fulfilled' && outcome.value === null) return; // not scanned for budget: unseen, not failed
+        if (outcome.status === 'rejected') {
+          result.errors.push(`${group}: scan failed: ${message(outcome.reason)}`);
+          failedGroups.add(group);
+          return;
+        }
+        const value = outcome.value as ScanResult;
+        // No usable topics (an unparseable reply, or every item malformed): nothing in this group could be verified.
+        if (!value.candidates.length) failedGroups.add(group);
+        result.errors.push(...value.errors);
+        apiPostIds.set(group, new Set((value.apiCitations ?? []).map((c) => statusIdOf(c.url)).filter((id): id is string => id !== null)));
+        result.groups[group].scanned = value.candidates.length;
+        for (const candidate of value.candidates) scanned.push({ candidate: { ...candidate, group }, model: value.model ?? 'unknown' });
       });
-      if (!check.ok) {
-        result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: check.reasons });
-        continue;
+
+      // 2. Validate (rules, idea 9 and 3). A question accepted earlier in this batch counts as live.
+      // One price market per coin, threshold and time, however worded (another threshold is a ladder step and stays).
+      const priceTwins = new Map<string, string>();
+      for (const p of await store.livePriceIntents(chainId)) {
+        const key = priceTwinKey(p);
+        if (key && !priceTwins.has(key)) priceTwins.set(key, `${p.status} intent ${p.id}`);
       }
-      // A price draft that passed is stored with wording written from its oracle parameters (asset, threshold, exact
-      // UTC time), so the question and rule say exactly what settles it. One whose text contradicted them was refused.
-      const twinKey = priceTwinKey(item.candidate);
-      const twin = twinKey ? priceTwins.get(twinKey) : undefined;
-      if (twin) {
-        result.rejected.push({
-          group: item.candidate.group, question: item.candidate.question,
-          reasons: [`duplicate price market: same coin, threshold and time as ${twin}`],
+      const valid: { candidate: RawIntentCandidate; model: string }[] = [];
+      for (const scannedItem of scanned) {
+        let item = scannedItem;
+        const check = validateCandidate(item.candidate, {
+          now, network, liveQuestions: live, blockedElectionCountries: config.blockedElectionCountries,
         });
-        continue;
-      }
-      if (item.candidate.kind === 'price') {
-        const canon = canonicalPriceWording(item.candidate);
-        if (canon) {
-          if (live.has(canon.question.toLowerCase())) {
-            result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: ['duplicate of a live intent'] });
-            continue;
+        if (!check.ok) {
+          result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: check.reasons });
+          continue;
+        }
+        // A price draft that passed is stored with wording written from its oracle parameters (asset, threshold, exact
+        // UTC time), so the question and rule say exactly what settles it. One whose text contradicted them was refused.
+        const twinKey = priceTwinKey(item.candidate);
+        const twin = twinKey ? priceTwins.get(twinKey) : undefined;
+        if (twin) {
+          result.rejected.push({
+            group: item.candidate.group, question: item.candidate.question,
+            reasons: [`duplicate price market: same coin, threshold and time as ${twin}`],
+          });
+          continue;
+        }
+        if (item.candidate.kind === 'price') {
+          const canon = canonicalPriceWording(item.candidate);
+          if (canon) {
+            if (live.has(canon.question.toLowerCase())) {
+              result.rejected.push({ group: item.candidate.group, question: item.candidate.question, reasons: ['duplicate of a live intent'] });
+              continue;
+            }
+            item = { ...item, candidate: { ...item.candidate, ...canon } };
           }
-          item = { ...item, candidate: { ...item.candidate, ...canon } };
+        }
+        if (twinKey) priceTwins.set(twinKey, 'an earlier draft in this run');
+        live.add(item.candidate.question.trim().toLowerCase());
+        result.groups[item.candidate.group].valid += 1;
+        valid.push(item);
+      }
+
+      // 3. Ladders, heat, venue check.
+      const modelOf = new Map(valid.map((v) => [v.candidate, v.model]));
+      const { items, overflow } = assignLadders(valid.map((v) => v.candidate), deps.newId ?? randomUUID);
+      for (const c of overflow) result.rejected.push({ group: c.group, question: c.question, reasons: [`ladder has more than ${MAX_LADDER_STEPS} steps`] });
+      const drafts: Draft[] = await mapLimit(items, CONCURRENCY, async (item) => {
+        let venue: VenueMatch | null = null;
+        let venueComplete = false;
+        try {
+          const check = await deps.checkVenues(item.candidate);
+          venue = check.match;
+          venueComplete = check.complete;
+          if (!check.complete) result.errors.push(`venue search incomplete for "${short(item.candidate.topic)}": "First on Probex" is not proven`);
+        } catch (error) {
+          result.errors.push(`venue check failed for "${short(item.candidate.topic)}": ${message(error)}`);
+        }
+        return { ...item, heat: scoreHeat(item.candidate.heatInputs), model: modelOf.get(item.candidate) ?? 'unknown', venue, venueComplete, counter: null };
+      });
+
+      // 4. Rank: coordinated last, then heat (a ladder ranks by its hottest step and its steps stay together).
+      ranked = rankDrafts(drafts);
+
+      // 5. Shadow quality (X_INTENTS_QUALITY_SCORE=shadow): the equivalent-market check (spec 2.5) compares each draft with
+      // existing intents and with the drafts before it in this run, and the score is recorded. It drops nothing.
+      let existing: ExistingIntent[] = [];
+      if (config.qualityShadow && store.intentsForEquivalence) {
+        try {
+          existing = await store.intentsForEquivalence(chainId, DEFAULT_REJECTED_WINDOW_DAYS);
+        } catch (error) {
+          result.errors.push(`equivalence check: could not read existing intents: ${message(error)}`);
         }
       }
-      if (twinKey) priceTwins.set(twinKey, 'an earlier draft in this run');
-      live.add(item.candidate.question.trim().toLowerCase());
-      result.groups[item.candidate.group].valid += 1;
-      valid.push(item);
-    }
-
-    // 3. Ladders, heat, venue check.
-    const modelOf = new Map(valid.map((v) => [v.candidate, v.model]));
-    const { items, overflow } = assignLadders(valid.map((v) => v.candidate), deps.newId ?? randomUUID);
-    for (const c of overflow) result.rejected.push({ group: c.group, question: c.question, reasons: [`ladder has more than ${MAX_LADDER_STEPS} steps`] });
-    const drafts: Draft[] = await mapLimit(items, CONCURRENCY, async (item) => {
-      let venue: VenueMatch | null = null;
-      let venueComplete = false;
-      try {
-        const check = await deps.checkVenues(item.candidate);
-        venue = check.match;
-        venueComplete = check.complete;
-        if (!check.complete) result.errors.push(`venue search incomplete for "${short(item.candidate.topic)}": "First on Probex" is not proven`);
-      } catch (error) {
-        result.errors.push(`venue check failed for "${short(item.candidate.topic)}": ${message(error)}`);
-      }
-      return { ...item, heat: scoreHeat(item.candidate.heatInputs), model: modelOf.get(item.candidate) ?? 'unknown', venue, venueComplete, counter: null };
-    });
-
-    // 4. Rank: coordinated last, then heat (a ladder ranks by its hottest step and its steps stay together).
-    const units = new Map<string, Draft[]>();
-    drafts.forEach((d, i) => {
-      const key = d.ladderId ?? `single:${i}`;
-      units.set(key, [...(units.get(key) ?? []), d]);
-    });
-    const ranked = [...units.values()]
-      .map((steps) => ({
-        steps: [...steps].sort((a, b) => (a.ladderStep ?? 0) - (b.ladderStep ?? 0)),
-        heat: Math.max(...steps.map((s) => s.heat.heat)),
-        coordinated: steps.some((s) => s.heat.flags.includes('coordinated')),
-      }))
-      .sort((a, b) => Number(a.coordinated) - Number(b.coordinated) || b.heat - a.heat)
-      .flatMap((u) => u.steps);
-
-    // 5. Shadow quality (X_INTENTS_QUALITY_SCORE=shadow): the equivalent-market check (spec 2.5) compares each draft with
-    // existing intents and with the drafts before it in this run, and the score is recorded. It drops nothing.
-    let existing: ExistingIntent[] = [];
-    if (config.qualityShadow && store.intentsForEquivalence) {
-      try {
-        existing = await store.intentsForEquivalence(chainId, DEFAULT_REJECTED_WINDOW_DAYS);
-      } catch (error) {
-        result.errors.push(`equivalence check: could not read existing intents: ${message(error)}`);
-      }
-    }
-    const earlier: ExistingIntent[] = [];
-    const qualities: (QualityResult | undefined)[] = ranked.map((d, i) => {
-      if (!config.qualityShadow) return undefined;
-      const c = d.candidate;
-      const equivalence = findEquivalent(c, [...existing, ...earlier], { now });
-      earlier.push({ ...c, id: `batch-${i + 1}`, status: 'batch' });
-      const quality = scoreQuality({
-        candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence,
-        // Free: the cited posts' own times, read from their ids (spec 2.2, 4.4).
-        momentum: momentumOf(windowCounts(c.citations, now, apiPostIds.get(c.group))),
+      const earlier: ExistingIntent[] = [];
+      qualities = ranked.map((d, i) => {
+        if (!config.qualityShadow) return undefined;
+        const c = d.candidate;
+        const equivalence = findEquivalent(c, [...existing, ...earlier], { now });
+        earlier.push({ ...c, id: `batch-${i + 1}`, status: 'batch' });
+        const quality = scoreQuality({
+          candidate: c, heat: d.heat, venue: d.venue, venueSearchComplete: d.venueComplete, now, equivalence,
+          // Free: the cited posts' own times, read from their ids (spec 2.2, 4.4).
+          momentum: momentumOf(windowCounts(c.citations, now, apiPostIds.get(c.group))),
+        });
+        result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };
+        return quality;
       });
-      result.quality = { ...result.quality, [quality.decision]: (result.quality?.[quality.decision] ?? 0) + 1 };
-      return quality;
-    });
 
-    // 6. Live intents for the re-score (step 10), matched to this run's scans now, so the targeted recheck of the ones
-    // no scan saw can run beside the counter-cases.
-    let liveIntents: LiveIntentHeat[] | null = null;
-    try {
-      liveIntents = await store.liveIntentsForRescore(chainId);
-    } catch (error) {
-      result.errors.push(`re-score: ${message(error)}`);
-    }
-    const fresh = scanned.map((s) => ({ c: s.candidate, heat: scoreHeat(s.candidate.heatInputs) }));
-    const seen = new Map<string, HeatScore>();
-    for (const intent of liveIntents ?? []) {
-      let best: { score: number; heat: HeatScore } | null = null;
-      for (const f of fresh) {
-        const score = f.c.topic.trim().toLowerCase() === intent.topic.trim().toLowerCase() ? 1 : matchScore(intent.question, f.c.question);
-        if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && f.heat.heat > best.heat.heat))) best = { score, heat: f.heat };
+      // 6. Live intents for the re-score (step 10), matched to this run's scans now, so the targeted recheck of the ones
+      // no scan saw can run beside the counter-cases.
+      try {
+        liveIntents = await store.liveIntentsForRescore(chainId);
+      } catch (error) {
+        result.errors.push(`re-score: ${message(error)}`);
       }
-      if (best) seen.set(intent.id, best.heat);
+      const fresh = scanned.map((s) => ({ c: s.candidate, heat: scoreHeat(s.candidate.heatInputs) }));
+      for (const intent of liveIntents ?? []) {
+        let best: { score: number; heat: HeatScore } | null = null;
+        for (const f of fresh) {
+          const score = f.c.topic.trim().toLowerCase() === intent.topic.trim().toLowerCase() ? 1 : matchScore(intent.question, f.c.question);
+          if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && f.heat.heat > best.heat.heat))) best = { score, heat: f.heat };
+        }
+        if (best) seen.set(intent.id, best.heat);
+      }
     }
 
     // 7. Counter-cases for the top drafts, in parallel. Each call takes one unit of the per-run limit and the daily
@@ -664,7 +781,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     const modeCap = enforce ? plan?.policy.maxCounterCases ?? null : null;
     let perRunLeft = modeCap === null ? config.maxPerRun : Math.min(config.maxPerRun, modeCap);
     // Every scan attempt (retries included) already took its slot of the day's cap in the gate.
-    const outOfTime = () => deps.now().getTime() - started >= timeBudget;
+    // No call starts without MIN_CALL_HEADROOM_MS left before GROK_DEADLINE_MS: a call cut off there may still be billed.
+    const outOfTime = () => deps.now().getTime() - started >= Math.min(timeBudget, LAST_CALL_START_MS);
     const takeCall = (): 'ok' | 'calls' | 'time' => {
       if (perRunLeft <= 0 || capLeft <= 0 || budgetStop) return 'calls';
       if (outOfTime()) return 'time';
@@ -697,7 +815,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         }
       }
     };
-    const firstBatch = ranked.slice(0, Math.max(0, perRunLeft));
+    // Enrich pass: a draft that already has a counter-case is not argued again.
+    const firstBatch = ranked.filter((d) => !d.counter).slice(0, Math.max(0, perRunLeft));
     counterPending = firstBatch.length;
 
     // Stage C paid work (spec phase 20, stage 2), off by default. Every call is low priority in the gate, starts only
@@ -726,8 +845,14 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     if (shadowWanted && !shadowAllowed && result.budget) {
       result.budget.notes.push(`Stage C shadow work skipped: budget mode ${plan?.mode}${plan?.policy.maxCounterCases === 0 ? ', counter-cases blocked' : ''}`);
     }
-    const shadowOn = shadowAllowed && Boolean(config.shadow?.enrich && config.qualityShadow && deps.shadow);
-    const recheckOn = shadowAllowed && Boolean(config.shadow?.recheck && deps.shadow);
+    // X_INTENTS_ENRICH_PASS: the scan leaves the enrichment to the enrich pass, which has a time budget of its own.
+    const deferred = !enrichPass && Boolean(config.shadow?.enrichPass) && Boolean(config.shadow?.enrich && config.qualityShadow && deps.shadow);
+    if (deferred) {
+      result.shadowDeferred = true;
+      result.budget?.notes.push('Stage C shadow work left to the enrich pass (X_INTENTS_ENRICH_PASS)');
+    }
+    const shadowOn = shadowAllowed && !deferred && Boolean(config.shadow?.enrich && config.qualityShadow && deps.shadow);
+    const recheckOn = shadowAllowed && !enrichPass && Boolean(config.shadow?.recheck && deps.shadow);
 
     const runShadow = async (): Promise<Map<Draft, ShadowEvidence>> => {
       const out = new Map<Draft, ShadowEvidence>();
@@ -888,14 +1013,41 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       return out;
     };
 
+    const newCounters = new Set<Draft>();
     const [, shadowOut, rechecks] = await Promise.all([
       mapLimit(firstBatch, CONCURRENCY, async (d) => {
         d.counter = await counterCase(d.candidate, true);
-        if (d.counter) result.counterCases += 1;
+        if (d.counter) {
+          result.counterCases += 1;
+          newCounters.add(d);
+        }
       }),
       runShadow(),
       runRechecks(),
     ]);
+
+    // Enrich pass: write back onto the claimed rows (each only while still a draft), then stop: nothing is inserted,
+    // backfilled or re-scored, and the scan's run row keeps its own summary.
+    if (enrichStore) {
+      const write = async (what: string, id: string, fn: () => Promise<boolean>) => {
+        try {
+          if (!(await fn())) result.errors.push(`enrich: ${what} not stored for ${id}: it is no longer a fresh draft`);
+        } catch (error) {
+          result.errors.push(`enrich: ${what} not stored for ${id}: ${message(error)}`);
+        }
+      };
+      for (const d of newCounters) {
+        const id = storedIdOf.get(d) as string;
+        const counter = d.counter as CounterCase;
+        await write('counter-case', id, () => store.setCounterCase(chainId, id, counter.text, counter.citations));
+      }
+      for (const [d, evidence] of shadowOut) {
+        const id = storedIdOf.get(d) as string;
+        await write('shadow evidence', id, () => (enrichStore as EnrichStore).setShadowEvidence(chainId, id, evidence));
+      }
+      result.callsToday = callsBefore + result.grokCalls;
+      return result;
+    }
 
     // 8. Store, in the current order. The shadow evidence rides in the draft's evidence; nothing else changes.
     const rows: NewIntentDraft[] = ranked.map((d, i) => {
@@ -908,7 +1060,10 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         xLean: c.xLean, xLeanState: c.xLeanState, approxPosts: c.heatInputs.approxPosts, venue: d.venue, counterCase: d.counter?.text ?? null,
         // Discovery and counter-case citations stay apart (plan 1.4); the settlement source is its own field.
         citations: c.citations, counterCitations: d.counter?.citations ?? [],
-        evidence: buildEvidence(c, d.heat, d.model, now, qualities[i], shadowOut.get(d)), model: d.model,
+        evidence: buildEvidence(c, d.heat, d.model, now, qualities[i], shadowOut.get(d), {
+          venueSearchComplete: d.venueComplete,
+          groundedPostIds: c.citations.map((x) => statusIdOf(x.url)).filter((id): id is string => id !== null && Boolean(apiPostIds.get(c.group)?.has(id))),
+        }), model: d.model,
       };
     });
     result.drafted = rows.length;
@@ -1001,7 +1156,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     result.errors.push(`run failed: ${message(error)}`);
     throw error;
   } finally {
-    await store.finishRun(chainId, runId, {
+    // The enrich pass leaves the scan's summary as it was; its attempts are already on the row.
+    if (!enrichPass) await store.finishRun(chainId, runId, {
       grokCalls: result.grokCalls, drafted: result.stored, rejected: result.rejected, errors: result.errors,
     }).catch(() => undefined);
   }

@@ -15,6 +15,7 @@ import { shadowConfig } from '@/lib/x-intents-shadow';
 import {
   draftsMissingCounterCase, expireOldDrafts, finishRun, grokCallsToday, recordGrokAttempt, insertIntentDrafts, intentsForEquivalence, lastRunStartedAt, liveIntentQuestions, livePriceIntents,
   liveIntentsForRescore, setCounterCase, startRun, recordObservation, recordActivityState, xIntentsSchemaReady,
+  latestRun, claimDraftsForEnrich, addGrokAttempt, setShadowEvidence,
 } from '@/lib/x-intents-store';
 import { checkVenues } from '@/lib/x-intents-venue';
 
@@ -27,15 +28,19 @@ export const maxDuration = 300;
 /**
  * Scheduled: X Intents scan (plan T5). Grok drafts YES/NO markets from X; they wait for an operator at /ops/intents.
  * This route only drafts and signs nothing (read-only cron secret). Publishing is a separate route.
+ * `?pass=enrich` (with X_INTENTS_ENRICH_PASS=true): no scan; the counter-cases and Stage C work for the last scan's
+ * drafts, with a time budget of its own. Call it once after a scan; a second call finds nothing left to claim.
  */
 async function run(request: Request) {
   const authorization = authorizeCronRequest(request);
   if (!authorization.ok) return authorization.response;
   if (process.env.ENABLE_X_INTENTS !== 'true') return NextResponse.json({ skipped: true, reason: 'ENABLE_X_INTENTS is not true' });
   if (!xaiConfigured(true)) return NextResponse.json({ error: 'XAI_API_KEY is not configured' }, { status: 503 });
+  const pass = new URL(request.url).searchParams.get('pass') === 'enrich' ? 'enrich' : 'scan';
   try {
     const result = await runXIntents({
       chainId: arcChain.id,
+      pass,
       network: activeArcNetwork.testnet ? 'testnet' : 'mainnet',
       now: () => new Date(),
       // Stage C paid work is off unless X_INTENTS_SHADOW_ENRICH or X_INTENTS_RECHECK is true.
@@ -43,6 +48,7 @@ async function run(request: Request) {
       store: {
         lastRunStartedAt, grokCallsToday, startRun, recordGrokAttempt, finishRun, expireOldDrafts, liveIntentQuestions, livePriceIntents, intentsForEquivalence, insertIntentDrafts,
         liveIntentsForRescore, recordObservation, recordActivityState, xIntentsSchemaReady, draftsMissingCounterCase, setCounterCase,
+        latestRun, claimDraftsForEnrich, addGrokAttempt, setShadowEvidence,
       },
       scanGroup: (group, control) => scanGroup(group, control),
       checkVenues: (candidate) => checkVenues(candidate),

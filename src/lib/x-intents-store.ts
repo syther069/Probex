@@ -4,6 +4,7 @@ import type {
   ActivityState, HeatFlag, HeatPoint, IntentCategory, IntentCitation, IntentEvidence, IntentGroup, IntentKind, IntentStatus, LeanState,
   NewIntentDraft, VenueMatch, XIntent,
 } from '@/lib/x-intents-types';
+import type { ShadowEvidence } from '@/lib/x-intents-shadow';
 
 /**
  * X Intents store: the x_intents table (migration 014). Every function takes the chain id first and every
@@ -307,6 +308,40 @@ export async function finishRun(chainId: number, id: string, summary: IntentRunS
  */
 export async function recordGrokAttempt(chainId: number, runId: string, attempt: number): Promise<boolean> {
   const rows = await getSql()`update x_intents_runs set grok_calls = greatest(grok_calls, ${Math.max(0, Math.floor(attempt))}) where chain_id = ${chainId} and id = ${runId} returning id`;
+  return rows.length > 0;
+}
+
+/** Enrich pass: the newest run row on this chain, finishedAt null while that run is still going. */
+export async function latestRun(chainId: number): Promise<{ id: string; startedAt: string; finishedAt: string | null } | null> {
+  const rows = await getSql()`select id, started_at, finished_at from x_intents_runs where chain_id = ${chainId} order by started_at desc limit 1`;
+  const r = rows[0];
+  return r ? { id: String(r.id), startedAt: iso(r.started_at), finishedAt: nullableIso(r.finished_at) } : null;
+}
+
+/**
+ * Enrich pass: claims the drafts that run stored (created while it ran), once. One update marks each row's
+ * evidence.enrich and returns it; a row already claimed, decided or expired is skipped, so two overlapping passes never
+ * both get a draft (the second waits on the row lock and then sees the mark).
+ */
+export async function claimDraftsForEnrich(chainId: number, run: { id: string; startedAt: string; finishedAt: string }, at: string): Promise<XIntent[]> {
+  const mark = JSON.stringify({ enrich: { claimedAt: at, runId: run.id } });
+  const rows = await getSql()`update x_intents set evidence = evidence || ${mark}::jsonb
+    where chain_id = ${chainId} and status = 'draft' and evidence is not null and evidence->'enrich' is null
+      and created_at >= ${run.startedAt} and created_at <= ${run.finishedAt}
+    returning *`;
+  return rows.map(toIntent);
+}
+
+/** Enrich pass: one more attempt on the scan's run row, counted before it is sent (pre-live audit 1.7). */
+export async function addGrokAttempt(chainId: number, runId: string): Promise<boolean> {
+  const rows = await getSql()`update x_intents_runs set grok_calls = grok_calls + 1 where chain_id = ${chainId} and id = ${runId} returning id`;
+  return rows.length > 0;
+}
+
+/** Enrich pass: a draft's Stage C evidence (recorded for comparison, never read at publish), only while it is a draft. */
+export async function setShadowEvidence(chainId: number, id: string, shadow: ShadowEvidence): Promise<boolean> {
+  const rows = await getSql()`update x_intents set evidence = jsonb_set(evidence, '{shadow}', ${JSON.stringify(shadow)}::jsonb)
+    where chain_id = ${chainId} and id = ${id} and status = 'draft' and evidence is not null returning id`;
   return rows.length > 0;
 }
 

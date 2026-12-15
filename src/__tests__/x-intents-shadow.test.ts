@@ -11,10 +11,10 @@ const q = (lower: number, upper: number, hard: string[] = []) =>
 
 describe('shadowConfig: paid enrichment is off by default', () => {
   it('needs X_INTENTS_SHADOW_ENRICH=true and the shadow score; the recheck has its own flag', () => {
-    expect(shadowConfig({})).toEqual({ enrich: false, shortlist: 3, recheck: false });
+    expect(shadowConfig({})).toEqual({ enrich: false, shortlist: 3, recheck: false, enrichPass: false });
     expect(shadowConfig({ X_INTENTS_SHADOW_ENRICH: 'true' }).enrich).toBe(false);
     expect(shadowConfig({ X_INTENTS_SHADOW_ENRICH: 'true', X_INTENTS_QUALITY_SCORE: 'shadow', X_INTENTS_SHADOW_SHORTLIST: '50' }))
-      .toEqual({ enrich: true, shortlist: 10, recheck: false });
+      .toEqual({ enrich: true, shortlist: 10, recheck: false, enrichPass: false });
     expect(shadowConfig({ X_INTENTS_RECHECK: 'true' }).recheck).toBe(true);
   });
 });

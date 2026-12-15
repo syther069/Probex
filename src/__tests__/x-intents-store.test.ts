@@ -22,6 +22,7 @@ import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions, livePriceIntents,
   markIntentsFailed, markIntentsFailedEach, markIntentsPublished, ladderMembers, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, recordGrokAttempt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
+  latestRun, claimDraftsForEnrich, addGrokAttempt, setShadowEvidence,
 } from '@/lib/x-intents-store';
 
 const CHAIN = 5042002;
@@ -245,6 +246,50 @@ describe('recordGrokAttempt (pre-live audit 1.7)', () => {
     expect(calls[0].text).toMatch(/update x_intents_runs set grok_calls = greatest\(grok_calls, \?\) where chain_id = \? and id = \? returning id/);
     expect(calls[0].values).toEqual([5, CHAIN, 'r']);
     expect(await recordGrokAttempt(CHAIN, 'gone', 1)).toBe(false);
+  });
+});
+
+describe('enrich pass store (X_INTENTS_ENRICH_PASS)', () => {
+  it('latestRun: the newest run row on the chain, unfinished as null', async () => {
+    results = [[{ id: 'r', started_at: '2026-12-14T16:51:37.338Z', finished_at: null }]];
+    expect(await latestRun(CHAIN)).toEqual({ id: 'r', startedAt: '2026-12-14T16:51:37.338Z', finishedAt: null });
+    expect(calls[0].text).toMatch(/from x_intents_runs where chain_id = \? order by started_at desc limit 1/);
+    expect(calls[0].values).toEqual([CHAIN]);
+    results = [[]];
+    expect(await latestRun(CHAIN)).toBeNull();
+  });
+
+  it('claimDraftsForEnrich: marks only that run\'s unclaimed drafts, in one update, and returns them', async () => {
+    results = [[]];
+    const run = { id: 'r', startedAt: '2026-12-14T16:51:37.338Z', finishedAt: '2026-12-14T16:55:52.632Z' };
+    expect(await claimDraftsForEnrich(CHAIN, run, '2026-12-14T17:00:00.000Z')).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].text).toMatch(/update x_intents set evidence = evidence \|\| \?::jsonb/);
+    expect(calls[0].text).toMatch(/where chain_id = \? and status = 'draft' and evidence is not null and evidence->'enrich' is null/);
+    expect(calls[0].text).toMatch(/and created_at >= \? and created_at <= \?\s+returning \*/);
+    expect(calls[0].values).toEqual([
+      JSON.stringify({ enrich: { claimedAt: '2026-12-14T17:00:00.000Z', runId: 'r' } }), CHAIN, run.startedAt, run.finishedAt,
+    ]);
+  });
+
+  it('addGrokAttempt: adds one to the run\'s count (never a sequence that could sit under the scan\'s)', async () => {
+    results = [[{ id: 'r' }]];
+    expect(await addGrokAttempt(CHAIN, 'r')).toBe(true);
+    expect(calls[0].text).toMatch(/update x_intents_runs set grok_calls = grok_calls \+ 1 where chain_id = \? and id = \? returning id/);
+    expect(calls[0].values).toEqual([CHAIN, 'r']);
+    results = [[]];
+    expect(await addGrokAttempt(CHAIN, 'gone')).toBe(false);
+  });
+
+  it('setShadowEvidence: sets evidence.shadow only on a draft', async () => {
+    results = [[{ id: 'd' }]];
+    const shadow = { version: 'x-intents-shadow-1' } as never;
+    expect(await setShadowEvidence(CHAIN, 'd', shadow)).toBe(true);
+    expect(calls[0].text).toMatch(/set evidence = jsonb_set\(evidence, '\{shadow\}', \?::jsonb\)/);
+    expect(calls[0].text).toMatch(/where chain_id = \? and id = \? and status = 'draft' and evidence is not null returning id/);
+    expect(calls[0].values).toEqual([JSON.stringify(shadow), CHAIN, 'd']);
+    results = [[]];
+    expect(await setShadowEvidence(CHAIN, 'approved', shadow)).toBe(false);
   });
 });
 

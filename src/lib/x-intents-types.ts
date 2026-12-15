@@ -144,6 +144,12 @@ export type IntentEvidence = {
    * momentum, the enriched score and its research cost. Recorded for comparison; never read at publish.
    */
   shadow?: import('@/lib/x-intents-shadow').ShadowEvidence;
+  /** Whether the scan's venue search finished (the enrich pass reads it; absent on older rows: not proven). */
+  venueSearchComplete?: boolean;
+  /** Status ids of this draft's citations that the scan's API also cited: the only post times the enrich pass trusts. */
+  groundedPostIds?: string[];
+  /** Set once, when the enrich pass claimed this draft (X_INTENTS_ENRICH_PASS), so no second pass pays for it again. */
+  enrich?: { claimedAt: string; runId: string };
   /** Set when the operator approved with edited wording: the scores above describe the wording before the edit. */
   editedAt?: string;
 };

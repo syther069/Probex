@@ -450,10 +450,12 @@ describe('time budget and backfill', () => {
       return { text: `against ${c.topic}`, citations: [] };
     });
     const out = await runXIntents(deps);
-    expect(deps.writeCounterCase).toHaveBeenCalledTimes(3); // started at 0 s, 100 s and 200 s; not at 300 s
+    // Started at 0 s and 100 s. Not at 200 s: that is past LAST_CALL_START_MS (195 s), less than a minute before the
+    // 255 s abort would cut the call off (live run 2026-12-14).
+    expect(deps.writeCounterCase).toHaveBeenCalledTimes(2);
     expect(inserted).toHaveLength(6);
-    expect(inserted.filter((d) => d.counterCase !== null).map((d) => d.topic)).toEqual(['a', 'b', 'c']);
-    expect(out).toMatchObject({ counterCases: 3, skippedForTime: 3, grokCalls: 6, backfilled: 0 });
+    expect(inserted.filter((d) => d.counterCase !== null).map((d) => d.topic)).toEqual(['a', 'b']);
+    expect(out).toMatchObject({ counterCases: 2, skippedForTime: 4, grokCalls: 5, backfilled: 0 });
     expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
   });
 
