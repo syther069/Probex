@@ -245,7 +245,7 @@ describe('extractDebate: one paid call, never throws', () => {
 describe('budget for the debate call', () => {
   it('has its own feature key counted with X Intents, and an estimate from the post setting', () => {
     expect(FEATURE_PRIORITY['x-intents.debate']).toBe(4);
-    expect(debateEstimateDefault({})).toBeCloseTo(40 * 0.005 + 0.1, 9);
-    expect(debateEstimateDefault({ X_INTENTS_SAMPLE_POSTS: '100' })).toBeCloseTo(0.6, 9);
+    expect(debateEstimateDefault({})).toBeCloseTo(40 * 0.005 + 1.1, 9);
+    expect(debateEstimateDefault({ X_INTENTS_SAMPLE_POSTS: '100' })).toBeCloseTo(1.6, 9);
   });
 });

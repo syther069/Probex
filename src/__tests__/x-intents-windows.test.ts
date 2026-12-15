@@ -145,6 +145,6 @@ describe('7-day baseline call (built offline, not called by any run)', () => {
 
   it('has its own feature key and a labelled estimate', () => {
     expect(FEATURE_PRIORITY['x-intents.baseline']).toBe(4);
-    expect(baselineEstimate(8)).toBeCloseTo(8 * BASELINE_POSTS_PER_TOPIC * 0.005 + 0.1, 5);
+    expect(baselineEstimate(8)).toBeCloseTo(8 * BASELINE_POSTS_PER_TOPIC * 0.005 + 0.6, 5);
   });
 });

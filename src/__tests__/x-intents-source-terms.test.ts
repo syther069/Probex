@@ -263,7 +263,7 @@ describe('the source check feeds the reviewer and the score', () => {
 describe('budget for the source check', () => {
   it('has its own feature key counted with X Intents, and an estimate', () => {
     expect(FEATURE_PRIORITY['x-intents.source-check']).toBe(4);
-    expect(SOURCE_CHECK_ESTIMATE_USD).toBe(0.05);
+    expect(SOURCE_CHECK_ESTIMATE_USD).toBe(0.1);
   });
 });
 

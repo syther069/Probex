@@ -61,6 +61,23 @@ describe('xIntentsBudget.plan', () => {
     expect(on.policy.paidAllowed).toBe(false);
   });
 
+  it('holds Stage C calls at no less than the live bills of 2026-12-15', async () => {
+    // Billed: debate $0.81 and $1.20 (40 posts), baseline $0.68 (2 topics), source check $0.09.
+    const p = await xIntentsBudget(5042002, { X_INTENTS_SHADOW_SHORTLIST: '2' }).plan(4, NOW);
+    expect(p.estimates?.['x-intents.debate']).toBeGreaterThanOrEqual(1.2);
+    expect(p.estimates?.['x-intents.baseline']).toBeGreaterThanOrEqual(0.68);
+    expect(p.estimates?.['x-intents.source-check']).toBeGreaterThanOrEqual(0.09);
+  });
+
+  it('raises a Stage C hold to the 90th percentile of its recent bills once 5 exist', async () => {
+    store.recentCosts.mockImplementation((async (feature: string) => (feature === 'x-intents.debate' ? [2, 2, 2, 2, 2.5] : [])) as never);
+    const p = await xIntentsBudget(5042002, {}).plan(4, NOW);
+    expect(p.estimates?.['x-intents.debate']).toBe(2.5);
+    for (const f of ['x-intents.baseline', 'x-intents.source-check', 'x-intents.review', 'x-intents.recheck'] as const) {
+      expect(store.recentCosts).toHaveBeenCalledWith(f);
+    }
+  });
+
   it('writes no counter-case when one costs more than the per-candidate cap', async () => {
     const p = await xIntentsBudget(5042002, {
       X_INTENTS_BUDGET_ENFORCE: 'true', X_INTENTS_DAILY_BUDGET_USD: '10', X_INTENTS_MAX_COST_PER_CANDIDATE_USD: '0.1',
