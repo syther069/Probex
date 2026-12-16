@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
-  applyEdits, awaitingProposal, deadlineAt, editRefusal, isIntentId, organizeIntents, parseDecideBody,
+  applyEdits, awaitingProposal, deadlineAt, editRefusal, isIntentId, organizeIntents, parseDecideBody, settlementConflicts,
 } from '@/app/ops/intents/intent-view';
 import { IntentCard } from '@/app/ops/intents/IntentCard';
 
@@ -168,5 +168,24 @@ describe('applyEdits', () => {
     expect(merged.question).toBe('Will OPM say offices are closed?');
     expect(merged.rule).toBe('YES if the OPM page says closed.');
     expect(merged.sourceUrl).toBe('https://www.opm.gov/status');
+  });
+});
+
+describe('settlementConflicts and the acknowledgement (independent audit, phase 11)', () => {
+  const withCheck = (verdict: string, reasons = ['r']) => intent({ evidence: { shadow: { sourceCheck: { status: 'done', value: { verdict, reasons } } } } as never });
+
+  it('names a blocking source-check verdict with its reasons, and nothing else', () => {
+    expect(settlementConflicts(withCheck('reference_period_mismatch', ['the source reports December 2026']))).toEqual([
+      'source check: reference period mismatch: the source reports December 2026',
+    ]);
+    for (const v of ['schedule_mismatch', 'before_close', 'indicator_mismatch']) expect(settlementConflicts(withCheck(v))).toHaveLength(1);
+    for (const v of ['confirmed', 'partial', 'not_found', 'cannot_tell']) expect(settlementConflicts(withCheck(v))).toEqual([]);
+    expect(settlementConflicts(intent())).toEqual([]);
+  });
+
+  it('parseDecideBody keeps acknowledgeConflict only when it is exactly true on an approval', () => {
+    expect(parseDecideBody({ decision: 'approved', acknowledgeConflict: true })).toEqual({ ok: true, decision: 'approved', edits: {}, acknowledgeConflict: true });
+    expect(parseDecideBody({ decision: 'approved', acknowledgeConflict: 'yes' })).toEqual({ ok: true, decision: 'approved', edits: {} });
+    expect(parseDecideBody({ decision: 'rejected', acknowledgeConflict: true })).toEqual({ ok: true, decision: 'rejected', edits: {} });
   });
 });

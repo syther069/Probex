@@ -5,7 +5,7 @@ import type { XIntent } from '@/lib/x-intents-types';
 import { IntentCard } from './IntentCard';
 import SettlePanel from './SettlePanel';
 import { shortlistComparison } from './intent-details';
-import { awaitingProposal, EDIT_LIMITS, organizeIntents, type IntentCardGroup, type IntentEditInput } from './intent-view';
+import { awaitingProposal, EDIT_LIMITS, organizeIntents, settlementConflicts, type IntentCardGroup, type IntentEditInput } from './intent-view';
 
 const KEY = 'arcsignal.opsSecret';
 const readSecret = () => { try { return sessionStorage.getItem(KEY) ?? ''; } catch { return ''; } };
@@ -55,6 +55,8 @@ export default function IntentReview() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [edits, setEdits] = useState<Record<string, IntentEditInput>>({});
+  // Drafts whose settlement conflict the operator has ticked as reviewed (sent as acknowledgeConflict).
+  const [acks, setAcks] = useState<Record<string, boolean>>({});
 
   const call = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}`, ...(init?.headers ?? {}) } });
@@ -80,7 +82,7 @@ export default function IntentReview() {
 
   async function decide(group: IntentCardGroup, decision: 'approved' | 'rejected') {
     const lead = group.steps[0];
-    const body = { decision, edits: group.ladderId ? {} : changedEdits(lead, edits[lead.id]) };
+    const body = { decision, edits: group.ladderId ? {} : changedEdits(lead, edits[lead.id]), ...(decision === 'approved' && acks[lead.id] ? { acknowledgeConflict: true } : {}) };
     setBusy(true);
     try {
       const r = await call(`/api/ops/intents/${lead.id}`, { method: 'POST', body: JSON.stringify(body) });
@@ -100,6 +102,14 @@ export default function IntentReview() {
       onUseRewrite={actions && !g.ladderId && i.kind !== 'price' ? (r) => setEdits((all) => ({ ...all, [i.id]: { ...all[i.id], question: r.question, rule: r.rule } })) : undefined}>
       {i.status === 'published' && (i.kind === 'event' || i.kind === 'word_watch') && i.publishedMarketId ? <SettlePanel intent={i} call={call} /> : null}
       {actions && !g.ladderId ? <EditFields intent={i} value={edits[i.id] ?? {}} onChange={(v) => setEdits((all) => ({ ...all, [i.id]: v }))} /> : null}
+      {actions && settlementConflicts(i).length ? <div role="alert" className="mt-2 rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
+        <p className="font-semibold">Settlement conflict: approval needs your review.</p>
+        <ul className="mt-1 list-disc pl-4">{settlementConflicts(i).map((c) => <li key={c}>{c}</li>)}</ul>
+        <label className="mt-2 flex items-center gap-2 text-ink">
+          <input type="checkbox" checked={Boolean(acks[i.id])} onChange={(e) => setAcks((all) => ({ ...all, [i.id]: e.target.checked }))} />
+          I checked the source and the market still settles as written
+        </label>
+      </div> : null}
       {actions && !g.ladderId && i.evidence?.quality && Object.keys(changedEdits(i, edits[i.id])).length ? <p className="mt-2 text-xs text-warning">
         The score above is for the stored wording, not your edit. Your edit is checked again when you approve, and its score is then marked out of date.
       </p> : null}

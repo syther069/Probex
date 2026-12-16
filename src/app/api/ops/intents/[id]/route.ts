@@ -5,7 +5,7 @@ import { activeArcNetwork } from '@/lib/arc-network';
 import { decideIntent, getIntent } from '@/lib/x-intents-store';
 import { validateWording } from '@/lib/x-intents-rules';
 import { priceTermsConflicts } from '@/lib/x-intents-source-terms';
-import { applyEdits, editRefusal, isIntentId, parseDecideBody } from '@/app/ops/intents/intent-view';
+import { applyEdits, editRefusal, isIntentId, parseDecideBody, settlementConflicts } from '@/app/ops/intents/intent-view';
 import { intentCloseTime } from '@/lib/x-intents-publish';
 import { outcomeWindowProblem } from '@/lib/x-intents-window';
 
@@ -44,6 +44,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (intent.kind === 'price') {
         const clashes = priceTermsConflicts(edited);
         if (clashes.length) return NextResponse.json({ error: 'The price wording does not match the oracle terms', reasons: clashes }, { status: 400 });
+      }
+      // Independent audit, phase 11: a settlement conflict found by the source check is approved only on explicit review.
+      const conflicts = settlementConflicts(intent);
+      if (conflicts.length && !parsed.acknowledgeConflict) {
+        return NextResponse.json({ error: 'This draft has a settlement conflict. Review it and confirm before approving.', reasons: conflicts, needsAcknowledgement: true }, { status: 409 });
       }
     }
     const changed = await decideIntent(arcChain.id, id, parsed.decision, parsed.edits);

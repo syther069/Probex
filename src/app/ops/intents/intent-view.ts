@@ -14,14 +14,32 @@ export const isIntentId = (id: string): boolean => UUID.test(id);
 /** Longest accepted text per editable field. */
 export const EDIT_LIMITS: Record<keyof IntentEditInput, number> = { question: 300, rule: 1000, ifUnclear: 1000 };
 
-export type ParsedDecision = { ok: true; decision: IntentDecision; edits: IntentEditInput } | { ok: false; error: string };
+export type ParsedDecision = { ok: true; decision: IntentDecision; edits: IntentEditInput; acknowledgeConflict?: true } | { ok: false; error: string };
+
+/** Source-check verdicts that say the draft would settle against something else: approval needs explicit review. */
+const CONFLICT_VERDICTS: Record<string, string> = {
+  schedule_mismatch: 'schedule mismatch', before_close: 'published before trading closes',
+  indicator_mismatch: 'indicator mismatch', reference_period_mismatch: 'reference period mismatch',
+};
+
+/**
+ * Independent audit, phase 11: settlement conflicts the Stage C source check found on this draft. An approval of such a
+ * draft is refused unless the operator acknowledges it (acknowledgeConflict). Unknown or partial checks are not conflicts.
+ */
+export function settlementConflicts(intent: Pick<XIntent, 'evidence'>): string[] {
+  const check = intent.evidence?.shadow?.sourceCheck;
+  if (!check || check.status !== 'done') return [];
+  const label = CONFLICT_VERDICTS[check.value.verdict];
+  return label ? [`source check: ${label}: ${check.value.reasons.join('; ')}`] : [];
+}
 
 /** `{ decision, edits? }` from the review page. Edits are only kept on an approval. */
 export function parseDecideBody(body: unknown): ParsedDecision {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Body must be a JSON object' };
-  const { decision, edits } = body as { decision?: unknown; edits?: unknown };
+  const { decision, edits, acknowledgeConflict } = body as { decision?: unknown; edits?: unknown; acknowledgeConflict?: unknown };
   if (decision !== 'approved' && decision !== 'rejected') return { ok: false, error: 'decision must be "approved" or "rejected"' };
-  if (edits === undefined || edits === null) return { ok: true, decision, edits: {} };
+  const ack = decision === 'approved' && acknowledgeConflict === true ? { acknowledgeConflict: true as const } : {};
+  if (edits === undefined || edits === null) return { ok: true, decision, edits: {}, ...ack };
   if (typeof edits !== 'object' || Array.isArray(edits)) return { ok: false, error: 'edits must be an object' };
   const out: IntentEditInput = {};
   for (const [key, value] of Object.entries(edits as Record<string, unknown>)) {
@@ -33,7 +51,7 @@ export function parseDecideBody(body: unknown): ParsedDecision {
     if (text.length > EDIT_LIMITS[field]) return { ok: false, error: `${key} is longer than ${EDIT_LIMITS[field]} characters` };
     out[field] = text;
   }
-  return { ok: true, decision, edits: decision === 'approved' ? out : {} };
+  return { ok: true, decision, edits: decision === 'approved' ? out : {}, ...ack };
 }
 
 export const PRICE_EDIT_REFUSAL = 'Price wording cannot be edited; reject it and let the next scan redraft it.';

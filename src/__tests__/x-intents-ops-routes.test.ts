@@ -238,3 +238,32 @@ describe('POST /api/ops/intents/[id]: price terms are checked on every approval'
     expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
   });
 });
+
+describe('POST /api/ops/intents/[id]: a settlement conflict needs explicit review (independent audit, phase 11)', () => {
+  const conflicted = (verdict: string) => stored({
+    evidence: { shadow: { sourceCheck: { status: 'done', value: { verdict, reasons: ['published 2026-12-10T12:40:00Z, before trading closes 2026-12-10T13:30:00Z'] } } } },
+  });
+
+  it('refuses an approval without the acknowledgement, saying why, and decides nothing', async () => {
+    store.getIntent.mockResolvedValue(conflicted('before_close'));
+    const res = await POST(post({ decision: 'approved' }), ctx());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ needsAcknowledgement: true, reasons: [expect.stringMatching(/before trading closes/)] });
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('approves once the operator acknowledges it; a rejection never needs it', async () => {
+    store.getIntent.mockResolvedValue(conflicted('indicator_mismatch'));
+    store.decideIntent.mockResolvedValue(1);
+    expect((await POST(post({ decision: 'approved', acknowledgeConflict: true }), ctx())).status).toBe(200);
+    expect((await POST(post({ decision: 'rejected' }), ctx())).status).toBe(200);
+  });
+
+  it('a confirmed or unknown check is not a conflict', async () => {
+    store.decideIntent.mockResolvedValue(1);
+    for (const verdict of ['confirmed', 'partial', 'cannot_tell', 'not_found']) {
+      store.getIntent.mockResolvedValue(conflicted(verdict));
+      expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
+    }
+  });
+});
