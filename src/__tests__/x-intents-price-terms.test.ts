@@ -27,7 +27,8 @@ describe('priceContentConflicts: the audited acceptances', () => {
 describe('priceContentConflicts: equivalent descriptions stay accepted', () => {
   it('accepts the oracle moment written as the UTC time and date', () => {
     expect(conflicts(q('00:00 UTC on December 31, 2026'))).toEqual([]);
-    expect(conflicts(q('midnight UTC on Dec 31'))).toEqual([]);
+    // "midnight" is refused since the independent audit (phase 7): it can mean the start or the end of the day.
+    expect(conflicts(q('midnight UTC on Dec 31')).join(' ')).toMatch(/"midnight" is ambiguous/);
     expect(conflicts(q('2026-12-31T00:00:00Z'))).toEqual([]);
     expect(conflicts(q('00:00 (UTC) on 31 December 2026'))).toEqual([]);
   });
@@ -49,7 +50,7 @@ describe('priceContentConflicts: equivalent descriptions stay accepted', () => {
 describe('priceContentConflicts: contradictions and ambiguity', () => {
   it('rejects a time with no time zone', () => {
     expect(conflicts(q('00:00 on December 31, 2026')).join(' ')).toMatch(/no time zone/);
-    expect(conflicts(q('midnight on December 31, 2026')).join(' ')).toMatch(/no time zone/);
+    expect(conflicts(q('midnight on December 31, 2026')).join(' ')).toMatch(/"midnight" is ambiguous/);
   });
 
   it('rejects a UTC time whose stated date is only right in another zone', () => {
@@ -101,5 +102,82 @@ describe('canonicalPriceWording', () => {
   it('produces wording with no conflicts', () => {
     const c = canonicalPriceWording(ORACLE)!;
     expect(priceContentConflicts({ ...ORACLE, ...c })).toEqual([]);
+  });
+});
+
+// Independent audit, phase 7: oracle BTC at or above $50,000 at 2026-12-31T00:00:00Z.
+describe('priceContentConflicts: independent audit (phase 7)', () => {
+  const AUDIT = { symbol: 'BTC', threshold: 50_000, deadlineTime: '2026-12-31T00:00:00.000Z' };
+  const RULE50 = 'YES if the CoinGecko USD price of BTC is at or above $50,000 at 00:00 UTC on December 31, 2026 (2026-12-31T00:00:00Z). NO otherwise.';
+  const audit = (question: string, rule = RULE50) => priceContentConflicts({ ...AUDIT, question, rule });
+  const t50 = (when: string) => `Will Bitcoin be at or above $50,000 at ${when}?`;
+
+  it('rejects the two audited titles', () => {
+    expect(audit(t50('00:00:59 UTC Dec 31, 2026')).join(' ')).toMatch(/00:00:59 UTC.*00:00:00 UTC/);
+    expect(audit(t50('00:00 UTC 01/01/2027')).join(' ')).toMatch(/2027-01-01.*2026-12-31/);
+  });
+
+  it('compares seconds: an exact :00 is accepted, any other second is not', () => {
+    expect(audit(t50('00:00:00 UTC on December 31, 2026'))).toEqual([]);
+    expect(audit(t50('00:00:00.000Z on 2026-12-31'))).toEqual([]);
+    expect(audit(t50('2026-12-31T00:00:30Z')).join(' ')).toMatch(/00:00:30 UTC/);
+    expect(audit(t50('12:00:01 AM UTC on December 31, 2026')).join(' ')).toMatch(/00:00:01 UTC/);
+  });
+
+  it('reads numeric dates: day-first or month-first only when one reading fits, an ambiguous one is refused', () => {
+    expect(audit(t50('00:00 UTC on 31/12/2026'))).toEqual([]);
+    expect(audit(t50('00:00 UTC on 12/31/2026'))).toEqual([]);
+    expect(audit(t50('00:00 UTC on 2026/12/31'))).toEqual([]);
+    expect(audit(t50('00:00 UTC on 31.12.2026'))).toEqual([]);
+    expect(audit(t50('00:00 UTC on 30/12/2026')).join(' ')).toMatch(/2026-12-30.*2026-12-31/);
+    // 01/02/2027: January 2 or February 1. Neither is the oracle date, and the text is ambiguous anyway.
+    expect(audit(t50('00:00 UTC on 01/02/2027')).join(' ')).toMatch(/ambiguous date "01\/02\/2027"/);
+    expect(audit(t50('00:00 UTC on 12/31')).join(' ')).toMatch(/year/);
+  });
+
+  it('reads ISO timestamps and numeric offsets', () => {
+    expect(audit(t50('2026-12-31T00:00:00Z'))).toEqual([]);
+    expect(audit(t50('2026-12-31T00:00:00+00:00'))).toEqual([]);
+    expect(audit(t50('2026-12-31T05:30:00+05:30'))).toEqual([]);
+    expect(audit(t50('19:00 UTC-5 on December 30, 2026'))).toEqual([]);
+    expect(audit(t50('19:00 GMT-05:00 on December 30, 2026'))).toEqual([]);
+    expect(audit(t50('2026-12-31T00:00:00-05:00')).join(' ')).toMatch(/00:00 UTC-05:00.*19:00 UTC-05:00/);
+  });
+
+  it('applies daylight time to a named zone (no DST in late December; New York is UTC-5)', () => {
+    expect(audit(t50('7 PM ET on December 30, 2026'))).toEqual([]);
+    expect(audit(t50('7 PM EDT on December 30, 2026')).join(' ')).toMatch(/19:00 EDT/);
+  });
+
+  it('refuses wording with no single moment', () => {
+    expect(audit(t50('midnight UTC on Dec 31, 2026')).join(' ')).toMatch(/"midnight" is ambiguous/);
+    expect(audit('Will Bitcoin close at or above $50,000 on December 30, 2026?').join(' ')).toMatch(/"close" .*no single moment|2026-12-30/);
+    expect(audit(t50('the end of day UTC on December 30, 2026')).join(' ')).toMatch(/"end of day"/);
+  });
+
+  it('refuses contradictory timestamps in one text', () => {
+    expect(audit(t50('00:00 UTC on December 31, 2026'), `${RULE50.replace('(2026-12-31T00:00:00Z)', '(2026-12-31T01:00:00Z)')}`).join(' ')).toMatch(/01:00 UTC/);
+  });
+
+  it('checks the threshold however it is written, to the cent', () => {
+    expect(audit('Will Bitcoin be at or above 50,000 USD at 00:00 UTC on December 31, 2026?')).toEqual([]);
+    expect(audit('Will Bitcoin be at or above 50,000.01 USD at 00:00 UTC on December 31, 2026?').join(' ')).toMatch(/50,000\.01 USD/);
+    expect(audit('Will Bitcoin be at or above $50.5k at 00:00 UTC on December 31, 2026?').join(' ')).toMatch(/\$50\.5k/);
+    expect(audit('Will Bitcoin be at or above US$49,999.99 at 00:00 UTC on December 31, 2026?').join(' ')).toMatch(/49,999\.99/);
+  });
+
+  it('the canonical wording from the oracle parameters always passes, including for every ladder step', () => {
+    for (const threshold of [50_000, 52_500.5, 0.25]) {
+      for (const deadlineTime of ['2026-12-31T00:00:00.000Z', '2027-03-08T14:30:00.000Z', '2027-07-04T23:59:00.000Z']) {
+        const w = canonicalPriceWording({ symbol: 'BTC', threshold, deadlineTime })!;
+        expect(priceContentConflicts({ symbol: 'BTC', threshold, deadlineTime, ...w })).toEqual([]);
+      }
+    }
+  });
+
+  it('an oracle moment with seconds is written with them', () => {
+    const w = canonicalPriceWording({ symbol: 'ETH', threshold: 4000, deadlineTime: '2026-12-31T00:00:30.000Z' })!;
+    expect(w.question).toContain('00:00:30 UTC');
+    expect(priceContentConflicts({ symbol: 'ETH', threshold: 4000, deadlineTime: '2026-12-31T00:00:30.000Z', ...w })).toEqual([]);
   });
 });

@@ -817,7 +817,12 @@ describe('price terms are enforced at publication (audit 1.2)', () => {
 
   it('keeps wording that gives an equivalent local time alongside UTC', () => {
     expect(err({ question: 'Will BTC be at or above $50,000 at 00:00 UTC Dec 31, 2026 (7:00 PM ET Dec 30)?' })).toBeNull();
-    expect(err({ question: 'Will Bitcoin be at or above $50,000 at midnight UTC on December 31, 2026?' })).toBeNull();
+  });
+
+  it('refuses at publication what the independent audit (phase 7) found: seconds, numeric dates, midnight', () => {
+    expect(err({ question: 'Will BTC be at or above $50,000 at 00:00:59 UTC Dec 31, 2026?' })).toMatch(/00:00:59 UTC/);
+    expect(err({ question: 'Will BTC be at or above $50,000 at 00:00 UTC 01/01/2027?' })).toMatch(/2027-01-01/);
+    expect(err({ question: 'Will Bitcoin be at or above $50,000 at midnight UTC on December 31, 2026?' })).toMatch(/"midnight" is ambiguous/);
   });
 });
 
