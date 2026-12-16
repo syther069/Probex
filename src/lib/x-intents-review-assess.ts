@@ -162,7 +162,9 @@ export function parseReview(reply: string, ctx: ReviewContext, draft: RawIntentC
   if (sc) {
     const why = `web check (model-read): ${sc.reasons.join('; ')}`;
     items.sourcePublishesResult = sc.verdict === 'confirmed' ? { verdict: 'pass', reason: why, unverified: false }
-      : sc.verdict === 'cannot_tell' || sc.verdict === 'partial' ? { verdict: 'cannot_tell', reason: why, unverified: true }
+      // A mismatch is read by the model from evidence about another outcome: unverified, for the operator to settle.
+      : sc.verdict === 'cannot_tell' || sc.verdict === 'partial' || sc.verdict === 'indicator_mismatch' || sc.verdict === 'reference_period_mismatch'
+        ? { verdict: 'cannot_tell', reason: why, unverified: true }
         : { verdict: 'fail', reason: why, unverified: sc.verdict === 'not_found' };
     if (sc.verdict === 'before_close') items.answerNotPublicBeforeClose = { verdict: 'fail', reason: why };
   }

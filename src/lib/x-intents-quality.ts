@@ -243,6 +243,13 @@ function settlement(list: SettlementChecklist, c: RawIntentCandidate, sourceChec
     basis = 'estimated';
     reasons.push(`source publishes it, but ${sourceCheck.reasons.join('; ')}`);
   } else if (sourceCheck?.verdict === 'before_close') reasons.push(`web check: ${sourceCheck.reasons.join('; ')}`);
+  else if (sourceCheck?.verdict === 'indicator_mismatch' || sourceCheck?.verdict === 'reference_period_mismatch') {
+    // The evidence describes another outcome (another series, basis or period). Model-read, so not a rejection: the
+    // source part stays unknown and the operator must settle the conflict before approving.
+    unknown += 4;
+    basis = 'estimated';
+    reasons.push(`settlement conflict for the operator: ${sourceCheck.verdict.replace(/_/g, ' ')}: ${sourceCheck.reasons.join('; ')}`);
+  }
   else {
     unknown += 4;
     reasons.push(sourceCheck ? `web check: ${sourceCheck.reasons.join('; ')}` : 'whether the source publishes this exact result is not checked');

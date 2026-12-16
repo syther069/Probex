@@ -160,13 +160,16 @@ describe('parseSourceCheck: evidence states are kept apart (pre-live audit 1.3)'
   });
 
   it('a different reference period or institution is not the exact outcome', () => {
-    expect(check(fixtures.wrongPeriod)).toMatchObject({ verdict: 'partial', reasons: expect.arrayContaining([expect.stringMatching(/reference period/)]) });
+    // Independent audit: a period mismatch is its own state, never a partial confirmation.
+    expect(check(fixtures.wrongPeriod)).toMatchObject({ verdict: 'reference_period_mismatch', evidence: { level: 'reference_period_mismatch', exactOutcome: false },
+      reasons: expect.arrayContaining([expect.stringMatching(/reference period/)]) });
     expect(check(fixtures.otherInstitution)).toMatchObject({ verdict: 'partial', reasons: expect.arrayContaining([expect.stringMatching(/institution/)]) });
   });
 
   it('keeps schedule mismatch and cannot tell as their own states', () => {
     expect(check(fixtures.dayLate).evidence).toMatchObject({ level: 'schedule_mismatch', exactOutcome: false });
-    expect(check(fixtures.missing).evidence).toMatchObject({ level: 'cannot_tell', exactOutcome: false });
+    // 'unknown' replaced 'cannot_tell' as the evidence level (the verdict is still cannot_tell).
+    expect(check(fixtures.missing).evidence).toMatchObject({ level: 'unknown', exactOutcome: false });
   });
 
   it('an unscheduled event is supported: an official result page and the institution are enough', () => {

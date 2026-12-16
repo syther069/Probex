@@ -67,6 +67,11 @@ export type RawIntentCandidate = {
    * release (`deadlineTime`), never later. Not stored: on the stored intent `deadlineTime` carries it.
    */
   releaseTime?: string | null;
+  /**
+   * Set only on a draft rebuilt from a row stored before evidence version 2: what that row did not keep (its release
+   * time, its structured outcome). A check on such a draft is incomplete and never reaches the exact outcome.
+   */
+  storedEvidenceGaps?: string[];
   rule: string;
   ifUnclear: string;
   sourceName: string;

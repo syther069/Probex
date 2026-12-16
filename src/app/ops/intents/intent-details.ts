@@ -41,6 +41,8 @@ export function stepText(s: Exclude<ShadowStep<unknown>, { status: 'done' }>): s
 const LEVEL_TEXT: Record<EvidenceLevel, string> = {
   exact_outcome: 'Exact outcome verified', upcoming_schedule: 'Upcoming schedule verified', official_source: 'Official source verified',
   historical_publication: 'Historical publication verified', schedule_mismatch: 'Schedule mismatch', cannot_tell: 'Cannot tell',
+  unknown: 'Unknown', partial: 'Partial: the stored evidence is incomplete', before_close: 'Published before trading closes',
+  indicator_mismatch: 'Indicator mismatch', reference_period_mismatch: 'Reference period mismatch',
 };
 
 /**

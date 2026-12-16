@@ -8,9 +8,14 @@
  *    result, and when. The code decides: evidence counts only when its URL is among the citations the API returned and
  *    on the source's own site. The result is model-read: grounding shows a page was fetched, not what it says.
  *
- * `releaseTime` is not stored on an intent; after storage `deadlineTime` carries it.
+ * The draft's release time and structured outcome are kept in its stored evidence (x-intents-job buildEvidence, evidence
+ * version 2), so a draft rebuilt from storage is checked exactly as the scan checked it. A row stored before that carries
+ * `storedEvidenceGaps`, and its check can never reach the exact outcome.
  */
 import { extractJsonObject } from '@/lib/json-reply';
+import {
+  compareOutcomes, isScheduledEconomic, outcomeFromDraft, outcomeFromEvidence, periodsOf, type FieldComparison, type OutcomeDefinition,
+} from '@/lib/x-intents-outcome';
 import { draftSymbols, extraSymbolsEnabled } from '@/lib/trend-drafts-shared';
 import { priceContentConflicts } from '@/lib/x-intents-price-terms';
 import { deadlineMs, hostMatches, officialSite, priceVenueProblem, priceWordingOk, sourceAllowed } from '@/lib/x-intents-rules';
@@ -175,9 +180,14 @@ export const SOURCE_CHECK_PROMPT_VERSION = 'x-intents-source-check-2';
  * confirmed: the exact outcome is verified (pre-live audit 1.3). partial: some evidence is verified, not the exact outcome
  * (`evidence` says which). The other verdicts are unchanged.
  */
-export type SourceVerdict = 'confirmed' | 'partial' | 'not_found' | 'schedule_mismatch' | 'before_close' | 'cannot_tell';
-/** The strongest state the evidence reached, for scoring and the review page. */
-export type EvidenceLevel = 'exact_outcome' | 'upcoming_schedule' | 'official_source' | 'historical_publication' | 'schedule_mismatch' | 'cannot_tell';
+export type SourceVerdict = 'confirmed' | 'partial' | 'not_found' | 'schedule_mismatch' | 'before_close' | 'cannot_tell'
+  | 'indicator_mismatch' | 'reference_period_mismatch';
+/**
+ * The strongest state the evidence reached, for scoring and the review page. `unknown` replaces `cannot_tell` (kept for
+ * checks stored before it). `partial`: grounded evidence for a draft whose stored evidence is incomplete (an older row).
+ */
+export type EvidenceLevel = 'unknown' | 'official_source' | 'historical_publication' | 'upcoming_schedule' | 'partial' | 'exact_outcome'
+  | 'indicator_mismatch' | 'reference_period_mismatch' | 'schedule_mismatch' | 'before_close' | 'cannot_tell';
 /**
  * Each state is decided in code from API-cited URLs on the source's own site: officialSource, the page that will publish
  * this result; historicalPublication, a past publication of the same kind; upcomingSchedule, a cited schedule (or result)
@@ -195,6 +205,10 @@ export type SourceEvidence = {
   institution: string | null;
   indicator: string | null;
   referencePeriod: string | null;
+  /** The scheduled publication the draft expects (its stored release time), or null. Absent on older checks. */
+  expectedPublication?: string | null;
+  /** The draft's structured outcome and how the evidence compares, field by field. Absent on older checks. */
+  outcome?: { draft: OutcomeDefinition; comparison: FieldComparison[] };
 };
 export type SourceCheck = {
   version: string;
@@ -292,27 +306,17 @@ function sameIndicator(indicator: string, draft: string): boolean {
   return I.filter((w) => D.has(w)).length / I.length >= 0.5 || (ac.length >= 2 && D.has(ac));
 }
 
-const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-/** Month-year and quarter-year periods named in a text, such as "2026-11" or "2026-Q3". */
-function periods(t: string): Set<string> {
-  const out = new Set<string>();
-  const lower = t.toLowerCase();
-  const month = `(${MONTH_NAMES.map((m) => `${m}|${m.slice(0, 3)}`).join('|')})\\.?`;
-  for (const m of lower.matchAll(new RegExp(`\\b${month}(?:\\s+\\d{1,2}(?:st|nd|rd|th)?)?,?\\s+(\\d{4})\\b`, 'g'))) {
-    out.add(`${m[2]}-${String(MONTH_NAMES.findIndex((x) => x.startsWith(m[1].slice(0, 3))) + 1).padStart(2, '0')}`);
-  }
-  for (const m of lower.matchAll(/\b(?:q([1-4])\s*(\d{4})|(\d{4})\s*q([1-4]))\b/g)) out.add(`${m[2] ?? m[3]}-Q${m[1] ?? m[4]}`);
-  return out;
-}
-
 /**
  * Shapes one reply and decides the verdict in code. Never fails: anything unusable is cannot_tell. A "no" is not
  * grounded (a blocked official site reads the same), so not_found is a reason to look, never to reject.
  */
 export function parseSourceCheck(reply: string, apiCitations: { url: string }[], c: RawIntentCandidate, env: Env = process.env): SourceCheck {
+  const draftOutcome = outcomeFromDraft(c);
+  const release = c.kind !== 'price' && c.releaseTime ? Date.parse(c.releaseTime) : Number.NaN;
+  const expected = Number.isFinite(release) ? iso(release) : null;
   const none: SourceEvidence = {
-    level: 'cannot_tell', scheduled: Boolean(c.releaseTime), officialSource: false, historicalPublication: false, upcomingSchedule: false,
-    exactOutcome: false, institution: null, indicator: null, referencePeriod: null,
+    level: 'unknown', scheduled: Boolean(c.releaseTime) || isScheduledEconomic(draftOutcome), officialSource: false, historicalPublication: false,
+    upcomingSchedule: false, exactOutcome: false, institution: null, indicator: null, referencePeriod: null, expectedPublication: expected,
   };
   const base = { version: SOURCE_CHECK_PROMPT_VERSION, measurement: 'model-read' as const, evidenceUrl: null, scheduledPublication: null, evidence: none };
   const extracted = extractJsonObject(reply);
@@ -341,10 +345,14 @@ export function parseSourceCheck(reply: string, apiCitations: { url: string }[],
   const referencePeriod = text(obj.referencePeriod, 120);
   const at = moment(obj.scheduledPublication);
   const saidScheduled = typeof obj.scheduled === 'string' ? obj.scheduled.trim().toLowerCase() : '';
-  const scheduled = Boolean(c.releaseTime) || saidScheduled === 'yes' || (saidScheduled !== 'no' && at !== null);
+  // A known economic release is scheduled whatever the reply says; otherwise the draft's release time or the reply decides.
+  const scheduled = none.scheduled || saidScheduled === 'yes' || (saidScheduled !== 'no' && at !== null);
+  const evidenceOutcome = outcomeFromEvidence({ institution, indicator, referencePeriod });
+  const comparison = compareOutcomes(draftOutcome, evidenceOutcome);
   const evidence = (over: Partial<SourceEvidence>): SourceEvidence => ({
-    level: 'cannot_tell', scheduled, officialSource: resultPage !== null, historicalPublication: pastExample !== null,
-    upcomingSchedule: false, exactOutcome: false, institution, indicator, referencePeriod, ...over,
+    level: 'unknown', scheduled, officialSource: resultPage !== null, historicalPublication: pastExample !== null,
+    upcomingSchedule: false, exactOutcome: false, institution, indicator, referencePeriod, expectedPublication: expected,
+    outcome: { draft: draftOutcome, comparison }, ...over,
   });
   if (!resultPage && !pastExample && !schedulePage) {
     return { ...base, verdict: 'cannot_tell', evidence: evidence({}), reasons: [`no evidence URL that the API cited on ${site ?? 'the source site'}`], grokSaid, notes };
@@ -352,34 +360,64 @@ export function parseSourceCheck(reply: string, apiCitations: { url: string }[],
   const close = deadlineMs(c);
   const evidenceUrl = resultPage ?? schedulePage ?? pastExample;
   const found = { ...base, evidenceUrl, scheduledPublication: at === null ? null : iso(at), grokSaid, notes };
-  if (at !== null && Number.isFinite(close) && at < close - HOUR_MS) {
-    return { ...found, verdict: 'before_close', evidence: evidence({ level: 'schedule_mismatch' }), reasons: [`published ${iso(at)}, before trading closes ${iso(close)}`] };
+  // The trading cutoff and the publication are separate moments. A publication before the cutoff could expose the
+  // result while trading is open: always a blocking conflict, with no tolerance.
+  if (at !== null && Number.isFinite(close) && at < close) {
+    return { ...found, verdict: 'before_close', evidence: evidence({ level: 'before_close' }), reasons: [`published ${iso(at)}, before trading closes ${iso(close)}`] };
   }
-  if (at !== null && Number.isFinite(close) && at > close + HOUR_MS) {
+  // A scheduled release must be published at the moment the draft expects (to the minute), not within an hour of it.
+  if (at !== null && expected !== null && Math.abs(at - release) >= 60_000) {
+    return { ...found, verdict: 'schedule_mismatch', evidence: evidence({ level: 'schedule_mismatch' }), reasons: [`published ${iso(at)}, but the draft expects the release at ${expected}`] };
+  }
+  if (at !== null && expected === null && Number.isFinite(close) && at > close + HOUR_MS) {
     return { ...found, verdict: 'schedule_mismatch', evidence: evidence({ level: 'schedule_mismatch' }), reasons: [`published ${iso(at)}, but the draft closes ${iso(close)}`] };
   }
 
   // A schedule needs a cited schedule or result page and a time; a past example alone is never a schedule.
   const upcomingSchedule = at !== null && (schedulePage !== null || resultPage !== null);
   const draft = `${c.question}\n${c.rule}`;
-  const gaps: string[] = [];
+  const gaps: string[] = [...(c.storedEvidenceGaps ?? [])];
+  let mismatch: 'indicator_mismatch' | 'reference_period_mismatch' | null = null;
   if (!resultPage) gaps.push('no cited page on the source site that will publish this result');
   if (!institution) gaps.push('the publishing institution was not named');
-  else if (!sameInstitution(institution, c.sourceName)) gaps.push(`the institution "${institution}" is not the draft's source "${c.sourceName}"`);
+  else if (!sameInstitution(institution, c.sourceName) && !(draftOutcome.institution && evidenceOutcome.institution === draftOutcome.institution)) {
+    gaps.push(`the institution "${institution}" is not the draft's source "${c.sourceName}"`);
+  }
   if (scheduled) {
     if (!upcomingSchedule) gaps.push(pastExample && !schedulePage ? 'historical publication only: no upcoming schedule verified on the source site' : 'no upcoming schedule verified on the source site');
+    if (expected === null && c.kind !== 'price') gaps.push('the draft has no exact scheduled publication time to compare the schedule with');
     if (!indicator) gaps.push('the indicator was not named');
-    else if (!sameIndicator(indicator, draft)) gaps.push(`the indicator "${indicator}" is not what the draft settles on`);
-    const wanted = periods(draft);
-    if (wanted.size) {
-      const said = referencePeriod ? periods(referencePeriod) : new Set<string>();
-      if (!said.size) gaps.push('the reference period was not named');
-      else if (![...said].some((x) => wanted.has(x))) gaps.push(`the reference period "${referencePeriod}" does not match the draft (${[...wanted].join(', ')})`);
+    else if (draftOutcome.indicator !== null || draftOutcome.indicatorAmbiguous) {
+      // A known series: identity, headline or core, change basis, adjustment and vintage are compared field by field.
+      if (draftOutcome.indicatorAmbiguous) gaps.push('the draft names more than one indicator, so which one settles it is not clear');
+      for (const f of comparison) {
+        if (f.field === 'referencePeriod' || f.field === 'institution') continue;
+        if (f.status === 'mismatch') {
+          mismatch = 'indicator_mismatch';
+          gaps.push(`the evidence describes ${f.field} "${f.evidence}", but the draft settles on "${f.draft}"`);
+        } else if (f.status === 'unknown') gaps.push(`the ${f.field} is not confirmed (draft: ${f.draft ?? 'not stated'}, evidence: ${f.evidence ?? 'not stated'})`);
+      }
+    } else if (sameIndicator(indicator, draft)) gaps.push(`the indicator "${indicator}" matches the draft's wording only; it is not a known series, so it is not exact`);
+    else gaps.push(`the indicator "${indicator}" is not what the draft settles on`);
+    // The period measured, never the month a report comes out.
+    const wanted = draftOutcome.indicator !== null ? (draftOutcome.referencePeriod ? [draftOutcome.referencePeriod] : []) : periodsOf(draft).measured;
+    const saidPeriod = evidenceOutcome.referencePeriod;
+    if (draftOutcome.referencePeriodAmbiguous) gaps.push('the draft names more than one measured period');
+    else if (!wanted.length) {
+      if (draftOutcome.indicator !== null) gaps.push('the draft does not state the period the result measures');
+    } else if (!referencePeriod) gaps.push('the reference period was not named');
+    else if (!saidPeriod) gaps.push(`the reference period "${referencePeriod}" could not be read as one month or quarter`);
+    else if (!wanted.includes(saidPeriod)) {
+      mismatch ??= 'reference_period_mismatch';
+      gaps.push(`the reference period "${referencePeriod}" does not match the draft (${wanted.join(', ')})`);
     }
   }
+  if (mismatch) {
+    return { ...found, verdict: mismatch, evidence: evidence({ level: mismatch, upcomingSchedule }), reasons: gaps };
+  }
   const exactOutcome = gaps.length === 0;
-  const level: EvidenceLevel = exactOutcome ? 'exact_outcome' : upcomingSchedule ? 'upcoming_schedule'
-    : resultPage ? 'official_source' : pastExample ? 'historical_publication' : 'cannot_tell';
+  const level: EvidenceLevel = exactOutcome ? 'exact_outcome' : c.storedEvidenceGaps?.length ? 'partial' : upcomingSchedule ? 'upcoming_schedule'
+    : resultPage ? 'official_source' : pastExample ? 'historical_publication' : 'unknown';
   if (exactOutcome) return { ...found, verdict: 'confirmed', evidence: evidence({ level, upcomingSchedule, exactOutcome }), reasons: [`published on ${evidenceUrl}`] };
   return { ...found, verdict: 'partial', evidence: evidence({ level, upcomingSchedule, exactOutcome }), reasons: gaps };
 }
