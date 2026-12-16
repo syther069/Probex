@@ -89,6 +89,11 @@ export type ReserveLimits = {
   globalMonthly: number | null;
   balance: number | null;
   balanceAt: string | null;
+  /**
+   * X_INTENTS_MAX_COST_PER_RUN_USD: what one run id (a scan and its enrich passes) may spend and hold in all. Checked in
+   * the same locked insert, so two processes working on one cycle cannot both pass it. Absent or null: no run cap.
+   */
+  runCapUsd?: number | null;
 };
 
 /**
@@ -127,6 +132,10 @@ export async function reserve(input: {
             when status in ('reserved', 'unreconciled') then reserved_usd else 0 end), 0) from ai_usage
           where created_at >= ${l.balanceAt}::timestamptz)
           + ${est} <= ${l.balance}::float8)
+        and (${l.runCapUsd ?? null}::float8 is null or ${input.runId ?? null}::text is null or (select coalesce(sum(case when kind = 'attempt' then cost_usd
+            when status in ('reserved', 'unreconciled') then reserved_usd else 0 end), 0) from ai_usage
+          where run_id = ${input.runId ?? null})
+          + ${est} <= ${l.runCapUsd ?? null}::float8)
       returning id`,
   ]) as Record<string, unknown>[][];
   return rows.length ? { ok: true, id: String(rows[0].id) } : { ok: false, reason: `$${est.toFixed(2)} would pass a budget limit` };

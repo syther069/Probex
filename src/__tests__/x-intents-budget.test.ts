@@ -96,7 +96,7 @@ describe('xIntentsBudget holds', () => {
     expect(await b.reserve('x-intents.scan', 2, 'run-1')).toBe('h1');
     expect(store.reserve).toHaveBeenCalledWith({
       feature: 'x-intents.scan', estimateUsd: 2, chainId: 5042002, runId: 'run-1',
-      limits: { xIntentsDaily: 3, xIntentsMonthly: 50, globalDaily: 8, globalMonthly: null, balance: 16, balanceAt: '2026-12-01T00:00:00.000Z' },
+      limits: { xIntentsDaily: 3, xIntentsMonthly: 50, globalDaily: 8, globalMonthly: null, balance: 16, balanceAt: '2026-12-01T00:00:00.000Z', runCapUsd: null },
     });
     store.reserve.mockResolvedValueOnce({ ok: false, reason: 'no' } as never);
     expect(await b.reserve('x-intents.scan', 2, 'run-1')).toBeNull();

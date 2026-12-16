@@ -108,6 +108,21 @@ describe('reserve', () => {
   });
 });
 
+describe('reserve: the per-run cap is checked under the same lock (concurrent scan and enrich processes)', () => {
+  it('counts everything already spent or held under this run id against runCapUsd in the same insert', async () => {
+    results = [[], [{ id: 'h3' }]];
+    await reserve({ feature: 'x-intents.debate', estimateUsd: 0.3, chainId: 5042002, runId: 'run-7', limits: { ...noLimits, runCapUsd: 1 } });
+    expect(calls[1].text).toMatch(/from ai_usage\s+where run_id = \?\)\s+\+ \? <= \?::float8/);
+    expect(calls[1].values).toEqual(expect.arrayContaining(['run-7', 0.3, 1]));
+  });
+
+  it('a hold with no run id, or no cap, is not limited by it', async () => {
+    results = [[], [{ id: 'h4' }]];
+    await reserve({ feature: 'x-intents.scan', estimateUsd: 2, limits: noLimits });
+    expect(calls[1].text).toMatch(/::float8 is null or \?::text is null or/);
+  });
+});
+
 describe('holds and summaries', () => {
   it('closes only an open hold, against its own usage record: released when its attempt was recorded, else unreconciled', async () => {
     await release('h1');

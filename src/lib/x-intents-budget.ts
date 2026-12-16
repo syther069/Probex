@@ -112,7 +112,8 @@ export function xIntentsBudget(chainId: number, env: Env = process.env): JobBudg
       };
     },
     async reserve(feature, estimateUsd, runId) {
-      const r = await reserve({ feature, estimateUsd, chainId, runId, limits: limitsOf(config) });
+      // The cycle cap is enforced here too, under the ledger's lock, not only in the pass's own memory.
+      const r = await reserve({ feature, estimateUsd, chainId, runId, limits: { ...limitsOf(config), runCapUsd: config.maxPerRunUsd } });
       return r.ok ? r.id : null;
     },
     release: (holdId) => release(holdId),

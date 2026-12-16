@@ -655,9 +655,26 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
           return refuse('budget', `budget: $${estimate.toFixed(2)} would pass the $${perCandidateCap.toFixed(2)} per-candidate cap`);
         }
       }
-      // Taken before the hold: a hold released with no attempt recorded would stay counted as unreconciled.
+      // Everything this attempt may use is taken here, synchronously, right after the checks and before the first
+      // await: two attempts in flight at once (parallel steps, a retry beside another step) can no longer both pass the
+      // same check. Each refusal below gives back what it took. The store's slot and hold stay the authority across
+      // processes.
+      const enforcing = Boolean(deps.budget && enforce);
       capLeft -= 1;
-      if (!(await takeSlot())) return refuse('cap', `the daily Grok call cap (${config.dailyCallCap}) is used up, or the attempt could not be counted`);
+      if (enforcing) {
+        allowanceLeft -= estimate;
+        if (opts.candidate) candidateSpent.set(opts.candidate, (candidateSpent.get(opts.candidate) ?? 0) + estimate);
+      }
+      const giveMoneyBack = () => {
+        if (!enforcing) return;
+        allowanceLeft += estimate;
+        if (opts.candidate) candidateSpent.set(opts.candidate, (candidateSpent.get(opts.candidate) ?? 0) - estimate);
+      };
+      // The slot is taken before the hold: a hold released with no attempt recorded would stay counted as unreconciled.
+      if (!(await takeSlot())) {
+        giveMoneyBack();
+        return refuse('cap', `the daily Grok call cap (${config.dailyCallCap}) is used up, or the attempt could not be counted`);
+      }
       if (!deps.budget || !enforce) {
         // Record-only (the default while X_INTENTS_BUDGET_ENFORCE is off): the slot is taken under a lock that can wait.
         if (tooLate()) {
@@ -672,12 +689,9 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         releaseSlot(c);
         return { ok: true, onUsage: tracked(usage(feature, null, estimate)) };
       }
-      allowanceLeft -= estimate;
-      if (opts.candidate) candidateSpent.set(opts.candidate, (candidateSpent.get(opts.candidate) ?? 0) + estimate);
       const undo = async () => {
         capLeft += 1;
-        allowanceLeft += estimate;
-        if (opts.candidate) candidateSpent.set(opts.candidate, (candidateSpent.get(opts.candidate) ?? 0) - estimate);
+        giveMoneyBack();
         await giveBack();
       };
       const holdId = await deps.budget.reserve(feature, estimate, runId).catch((error) => {

@@ -600,3 +600,95 @@ describe('attempt deadlines (independent audit, phase 6)', () => {
     expect(vi.mocked(h.store.takeGrokSlot).mock.calls.length).toBe(out.attempts!.dispatched);
   });
 });
+
+describe('concurrent attempts share one allowance (independent audit follow-up: gate race)', () => {
+  type Budget = NonNullable<XIntentsJobDeps['budget']>;
+  type Plan = Awaited<ReturnType<Budget['plan']>>;
+  const plan = (over: Partial<Plan> = {}): Plan => ({
+    enforce: true, mode: 'normal', limiting: 'X Intents daily budget', remaining: 1, allowanceUsd: 0.35, notes: [],
+    policy: { paidAllowed: true, scanGroups: ['markets', 'world', 'trending'], maxCounterCases: null, backfill: true },
+    scanEstimateUsd: 2, counterEstimateUsd: 0.25,
+    estimates: { 'x-intents.debate': 0.3, 'x-intents.source-check': 0.05, 'x-intents.review': 0.05, 'x-intents.baseline': 0.3 },
+    ...over,
+  } as Plan);
+  const holds: number[] = [];
+  const budget = (p: Plan) => ({
+    plan: vi.fn(async () => p),
+    reserve: vi.fn(async (_f: string, est: number): Promise<string | null> => { holds.push(est); return `h${holds.length}`; }),
+    release: vi.fn(async () => undefined),
+    cancel: vi.fn(async () => undefined),
+    reporter: vi.fn(() => async () => undefined),
+  });
+  /** Slot store that keeps every caller waiting until `n` are waiting (or 20 ms pass): attempts in flight together. */
+  const barrier = (n: number) => {
+    const waiting: (() => void)[] = [];
+    return vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        waiting.push(resolve);
+        if (waiting.length >= n) waiting.splice(0).forEach((r) => r());
+        else setTimeout(() => waiting.splice(0).forEach((r) => r()), 20);
+      });
+      return true;
+    });
+  };
+  /**
+   * The source check fails its first attempt and retries; the debate's first attempt reaches the gate at the same
+   * moment as that retry. Only $0.30 is left by then: one of the two must be refused.
+   */
+  const racing = () => {
+    const sd = shadowDeps();
+    let firstDone!: () => void;
+    const sourceFirst = new Promise<void>((r) => { firstDone = r; });
+    sd.checkSource = vi.fn(async (_c, ctl) => {
+      const one = await ctl.beforeAttempt!({ keySlot: 'main' });
+      if (one.ok) await one.settle?.();
+      firstDone();
+      const two = await ctl.beforeAttempt!({ keySlot: 'main' });
+      if (!two.ok) return { ok: false as const, error: two.reason };
+      await two.settle?.();
+      return { ok: true as const, check: null, skipped: 'test' };
+    });
+    sd.extractDebate = vi.fn(async (_c, ctl) => {
+      await sourceFirst;
+      const p = await ctl.beforeAttempt!({ keySlot: 'main' });
+      if (!p.ok) return { ok: false as const, error: p.reason };
+      await p.settle?.();
+      return { ok: true as const, debate: extraction as never, model: 'grok-test', apiCitations: [] };
+    });
+    return sd;
+  };
+
+  it('a pass allowance: a retry and another step in flight together never hold more than the allowance', async () => {
+    holds.length = 0;
+    const h = harness({ rows: [stored(base(), 'd1', { counterCase: 'argued' })], store: { takeGrokSlot: barrier(2) } });
+    const sd = racing();
+    const out = await runXIntents({ ...h.deps, pass: 'enrich', shadow: sd, budget: budget(plan()) });
+    expect(holds.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(0.35 + 1e-9);
+    expect(out.budget!.heldUsd).toBeLessThanOrEqual(0.35 + 1e-9);
+    expect(out.attempts!.refusedBudget).toBe(1);
+  });
+
+  it('a per-candidate cap: the same race cannot pass the candidate\'s cap', async () => {
+    holds.length = 0;
+    const h = harness({ rows: [stored(base(), 'd1', { counterCase: 'argued' })], store: { takeGrokSlot: barrier(2) } });
+    const out = await runXIntents({ ...h.deps, pass: 'enrich', shadow: racing(), budget: budget(plan({ allowanceUsd: 10, maxPerCandidateUsd: 0.35 })) });
+    expect(holds.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(0.35 + 1e-9);
+    expect(out.attempts!.refusedBudget).toBe(1);
+  });
+
+  it('a refused hold gives its share back: a later attempt can still use it', async () => {
+    holds.length = 0;
+    const h = harness({ rows: [stored(base(), 'd1', { counterCase: 'argued' })] });
+    const b = budget(plan({ allowanceUsd: 0.35 }));
+    let first = true;
+    b.reserve = vi.fn(async (_f: string, est: number) => {
+      if (first) { first = false; return null; }
+      holds.push(est);
+      return `h${holds.length}`;
+    });
+    const out = await runXIntents({ ...h.deps, pass: 'enrich', budget: b });
+    // The first hold (refused by the store) took nothing: the remaining planned step still got its hold.
+    expect(holds.length).toBeGreaterThan(0);
+    expect(out.attempts!.dispatched).toBe(holds.length);
+  });
+});
