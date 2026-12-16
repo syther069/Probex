@@ -192,7 +192,10 @@ function pipelineOf(input: ReportInput) {
     const state = r ? r.state : 'none';
     research[state] = (research[state] ?? 0) + 1;
     if (r && abandoned(r, now)) abandonedIds.push(i.id);
-    const finished = i.scanRunId ? finishedOf.get(i.scanRunId) : null;
+    // Drafts stored before evidence carried the run id: the run whose start and finish contain the creation time,
+    // as the enrich pass's own lookup (scanRunDrafts) does.
+    const runId = i.scanRunId ?? r?.scanRunId ?? input.runs.find((x) => x.finishedAt && i.createdAt >= x.startedAt && i.createdAt <= x.finishedAt)?.id;
+    const finished = runId ? finishedOf.get(runId) : null;
     if (finished && now.getTime() - Date.parse(finished) > RESEARCH_OVERDUE_MS && (!r || WAITING.includes(r.state))) overdue.push(i.id);
     const needsReason = r && (r.state === 'deferred_budget' || r.state === 'deferred_time' || r.state === 'retryable_failure' || r.state === 'permanent_failure');
     if (needsReason && !r.deferredSteps.length && !r.failedSteps.length) reasonMissing.push(i.id);
@@ -281,7 +284,8 @@ export function buildIntentReport(input: ReportInput) {
   const paid = (list: ReportIntent[]) => (spend?.firstAt ? list.filter((i) => i.createdAt >= (spend.firstAt as string)).length : 0);
   const per = (list: ReportIntent[]) => { const n = paid(list); return spend && spend.attempts > 0 && n > 0 ? spend.usd / n : null; };
   // Phase 9: the same spend over every stage. Runs and topics count only since the ledger's first X Intents call too.
-  const paidRuns = spend?.firstAt ? runs.filter((r) => r.startedAt >= (spend.firstAt as string)) : [];
+  // A run counts once it ends after the first recorded call (the run that made that call started just before it).
+  const paidRuns = spend?.firstAt ? runs.filter((r) => (r.finishedAt ?? r.startedAt) >= (spend.firstAt as string)) : [];
   const topics = paidRuns.reduce((n, r) => n + (r.drafted || 0) + r.rejected.length, 0);
   const researched = intents.filter((i) => i.research?.state === 'completed');
   const tradedIds = new Set(tradingRows.filter((m) => (m.trades ?? 0) > 0).map((m) => m.intentId));

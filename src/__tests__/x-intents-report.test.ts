@@ -272,3 +272,30 @@ describe('buildIntentReport: pipeline monitoring (independent audit, phase 11)',
     expect(empty.pipeline.lastEnrich).toBeNull();
   });
 });
+
+describe('buildIntentReport: pipeline for drafts stored before the scan run id', () => {
+  it('places a draft without scanRunId in the run whose start and finish contain its creation, as the enrich pass does', () => {
+    const r = buildIntentReport(input({
+      generatedAt: '2026-12-14T00:00:00.000Z',
+      runs: [{ id: 'r0', startedAt: '2026-12-13T10:00:00.000Z', finishedAt: '2026-12-13T10:05:00.000Z', drafted: 1, grokCalls: 3, errors: [], rejected: [] }],
+      intents: [
+        intent({ id: 'old', createdAt: '2026-12-13T10:04:00.000Z', scanRunId: null, research: null }),
+        intent({ id: 'stray', createdAt: '2026-12-13T12:00:00.000Z', scanRunId: null, research: null }),
+      ],
+    }));
+    expect(r.pipeline.overdue).toEqual(['old']);
+  });
+});
+
+describe('buildIntentReport: cost funnel counts the run that made the first recorded call', () => {
+  it('a run that started just before the ledger first call but finished after it is a paid scan', () => {
+    const r = buildIntentReport(input({
+      spend: { usd: 4, attempts: 4, unknownAttempts: 0, billedAttempts: 4, failedAttempts: 0, firstAt: '2026-12-10T00:00:05.000Z' },
+      runs: [{ id: 'r1', startedAt: '2026-12-10T00:00:00.000Z', finishedAt: '2026-12-10T00:03:00.000Z', drafted: 2, grokCalls: 4, errors: [], rejected: [{ reasons: ['x'] }] }],
+      intents: [intent({ id: 'a', createdAt: '2026-12-10T00:02:00.000Z' }), intent({ id: 'b', createdAt: '2026-12-10T00:02:30.000Z' })],
+    }));
+    expect(r.cost.funnel.scans).toBe(1);
+    expect(r.cost.funnel.topics).toBe(3);
+    expect(r.cost.funnel.perScanUsd).toBe(4);
+  });
+});
