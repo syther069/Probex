@@ -3,6 +3,7 @@ import {
   baselineEstimate, COUNTER_CASE_ESTIMATE_USD, debateEstimateDefault, REVIEW_ESTIMATE_USD, scanEstimateDefault, SOURCE_CHECK_ESTIMATE_USD,
 } from '@/lib/x-intents-budget';
 import { MAX_ATTEMPTS, planSteps } from '@/lib/x-intents-research';
+import { budgetConfig, operatingMode, runAllowance } from '@/lib/ai-usage';
 import { shadowConfig } from '@/lib/x-intents-shadow';
 
 /**
@@ -55,14 +56,40 @@ describe('offline budget simulation', () => {
   });
 
   it('retries and the backup key: each HTTP attempt takes its own hold, so the worst case is bounded by the caps', () => {
-    // Per call: 3 attempts on the main key for 429/5xx/network errors; a key problem (401/402/403) is one attempt and
-    // then up to 3 on the backup key. A failed step is retried in later passes up to MAX_ATTEMPTS times.
-    const httpAttemptsPerCall = 1 + 3;
+    // Per call: up to 3 attempts on the main key (the third may end in a key problem, 401/402/403), then up to 3 on the
+    // backup key; measured with a mocked fetch in xai-attempt-gate.test.ts. A failed step is retried in later passes
+    // up to MAX_ATTEMPTS times.
+    const httpAttemptsPerCall = 3 + 3;
     const worstHoldsPerStep = MAX_ATTEMPTS * httpAttemptsPerCall;
-    expect(worstHoldsPerStep).toBe(12);
+    expect(worstHoldsPerStep).toBe(18);
     // If every attempt of every step were billed in full (none normally is: a failed attempt usually bills nothing),
-    // one candidate could cost 12 x $1.70 = $20.40, which is why X_INTENTS_MAX_COST_PER_CANDIDATE_USD, the cycle
+    // one candidate could cost 18 x $1.70 = $30.60, which is why X_INTENTS_MAX_COST_PER_CANDIDATE_USD, the cycle
     // cap X_INTENTS_MAX_COST_PER_RUN_USD and the daily call cap must be set before any paid run.
-    expect(round(worstHoldsPerStep * perCandidate)).toBe(20.4);
+    expect(round(worstHoldsPerStep * perCandidate)).toBe(30.6);
+  });
+
+  describe('shadow week config, checked against the real allowance and mode', () => {
+    const spent = (xIntentsDay: number) => ({ xIntentsDay, xIntentsMonth: xIntentsDay, globalDay: xIntentsDay, globalMonth: xIntentsDay, sinceBalance: 0 });
+    const morning = new Date('2026-12-20T00:10:00Z');
+
+    it('a $15 day with the default 4-hour interval leaves $2.50 a run: less than one 1-group cycle, so no research', () => {
+      const c = budgetConfig({ X_INTENTS_DAILY_BUDGET_USD: '15', X_INTENTS_BUDGET_ENFORCE: 'true' });
+      expect(round(runAllowance(c, spent(0), morning, 4) as number)).toBe(2.5);
+      expect(runAllowance(c, spent(0), morning, 4)! < cycle(1, 1)).toBe(true);
+    });
+
+    it('one cycle a day ($30 day, $15 per run, 24-hour interval) fits 3 groups and 3 enriched candidates, in normal mode', () => {
+      const env = {
+        X_INTENTS_DAILY_BUDGET_USD: '30', X_INTENTS_MAX_COST_PER_RUN_USD: '15', X_INTENTS_MAX_COST_PER_CANDIDATE_USD: '2.60',
+        X_INTENTS_BUDGET_ENFORCE: 'true',
+      };
+      const c = budgetConfig(env);
+      expect(runAllowance(c, spent(0), morning, 24)).toBe(15);
+      expect(cycle(3, 3)).toBeLessThanOrEqual(15);
+      // The enrich pass plans after the scans have held their $6: still normal, so Stage C may run.
+      expect(operatingMode(c, spent(3 * scan)).mode).toBe('normal');
+      // Per candidate: all four steps plus a whole baseline fit $2.60.
+      expect(perCandidate + baseline).toBeLessThanOrEqual(c.maxPerCandidateUsd as number);
+    });
   });
 });

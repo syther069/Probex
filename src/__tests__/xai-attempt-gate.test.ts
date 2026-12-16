@@ -106,3 +106,23 @@ describe('beforeAttempt: a permit before every HTTP attempt', () => {
     expect(events).toHaveLength(1);
   });
 });
+
+describe('the most HTTP attempts one call can make (independent audit, phase 12 budget simulation)', () => {
+  it('two retryable failures then a key problem on the main key, then three on the backup key: 6 permits', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      n += 1;
+      if (keyOf(init).includes('main-key')) return fail(n < 3 ? 503 : 402);
+      return fail(503);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const g = gate(100);
+    const call = xaiPost('/responses', {}, 3, { beforeAttempt: g.fn, useBackupKey: true });
+    const settled = call.catch((e) => e);
+    await vi.runAllTimersAsync();
+    expect(await settled).toBeInstanceOf(Error);
+    expect(g.permits.length).toBe(6);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+});
