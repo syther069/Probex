@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { arcChain } from '@/lib/contracts';
 import { authorizeOpsRequest } from '@/lib/ops-auth';
 import { activeArcNetwork } from '@/lib/arc-network';
-import { decideIntent, getIntent } from '@/lib/x-intents-store';
+import { decideIntent, getIntent, ladderSteps } from '@/lib/x-intents-store';
 import { validateWording } from '@/lib/x-intents-rules';
 import { priceTermsConflicts } from '@/lib/x-intents-source-terms';
 import { applyEdits, editRefusal, isIntentId, parseDecideBody, settlementConflicts } from '@/app/ops/intents/intent-view';
@@ -46,7 +46,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (clashes.length) return NextResponse.json({ error: 'The price wording does not match the oracle terms', reasons: clashes }, { status: 400 });
       }
       // Independent audit, phase 11: a settlement conflict found by the source check is approved only on explicit review.
-      const conflicts = settlementConflicts(intent);
+      // A ladder is approved as one unit, so every step's conflicts count.
+      const steps = intent.ladderId ? await ladderSteps(arcChain.id, intent.ladderId) : [];
+      const conflicts = (steps.length ? steps : [intent]).flatMap((s) => settlementConflicts(s).map((c) => (s.ladderStep ? `step ${s.ladderStep}: ${c}` : c)));
       if (conflicts.length && !parsed.acknowledgeConflict) {
         return NextResponse.json({ error: 'This draft has a settlement conflict. Review it and confirm before approving.', reasons: conflicts, needsAcknowledgement: true }, { status: 409 });
       }

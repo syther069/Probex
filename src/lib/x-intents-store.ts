@@ -246,6 +246,12 @@ export async function getIntent(chainId: number, id: string): Promise<XIntent | 
   return rows.length ? toIntent(rows[0]) : null;
 }
 
+/** Every step of one ladder on this chain, in step order (approval checks each step's settlement conflicts). */
+export async function ladderSteps(chainId: number, ladderId: string): Promise<XIntent[]> {
+  const rows = await getSql()`select * from x_intents where chain_id = ${chainId} and ladder_id = ${ladderId} order by ladder_step`;
+  return rows.map(toIntent);
+}
+
 /** Lowercase questions that are live on this chain (draft, approved, published), for duplicate checks. */
 export async function liveIntentQuestions(chainId: number): Promise<string[]> {
   const rows = await getSql()`select lower(question) as q from x_intents

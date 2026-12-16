@@ -20,7 +20,7 @@ vi.mock('@/lib/db', () => ({
 
 import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions, livePriceIntents,
-  markIntentsFailed, markIntentsFailedEach, markIntentsPublished, ladderMembers, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
+  markIntentsFailed, markIntentsFailedEach, markIntentsPublished, ladderMembers, ladderSteps, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, takeGrokSlot, giveBackGrokSlot, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
   latestRun, scanRunDrafts, claimResearch, saveResearch,
 } from '@/lib/x-intents-store';
@@ -594,5 +594,14 @@ describe('getIntent', () => {
     expect(calls[0].text).toMatch(/where chain_id = \? and id = \?/);
     expect(calls[0].values).toEqual([CHAIN, 'i9']);
     expect(await getIntent(CHAIN, 'missing')).toBeNull();
+  });
+});
+
+describe('ladderSteps', () => {
+  it('reads every step of one ladder on this chain, in step order, with evidence', async () => {
+    results = [[row({ id: 'a', ladder_id: 'lad', ladder_step: 1 }), row({ id: 'b', ladder_id: 'lad', ladder_step: 2 })]];
+    expect((await ladderSteps(CHAIN, 'lad')).map((i) => i.id)).toEqual(['a', 'b']);
+    expect(calls[0].text).toMatch(/where chain_id = \? and ladder_id = \? order by ladder_step/);
+    expect(calls[0].values).toEqual([CHAIN, 'lad']);
   });
 });

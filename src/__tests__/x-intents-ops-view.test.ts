@@ -189,3 +189,13 @@ describe('settlementConflicts and the acknowledgement (independent audit, phase 
     expect(parseDecideBody({ decision: 'rejected', acknowledgeConflict: true })).toEqual({ ok: true, decision: 'rejected', edits: {} });
   });
 });
+
+describe('settlementConflicts: structured checklist conflicts from the quality score', () => {
+  it('includes the settlement hard rejections and not the other ones, without repeating the source-check line', () => {
+    const i = intent({ evidence: { quality: { hardRejections: [
+      'settlement: the rule names Coinbase but the oracle reads CoinGecko',
+      'outcome horizon is outside 24 hours to under one year',
+    ] } } as never });
+    expect(settlementConflicts(i)).toEqual(['settlement checklist: the rule names Coinbase but the oracle reads CoinGecko']);
+  });
+});

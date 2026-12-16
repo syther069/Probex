@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const store = vi.hoisted(() => ({ listIntents: vi.fn(), decideIntent: vi.fn(), getIntent: vi.fn() }));
+const store = vi.hoisted(() => ({ listIntents: vi.fn(), decideIntent: vi.fn(), getIntent: vi.fn(), ladderSteps: vi.fn() }));
 const rules = vi.hoisted(() => ({ validateWording: vi.fn() }));
 vi.mock('@/lib/db', () => ({ getSql: () => { throw new Error('database must not be reached directly'); } }));
 vi.mock('@/lib/x-intents-store', () => store);
@@ -37,6 +37,8 @@ beforeEach(() => {
   store.decideIntent.mockReset();
   store.getIntent.mockReset();
   store.getIntent.mockResolvedValue(stored());
+  store.ladderSteps.mockReset();
+  store.ladderSteps.mockResolvedValue([]);
   rules.validateWording.mockReset();
   rules.validateWording.mockReturnValue({ ok: true });
 });
@@ -265,5 +267,21 @@ describe('POST /api/ops/intents/[id]: a settlement conflict needs explicit revie
       store.getIntent.mockResolvedValue(conflicted(verdict));
       expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
     }
+  });
+});
+
+describe('POST /api/ops/intents/[id]: a ladder needs the acknowledgement when any step has a conflict', () => {
+  it('reads every step of the ladder and refuses when a later step carries a conflict', async () => {
+    store.getIntent.mockResolvedValue(stored({ ladderId: 'lad-9', ladderStep: 1 }));
+    store.ladderSteps.mockResolvedValue([
+      stored({ ladderId: 'lad-9', ladderStep: 1 }),
+      stored({ id: '22222222-2222-4222-8222-222222222222', ladderId: 'lad-9', ladderStep: 2,
+        evidence: { quality: { hardRejections: ['settlement: the source reports another period'] } } }),
+    ]);
+    store.decideIntent.mockResolvedValue(2);
+    const res = await POST(post({ decision: 'approved' }), ctx());
+    expect(res.status).toBe(409);
+    expect(store.ladderSteps).toHaveBeenCalledWith(arcChain.id, 'lad-9');
+    expect((await POST(post({ decision: 'approved', acknowledgeConflict: true }), ctx())).status).toBe(200);
   });
 });

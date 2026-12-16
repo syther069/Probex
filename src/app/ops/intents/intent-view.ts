@@ -23,14 +23,20 @@ const CONFLICT_VERDICTS: Record<string, string> = {
 };
 
 /**
- * Independent audit, phase 11: settlement conflicts the Stage C source check found on this draft. An approval of such a
+ * Independent audit, phase 11: settlement conflicts the Stage C source check or the settlement checklist found. An approval of such a
  * draft is refused unless the operator acknowledges it (acknowledgeConflict). Unknown or partial checks are not conflicts.
  */
 export function settlementConflicts(intent: Pick<XIntent, 'evidence'>): string[] {
+  const out: string[] = [];
   const check = intent.evidence?.shadow?.sourceCheck;
-  if (!check || check.status !== 'done') return [];
-  const label = CONFLICT_VERDICTS[check.value.verdict];
-  return label ? [`source check: ${label}: ${check.value.reasons.join('; ')}`] : [];
+  const label = check?.status === 'done' ? CONFLICT_VERDICTS[check.value.verdict] : undefined;
+  if (check?.status === 'done' && label) out.push(`source check: ${label}: ${check.value.reasons.join('; ')}`);
+  // The settlement checklist's structured conflicts, kept by the quality score as "settlement: ..." hard rejections.
+  // The "(web check)" line repeats the source check above.
+  for (const r of intent.evidence?.quality?.hardRejections ?? []) {
+    if (r.startsWith('settlement: ') && !r.endsWith('(web check)')) out.push(`settlement checklist: ${r.slice('settlement: '.length)}`);
+  }
+  return out;
 }
 
 /** `{ decision, edits? }` from the review page. Edits are only kept on an approval. */

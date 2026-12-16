@@ -82,7 +82,10 @@ export default function IntentReview() {
 
   async function decide(group: IntentCardGroup, decision: 'approved' | 'rejected') {
     const lead = group.steps[0];
-    const body = { decision, edits: group.ladderId ? {} : changedEdits(lead, edits[lead.id]), ...(decision === 'approved' && acks[lead.id] ? { acknowledgeConflict: true } : {}) };
+    // Every step with a settlement conflict must be ticked (a ladder is approved as one unit).
+    const conflicted = group.steps.filter((s) => settlementConflicts(s).length);
+    const acknowledged = conflicted.length > 0 && conflicted.every((s) => acks[s.id]);
+    const body = { decision, edits: group.ladderId ? {} : changedEdits(lead, edits[lead.id]), ...(decision === 'approved' && acknowledged ? { acknowledgeConflict: true } : {}) };
     setBusy(true);
     try {
       const r = await call(`/api/ops/intents/${lead.id}`, { method: 'POST', body: JSON.stringify(body) });
