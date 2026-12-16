@@ -178,4 +178,3 @@ describe('the acknowledgement (independent audit, phase 11)', () => {
     expect(parseDecideBody({ decision: 'rejected', acknowledgeConflict: true })).toEqual({ ok: true, decision: 'rejected', edits: {} });
   });
 });
-

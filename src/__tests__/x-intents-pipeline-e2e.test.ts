@@ -41,7 +41,7 @@ vi.mock('@/lib/x-intents-store', () => ({
   },
 }));
 
-import { runXIntents, type XIntentsFeature, type XIntentsJobDeps } from '@/lib/x-intents-job';
+import { runXIntents, type XIntentsJobDeps } from '@/lib/x-intents-job';
 import { scanGroup, writeCounterCase } from '@/lib/x-intents-scan';
 import { extractDebate } from '@/lib/x-intents-debate';
 import { checkSource } from '@/lib/x-intents-source-check';
