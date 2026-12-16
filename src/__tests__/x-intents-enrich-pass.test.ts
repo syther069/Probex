@@ -279,9 +279,10 @@ describe('enrich pass (pass=enrich)', () => {
   it.each([
     ['no scan run', null, /no scan run/],
     ['an unfinished scan run', { ...RUN, finishedAt: null }, /has not finished/],
-    ['a scan run older than the interval', { ...RUN, startedAt: '2026-12-04T15:00:00.000Z', finishedAt: '2026-12-04T15:04:00.000Z' }, /more than 24 hours ago/],
-    // UTC midnight: an explicit deferral with its reason, never a silent skip (known limit, see HANDOFF).
-    ['a scan run from an earlier UTC day', { ...RUN, startedAt: '2026-12-04T23:58:00.000Z', finishedAt: '2026-12-05T00:02:00.000Z' }, /^deferred: scan run run-1 started on 2026-12-04 \(UTC\) and today is 2026-12-05/],
+    // Drafts can be approved for 12 hours: research of an older scan's drafts would be wasted.
+    ['a scan run older than the review window', { ...RUN, startedAt: '2026-12-04T15:00:00.000Z', finishedAt: '2026-12-04T15:04:00.000Z' }, /more than 12 hours ago: its drafts can no longer be approved/],
+    // An earlier UTC day inside the window is researched now (see the midnight tests below); past it, it is not.
+    ['a scan run from an earlier UTC day past the review window', { ...RUN, startedAt: '2026-12-04T23:58:00.000Z', finishedAt: '2026-12-05T00:02:00.000Z' }, /more than 12 hours ago/],
   ])('skips with %s and claims nothing', async (_label, run, reason) => {
     const h = harness({ store: { latestRun: vi.fn(async () => run) } });
     const out = await enrich(h);
@@ -690,5 +691,141 @@ describe('concurrent attempts share one allowance (independent audit follow-up: 
     // The first hold (refused by the store) took nothing: the remaining planned step still got its hold.
     expect(holds.length).toBeGreaterThan(0);
     expect(out.attempts!.dispatched).toBe(holds.length);
+  });
+});
+
+describe('research deferred across UTC midnight is picked up the next day (independent audit follow-up)', () => {
+  const YESTERDAY_RUN = { id: 'run-y', startedAt: '2026-12-04T23:50:00.000Z', finishedAt: '2026-12-04T23:54:00.000Z' };
+  const AFTER_MIDNIGHT = Date.parse('2026-12-05T00:30:00.000Z');
+  /** A draft of yesterday's late scan whose debate was deferred for time, with its counter-case and source check done. */
+  const deferredRow = (id = 'd1', over: Partial<XIntent> = {}) => {
+    const row = stored(base(), id, { createdAt: '2026-12-04T23:53:00.000Z', counterCase: 'argued', ...over });
+    row.evidence = {
+      ...row.evidence!, scanRunId: 'run-y',
+      research: {
+        ...newResearch('run-y', '2026-12-04T23:55:00.000Z'), state: 'deferred_time', runId: 'pass-1', claims: 1,
+        completedSteps: ['counter_case', 'source_check'], deferredSteps: [{ step: 'debate', reason: 'no time left in this pass' }],
+        cost: { attempts: 2, billedUsd: 0.31, estimatedUsd: 0, reservedUsd: 0, unknownAttempts: 0 },
+        results: { source_check: { status: 'done', value: null } },
+      },
+    };
+    return row;
+  };
+  const midnight = (over: Parameters<typeof harness>[0] = {}) => {
+    const h = harness({ rows: [deferredRow()], ...over, store: { latestRun: vi.fn(async () => YESTERDAY_RUN), openDayRow: vi.fn(async () => true), ...over.store } });
+    h.clock.now = AFTER_MIDNIGHT;
+    return h;
+  };
+  const research = (h: ReturnType<typeof harness>, id: string) => h.mem.byId.get(id)?.evidence?.research;
+
+  it('researches yesterday\'s deferred draft, keeps its scan run and finished steps, and counts the calls on today', async () => {
+    const h = midnight();
+    const out = await runXIntents({ ...h.deps, pass: 'enrich' });
+    expect(out.skipped).toBeUndefined();
+    // Today's calls go on today's day row, never on yesterday's scan row.
+    expect(h.store.openDayRow).toHaveBeenCalledWith(CHAIN, '2026-12-05');
+    for (const [, slotRow] of vi.mocked(h.store.takeGrokSlot).mock.calls) expect(slotRow).toBe(`day:${CHAIN}:2026-12-05`);
+    expect(h.deps.shadow!.checkSource).not.toHaveBeenCalled();
+    expect(h.deps.writeCounterCase).not.toHaveBeenCalled();
+    const r = research(h, 'd1')!;
+    expect(r.scanRunId).toBe('run-y');
+    expect(r.completedSteps).toEqual(expect.arrayContaining(['counter_case', 'source_check', 'debate']));
+    // The cost carried over from yesterday is kept and added to.
+    expect(r.cost.billedUsd).toBeCloseTo(0.31, 6);
+    expect(r.cost.attempts).toBeGreaterThanOrEqual(2);
+  });
+
+  it('money holds stay on the scan run id (its cycle), whatever day they are taken', async () => {
+    const h = midnight();
+    const reserve = vi.fn(async () => 'h');
+    await runXIntents({ ...h.deps, pass: 'enrich', budget: {
+      plan: vi.fn(async () => ({
+        enforce: true, mode: 'normal' as const, limiting: null, remaining: 1, allowanceUsd: 5, notes: [],
+        policy: { paidAllowed: true, scanGroups: ['markets' as const], maxCounterCases: null, backfill: true }, scanEstimateUsd: 2, counterEstimateUsd: 0.25,
+        estimates: { 'x-intents.debate': 0.3, 'x-intents.source-check': 0.05, 'x-intents.review': 0.05, 'x-intents.baseline': 0.3 },
+      })),
+      reserve, release: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined), reporter: vi.fn(() => async () => undefined),
+    } });
+    expect(reserve).toHaveBeenCalled();
+    for (const c of reserve.mock.calls as unknown[][]) expect(c[2]).toBe('run-y');
+  });
+
+  it('a month rollover works the same: the calls count on the new month\'s first day', async () => {
+    const h = harness({ rows: [deferredRow('d1', { createdAt: '2026-11-30T23:52:00.000Z' })], store: {
+      latestRun: vi.fn(async () => ({ id: 'run-y', startedAt: '2026-11-30T23:50:00.000Z', finishedAt: '2026-11-30T23:55:00.000Z' })),
+      openDayRow: vi.fn(async () => true),
+    } });
+    h.clock.now = Date.parse('2026-12-01T00:20:00.000Z');
+    const out = await runXIntents({ ...h.deps, pass: 'enrich' });
+    expect(out.skipped).toBeUndefined();
+    expect(h.store.openDayRow).toHaveBeenCalledWith(CHAIN, '2026-12-01');
+  });
+
+  it('a store that cannot open a day row keeps the old explicit deferral', async () => {
+    const h = midnight({ store: { openDayRow: undefined } });
+    const out = await runXIntents({ ...h.deps, pass: 'enrich' });
+    expect(out.skipped).toMatch(/^deferred: scan run run-y started on 2026-12-04/);
+    expect(h.store.claimResearch).not.toHaveBeenCalled();
+  });
+
+  it('a newer scan with nothing left does not hide an older scan\'s unfinished research', async () => {
+    const NEW_RUN = { id: 'run-n', startedAt: '2026-12-05T00:10:00.000Z', finishedAt: '2026-12-05T00:14:00.000Z' };
+    const doneRow = stored(base({ topic: 'Done' }), 'n1', { createdAt: '2026-12-05T00:12:00.000Z', status: 'approved', decidedAt: '2026-12-05T00:20:00.000Z' });
+    const h = midnight({ rows: [deferredRow(), doneRow] });
+    h.store.recentRuns = vi.fn(async () => [NEW_RUN, YESTERDAY_RUN]);
+    h.store.latestRun = vi.fn(async (_c: number, id?: string | null) => (id === 'run-n' ? NEW_RUN : id === 'run-y' ? YESTERDAY_RUN : NEW_RUN));
+    h.store.scanRunDrafts = vi.fn(async (_c: number, run: { id: string }) => [...h.mem.byId.values()]
+      .filter((r) => (run.id === 'run-n' ? r.id === 'n1' : r.id === 'd1')).map((r) => structuredClone(r)));
+    const out = await runXIntents({ ...h.deps, pass: 'enrich' });
+    expect(out.skipped).toBeUndefined();
+    expect(out.research?.scanRunId).toBe('run-y');
+    expect(research(h, 'd1')?.completedSteps).toContain('debate');
+  });
+
+  it('never researches a draft past its 12-hour review window, a decided draft, or one outside the outcome window', async () => {
+    const old = deferredRow('old', { createdAt: '2026-12-04T12:00:00.000Z', topic: 'Old', question: 'Will the ECB raise rates on December 17, 2026?' });
+    const decided = deferredRow('dec', { status: 'rejected', decidedAt: '2026-12-04T23:59:00.000Z', topic: 'Decided', question: 'Will the BoE raise rates on December 17, 2026?' });
+    // Still wanting its counter-case (Stage C would not shortlist it: its quality score rejects the short horizon).
+    const closing = deferredRow('cls', { topic: 'Closing', question: 'Will the BoJ raise rates on December 5, 2026?', counterCase: null });
+    closing.evidence!.research = { ...closing.evidence!.research!, completedSteps: [] };
+    closing.deadline = '2026-12-05';
+    const h = midnight({ rows: [old, decided] });
+    const out = await runXIntents({ ...h.deps, pass: 'enrich' });
+    expect(h.store.claimResearch).not.toHaveBeenCalled();
+    expect(out.grokCalls).toBe(0);
+    const h2 = midnight({ rows: [closing] });
+    const out2 = await runXIntents({ ...h2.deps, pass: 'enrich' });
+    expect(h2.store.claimResearch).not.toHaveBeenCalled();
+    expect(out2.grokCalls).toBe(0);
+    expect(out2.research?.notClaimed.find((n) => n.id === 'cls')?.reason).toMatch(/outside the outcome window/);
+  });
+
+  it('a lease that expired before midnight is taken over; completed steps are not paid again', async () => {
+    const row = deferredRow();
+    row.evidence!.research = { ...row.evidence!.research!, state: 'processing', claimId: 'dead', claimExpiresAt: '2026-12-04T23:59:00.000Z' };
+    const h = midnight({ rows: [row] });
+    await runXIntents({ ...h.deps, pass: 'enrich' });
+    expect(h.deps.shadow!.checkSource).not.toHaveBeenCalled();
+    expect(research(h, 'd1')?.completedSteps).toContain('debate');
+    expect(research(h, 'd1')?.claims).toBe(2);
+  });
+
+  it('with the budget exhausted after midnight nothing is claimed and the deferred state stays as it was', async () => {
+    const h = midnight();
+    const out = await runXIntents({ ...h.deps, pass: 'enrich', budget: {
+      plan: vi.fn(async () => ({
+        enforce: true, mode: 'exhausted' as const, limiting: 'X Intents daily budget', remaining: 0, allowanceUsd: 0, notes: [],
+        policy: { paidAllowed: false, scanGroups: [], maxCounterCases: 0, backfill: false }, scanEstimateUsd: 2, counterEstimateUsd: 0.25,
+      })),
+      reserve: vi.fn(async () => 'h'), release: vi.fn(async () => undefined), reporter: vi.fn(() => async () => undefined),
+    } });
+    expect(out.skipped).toMatch(/no paid X Intents call/);
+    expect(research(h, 'd1')?.state).toBe('deferred_time');
+  });
+
+  it('two passes after midnight at once research the draft once', async () => {
+    const h = midnight();
+    await Promise.all([runXIntents({ ...h.deps, pass: 'enrich' }), runXIntents({ ...h.deps, pass: 'enrich' })]);
+    expect(h.deps.shadow!.extractDebate).toHaveBeenCalledTimes(1);
   });
 });

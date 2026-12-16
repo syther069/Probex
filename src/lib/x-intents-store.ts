@@ -294,7 +294,7 @@ export async function startRun(chainId: number, minIntervalHours: number): Promi
     sql`select pg_advisory_xact_lock(hashtext(${`x-intents:${chainId}`}))`,
     sql`insert into x_intents_runs (id, chain_id, grok_calls)
       select ${id}, ${chainId}, 0
-      where not exists (select 1 from x_intents_runs where chain_id = ${chainId}
+      where not exists (select 1 from x_intents_runs where chain_id = ${chainId} and id not like 'day:%'
         and started_at > now() - make_interval(secs => ${seconds}))
       returning id`,
   ]) as Record<string, unknown>[][];
@@ -336,11 +336,35 @@ export async function giveBackGrokSlot(chainId: number, runId: string): Promise<
 
 export type ScanRun = { id: string; startedAt: string; finishedAt: string | null };
 
+/**
+ * The day row that counts an enrich pass's calls on a later UTC day than its scan (research deferred across midnight).
+ * Its id starts with "day:", so no run listing, interval guard or report treats it as a scan; it starts at 00:00 UTC, so
+ * the daily call cap (takeGrokSlot, grokCallsToday) counts it on the day the calls are made. No migration: an
+ * ordinary x_intents_runs row.
+ */
+export const dayRowId = (chainId: number, day: string) => `day:${chainId}:${day}`;
+
+/** Creates today's day row if missing (true once it exists). `day` is YYYY-MM-DD (UTC). */
+export async function openDayRow(chainId: number, day: string): Promise<boolean> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const start = `${day}T00:00:00.000Z`;
+  await getSql()`insert into x_intents_runs (id, chain_id, started_at, finished_at, grok_calls)
+    values (${dayRowId(chainId, day)}, ${chainId}, ${start}, ${start}, 0) on conflict (id) do nothing`;
+  return true;
+}
+
+/** Scan runs started since `since`, newest first (day rows left out): the enrich pass looks for unfinished research. */
+export async function recentRuns(chainId: number, since: string): Promise<ScanRun[]> {
+  const rows = await getSql()`select id, started_at, finished_at from x_intents_runs
+    where chain_id = ${chainId} and id not like 'day:%' and started_at >= ${since} order by started_at desc limit 12`;
+  return rows.map((r) => ({ id: String(r.id), startedAt: iso(r.started_at), finishedAt: nullableIso(r.finished_at) }));
+}
+
 /** Enrich pass: the scan run `id` on this chain, or the newest run when no id is given (finishedAt null while it runs). */
 export async function latestRun(chainId: number, id?: string | null): Promise<ScanRun | null> {
   const rows = id
     ? await getSql()`select id, started_at, finished_at from x_intents_runs where chain_id = ${chainId} and id::text = ${id} limit 1`
-    : await getSql()`select id, started_at, finished_at from x_intents_runs where chain_id = ${chainId} order by started_at desc limit 1`;
+    : await getSql()`select id, started_at, finished_at from x_intents_runs where chain_id = ${chainId} and id not like 'day:%' order by started_at desc limit 1`;
   const r = rows[0];
   return r ? { id: String(r.id), startedAt: iso(r.started_at), finishedAt: nullableIso(r.finished_at) } : null;
 }
@@ -409,7 +433,7 @@ export async function saveResearch(chainId: number, id: string, claimId: string,
 
 /** When the last run on this chain started (ISO), or null. */
 export async function lastRunStartedAt(chainId: number): Promise<string | null> {
-  const rows = await getSql()`select max(started_at) as started_at from x_intents_runs where chain_id = ${chainId}`;
+  const rows = await getSql()`select max(started_at) as started_at from x_intents_runs where chain_id = ${chainId} and id not like 'day:%'`;
   return nullableIso(rows[0]?.started_at);
 }
 

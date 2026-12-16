@@ -22,7 +22,7 @@ import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions, livePriceIntents,
   markIntentsFailed, markIntentsFailedEach, markIntentsPublished, ladderMembers, ladderSteps, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
   finishRun, grokCallsToday, lastRunStartedAt, takeGrokSlot, giveBackGrokSlot, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
-  latestRun, scanRunDrafts, claimResearch, saveResearch,
+  latestRun, scanRunDrafts, claimResearch, saveResearch, openDayRow, dayRowId, recentRuns,
 } from '@/lib/x-intents-store';
 
 const CHAIN = 5042002;
@@ -265,7 +265,7 @@ describe('enrich pass store (X_INTENTS_ENRICH_PASS)', () => {
   it('latestRun: the newest run row on the chain, or the run with the given id; unfinished as null', async () => {
     results = [[{ id: 'r', started_at: '2026-12-14T16:51:37.338Z', finished_at: null }]];
     expect(await latestRun(CHAIN)).toEqual({ id: 'r', startedAt: '2026-12-14T16:51:37.338Z', finishedAt: null });
-    expect(calls[0].text).toMatch(/from x_intents_runs where chain_id = \? order by started_at desc limit 1/);
+    expect(calls[0].text).toMatch(/from x_intents_runs where chain_id = \? and id not like 'day:%' order by started_at desc limit 1/);
     expect(calls[0].values).toEqual([CHAIN]);
     results = [[]];
     expect(await latestRun(CHAIN, 'r9')).toBeNull();
@@ -494,7 +494,7 @@ describe('job runs (T5)', () => {
     expect(calls[0].text).toMatch(/^select pg_advisory_xact_lock\(hashtext\(\?\)\)/);
     expect(calls[0].values).toEqual([`x-intents:${CHAIN}`]);
     expect(calls[1].text).toMatch(/^insert into x_intents_runs/);
-    expect(calls[1].text).toMatch(/where not exists \(select 1 from x_intents_runs where chain_id = \? and started_at > now\(\) - make_interval\(secs => \?\)\)/);
+    expect(calls[1].text).toMatch(/where not exists \(select 1 from x_intents_runs where chain_id = \? and id not like 'day:%'\s+and started_at > now\(\) - make_interval\(secs => \?\)\)/);
     expect(calls[1].values).toEqual([expect.any(String), CHAIN, CHAIN, 14400]);
     results = [[], []];
     expect(await startRun(CHAIN, 4)).toBeNull();
@@ -603,5 +603,34 @@ describe('ladderSteps', () => {
     expect((await ladderSteps(CHAIN, 'lad')).map((i) => i.id)).toEqual(['a', 'b']);
     expect(calls[0].text).toMatch(/where chain_id = \? and ladder_id = \? order by ladder_step/);
     expect(calls[0].values).toEqual([CHAIN, 'lad']);
+  });
+});
+
+describe('day rows: calls made after UTC midnight for an earlier scan (independent audit follow-up)', () => {
+  it('openDayRow inserts the counting row for the day once, starting at 00:00 UTC, already finished', async () => {
+    results = [[]];
+    expect(await openDayRow(CHAIN, '2026-12-05')).toBe(true);
+    expect(calls[0].text).toMatch(/insert into x_intents_runs \(id, chain_id, started_at, finished_at, grok_calls\)\s+values \(\?, \?, \?, \?, 0\) on conflict \(id\) do nothing/);
+    expect(calls[0].values).toEqual([`day:${CHAIN}:2026-12-05`, CHAIN, '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:00.000Z']);
+    expect(dayRowId(CHAIN, '2026-12-05')).toBe(`day:${CHAIN}:2026-12-05`);
+    expect(await openDayRow(CHAIN, "2026-12-05'; drop")).toBe(false);
+  });
+
+  it('day rows are never a scan: the interval guard, the newest run, the last start and recent runs leave them out', async () => {
+    results = [[{ id: 'r' }]];
+    await startRun(CHAIN, 4);
+    expect(calls.at(-1)!.text).toMatch(/where chain_id = \? and id not like 'day:%'\s+and started_at > now\(\)/);
+    results = [[{ started_at: null }]];
+    await lastRunStartedAt(CHAIN);
+    expect(calls.at(-1)!.text).toMatch(/max\(started_at\) as started_at from x_intents_runs where chain_id = \? and id not like 'day:%'/);
+    results = [[{ id: 'r2', started_at: '2026-12-05T10:00:00.000Z', finished_at: '2026-12-05T10:04:00.000Z' }]];
+    expect(await recentRuns(CHAIN, '2026-12-05T00:00:00.000Z')).toEqual([{ id: 'r2', startedAt: '2026-12-05T10:00:00.000Z', finishedAt: '2026-12-05T10:04:00.000Z' }]);
+    expect(calls.at(-1)!.text).toMatch(/id not like 'day:%' and started_at >= \? order by started_at desc limit 12/);
+  });
+
+  it('the daily call count still includes day rows (they start at 00:00 UTC today)', async () => {
+    results = [[{ calls: 4 }]];
+    expect(await grokCallsToday(CHAIN)).toBe(4);
+    expect(calls.at(-1)!.text).not.toMatch(/day:/);
   });
 });

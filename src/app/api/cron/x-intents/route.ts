@@ -15,7 +15,7 @@ import { shadowConfig } from '@/lib/x-intents-shadow';
 import {
   draftsMissingCounterCase, expireOldDrafts, finishRun, grokCallsToday, takeGrokSlot, giveBackGrokSlot, insertIntentDrafts, intentsForEquivalence,
   lastRunStartedAt, liveIntentQuestions, livePriceIntents, liveIntentsForRescore, setCounterCase, startRun, recordObservation, recordActivityState,
-  xIntentsSchemaReady, latestRun, scanRunDrafts, claimResearch, saveResearch,
+  xIntentsSchemaReady, latestRun, scanRunDrafts, claimResearch, saveResearch, openDayRow, recentRuns,
 } from '@/lib/x-intents-store';
 import { checkVenues } from '@/lib/x-intents-venue';
 
@@ -73,7 +73,7 @@ function runPass(pass: 'scan' | 'enrich', scanRunId: string | null) {
     store: {
       lastRunStartedAt, grokCallsToday, startRun, takeGrokSlot, giveBackGrokSlot, finishRun, expireOldDrafts, liveIntentQuestions, livePriceIntents,
       intentsForEquivalence, insertIntentDrafts, liveIntentsForRescore, recordObservation, recordActivityState, xIntentsSchemaReady,
-      draftsMissingCounterCase, setCounterCase, latestRun, scanRunDrafts, claimResearch, saveResearch,
+      draftsMissingCounterCase, setCounterCase, latestRun, scanRunDrafts, claimResearch, saveResearch, openDayRow, recentRuns,
     },
     scanGroup: (group, control) => scanGroup(group, control),
     checkVenues: (candidate) => checkVenues(candidate),

@@ -28,7 +28,7 @@ export async function loadReportInput(chainId: number, testnet: boolean, windowD
 
   const runRows = await sql`
     select id, started_at, finished_at, drafted, grok_calls, rejected, errors from x_intents_runs
-    where chain_id = ${chainId} and started_at >= ${since} order by started_at`;
+    where chain_id = ${chainId} and id not like 'day:%' and started_at >= ${since} order by started_at`;
   const runs: ReportRun[] = runRows.map((r) => ({
     id: String(r.id), startedAt: iso(r.started_at) ?? '', finishedAt: iso(r.finished_at), drafted: num(r.drafted), grokCalls: num(r.grok_calls),
     rejected: Array.isArray(r.rejected) ? r.rejected : [],

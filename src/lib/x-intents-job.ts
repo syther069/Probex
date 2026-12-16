@@ -25,6 +25,8 @@ import {
 import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
 import { canonicalPriceWording } from '@/lib/x-intents-price-terms';
 import { outcomeFromDraft } from '@/lib/x-intents-outcome';
+import { intentCloseTime } from '@/lib/x-intents-publish';
+import { outcomeWindowProblem } from '@/lib/x-intents-window';
 import {
   abandoned, claimable, planSteps, recordStep, remainingSteps, settleResearch, spentOf, zeroCost,
   type ResearchCostTally, type ResearchState, type ResearchStatus, type ResearchStep, type StepOutcome,
@@ -176,6 +178,13 @@ export type XIntentsJobDeps = {
     claimResearch?(chainId: number, ids: string[], claim: { claimId: string; passId: string; scanRunId: string; at: string }): Promise<XIntent[]>;
     /** Enrich pass: writes a draft's research state (and Stage C evidence) only while this claim holds it. */
     saveResearch?(chainId: number, id: string, claimId: string, research: ResearchState, shadow?: ShadowEvidence | null): Promise<boolean>;
+    /**
+     * Enrich pass on a later UTC day than its scan: creates that day's call-counting row ("day:<chain>:<date>"), so the
+     * daily call cap counts the calls on the day they are made. Without it such research stays deferred.
+     */
+    openDayRow?(chainId: number, day: string): Promise<boolean>;
+    /** Enrich pass: scan runs started since `since`, newest first, so an older scan's unfinished research is found. */
+    recentRuns?(chainId: number, since: string): Promise<{ id: string; startedAt: string; finishedAt: string | null }[]>;
   };
   /**
    * 'scan' (default): discover and store drafts. 'enrich': no scan and no new run row; the counter-cases and Stage C work
@@ -462,7 +471,31 @@ export function draftFromStored(x: XIntent): Draft | null {
   };
 }
 
+/** A draft can be approved for 12 hours after it is stored (decideIntent, expireOldDrafts): research after that is wasted. */
+export const DRAFT_REVIEW_MS = 12 * 3_600_000;
+
+/**
+ * Runs one pass. An enrich pass with no run id given looks at every scan run of the last 12 hours, newest first, and
+ * researches the first one with work it can take: a newer scan whose drafts are done never hides an older scan's
+ * unfinished research (deferred for time or budget, or across UTC midnight).
+ */
 export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
+  if (deps.pass !== 'enrich' || deps.scanRunId || !deps.store.recentRuns || !deps.config.shadow?.enrichPass) return runOnePass(deps);
+  const since = new Date(deps.now().getTime() - DRAFT_REVIEW_MS).toISOString();
+  const runs = await deps.store.recentRuns(deps.chainId, since).catch(() => null);
+  if (!runs || runs.length < 2) return runOnePass(deps);
+  let first: XIntentsRunResult | null = null;
+  for (const run of runs) {
+    const out = await runOnePass({ ...deps, scanRunId: run.id });
+    first ??= out;
+    // Move on to an older run only when this one has nothing to research or has not finished (a scan in progress).
+    const next = out.skipped && (/^nothing to research/.test(out.skipped) || /has not finished/.test(out.skipped));
+    if (!next) return out;
+  }
+  return first as XIntentsRunResult;
+}
+
+async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
   const { chainId, network, config, store } = deps;
   const now = deps.now();
   const result: XIntentsRunResult = {
@@ -480,6 +513,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   type EnrichStore = Required<Pick<XIntentsJobDeps['store'], 'latestRun' | 'scanRunDrafts' | 'claimResearch' | 'saveResearch'>>;
   let enrichStore: EnrichStore | null = null;
   let target: { id: string; startedAt: string; finishedAt: string } | null = null;
+  /** The row whose grok_calls count this pass's call slots: the run's own row, or today's day row after UTC midnight. */
+  let slotRowId: string | null = null;
   if (enrichPass) {
     // The enrich pass opens no run row (the interval guard would refuse it, or push back the next scan): it works on
     // one scan run's drafts (by its id) and counts its attempts on that scan's row.
@@ -490,13 +525,18 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
     const run = await enrichStore.latestRun(chainId, deps.scanRunId ?? null);
     if (!run) return skip(deps.scanRunId ? `scan run ${deps.scanRunId} was not found on this chain` : 'no scan run to enrich');
     if (!run.finishedAt) return skip(`the scan run (${run.id}) has not finished`);
-    if (now.getTime() - Date.parse(run.startedAt) > config.intervalHours * 3_600_000) {
-      return skip(`the scan run ${run.id} started more than ${config.intervalHours} hours ago`);
+    if (now.getTime() - Date.parse(run.startedAt) > DRAFT_REVIEW_MS) {
+      return skip(`the scan run ${run.id} started more than 12 hours ago: its drafts can no longer be approved`);
     }
-    // The daily call cap counts a run's attempts on the UTC day its row started: a pass on a later day would count today's
-    // calls on yesterday's row. Known limit: those drafts are not researched (no run row of the enrich pass's own yet).
-    if (run.startedAt.slice(0, 10) !== now.toISOString().slice(0, 10)) {
-      return skip(`deferred: scan run ${run.id} started on ${run.startedAt.slice(0, 10)} (UTC) and today is ${now.toISOString().slice(0, 10)}; its attempts would count on a past day, so its drafts are not researched`);
+    // The daily call cap counts calls on the UTC day of the row they are taken on. After midnight the scan's row is a
+    // past day's, so the calls go on today's day row instead; money holds keep the scan run id (its cycle).
+    const today = now.toISOString().slice(0, 10);
+    if (run.startedAt.slice(0, 10) !== today) {
+      const opened = store.openDayRow ? await store.openDayRow(chainId, today).catch(() => false) : false;
+      if (!opened) {
+        return skip(`deferred: scan run ${run.id} started on ${run.startedAt.slice(0, 10)} (UTC) and today is ${today}; this store cannot count its calls on today, so its drafts are not researched`);
+      }
+      slotRowId = `day:${chainId}:${today}`;
     }
     target = { id: run.id, startedAt: run.startedAt, finishedAt: run.finishedAt };
   } else {
@@ -555,6 +595,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   const runId = target ? target.id : await store.startRun(chainId, config.intervalHours);
   if (!runId) return { ...result, skipped: 'another run started first' };
   result.runId = runId;
+  const slotRow = slotRowId ?? runId;
 
   // Every HTTP attempt (retries and the backup key included) passes the gate: enough time left, a daily-cap slot taken
   // atomically in the store and, when enforcing, a spending hold of the call's estimate. A refused attempt sends nothing
@@ -577,7 +618,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   /** Takes a call slot in the store; an attempt whose slot cannot be taken (or recorded) is not sent. */
   const takeSlot = async (): Promise<boolean> => {
     try {
-      if (await store.takeGrokSlot(chainId, runId, config.dailyCallCap)) return true;
+      if (await store.takeGrokSlot(chainId, slotRow, config.dailyCallCap)) return true;
       capLeft = 0;
       return false;
     } catch (error) {
@@ -587,7 +628,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   };
   const giveBack = async () => {
     attempts.gaveBack += 1;
-    await store.giveBackGrokSlot(chainId, runId).catch((error) => { result.errors.push(`could not give back a Grok call slot: ${message(error)}`); });
+    await store.giveBackGrokSlot(chainId, slotRow).catch((error) => { result.errors.push(`could not give back a Grok call slot: ${message(error)}`); });
   };
   const releaseSlot = (c: Call) => {
     if (!c.holdsSlot) return;
@@ -809,6 +850,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       for (const d of allRanked) {
         const x = rowOf.get(d) as XIntent;
         if (x.status !== 'draft') continue;
+        // Past its review window the draft can no longer be approved (it is expired by the next scan): never research it.
+        if (now.getTime() - Date.parse(x.createdAt) > DRAFT_REVIEW_MS) continue;
         const prior = x.evidence?.research ?? null;
         // Stage C evidence written by a scan pass (or the one-time claim before leases): its steps are done.
         const shadowDone = !prior && Boolean(x.evidence?.shadow);
@@ -817,6 +860,13 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         if (shortlisted.has(d) && !shadowDone) wanted.push('baseline', 'debate', ...(d.candidate.kind === 'price' ? [] : ['source_check' as const]), 'review');
         const left = remainingSteps(prior, wanted);
         if (!left.length) continue;
+        // A market that can no longer be published (its close is now too near or past) is not worth researching.
+        const close = intentCloseTime(x);
+        const windowIssue = outcomeWindowProblem(close === null ? Number.NaN : close * 1000, now.getTime());
+        if (windowIssue) {
+          notClaimed.push({ id: x.id, reason: `outside the outcome window: ${windowIssue}` });
+          continue;
+        }
         eligible += 1;
         if (abandoned(prior, now)) {
           notClaimed.push({ id: x.id, reason: `abandoned: ${prior?.claims} leases expired without the research being saved; left for the operator` });
