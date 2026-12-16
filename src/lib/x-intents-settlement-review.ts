@@ -41,8 +41,11 @@ export function questionRuleConflicts(c: { question: string; rule: string }): st
   if (q.comparator !== r.comparator) {
     out.push(`contradictory comparison: the question says ${COMPARATOR_WORDS[q.comparator]}, the rule says ${COMPARATOR_WORDS[r.comparator]}`);
   }
-  if (q.threshold !== null && r.threshold !== null && Math.abs(q.threshold - r.threshold) > 1e-9) {
-    out.push(`contradictory threshold: the question says ${q.threshold}, the rule says ${r.threshold}`);
+  // "150 thousand", "150k" and "150,000" are one amount.
+  const amount = (t: { threshold: number | null; units: string | null }) => (t.threshold === null ? null : t.units === 'thousands' ? t.threshold * 1000 : t.threshold);
+  const qa = amount(q), ra = amount(r);
+  if (qa !== null && ra !== null && Math.abs(qa - ra) > 1e-9) {
+    out.push(`contradictory threshold: the question says ${qa}, the rule says ${ra}`);
   }
   return out;
 }
