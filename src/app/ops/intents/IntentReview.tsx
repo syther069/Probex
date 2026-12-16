@@ -54,6 +54,8 @@ export default function IntentReview() {
   const [secret, setSecret] = useState('');
   const [data, setData] = useState<Loaded | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Kept apart from message: a successful load clears an earlier load error, but not the result of a decision.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [edits, setEdits] = useState<Record<string, IntentEditInput>>({});
   // Drafts whose settlement warnings the operator has ticked as reviewed (sent as acknowledgeConflict). Blocking conflicts
@@ -72,7 +74,8 @@ export default function IntentReview() {
     try {
       const body = await call('/api/ops/intents');
       setData({ intents: body.intents, testnet: Boolean(body.testnet) });
-    } catch (e) { setData(null); setMessage(e instanceof Error ? e.message : 'Failed'); }
+      setLoadError(null);
+    } catch (e) { setData(null); setLoadError(e instanceof Error ? e.message : 'Failed'); }
   }, [call, secret]);
 
   useEffect(() => { setSecret(readSecret()); }, []);
@@ -146,6 +149,7 @@ export default function IntentReview() {
     {data && !data.testnet ? <p role="note" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
       Mainnet: drafts only. Publishing is off until the V2.1 audit.
     </p> : null}
+    {loadError ? <p role="alert" className="text-sm text-danger">{loadError}</p> : null}
     {message ? <p role="status" className="text-sm text-ink-2">{message}</p> : null}
     {view ? <>
       {comparison ? <Section title="Shortlist comparison (shadow)"
