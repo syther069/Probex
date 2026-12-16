@@ -446,21 +446,21 @@ describe('time budget and backfill', () => {
     let clockMs = NOW.getTime();
     deps.now = () => new Date(clockMs);
     deps.timeBudgetMs = 230_000;
-    // Each counter-case sends its request at once, then takes 100 s of the clock. (The gate checks the time before
-    // every attempt, so an attempt made 100 s into its call would be judged at that later moment.)
+    // Each counter-case sends its request at once; its answer takes 100 s. Four run at a time (CONCURRENCY).
     deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate, ctl?: GrokCallControl) => {
-      const sent = attempt(ctl);
+      const ok = await attempt(ctl);
       clockMs += 100_000;
-      await sent;
-      return { text: `against ${c.topic}`, citations: [] };
+      return ok ? { text: `against ${c.topic}`, citations: [] } : null;
     });
     const out = await runXIntents(deps);
     // Started at 0 s and 100 s. Not at 200 s: that is past LAST_CALL_START_MS (195 s), less than a minute before the
     // 255 s abort would cut the call off (live run 2026-12-14).
-    expect(deps.writeCounterCase).toHaveBeenCalledTimes(2);
+    // a to d went out together at 0 s. When a slot frees, the clock is past LAST_CALL_START_MS (195 s): e and f are
+    // not started, so the 255 s abort cuts nothing off (live run 2026-12-14).
+    expect(deps.writeCounterCase).toHaveBeenCalledTimes(4);
     expect(inserted).toHaveLength(6);
-    expect(inserted.filter((d) => d.counterCase !== null).map((d) => d.topic)).toEqual(['a', 'b']);
-    expect(out).toMatchObject({ counterCases: 2, skippedForTime: 4, grokCalls: 5, backfilled: 0 });
+    expect(inserted.filter((d) => d.counterCase !== null).map((d) => d.topic)).toEqual(['a', 'b', 'c', 'd']);
+    expect(out).toMatchObject({ counterCases: 4, skippedForTime: 2, grokCalls: 7, backfilled: 0 });
     expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
   });
 

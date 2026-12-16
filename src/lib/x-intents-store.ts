@@ -5,7 +5,7 @@ import type {
   NewIntentDraft, VenueMatch, XIntent,
 } from '@/lib/x-intents-types';
 import type { ShadowEvidence } from '@/lib/x-intents-shadow';
-import { CLAIM_TTL_MS, MAX_ATTEMPTS, newResearch, type ResearchState } from '@/lib/x-intents-research';
+import { CLAIM_TTL_MS, MAX_ATTEMPTS, MAX_CLAIMS, newResearch, type ResearchState } from '@/lib/x-intents-research';
 
 /**
  * X Intents store: the x_intents table (migration 014). Every function takes the chain id first and every
@@ -369,9 +369,11 @@ export async function claimResearch(chainId: number, ids: string[], claim: Resea
   const fresh = JSON.stringify(newResearch(claim.scanRunId, claim.at));
   const lease = JSON.stringify({ state: 'claimed', claimId: claim.claimId, runId: claim.passId, claimedAt: claim.at, claimExpiresAt: expires, updatedAt: claim.at });
   const rows = await getSql()`update x_intents
-    set evidence = jsonb_set(evidence, '{research}', coalesce(evidence->'research', ${fresh}::jsonb) || ${lease}::jsonb)
+    set evidence = jsonb_set(evidence, '{research}', coalesce(evidence->'research', ${fresh}::jsonb) || ${lease}::jsonb
+      || jsonb_build_object('claims', coalesce((evidence->'research'->>'claims')::int, 0) + 1))
     where chain_id = ${chainId} and id::text = any(${ids}::text[]) and status = 'draft' and evidence is not null
       and created_at > now() - interval '12 hours'
+      and coalesce((evidence->'research'->>'claims')::int, 0) < ${MAX_CLAIMS}
       and (
         (evidence->'research' is null and (evidence->'enrich' is null
           or (evidence->'shadow' is null and (evidence->'enrich'->>'claimedAt')::timestamptz <= ${leaseCutoff}::timestamptz)))

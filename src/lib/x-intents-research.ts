@@ -13,6 +13,11 @@ export const CLAIM_TTL_MS = 10 * 60_000;
 /** A failed step is retried after this long, at most MAX_ATTEMPTS claims in all. */
 export const RETRY_AFTER_MS = 15 * 60_000;
 export const MAX_ATTEMPTS = 3;
+/**
+ * Leases a draft may ever be given. `attempts` counts only passes that settled; a pass killed mid-step never settles,
+ * so expired-lease takeovers are bounded separately, by this count, raised in the claim itself.
+ */
+export const MAX_CLAIMS = 5;
 
 export type ResearchStep = 'counter_case' | 'baseline' | 'debate' | 'source_check' | 'review';
 export const RESEARCH_STEPS: readonly ResearchStep[] = ['counter_case', 'baseline', 'debate', 'source_check', 'review'];
@@ -37,8 +42,10 @@ export type ResearchState = {
   failedSteps: { step: ResearchStep; error: string; permanent: boolean; at: string }[];
   /** Steps left for later and why (budget, time, a disabled flag). */
   deferredSteps: { step: ResearchStep; reason: string }[];
-  /** Claims taken so far. */
+  /** Passes that sent a request for this draft and settled (three, then permanent_failure). */
   attempts: number;
+  /** Leases taken on this draft, by any pass (raised in the claim statement). Older states have none: 0. */
+  claims?: number;
   nextEligibleAt: string | null;
   /** Everything spent on this draft's research so far, across passes. Billed, estimated and unknown are kept apart. */
   cost: ResearchCostTally;
@@ -65,9 +72,19 @@ const CLAIMABLE: ResearchStatus[] = ['pending', 'partially_completed', 'deferred
 export function claimable(r: ResearchState | null | undefined, now: Date): boolean {
   if (!r) return true;
   if (r.state === 'completed' || r.state === 'permanent_failure') return false;
+  if ((r.claims ?? 0) >= MAX_CLAIMS) return false;
   if (r.state === 'claimed' || r.state === 'processing') return r.claimExpiresAt !== null && Date.parse(r.claimExpiresAt) <= now.getTime();
   if (!CLAIMABLE.includes(r.state)) return false;
   return r.nextEligibleAt === null || Date.parse(r.nextEligibleAt) <= now.getTime();
+}
+
+/**
+ * A draft whose lease expired after its last allowed claim: passes were killed (or could not save) every time. Nothing
+ * may claim it again, so it is shown as abandoned for the operator instead of waiting for ever.
+ */
+export function abandoned(r: ResearchState | null | undefined, now: Date): boolean {
+  return Boolean(r && (r.state === 'claimed' || r.state === 'processing') && (r.claims ?? 0) >= MAX_CLAIMS
+    && r.claimExpiresAt !== null && Date.parse(r.claimExpiresAt) <= now.getTime());
 }
 
 /** The steps a pass still has to run, in order: every step not completed and not permanently failed. */

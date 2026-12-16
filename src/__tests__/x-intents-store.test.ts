@@ -287,7 +287,9 @@ describe('enrich pass store (X_INTENTS_ENRICH_PASS)', () => {
     expect(await claimResearch(CHAIN, ['d1', 'd2'], { claimId: 'c1', passId: 'c1', scanRunId: 'r', at })).toEqual([]);
     expect(calls).toHaveLength(1);
     const t = calls[0].text;
-    expect(t).toMatch(/set evidence = jsonb_set\(evidence, '\{research\}', coalesce\(evidence->'research', \?::jsonb\) \|\| \?::jsonb\)/);
+    expect(t).toMatch(/set evidence = jsonb_set\(evidence, '\{research\}', coalesce\(evidence->'research', \?::jsonb\) \|\| \?::jsonb\s+\|\| jsonb_build_object\('claims', coalesce\(\(evidence->'research'->>'claims'\)::int, 0\) \+ 1\)\)/);
+    // Bounded: a draft whose passes keep dying is not taken over for ever.
+    expect(t).toMatch(/and coalesce\(\(evidence->'research'->>'claims'\)::int, 0\) < \?\s+and \(/);
     expect(t).toMatch(/id::text = any\(\?::text\[\]\) and status = 'draft' and evidence is not null and created_at > now\(\) - interval '12 hours'/);
     // Free: never claimed (an older one-time mark counts once it is a lease old and left no Stage C evidence) ...
     expect(t).toMatch(/evidence->'research' is null and \(evidence->'enrich' is null or \(evidence->'shadow' is null and \(evidence->'enrich'->>'claimedAt'\)::timestamptz <= \?::timestamptz\)\)/);
@@ -297,7 +299,7 @@ describe('enrich pass store (X_INTENTS_ENRICH_PASS)', () => {
     expect(t).toMatch(/\('claimed', 'processing'\) and \(evidence->'research'->>'claimExpiresAt'\)::timestamptz <= \?::timestamptz/);
     const lease = JSON.parse(calls[0].values[1] as string);
     expect(lease).toEqual({ state: 'claimed', claimId: 'c1', runId: 'c1', claimedAt: at, claimExpiresAt: '2026-12-14T17:10:00.000Z', updatedAt: at });
-    expect(calls[0].values).toEqual([expect.any(String), expect.any(String), CHAIN, ['d1', 'd2'], '2026-12-14T16:50:00.000Z', 3, at, at]);
+    expect(calls[0].values).toEqual([expect.any(String), expect.any(String), CHAIN, ['d1', 'd2'], 5, '2026-12-14T16:50:00.000Z', 3, at, at]);
     expect(await claimResearch(CHAIN, [], { claimId: 'c', passId: 'c', scanRunId: 'r', at })).toEqual([]);
     expect(calls).toHaveLength(1);
   });

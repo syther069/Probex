@@ -26,7 +26,7 @@ import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } 
 import { canonicalPriceWording } from '@/lib/x-intents-price-terms';
 import { outcomeFromDraft } from '@/lib/x-intents-outcome';
 import {
-  claimable, planSteps, recordStep, remainingSteps, settleResearch, spentOf, zeroCost,
+  abandoned, claimable, planSteps, recordStep, remainingSteps, settleResearch, spentOf, zeroCost,
   type ResearchCostTally, type ResearchState, type ResearchStatus, type ResearchStep, type StepOutcome,
 } from '@/lib/x-intents-research';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
@@ -597,7 +597,10 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
   /** Per-candidate spend this cycle (prior passes' research cost plus this pass), for X_INTENTS_MAX_COST_PER_CANDIDATE_USD. */
   const candidateSpent = new Map<string, number>();
   const perCandidateCap = enforce ? plan?.maxPerCandidateUsd ?? null : null;
-  type CallOptions = { lowPriority?: boolean; reservedSlot?: boolean; sink?: ResearchCost; candidate?: string };
+  type CallOptions = { lowPriority?: boolean; reservedSlot?: boolean; sink?: ResearchCost; candidate?: string; sentFor?: readonly string[] };
+  /** Drafts (by key) for which this pass sent at least one request: only those passes count toward a draft's attempts. */
+  const sentKeys = new Set<string>();
+  const markSent = (opts: CallOptions) => { for (const k of opts.sentFor ?? (opts.candidate ? [opts.candidate] : [])) sentKeys.add(k); };
   /** One Grok call's control: its deadline and its per-attempt gate. `attempts` and `refused` say what happened. */
   const call = (feature: XIntentsFeature, estimate: number, deadlineMs: number, opts: CallOptions = {}): Call => {
     const remaining = deadlineMs - (deps.now().getTime() - started);
@@ -656,9 +659,16 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       capLeft -= 1;
       if (!(await takeSlot())) return refuse('cap', `the daily Grok call cap (${config.dailyCallCap}) is used up, or the attempt could not be counted`);
       if (!deps.budget || !enforce) {
+        // Record-only (the default while X_INTENTS_BUDGET_ENFORCE is off): the slot is taken under a lock that can wait.
+        if (tooLate()) {
+          capLeft += 1;
+          await giveBack();
+          return refuse('time', 'no time left once the call slot was taken');
+        }
         c.attempts += 1;
         attempts.dispatched += 1;
         result.grokCalls += 1;
+        markSent(opts);
         releaseSlot(c);
         return { ok: true, onUsage: tracked(usage(feature, null, estimate)) };
       }
@@ -689,6 +699,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       c.attempts += 1;
       attempts.dispatched += 1;
       result.grokCalls += 1;
+      markSent(opts);
       releaseSlot(c);
       return { ok: true, onUsage: tracked(usage(feature, holdId, estimate)), settle: () => unhold(holdId) };
     };
@@ -793,6 +804,10 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         const left = remainingSteps(prior, wanted);
         if (!left.length) continue;
         eligible += 1;
+        if (abandoned(prior, now)) {
+          notClaimed.push({ id: x.id, reason: `abandoned: ${prior?.claims} leases expired without the research being saved; left for the operator` });
+          continue;
+        }
         if (!claimable(prior, now)) {
           notClaimed.push({ id: x.id, reason: `research is ${prior?.state}${prior?.nextEligibleAt ? ` until ${prior.nextEligibleAt}` : ''}${prior?.claimExpiresAt ? ` (lease to ${prior.claimExpiresAt})` : ''}` });
           continue;
@@ -1071,9 +1086,9 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
       ? 'no Grok call left for shadow work (the daily cap, or calls kept for counter-cases)'
       : 'the budget did not allow it');
     type Paid<T> = { status: 'done'; value: T } | { status: 'failed'; error: string } | { status: 'refused'; reason: string } | { status: 'skipped_for_time' };
-    const paid = async <T>(feature: XIntentsFeature, sink: ResearchCost, fn: (control: GrokCallControl) => Promise<T>, candidate?: string): Promise<Paid<T>> => {
+    const paid = async <T>(feature: XIntentsFeature, sink: ResearchCost, fn: (control: GrokCallControl) => Promise<T>, candidate?: string, sentFor?: string[]): Promise<Paid<T>> => {
       if (outOfTime()) return { status: 'skipped_for_time' };
-      const c = call(feature, estimateOf(feature), GROK_DEADLINE_MS, { lowPriority: true, sink, candidate });
+      const c = call(feature, estimateOf(feature), GROK_DEADLINE_MS, { lowPriority: true, sink, candidate, sentFor });
       const refused = (): Paid<T> => (c.refused === 'time' ? { status: 'skipped_for_time' } : { status: 'refused', reason: refusal(c) });
       let value: T;
       try {
@@ -1167,7 +1182,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
           if (!need.length) return;
           const sink = noCost();
           const r = await paid('x-intents.baseline', sink,
-            (control) => shadow.sampleBaseline(need.map((p) => ({ topic: p.d.candidate.topic, question: p.d.candidate.question })), control));
+            (control) => shadow.sampleBaseline(need.map((p) => ({ topic: p.d.candidate.topic, question: p.d.candidate.question })), control),
+            undefined, need.map((p) => keyOf(p.d)));
           const mapped: ShadowStep<Map<number, { url: string }[]>> = r.status === 'done'
             ? (r.value.ok ? { status: 'done', value: r.value.posts } : { status: 'failed', error: r.value.error })
             : r;
@@ -1331,10 +1347,8 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
           else if (r.status === 'skipped_for_time') outcomes.push({ step: s, status: 'deferred_time', reason: 'no time left in this pass' });
           else outcomes.push({ step: s, status: 'deferred_budget', reason: r.reason ?? 'refused' });
         }
-        // A request went out for this draft this pass (a step that finished or failed at the provider): only such a
-        // pass counts toward its attempts. Usage reports are not used for this: a failed connection may send none.
-        const sent = (st: { status: string } | undefined) => st?.status === 'done' || st?.status === 'failed' || st?.status === 'not_applicable';
-        const dispatched = ['done', 'failed'].includes(counterStatus.get(d) ?? '') || Object.values(stepStatus.get(d) ?? {}).some(sent);
+        // The gate granted at least one request for this draft this pass: only such a pass counts toward its attempts.
+        const dispatched = sentKeys.has(keyOf(d));
         const settled = settleResearch(w.research, outcomes, w.wanted, cumulative(d), deps.now(), dispatched);
         states[settled.state] = (states[settled.state] ?? 0) + 1;
         try {

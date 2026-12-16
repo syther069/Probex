@@ -8,7 +8,7 @@ import { scoreQuality } from '@/lib/x-intents-quality';
 import { momentumOf, windowCounts } from '@/lib/x-intents-windows';
 import type { ScanResult } from '@/lib/x-intents-scan';
 import type { IntentGroup, NewIntentDraft, RawIntentCandidate, XIntent } from '@/lib/x-intents-types';
-import { claimable, CLAIM_TTL_MS, MAX_ATTEMPTS, newResearch, type ResearchState } from '@/lib/x-intents-research';
+import { claimable, CLAIM_TTL_MS, MAX_ATTEMPTS, MAX_CLAIMS, newResearch, type ResearchState } from '@/lib/x-intents-research';
 import type { ShadowEvidence } from '@/lib/x-intents-shadow';
 
 // Live run 2026-12-14: the scan took 187 s, so the counter-cases and Stage C calls started at 207 s and the 255 s
@@ -95,9 +95,10 @@ function memoryStore(rows: XIntent[], clock: () => Date) {
       if (!r || r.status !== 'draft' || !r.evidence) continue;
       const prior = r.evidence.research ?? null;
       if (prior && prior.attempts >= MAX_ATTEMPTS && !['claimed', 'processing'].includes(prior.state)) continue;
+      if ((prior?.claims ?? 0) >= MAX_CLAIMS) continue;
       if (!claimable(prior, new Date(claim.at))) continue;
       r.evidence.research = {
-        ...(prior ?? newResearch(claim.scanRunId, claim.at)), state: 'claimed', claimId: claim.claimId, runId: claim.passId, claimedAt: claim.at,
+        ...(prior ?? newResearch(claim.scanRunId, claim.at)), claims: (prior?.claims ?? 0) + 1, state: 'claimed', claimId: claim.claimId, runId: claim.passId, claimedAt: claim.at,
         claimExpiresAt: new Date(Date.parse(claim.at) + CLAIM_TTL_MS).toISOString(), updatedAt: claim.at,
       };
       won.push(structuredClone(r));
@@ -382,6 +383,25 @@ describe('enrich pass (pass=enrich)', () => {
     expect(h.mem.byId.get('d1')?.evidence?.shadow).toMatchObject({ debate: { status: 'done' }, review: { status: 'done' } });
   });
 
+  it('a draft whose passes are killed every time is not taken over for ever: after five leases it is shown as abandoned', async () => {
+    const h = harness({ rows: [stored(base(), 'd1', { counterCase: 'argued' })] });
+    // Every pass dies after the debate: its checkpoint lands, nothing after it does.
+    const save = h.mem.saveResearch.getMockImplementation()!;
+    h.store.saveResearch = vi.fn(async (chain, id, claimId, r, shadow) => (r.claimId === null ? true : save(chain, id, claimId, r, shadow)));
+    vi.mocked(h.deps.shadow!.checkSource).mockImplementation(async () => { throw new Error('worker killed'); });
+    for (let k = 0; k < MAX_CLAIMS; k++) {
+      await enrich(h);
+      h.clock.now += CLAIM_TTL_MS + 60_000;
+    }
+    expect(research(h, 'd1')).toMatchObject({ state: expect.stringMatching(/^(claimed|processing)$/), claims: MAX_CLAIMS, attempts: 0 });
+    // The debate was paid once: later passes reused its checkpoint.
+    expect(h.deps.shadow!.extractDebate).toHaveBeenCalledTimes(1);
+    vi.mocked(h.deps.shadow!.checkSource).mockClear();
+    const out = await enrich(h);
+    expect(h.deps.shadow!.checkSource).not.toHaveBeenCalled();
+    expect(out.research?.notClaimed).toEqual([{ id: 'd1', reason: expect.stringMatching(/^abandoned: 5 leases expired/) }]);
+  });
+
   it('a stale worker whose lease was taken over cannot overwrite the newer results', async () => {
     const h = harness();
     await enrich(h);
@@ -553,6 +573,16 @@ describe('enrich pass (pass=enrich)', () => {
 });
 
 describe('attempt deadlines (independent audit, phase 6)', () => {
+  it('record-only (budget not enforced): a slot that comes back too late is given back and nothing is sent', async () => {
+    const h = harness({ cfg: { qualityShadow: false, shadow: undefined } });
+    // The slot is taken under the chain lock; here the lock waits 200 s.
+    h.store.takeGrokSlot = vi.fn(async () => { h.clock.now += 200_000; return true; });
+    const out = await runXIntents(h.deps);
+    expect(out.grokCalls).toBe(0);
+    expect(out.attempts).toMatchObject({ dispatched: 0, refusedTime: expect.any(Number) });
+    expect(h.store.giveBackGrokSlot).toHaveBeenCalledTimes(vi.mocked(h.store.takeGrokSlot).mock.calls.length);
+  });
+
   it('a retry that would start within a minute of its deadline is refused before it takes a slot', async () => {
     const h = harness({ cfg: { qualityShadow: false, shadow: undefined } });
     h.deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
