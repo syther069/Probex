@@ -58,7 +58,7 @@ const monthIndex = (m: string) => MONTHS.findIndex((x) => x.startsWith(m.toLower
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Known indicators: patterns are tried on lower-cased text. A rate decision is recognised by its rate's own name. */
-const INDICATORS: { id: IndicatorId; re: RegExp; institution: InstitutionId; priceIndex?: boolean; policy?: boolean }[] = [
+const INDICATORS: { id: IndicatorId; re: RegExp; institution: InstitutionId; priceIndex?: boolean; policy?: boolean; needs?: RegExp }[] = [
   { id: 'pce', re: /\b(?:core\s+)?pce\b|\bpersonal consumption expenditures?\b/, institution: 'bea', priceIndex: true },
   { id: 'cpi', re: /\b(?:core\s+)?cpi(?:-u)?\b|\bconsumer price index\b|\bcuur0000sa0\b|\bcusr0000sa0\b/, institution: 'bls', priceIndex: true },
   { id: 'ppi', re: /\bppi\b|\bproducer price index\b/, institution: 'bls', priceIndex: true },
@@ -70,8 +70,10 @@ const INDICATORS: { id: IndicatorId; re: RegExp; institution: InstitutionId; pri
   { id: 'fed_funds_target', re: /\bfederal funds (?:target )?(?:rate|range)\b|\bfed funds\b|\btarget range for the federal funds\b|\bfederal funds target range\b/, institution: 'federal_reserve', policy: true },
   { id: 'ecb_deposit_rate', re: /\bdeposit facility rate\b|\becb deposit rate\b/, institution: 'ecb', policy: true },
   { id: 'ecb_main_refinancing_rate', re: /\bmain refinancing (?:operations )?rate\b/, institution: 'ecb', policy: true },
-  { id: 'boe_bank_rate', re: /\bbank rate\b/, institution: 'boe', policy: true },
-  { id: 'boj_policy_rate', re: /\bbank of japan\b[^.]{0,80}\b(?:policy|short-term) (?:interest )?rate\b|\bboj\b[^.]{0,80}\bpolicy rate\b|\buncollateralized overnight call rate\b/, institution: 'boj', policy: true },
+  // "Bank Rate" and "policy rate" are generic words: they name these series only beside the bank itself (in the text or
+  // the institution label), never "a central bank rate" or another bank's policy rate.
+  { id: 'boe_bank_rate', re: /(?<!central )\bbank rate\b/, institution: 'boe', policy: true, needs: /\bbank of england\b|\bboe\b|\bmonetary policy committee\b|\bmpc\b/ },
+  { id: 'boj_policy_rate', re: /\b(?:policy|short-term) (?:interest )?rate\b|\buncollateralized overnight call rate\b/, institution: 'boj', policy: true, needs: /\bbank of japan\b|\bboj\b/ },
 ];
 
 const INSTITUTIONS: { id: InstitutionId; re: RegExp }[] = [
@@ -97,9 +99,9 @@ export function institutionOf(text: string): InstitutionId | null {
   return best?.id ?? null;
 }
 
-function indicatorOf(t: string): { id: IndicatorId | null; ambiguous: boolean } {
+function indicatorOf(t: string, context = t): { id: IndicatorId | null; ambiguous: boolean } {
   const found = new Set<IndicatorId>();
-  for (const i of INDICATORS) if (i.re.test(t)) found.add(i.id);
+  for (const i of INDICATORS) if (i.re.test(t) && (!i.needs || i.needs.test(context))) found.add(i.id);
   // "PCE price index" and "consumer price index" are separate series, but a PCE text never needs "CPI" to be read.
   if (found.size === 1) return { id: [...found][0], ambiguous: false };
   if (found.size === 0) return { id: null, ambiguous: false };
@@ -265,7 +267,7 @@ export function outcomeFromEvidence(e: { institution: string | null; indicator: 
   OutcomeDefinition, 'institution' | 'indicator' | 'indicatorAmbiguous' | 'measure' | 'change' | 'adjustment' | 'vintage' | 'referencePeriod' | 'referencePeriodAmbiguous'
 > {
   const ind = (e.indicator ?? '').toLowerCase();
-  const { id, ambiguous } = indicatorOf(ind);
+  const { id, ambiguous } = indicatorOf(ind, `${ind}\n${(e.institution ?? '').toLowerCase()}`);
   const def = id ? INDICATORS.find((i) => i.id === id) : undefined;
   const periods = e.referencePeriod ? periodsOf(e.referencePeriod) : null;
   // The label is the period itself: a month with a day (a meeting date) still names its month.

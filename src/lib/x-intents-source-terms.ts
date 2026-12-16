@@ -175,7 +175,7 @@ export function settlementChecklist(c: RawIntentCandidate, opts: { now: Date; en
 // ---------------------------------------------------------------------------------------------------------------
 // Web source check
 
-export const SOURCE_CHECK_PROMPT_VERSION = 'x-intents-source-check-2';
+export const SOURCE_CHECK_PROMPT_VERSION = 'x-intents-source-check-3';
 /**
  * confirmed: the exact outcome is verified (pre-live audit 1.3). partial: some evidence is verified, not the exact outcome
  * (`evidence` says which). The other verdicts are unchanged.
@@ -224,8 +224,6 @@ export type SourceCheck = {
   notes: string | null;
 };
 
-const HOUR_MS = 3_600_000;
-
 export function sourceCheckPrompt(c: RawIntentCandidate): string {
   const data = JSON.stringify({
     source: { name: c.sourceName, url: c.sourceUrl }, kind: c.kind, rule: c.rule, watchWord: c.watchWord ?? null,
@@ -237,6 +235,11 @@ ${data}
 Find, on the source's own website: the page that will publish this exact result; a past publication of the same kind;
 the official calendar or release schedule that gives the next publication; and the scheduled UTC moment the result is
 next published. Name the organisation that publishes it, the exact measure (indicator) and the period it covers.
+For an economic statistic, the indicator names the series in full as the source does: headline or core (for example
+"all items" or "less food and energy"), the change (month over month, year over year, or an annualised quarterly rate),
+seasonally adjusted or not, and the estimate (advance, preliminary, second, revised or final) when it has one.
+The reference period is the month or quarter the figure measures, never the date it is released (November 2026 CPI is
+published in December 2026: its reference period is November 2026).
 A past publication is not a schedule. Say cannot_tell or null when you are not sure.
 Reply with one JSON object and nothing else, in this shape (the <...> parts describe the value; they are not answers):
 {"publishesResult":"<yes, no or cannot_tell>","scheduled":"<yes if it is published at a set, announced time, no if it can come at any time>",
@@ -369,9 +372,8 @@ export function parseSourceCheck(reply: string, apiCitations: { url: string }[],
   if (at !== null && expected !== null && Math.abs(at - release) >= 60_000) {
     return { ...found, verdict: 'schedule_mismatch', evidence: evidence({ level: 'schedule_mismatch' }), reasons: [`published ${iso(at)}, but the draft expects the release at ${expected}`] };
   }
-  if (at !== null && expected === null && Number.isFinite(close) && at > close + HOUR_MS) {
-    return { ...found, verdict: 'schedule_mismatch', evidence: evidence({ level: 'schedule_mismatch' }), reasons: [`published ${iso(at)}, but the draft closes ${iso(close)}`] };
-  }
+  // No expected release (an unscheduled event, or a row stored without one): a publication after the close is no
+  // conflict, and no tolerance is applied; a scheduled draft without a release time stays partial (a gap below).
 
   // A schedule needs a cited schedule or result page and a time; a past example alone is never a schedule.
   const upcomingSchedule = at !== null && (schedulePage !== null || resultPage !== null);

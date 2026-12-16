@@ -135,6 +135,19 @@ describe('structured outcomes per series', () => {
     expect(fomc({ scheduledPublication: '2026-12-16T18:00:00Z' }).verdict).toBe('before_close');
   });
 
+  it('Bank of England and Bank of Japan rates are read only beside their bank', () => {
+    const boe = { question: 'Will the Bank of England cut Bank Rate at its February 5, 2027 meeting?', rule: 'YES if the Monetary Policy Committee announcement published February 5, 2027 at 12:00 UTC lowers Bank Rate. NO otherwise.', sourceName: 'Bank of England', releaseTime: '2027-02-05T12:00:00Z' };
+    expect(outcomeFromDraft(boe)).toMatchObject({ indicator: 'boe_bank_rate', institution: 'boe', referencePeriod: '2027-02', comparator: 'cut' });
+    const boj = { question: 'Will the Bank of Japan raise its short-term policy interest rate on January 22, 2027?', rule: 'YES if the BoJ statement published January 22, 2027 raises the short-term policy interest rate. NO otherwise.', sourceName: 'Bank of Japan' };
+    expect(outcomeFromDraft(boj)).toMatchObject({ indicator: 'boj_policy_rate', institution: 'boj' });
+    // Generic wording names neither series.
+    expect(outcomeFromDraft({ question: 'Will a central bank rate rise in Brazil?', rule: 'YES if the central bank rate is raised. NO otherwise.', sourceName: 'Banco Central do Brasil' }).indicator).toBeNull();
+    expect(outcomeFromDraft({ question: 'Will the Reserve Bank of India change its policy rate?', rule: 'YES if the repo policy rate changes. NO otherwise.', sourceName: 'RBI' }).indicator).toBeNull();
+    // An evidence label "Bank Rate" reads as the BoE series through its institution label, and not with another bank.
+    expect(outcomeFromEvidence({ institution: 'Bank of England', indicator: 'Bank Rate', referencePeriod: 'February 2027' }).indicator).toBe('boe_bank_rate');
+    expect(outcomeFromEvidence({ institution: 'Reserve Bank of Australia', indicator: 'cash rate, the bank rate', referencePeriod: 'February 2027' }).indicator).toBeNull();
+  });
+
   it('reference periods: a dated day is a publication day, a bare month is the period measured', () => {
     expect(periodsOf('CPI for November 2026, released December 10, 2026')).toMatchObject({ measured: ['2026-11'], publicationDays: ['2026-12-10'] });
     expect(periodsOf('the December 2026 release of October 2026 data')).toMatchObject({ measured: ['2026-10'], publicationMonths: ['2026-12'] });
