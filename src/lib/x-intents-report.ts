@@ -2,10 +2,14 @@
  * X Intents performance report (V2 Stage E, spec phase 16). Pure: the route reads stored rows and this turns them into
  * figures. It reports only; nothing here feeds scoring or publishing. A figure that nothing records is listed under
  * notMeasured, never shown as zero.
+ * The pipeline section (independent audit, phase 11) shows where the scan and enrich passes stand, and the cost funnel
+ * (phase 9) divides the same spend over scans, topics found, valid drafts, researched, approved, published and traded.
  * Trades are pool Swap events (the indexer reads every market's pool; each router buy or sell makes one swap, and adding
  * liquidity makes none). USDC volume and traders need the router's Bought/Sold events (index-v2_1 stores them); while the
  * index holds none on the network they stay null. Volume is never collateral or liquidity.
  */
+
+import { abandoned, type ResearchState, type ResearchStatus } from '@/lib/x-intents-research';
 
 export type ReportIntent = {
   id: string;
@@ -18,9 +22,21 @@ export type ReportIntent = {
   edited: boolean;
   publishedMarketId: string | null;
   error: string | null;
+  /** The scan run that stored it (evidence version 2), and its Stage C research state; absent on older rows. */
+  scanRunId?: string | null;
+  research?: ResearchState | null;
 };
 
-export type ReportRun = { startedAt: string; drafted: number; grokCalls: number; rejected: unknown[]; errors: string[] };
+export type ReportRun = {
+  /** Absent on inputs built before the pipeline section. */
+  id?: string;
+  startedAt: string;
+  finishedAt?: string | null;
+  drafted: number; grokCalls: number; rejected: unknown[]; errors: string[];
+};
+
+/** A scan's drafts are overdue for research an hour after the scan finished. */
+export const RESEARCH_OVERDUE_MS = 60 * 60_000;
 export type ReportMarket = {
   marketId: string; marketAddress: string; ammAddress: string; yesTokenAddress: string;
   marketState: string; oracleState: string; outcome: string | null;
@@ -149,6 +165,49 @@ function tradingFor(intent: ReportIntent, market: ReportMarket | undefined, swap
   return { ...base, marketState: market.marketState, trades, bothDirections: directions.size === 2, volumeUsdc, traders };
 }
 
+/** Research states in which a draft still waits for a pass. */
+const WAITING: ResearchStatus[] = ['pending', 'deferred_budget', 'deferred_time', 'retryable_failure', 'partially_completed'];
+
+/**
+ * Independent audit, phase 11: where the scan and enrich passes stand. Waiting drafts only (status draft), by research
+ * state; overdue: a waiting draft of a scan that finished over an hour ago and is not researched; reason missing: a
+ * waiting or failed state with no step saying why; abandoned: every allowed lease expired without the research saved.
+ */
+function pipelineOf(input: ReportInput) {
+  const now = new Date(input.generatedAt);
+  const last = [...input.runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+  const finishedOf = new Map(input.runs.filter((r) => r.id).map((r) => [r.id as string, r.finishedAt ?? null]));
+  const waiting = input.intents.filter((i) => i.status === 'draft');
+  const research: Record<string, number> = {};
+  const overdue: string[] = [];
+  const reasonMissing: string[] = [];
+  const abandonedIds: string[] = [];
+  let lastEnrich: { at: string; passId: string | null } | null = null;
+  for (const i of input.intents) {
+    const r = i.research;
+    if (r && r.runId && (!lastEnrich || r.updatedAt > lastEnrich.at)) lastEnrich = { at: r.updatedAt, passId: r.runId };
+  }
+  for (const i of waiting) {
+    const r = i.research ?? null;
+    const state = r ? r.state : 'none';
+    research[state] = (research[state] ?? 0) + 1;
+    if (r && abandoned(r, now)) abandonedIds.push(i.id);
+    const finished = i.scanRunId ? finishedOf.get(i.scanRunId) : null;
+    if (finished && now.getTime() - Date.parse(finished) > RESEARCH_OVERDUE_MS && (!r || WAITING.includes(r.state))) overdue.push(i.id);
+    const needsReason = r && (r.state === 'deferred_budget' || r.state === 'deferred_time' || r.state === 'retryable_failure' || r.state === 'permanent_failure');
+    if (needsReason && !r.deferredSteps.length && !r.failedSteps.length) reasonMissing.push(i.id);
+  }
+  return {
+    lastScan: last ? { id: last.id ?? null, startedAt: last.startedAt, finishedAt: last.finishedAt ?? null, drafted: last.drafted, grokCalls: last.grokCalls } : null,
+    lastEnrich,
+    drafts: waiting.length,
+    research,
+    overdue,
+    reasonMissing,
+    abandoned: abandonedIds,
+  };
+}
+
 export function buildIntentReport(input: ReportInput) {
   const { intents, runs } = input;
   const decided = intents.filter((i) => i.decidedAt && (APPROVED.has(i.status) || i.status === 'rejected'));
@@ -221,6 +280,19 @@ export function buildIntentReport(input: ReportInput) {
   // Divide only by drafts the ledger could have paid for: those created since its first X Intents call.
   const paid = (list: ReportIntent[]) => (spend?.firstAt ? list.filter((i) => i.createdAt >= (spend.firstAt as string)).length : 0);
   const per = (list: ReportIntent[]) => { const n = paid(list); return spend && spend.attempts > 0 && n > 0 ? spend.usd / n : null; };
+  // Phase 9: the same spend over every stage. Runs and topics count only since the ledger's first X Intents call too.
+  const paidRuns = spend?.firstAt ? runs.filter((r) => r.startedAt >= (spend.firstAt as string)) : [];
+  const topics = paidRuns.reduce((n, r) => n + (r.drafted || 0) + r.rejected.length, 0);
+  const researched = intents.filter((i) => i.research?.state === 'completed');
+  const tradedIds = new Set(tradingRows.filter((m) => (m.trades ?? 0) > 0).map((m) => m.intentId));
+  const traded = published.filter((i) => tradedIds.has(i.id));
+  const over = (n: number) => (spend && spend.attempts > 0 && n > 0 ? spend.usd / n : null);
+  const funnel = {
+    scans: paidRuns.length, topics, valid: paid(intents), researched: paid(researched), approved: paid(approved),
+    published: paid(published), traded: paid(traded),
+    perScanUsd: over(paidRuns.length), perTopicUsd: over(topics), perValidUsd: per(intents), perResearchedUsd: per(researched),
+    perApprovedUsd: per(approved), perPublishedUsd: per(published), perTradedUsd: per(traded),
+  };
   const cost = {
     status: spend === null ? 'ledger_missing' as const : spend.attempts === 0 ? 'no_usage' as const : 'recorded' as const,
     totalUsd: spend ? spend.usd : null,
@@ -232,6 +304,7 @@ export function buildIntentReport(input: ReportInput) {
     perDraftUsd: per(intents),
     perApprovedUsd: per(approved),
     perPublishedUsd: per(published),
+    funnel,
   };
 
   return {
@@ -244,6 +317,7 @@ export function buildIntentReport(input: ReportInput) {
     trading,
     settlement,
     cost,
+    pipeline: pipelineOf(input),
     notMeasured: [...(input.routerTrades === null ? [ROUTER_NOT_MEASURED] : []), ...NOT_MEASURED].map((m) => ({ ...m })),
   };
 }

@@ -21,7 +21,7 @@ const AMM = '0x4a3135d3017531B8652c9DEf7de876C69009C32B';
 const intentRow = (over: Record<string, unknown> = {}) => ({
   id: 'a', status: 'published', category: 'ECONOMICS', question: 'Q?',
   created_at: new Date('2026-12-10T00:00:00Z'), decided_at: new Date('2026-12-10T03:00:00Z'), edited: null,
-  published_market_id: '0xAB', error: null, ...over,
+  published_market_id: '0xAB', error: null, scan_run_id: 'run-1', research: { state: 'completed' }, ...over,
 });
 
 beforeEach(() => { calls.length = 0; results = []; ledgerReady = true; });
@@ -32,7 +32,7 @@ describe('loadReportInput', () => {
   it('reads intents, runs, markets, pool swaps, router trades, index time and spend for one network and window', async () => {
     results = [
       [intentRow()],
-      [{ started_at: new Date('2026-12-10T00:00:00Z'), drafted: 3, grok_calls: 9, rejected: [{ reasons: ['x'] }], errors: [] }],
+      [{ id: 'run-1', started_at: new Date('2026-12-10T00:00:00Z'), finished_at: null, drafted: 3, grok_calls: 9, rejected: [{ reasons: ['x'] }], errors: [] }],
       [{ at: new Date('2026-12-07T14:19:08Z') }],
       [marketRow],
       [{ event_name: 'Swap', contract_address: AMM.toLowerCase(), payload: { tokenIn: '0xYes' } }],
@@ -42,8 +42,11 @@ describe('loadReportInput', () => {
     ];
     const input = await loadReportInput(CHAIN, true, 30, NOW);
     expect(input.intents[0]).toEqual({ id: 'a', status: 'published', category: 'ECONOMICS', question: 'Q?', createdAt: '2026-12-10T00:00:00.000Z',
-      decidedAt: '2026-12-10T03:00:00.000Z', edited: false, publishedMarketId: '0xAB', error: null });
-    expect(input.runs[0]).toEqual({ startedAt: '2026-12-10T00:00:00.000Z', drafted: 3, grokCalls: 9, rejected: [{ reasons: ['x'] }], errors: [] });
+      decidedAt: '2026-12-10T03:00:00.000Z', edited: false, publishedMarketId: '0xAB', error: null,
+      // Independent audit, phase 11: the scan run and the research state, for the pipeline section.
+      scanRunId: 'run-1', research: { state: 'completed' } });
+    expect(input.runs[0]).toEqual({ id: 'run-1', startedAt: '2026-12-10T00:00:00.000Z', finishedAt: null, drafted: 3, grokCalls: 9, rejected: [{ reasons: ['x'] }], errors: [] });
+    expect(calls[0].text).toMatch(/evidence->>'scanRunId' as scan_run_id, evidence->'research' as research/);
     expect(input.indexUpdatedAt).toBe('2026-12-07T14:19:08.000Z');
     expect(input.markets[0]).toEqual({ marketId: '0xab', marketAddress: MKT, ammAddress: AMM, yesTokenAddress: '0xYes', marketState: 'OPEN', oracleState: 'NONE', outcome: null });
     expect(input.swaps).toEqual([{ eventName: 'Swap', contractAddress: AMM.toLowerCase(), payload: { tokenIn: '0xYes' } }]);

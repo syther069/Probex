@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildIntentReport, type ReportInput, type ReportIntent } from '@/lib/x-intents-report';
+import { MAX_CLAIMS, newResearch } from '@/lib/x-intents-research';
 
 const MKT_A = '0x8aEd6937c3902E7C50D3C87331EF42D0B4E73844';
 const MKT_B = '0x848Fb491e725653B7096C42B2e386B045bB624ff';
@@ -197,5 +198,77 @@ describe('buildIntentReport: not measured', () => {
       'Topics discovered', 'Time from discovery to publication', 'Share of verified active topics', 'Rewrite rate',
       'Trades within 24 hours', 'Settlement completion time', 'Incorrect source or timing incidents', 'USDC volume and unique traders',
     ]));
+  });
+});
+
+describe('buildIntentReport: cost funnel (independent audit, phase 9)', () => {
+  it('divides the spend by scans, topics found, valid drafts, researched, approved, published and traded markets', () => {
+    const done = { ...newResearch('r1', '2026-12-10T00:10:00.000Z'), state: 'completed' as const };
+    const r = buildIntentReport(input({
+      spend: { usd: 12, attempts: 20, unknownAttempts: 0, billedAttempts: 20, failedAttempts: 0, firstAt: '2026-12-01T00:00:00.000Z' },
+      runs: [
+        { id: 'r1', startedAt: '2026-12-10T00:00:00.000Z', finishedAt: '2026-12-10T00:04:00.000Z', drafted: 3, grokCalls: 9, errors: [], rejected: [{ reasons: ['x'] }, { reasons: ['y'] }, { reasons: ['z'] }] },
+        { id: 'r2', startedAt: '2026-12-11T00:00:00.000Z', finishedAt: '2026-12-11T00:04:00.000Z', drafted: 1, grokCalls: 4, errors: [], rejected: [{ reasons: ['x'] }] },
+      ],
+      intents: [
+        intent({ id: 'a', status: 'published', decidedAt: '2026-12-10T01:00:00.000Z', publishedMarketId: '0x' + 'a'.repeat(64), research: done }),
+        intent({ id: 'b', status: 'approved', decidedAt: '2026-12-10T01:00:00.000Z', research: done }),
+        intent({ id: 'c', status: 'rejected', decidedAt: '2026-12-10T01:00:00.000Z' }),
+        intent({ id: 'd', status: 'draft' }),
+      ],
+      markets: [{ marketId: '0x' + 'a'.repeat(64), marketAddress: MKT_A, ammAddress: MKT_B, yesTokenAddress: MKT_A, marketState: 'OPEN', oracleState: 'NONE', outcome: null }],
+      swaps: [{ eventName: 'Swap', contractAddress: MKT_B, payload: { amount0In: '1', amount1Out: '1' } }],
+    }));
+    expect(r.cost.funnel).toEqual({
+      scans: 2, topics: 8, valid: 4, researched: 2, approved: 2, published: 1, traded: 1,
+      perScanUsd: 6, perTopicUsd: 1.5, perValidUsd: 3, perResearchedUsd: 6, perApprovedUsd: 6, perPublishedUsd: 12, perTradedUsd: 12,
+    });
+  });
+
+  it('shows no per-item figure where there is nothing to divide by, or no spend recorded', () => {
+    const r = buildIntentReport(input({ spend: null, intents: [intent({})] }));
+    expect(r.cost.funnel.perValidUsd).toBeNull();
+    expect(r.cost.funnel.perTradedUsd).toBeNull();
+  });
+});
+
+describe('buildIntentReport: pipeline monitoring (independent audit, phase 11)', () => {
+  const NOW = '2026-12-14T00:00:00.000Z';
+  const r1 = { id: 'r1', startedAt: '2026-12-13T21:00:00.000Z', finishedAt: '2026-12-13T21:04:00.000Z', drafted: 4, grokCalls: 6, errors: [], rejected: [] };
+  const research = (over: object) => ({ ...newResearch('r1', '2026-12-13T21:10:00.000Z'), runId: 'pass-1', ...over });
+
+  it('shows the last scan, the last enrich pass and the research state of every waiting draft', () => {
+    const r = buildIntentReport(input({
+      generatedAt: NOW, runs: [r1],
+      intents: [
+        intent({ id: 'a', scanRunId: 'r1', research: research({ state: 'completed', updatedAt: '2026-12-13T21:20:00.000Z' }) }),
+        intent({ id: 'b', scanRunId: 'r1', research: research({ state: 'deferred_budget', deferredSteps: [{ step: 'debate', reason: 'budget' }] }) }),
+        intent({ id: 'c', scanRunId: 'r1', research: research({ state: 'retryable_failure', failedSteps: [] }) }),
+        intent({ id: 'd', scanRunId: 'r1', research: null }),
+        intent({ id: 'e', scanRunId: 'r1', status: 'approved', research: null }),
+      ],
+    }));
+    expect(r.pipeline).toEqual({
+      lastScan: { id: 'r1', startedAt: r1.startedAt, finishedAt: r1.finishedAt, drafted: 4, grokCalls: 6 },
+      lastEnrich: { at: '2026-12-13T21:20:00.000Z', passId: 'pass-1' },
+      drafts: 4,
+      research: { none: 1, completed: 1, deferred_budget: 1, retryable_failure: 1 },
+      // Waiting drafts of a scan that finished over an hour ago, not yet researched (none, deferred or retry due).
+      overdue: ['b', 'c', 'd'],
+      // A waiting or failed state with no step saying why.
+      reasonMissing: ['c'],
+      abandoned: [],
+    });
+  });
+
+  it('names abandoned drafts, and has no last enrich before any pass', () => {
+    const r = buildIntentReport(input({
+      generatedAt: NOW, runs: [r1],
+      intents: [intent({ id: 'x', scanRunId: 'r1', research: { ...research({ state: 'processing', claimId: 'c', claimExpiresAt: '2026-12-13T21:30:00.000Z' }), claims: MAX_CLAIMS } })],
+    }));
+    expect(r.pipeline.abandoned).toEqual(['x']);
+    const empty = buildIntentReport(input({ generatedAt: NOW }));
+    expect(empty.pipeline.lastScan).toBeNull();
+    expect(empty.pipeline.lastEnrich).toBeNull();
   });
 });

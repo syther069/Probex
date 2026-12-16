@@ -1,6 +1,7 @@
 import { usageLedgerReady } from '@/lib/ai-usage-store';
 import { getSql } from '@/lib/db';
 import type { ReportInput, ReportIntent, ReportRun, ReportMarket, ReportSpend, TradeEvent } from '@/lib/x-intents-report';
+import type { ResearchState } from '@/lib/x-intents-research';
 
 /** Read-only inputs for the X Intents performance report: one network, intents and runs created in the window. */
 
@@ -14,19 +15,22 @@ export async function loadReportInput(chainId: number, testnet: boolean, windowD
 
   const intentRows = await sql`
     select id, status, category, question, created_at, decided_at,
-      coalesce(evidence ? 'editedAt', false) as edited, published_market_id, error
+      coalesce(evidence ? 'editedAt', false) as edited, published_market_id, error,
+      evidence->>'scanRunId' as scan_run_id, evidence->'research' as research
     from x_intents where chain_id = ${chainId} and created_at >= ${since} order by created_at`;
   const intents: ReportIntent[] = intentRows.map((r) => ({
     id: String(r.id), status: String(r.status), category: String(r.category),
     question: String(r.question), createdAt: iso(r.created_at) ?? '', decidedAt: iso(r.decided_at), edited: r.edited === true,
     publishedMarketId: str(r.published_market_id), error: str(r.error),
+    scanRunId: str(r.scan_run_id),
+    research: r.research && typeof r.research === 'object' ? r.research as ResearchState : null,
   }));
 
   const runRows = await sql`
-    select started_at, drafted, grok_calls, rejected, errors from x_intents_runs
+    select id, started_at, finished_at, drafted, grok_calls, rejected, errors from x_intents_runs
     where chain_id = ${chainId} and started_at >= ${since} order by started_at`;
   const runs: ReportRun[] = runRows.map((r) => ({
-    startedAt: iso(r.started_at) ?? '', drafted: num(r.drafted), grokCalls: num(r.grok_calls),
+    id: String(r.id), startedAt: iso(r.started_at) ?? '', finishedAt: iso(r.finished_at), drafted: num(r.drafted), grokCalls: num(r.grok_calls),
     rejected: Array.isArray(r.rejected) ? r.rejected : [],
     errors: Array.isArray(r.errors) ? r.errors.filter((e: unknown): e is string => typeof e === 'string') : [],
   }));

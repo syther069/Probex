@@ -40,3 +40,22 @@ describe('ReportBody', () => {
     expect(out).toContain('USDC volume and unique traders');
   });
 });
+
+describe('ReportBody pipeline and cost funnel (independent audit, phases 9 and 11)', () => {
+  it('shows the last scan, the research states, overdue drafts and the funnel', () => {
+    const out = html({
+      ...base,
+      runs: [{ id: 'run-7', startedAt: '2026-12-13T20:00:00.000Z', finishedAt: '2026-12-13T20:04:00.000Z', drafted: 2, grokCalls: 5, rejected: [], errors: [] }],
+      intents: [...base.intents, { id: 'w1', status: 'draft', category: 'ECONOMICS', question: 'Q?', createdAt: '2026-12-13T20:03:00.000Z',
+        decidedAt: null, edited: false, publishedMarketId: null, error: null, scanRunId: 'run-7', research: null }],
+    });
+    expect(out).toContain('Last scan');
+    expect(out).toContain('run-7');
+    expect(out).toContain('Last enrich pass');
+    expect(out).toContain('none yet');
+    expect(out).toContain('Research: not started');
+    expect(out).toMatch(/Overdue \(scan finished over an hour ago, not researched\).*1: w1/);
+    expect(out).toContain('Cost funnel');
+    expect(out).toContain('Per traded market');
+  });
+});

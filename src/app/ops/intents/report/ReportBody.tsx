@@ -30,11 +30,26 @@ export default function ReportBody({ report }: { report: IntentReport }) {
   const t = report.trading;
   const s = report.settlement;
   const c = report.cost;
+  const f = c.funnel;
+  const p = report.pipeline;
+  const ids = (list: string[]) => (list.length ? `${list.length}: ${list.slice(0, 5).join(', ')}${list.length > 5 ? ', ...' : ''}` : 'none');
   return <div className="space-y-6">
     <p className="text-sm text-ink-2">
       {report.testnet ? 'Arc testnet' : 'Arc mainnet'} (chain {report.chainId}) only, drafts and runs from the last {report.windowDays} days.
       Figures count only what is stored; nothing here changes scoring or publishing.
     </p>
+
+    <Card title="Pipeline">
+      <Row label="Last scan" value={p.lastScan ? `${utc(p.lastScan.startedAt)}${p.lastScan.finishedAt ? '' : ' (not finished)'} · ${p.lastScan.drafted} drafts · ${p.lastScan.grokCalls} Grok calls` : 'none in this window'} />
+      {p.lastScan?.id ? <Row label="Scan run" value={<code className="text-xs">{p.lastScan.id}</code>} /> : null}
+      <Row label="Last enrich pass" value={p.lastEnrich ? `${utc(p.lastEnrich.at)}${p.lastEnrich.passId ? ` (pass ${p.lastEnrich.passId.slice(0, 8)})` : ''}` : 'none yet'} />
+      <Row label="Drafts waiting for review" value={p.drafts} />
+      {Object.entries(p.research).map(([state, n]) => <Row key={state} label={`Research: ${state === 'none' ? 'not started' : state.replace(/_/g, ' ')}`} value={n} />)}
+      <Row label="Overdue (scan finished over an hour ago, not researched)" value={ids(p.overdue)} />
+      <Row label="Waiting or failed with no reason recorded" value={ids(p.reasonMissing)} />
+      <Row label="Abandoned (every lease expired; needs the operator)" value={ids(p.abandoned)} />
+      <p className="text-xs text-ink-2">Research runs only in enrich passes (X_INTENTS_ENRICH_PASS); nothing here publishes or approves anything.</p>
+    </Card>
 
     <Card title="Discovery and review">
       <Row label="Runs" value={`${d.runs} (${d.grokCalls} Grok calls, ${d.runErrors} run errors)`} />
@@ -102,6 +117,14 @@ export default function ReportBody({ report }: { report: IntentReport }) {
       <Row label="Per draft saved" value={money(c.perDraftUsd)} />
       <Row label="Per approved market" value={money(c.perApprovedUsd)} />
       <Row label="Per published market" value={money(c.perPublishedUsd)} />
+      <h3 className="pt-2 text-sm font-semibold">Cost funnel</h3>
+      <Row label={`Per scan (${f.scans})`} value={money(f.perScanUsd)} />
+      <Row label={`Per topic found, before the checks (${f.topics})`} value={money(f.perTopicUsd)} />
+      <Row label={`Per valid draft (${f.valid})`} value={money(f.perValidUsd)} />
+      <Row label={`Per researched draft (${f.researched})`} value={money(f.perResearchedUsd)} />
+      <Row label={`Per approved (${f.approved})`} value={money(f.perApprovedUsd)} />
+      <Row label={`Per published (${f.published})`} value={money(f.perPublishedUsd)} />
+      <Row label={`Per traded market (${f.traded})`} value={money(f.perTradedUsd)} />
       <p className="text-xs text-ink-2">{COST_NOTE[c.status]}{c.since ? ` First X Intents call recorded: ${utc(c.since)}.` : ''}</p>
     </Card>
 
