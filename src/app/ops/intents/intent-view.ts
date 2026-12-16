@@ -16,28 +16,7 @@ export const EDIT_LIMITS: Record<keyof IntentEditInput, number> = { question: 30
 
 export type ParsedDecision = { ok: true; decision: IntentDecision; edits: IntentEditInput; acknowledgeConflict?: true } | { ok: false; error: string };
 
-/** Source-check verdicts that say the draft would settle against something else: approval needs explicit review. */
-const CONFLICT_VERDICTS: Record<string, string> = {
-  schedule_mismatch: 'schedule mismatch', before_close: 'published before trading closes',
-  indicator_mismatch: 'indicator mismatch', reference_period_mismatch: 'reference period mismatch',
-};
-
-/**
- * Independent audit, phase 11: settlement conflicts the Stage C source check or the settlement checklist found. An approval of such a
- * draft is refused unless the operator acknowledges it (acknowledgeConflict). Unknown or partial checks are not conflicts.
- */
-export function settlementConflicts(intent: Pick<XIntent, 'evidence'>): string[] {
-  const out: string[] = [];
-  const check = intent.evidence?.shadow?.sourceCheck;
-  const label = check?.status === 'done' ? CONFLICT_VERDICTS[check.value.verdict] : undefined;
-  if (check?.status === 'done' && label) out.push(`source check: ${label}: ${check.value.reasons.join('; ')}`);
-  // The settlement checklist's structured conflicts, kept by the quality score as "settlement: ..." hard rejections.
-  // The "(web check)" line repeats the source check above.
-  for (const r of intent.evidence?.quality?.hardRejections ?? []) {
-    if (r.startsWith('settlement: ') && !r.endsWith('(web check)')) out.push(`settlement checklist: ${r.slice('settlement: '.length)}`);
-  }
-  return out;
-}
+/** Settlement conflicts by severity: see settlementReview (x-intents-settlement-review.ts). */
 
 /** `{ decision, edits? }` from the review page. Edits are only kept on an approval. */
 export function parseDecideBody(body: unknown): ParsedDecision {

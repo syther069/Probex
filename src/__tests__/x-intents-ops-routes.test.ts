@@ -241,37 +241,58 @@ describe('POST /api/ops/intents/[id]: price terms are checked on every approval'
   });
 });
 
-describe('POST /api/ops/intents/[id]: a settlement conflict needs explicit review (independent audit, phase 11)', () => {
+describe('POST /api/ops/intents/[id]: settlement conflicts by severity (independent audit follow-up)', () => {
   const conflicted = (verdict: string) => stored({
     evidence: { shadow: { sourceCheck: { status: 'done', value: { verdict, reasons: ['published 2026-12-10T12:40:00Z, before trading closes 2026-12-10T13:30:00Z'] } } } },
   });
 
-  it('refuses an approval without the acknowledgement, saying why, and decides nothing', async () => {
-    store.getIntent.mockResolvedValue(conflicted('before_close'));
-    const res = await POST(post({ decision: 'approved' }), ctx());
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ needsAcknowledgement: true, reasons: [expect.stringMatching(/before trading closes/)] });
+  it('a confirmed contradiction is refused even with the acknowledgement, saying why, and decides nothing', async () => {
+    for (const verdict of ['before_close', 'schedule_mismatch', 'indicator_mismatch', 'reference_period_mismatch']) {
+      store.getIntent.mockResolvedValue(conflicted(verdict));
+      const res = await POST(post({ decision: 'approved', acknowledgeConflict: true }), ctx());
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body).toMatchObject({ blocking: true, reasons: [expect.any(String)] });
+      expect(body.needsAcknowledgement).toBeUndefined();
+    }
     expect(store.decideIntent).not.toHaveBeenCalled();
   });
 
-  it('approves once the operator acknowledges it; a rejection never needs it', async () => {
-    store.getIntent.mockResolvedValue(conflicted('indicator_mismatch'));
+  it('a blocked draft can still be rejected', async () => {
+    store.getIntent.mockResolvedValue(conflicted('before_close'));
     store.decideIntent.mockResolvedValue(1);
-    expect((await POST(post({ decision: 'approved', acknowledgeConflict: true }), ctx())).status).toBe(200);
     expect((await POST(post({ decision: 'rejected' }), ctx())).status).toBe(200);
   });
 
-  it('a confirmed or unknown check is not a conflict', async () => {
+  it('uncertain or incomplete evidence needs the acknowledgement, then approves', async () => {
     store.decideIntent.mockResolvedValue(1);
-    for (const verdict of ['confirmed', 'partial', 'cannot_tell', 'not_found']) {
+    for (const verdict of ['partial', 'cannot_tell', 'not_found']) {
       store.getIntent.mockResolvedValue(conflicted(verdict));
-      expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
+      const res = await POST(post({ decision: 'approved' }), ctx());
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ needsAcknowledgement: true });
+      expect((await POST(post({ decision: 'approved', acknowledgeConflict: true }), ctx())).status).toBe(200);
     }
+  });
+
+  it('a confirmed check needs nothing', async () => {
+    store.decideIntent.mockResolvedValue(1);
+    store.getIntent.mockResolvedValue(conflicted('confirmed'));
+    expect((await POST(post({ decision: 'approved' }), ctx())).status).toBe(200);
+  });
+
+  it('an edit that makes the question and rule disagree is blocked', async () => {
+    store.getIntent.mockResolvedValue(stored({ question: 'Will US unemployment be at or above 4.5% in November 2026?', rule: 'YES if the rate is at or above 4.5%. NO otherwise.' }));
+    store.decideIntent.mockResolvedValue(1);
+    const res = await POST(post({ decision: 'approved', acknowledgeConflict: true, edits: { rule: 'YES if the rate is above 4.6%. NO otherwise.' } }), ctx());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ blocking: true, reasons: expect.arrayContaining([expect.stringMatching(/contradictory threshold/)]) });
+    expect(store.decideIntent).not.toHaveBeenCalled();
   });
 });
 
-describe('POST /api/ops/intents/[id]: a ladder needs the acknowledgement when any step has a conflict', () => {
-  it('reads every step of the ladder and refuses when a later step carries a conflict', async () => {
+describe('POST /api/ops/intents/[id]: every ladder step is reviewed', () => {
+  it('reads every step of the ladder and blocks when a later step contradicts its settlement terms, acknowledged or not', async () => {
     store.getIntent.mockResolvedValue(stored({ ladderId: 'lad-9', ladderStep: 1 }));
     store.ladderSteps.mockResolvedValue([
       stored({ ladderId: 'lad-9', ladderStep: 1 }),
@@ -281,7 +302,23 @@ describe('POST /api/ops/intents/[id]: a ladder needs the acknowledgement when an
     store.decideIntent.mockResolvedValue(2);
     const res = await POST(post({ decision: 'approved' }), ctx());
     expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ blocking: true, reasons: [expect.stringMatching(/^step 2: settlement terms contradict the oracle/)] });
     expect(store.ladderSteps).toHaveBeenCalledWith(arcChain.id, 'lad-9');
+    expect((await POST(post({ decision: 'approved', acknowledgeConflict: true }), ctx())).status).toBe(409);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+  });
+
+  it('a later step with only a warning needs the acknowledgement for the whole ladder', async () => {
+    store.getIntent.mockResolvedValue(stored({ ladderId: 'lad-9', ladderStep: 1 }));
+    store.ladderSteps.mockResolvedValue([
+      stored({ ladderId: 'lad-9', ladderStep: 1 }),
+      stored({ id: '22222222-2222-4222-8222-222222222222', ladderId: 'lad-9', ladderStep: 2,
+        evidence: { shadow: { sourceCheck: { status: 'done', value: { verdict: 'not_found', reasons: ['no page'] } } } } }),
+    ]);
+    store.decideIntent.mockResolvedValue(2);
+    const res = await POST(post({ decision: 'approved' }), ctx());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ needsAcknowledgement: true, reasons: [expect.stringMatching(/^step 2: uncertain/)] });
     expect((await POST(post({ decision: 'approved', acknowledgeConflict: true }), ctx())).status).toBe(200);
   });
 });

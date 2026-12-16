@@ -5,7 +5,8 @@ import { activeArcNetwork } from '@/lib/arc-network';
 import { decideIntent, getIntent, ladderSteps } from '@/lib/x-intents-store';
 import { validateWording } from '@/lib/x-intents-rules';
 import { priceTermsConflicts } from '@/lib/x-intents-source-terms';
-import { applyEdits, editRefusal, isIntentId, parseDecideBody, settlementConflicts } from '@/app/ops/intents/intent-view';
+import { applyEdits, editRefusal, isIntentId, parseDecideBody } from '@/app/ops/intents/intent-view';
+import { settlementReview } from '@/lib/x-intents-settlement-review';
 import { intentCloseTime } from '@/lib/x-intents-publish';
 import { outcomeWindowProblem } from '@/lib/x-intents-window';
 
@@ -45,12 +46,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const clashes = priceTermsConflicts(edited);
         if (clashes.length) return NextResponse.json({ error: 'The price wording does not match the oracle terms', reasons: clashes }, { status: 400 });
       }
-      // Independent audit, phase 11: a settlement conflict found by the source check is approved only on explicit review.
-      // A ladder is approved as one unit, so every step's conflicts count.
+      // Settlement conflicts, by severity. A confirmed contradiction in the settlement terms blocks the approval whatever
+      // the acknowledgement says; uncertainty and incomplete evidence are approved only on explicit review. The edited
+      // wording is the one reviewed. A ladder is approved as one unit, so every step counts.
       const steps = intent.ladderId ? await ladderSteps(arcChain.id, intent.ladderId) : [];
-      const conflicts = (steps.length ? steps : [intent]).flatMap((s) => settlementConflicts(s).map((c) => (s.ladderStep ? `step ${s.ladderStep}: ${c}` : c)));
-      if (conflicts.length && !parsed.acknowledgeConflict) {
-        return NextResponse.json({ error: 'This draft has a settlement conflict. Review it and confirm before approving.', reasons: conflicts, needsAcknowledgement: true }, { status: 409 });
+      const reviews = (steps.length ? steps : [intent]).map((s) => ({ s, r: settlementReview(s, s.id === intent.id ? parsed.edits : {}) }));
+      const label = (s: { ladderStep: number | null }, c: string) => (s.ladderStep ? `step ${s.ladderStep}: ${c}` : c);
+      const blocking = reviews.flatMap(({ s, r }) => r.blocking.map((c) => label(s, c)));
+      if (blocking.length) {
+        return NextResponse.json({ error: 'This draft contradicts its settlement terms. Correct the wording or reject it: it cannot be approved as it is.', reasons: blocking, blocking: true }, { status: 409 });
+      }
+      const warnings = reviews.flatMap(({ s, r }) => r.warnings.map((c) => label(s, c)));
+      if (warnings.length && !parsed.acknowledgeConflict) {
+        return NextResponse.json({ error: 'This draft has settlement warnings. Review them and confirm before approving.', reasons: warnings, needsAcknowledgement: true }, { status: 409 });
       }
     }
     const changed = await decideIntent(arcChain.id, id, parsed.decision, parsed.edits);

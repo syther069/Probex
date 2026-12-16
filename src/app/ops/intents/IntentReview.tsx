@@ -5,7 +5,8 @@ import type { XIntent } from '@/lib/x-intents-types';
 import { IntentCard } from './IntentCard';
 import SettlePanel from './SettlePanel';
 import { shortlistComparison } from './intent-details';
-import { awaitingProposal, EDIT_LIMITS, organizeIntents, settlementConflicts, type IntentCardGroup, type IntentEditInput } from './intent-view';
+import { awaitingProposal, EDIT_LIMITS, organizeIntents, type IntentCardGroup, type IntentEditInput } from './intent-view';
+import { settlementReview } from '@/lib/x-intents-settlement-review';
 
 const KEY = 'arcsignal.opsSecret';
 const readSecret = () => { try { return sessionStorage.getItem(KEY) ?? ''; } catch { return ''; } };
@@ -55,7 +56,8 @@ export default function IntentReview() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [edits, setEdits] = useState<Record<string, IntentEditInput>>({});
-  // Drafts whose settlement conflict the operator has ticked as reviewed (sent as acknowledgeConflict).
+  // Drafts whose settlement warnings the operator has ticked as reviewed (sent as acknowledgeConflict). Blocking conflicts
+  // have no checkbox: they are corrected by an edit or the draft is rejected.
   const [acks, setAcks] = useState<Record<string, boolean>>({});
 
   const call = useCallback(async (path: string, init?: RequestInit) => {
@@ -82,9 +84,9 @@ export default function IntentReview() {
 
   async function decide(group: IntentCardGroup, decision: 'approved' | 'rejected') {
     const lead = group.steps[0];
-    // Every step with a settlement conflict must be ticked (a ladder is approved as one unit).
-    const conflicted = group.steps.filter((s) => settlementConflicts(s).length);
-    const acknowledged = conflicted.length > 0 && conflicted.every((s) => acks[s.id]);
+    // Every step with a settlement warning must be ticked (a ladder is approved as one unit).
+    const warned = group.steps.filter((s) => reviewOf(group, s).warnings.length);
+    const acknowledged = warned.length > 0 && warned.every((s) => acks[s.id]);
     const body = { decision, edits: group.ladderId ? {} : changedEdits(lead, edits[lead.id]), ...(decision === 'approved' && acknowledged ? { acknowledgeConflict: true } : {}) };
     setBusy(true);
     try {
@@ -98,6 +100,9 @@ export default function IntentReview() {
   }
 
   const ladderNote = (g: IntentCardGroup) => (g.ladderId ? ` all ${g.steps.length} steps` : '');
+  // The review of the wording as it would be approved: a single draft's edits are laid over it (ladders take none).
+  const reviewOf = (g: IntentCardGroup, i: XIntent) => settlementReview(i, g.ladderId ? {} : changedEdits(i, edits[i.id]));
+  const blockedGroup = (g: IntentCardGroup) => g.steps.some((s) => reviewOf(g, s).blocking.length > 0);
 
   const renderGroup = (g: IntentCardGroup, actions: boolean) => <div key={g.key} className={g.ladderId ? 'space-y-2 rounded-2xl border border-rule-strong p-3' : ''}>
     {g.ladderId ? <p className="text-xs uppercase tracking-wider text-ink">Ladder of {g.steps.length} steps: decided as one unit</p> : null}
@@ -105,9 +110,13 @@ export default function IntentReview() {
       onUseRewrite={actions && !g.ladderId && i.kind !== 'price' ? (r) => setEdits((all) => ({ ...all, [i.id]: { ...all[i.id], question: r.question, rule: r.rule } })) : undefined}>
       {i.status === 'published' && (i.kind === 'event' || i.kind === 'word_watch') && i.publishedMarketId ? <SettlePanel intent={i} call={call} /> : null}
       {actions && !g.ladderId ? <EditFields intent={i} value={edits[i.id] ?? {}} onChange={(v) => setEdits((all) => ({ ...all, [i.id]: v }))} /> : null}
-      {actions && settlementConflicts(i).length ? <div role="alert" className="mt-2 rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
-        <p className="font-semibold">Settlement conflict: approval needs your review.</p>
-        <ul className="mt-1 list-disc pl-4">{settlementConflicts(i).map((c) => <li key={c}>{c}</li>)}</ul>
+      {actions && reviewOf(g, i).blocking.length ? <div role="alert" className="mt-2 rounded-lg border border-danger/50 bg-danger/10 p-2 text-xs text-danger">
+        <p className="font-semibold">Blocking settlement conflict: {g.ladderId ? 'reject this ladder' : 'correct the wording or reject'}. It cannot be approved as it is.</p>
+        <ul className="mt-1 list-disc pl-4">{reviewOf(g, i).blocking.map((c) => <li key={c}>{c}</li>)}</ul>
+      </div> : null}
+      {actions && reviewOf(g, i).warnings.length ? <div role="status" className="mt-2 rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
+        <p className="font-semibold">Settlement warning: uncertain or incomplete evidence, not a contradiction. Approval needs your review.</p>
+        <ul className="mt-1 list-disc pl-4">{reviewOf(g, i).warnings.map((c) => <li key={c}>{c}</li>)}</ul>
         <label className="mt-2 flex items-center gap-2 text-ink">
           <input type="checkbox" checked={Boolean(acks[i.id])} onChange={(e) => setAcks((all) => ({ ...all, [i.id]: e.target.checked }))} />
           I checked the source and the market still settles as written
@@ -118,7 +127,8 @@ export default function IntentReview() {
       </p> : null}
     </IntentCard>)}
     {actions ? <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy} onClick={() => void decide(g, 'approved')}
+      <button type="button" disabled={busy || blockedGroup(g)} onClick={() => void decide(g, 'approved')}
+        title={blockedGroup(g) ? 'A blocking settlement conflict must be corrected first' : undefined}
         className="rounded-lg bg-success px-3 py-1.5 text-xs font-bold text-on-cta disabled:opacity-40">Approve{ladderNote(g)}</button>
       <button type="button" disabled={busy} onClick={() => void decide(g, 'rejected')}
         className="rounded-lg border border-rule px-3 py-1.5 text-xs font-bold text-ink-2 disabled:opacity-45">Reject{ladderNote(g)}</button>

@@ -191,7 +191,7 @@ export function periodsOf(text: string): { measured: string[]; publicationDays: 
   return { measured: [...measured], publicationDays: [...days], publicationMonths: [...months] };
 }
 
-function thresholdOf(t: string): Pick<OutcomeDefinition, 'threshold' | 'comparator' | 'units'> {
+export function thresholdOf(t: string): Pick<OutcomeDefinition, 'threshold' | 'comparator' | 'units'> {
   const num = '(-?\\d+(?:\\.\\d+)?)';
   const pick = (re: RegExp, comparator: OutcomeDefinition['comparator']) => {
     const m = re.exec(t);

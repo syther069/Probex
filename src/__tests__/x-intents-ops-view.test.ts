@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
-  applyEdits, awaitingProposal, deadlineAt, editRefusal, isIntentId, organizeIntents, parseDecideBody, settlementConflicts,
+  applyEdits, awaitingProposal, deadlineAt, editRefusal, isIntentId, organizeIntents, parseDecideBody,
 } from '@/app/ops/intents/intent-view';
 import { IntentCard } from '@/app/ops/intents/IntentCard';
 
@@ -171,18 +171,7 @@ describe('applyEdits', () => {
   });
 });
 
-describe('settlementConflicts and the acknowledgement (independent audit, phase 11)', () => {
-  const withCheck = (verdict: string, reasons = ['r']) => intent({ evidence: { shadow: { sourceCheck: { status: 'done', value: { verdict, reasons } } } } as never });
-
-  it('names a blocking source-check verdict with its reasons, and nothing else', () => {
-    expect(settlementConflicts(withCheck('reference_period_mismatch', ['the source reports December 2026']))).toEqual([
-      'source check: reference period mismatch: the source reports December 2026',
-    ]);
-    for (const v of ['schedule_mismatch', 'before_close', 'indicator_mismatch']) expect(settlementConflicts(withCheck(v))).toHaveLength(1);
-    for (const v of ['confirmed', 'partial', 'not_found', 'cannot_tell']) expect(settlementConflicts(withCheck(v))).toEqual([]);
-    expect(settlementConflicts(intent())).toEqual([]);
-  });
-
+describe('the acknowledgement (independent audit, phase 11)', () => {
   it('parseDecideBody keeps acknowledgeConflict only when it is exactly true on an approval', () => {
     expect(parseDecideBody({ decision: 'approved', acknowledgeConflict: true })).toEqual({ ok: true, decision: 'approved', edits: {}, acknowledgeConflict: true });
     expect(parseDecideBody({ decision: 'approved', acknowledgeConflict: 'yes' })).toEqual({ ok: true, decision: 'approved', edits: {} });
@@ -190,12 +179,3 @@ describe('settlementConflicts and the acknowledgement (independent audit, phase 
   });
 });
 
-describe('settlementConflicts: structured checklist conflicts from the quality score', () => {
-  it('includes the settlement hard rejections and not the other ones, without repeating the source-check line', () => {
-    const i = intent({ evidence: { quality: { hardRejections: [
-      'settlement: the rule names Coinbase but the oracle reads CoinGecko',
-      'outcome horizon is outside 24 hours to under one year',
-    ] } } as never });
-    expect(settlementConflicts(i)).toEqual(['settlement checklist: the rule names Coinbase but the oracle reads CoinGecko']);
-  });
-});
