@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { IntentEvidence, XIntent } from '@/lib/x-intents-types';
 import type { QualityResult } from '@/lib/x-intents-quality';
 import type { ShadowEvidence } from '@/lib/x-intents-shadow';
-import { costText, qualityView, shortlistComparison, stepText } from '@/app/ops/intents/intent-details';
+import { costText, qualityView, researchView, shortlistComparison, stepText } from '@/app/ops/intents/intent-details';
+import { newResearch, MAX_CLAIMS } from '@/lib/x-intents-research';
 import { IntentDetails } from '@/app/ops/intents/IntentDetails';
 
 const quality = (over: Partial<QualityResult> = {}): QualityResult => ({
@@ -148,5 +149,51 @@ describe('IntentDetails', () => {
 
   it('shows nothing for a draft that was never scored', () => {
     expect(html(intent())).toBe('');
+  });
+});
+
+describe('researchView (independent audit, phases 4 and 5)', () => {
+  const NOW = new Date('2026-12-14T17:30:00.000Z');
+  it('is null for a draft no enrich pass has touched', () => {
+    expect(researchView(undefined, NOW)).toBeNull();
+  });
+
+  it('shows the state, the steps and the cost kept apart: billed, estimated, reserved and unknown', () => {
+    const r = {
+      ...newResearch('run-1', '2026-12-14T17:00:00.000Z'), state: 'retryable_failure' as const, attempts: 1, claims: 1,
+      completedSteps: ['counter_case' as const, 'debate' as const],
+      failedSteps: [{ step: 'source_check' as const, error: 'Invalid JSON', permanent: false, at: '2026-12-14T17:05:00.000Z' }],
+      deferredSteps: [{ step: 'review' as const, reason: 'budget: would pass the $0.30 per-candidate cap' }],
+      nextEligibleAt: '2026-12-14T17:20:00.000Z',
+      cost: { attempts: 4, billedUsd: 0.4, estimatedUsd: 0.05, reservedUsd: 0.25, unknownAttempts: 1 },
+    };
+    expect(researchView(r, NOW)).toEqual({
+      state: 'Retry due (failed step)',
+      lines: [
+        'Scan run run-1 · 1 of 3 attempts · 1 lease',
+        'Done: counter-case, debate',
+        'Failed: source check (Invalid JSON)',
+        'Waiting: review (budget: would pass the $0.30 per-candidate cap)',
+        'Next try from 2026-12-14T17:20:00.000Z',
+      ],
+      cost: '4 calls: $0.40 billed, $0.05 estimated, $0.25 reserved (not reconciled), 1 with unknown cost',
+    });
+  });
+
+  it('names a draft whose leases all expired as abandoned', () => {
+    const r = { ...newResearch('run-1', '2026-12-14T17:00:00.000Z'), state: 'processing' as const, claims: MAX_CLAIMS,
+      claimId: 'c', claimExpiresAt: '2026-12-14T17:10:00.000Z' };
+    expect(researchView(r, NOW)?.state).toBe('Abandoned: every pass stopped before saving; needs the operator');
+  });
+});
+
+describe('IntentDetails research block', () => {
+  it('shows the research state and the cost across passes, even before any shadow evidence', () => {
+    const research = { ...newResearch('run-1', '2026-12-14T17:00:00.000Z'), state: 'deferred_budget' as const, claims: 1,
+      completedSteps: ['counter_case' as const], cost: { attempts: 1, billedUsd: 0.21, estimatedUsd: 0, reservedUsd: 0, unknownAttempts: 0 } };
+    const html = renderToStaticMarkup(createElement(IntentDetails, { intent: intent({ evidence: evidence({ research }) }) }));
+    expect(html).toContain('Research: Waiting for budget');
+    expect(html).toContain('Done: counter-case');
+    expect(html).toMatch(/Cost across passes: (<!-- -->)?1 call: \$0\.21 billed/);
   });
 });

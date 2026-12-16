@@ -3,7 +3,7 @@ import type { ComponentKey, Horizon, QualityBand, VenueRelation } from '@/lib/x-
 import type { Independence } from '@/lib/x-intents-shadow';
 import type { XIntent } from '@/lib/x-intents-types';
 import { EDIT_LIMITS } from './intent-view';
-import { costText, qualityView, sourceEvidenceLines, stepText } from './intent-details';
+import { costText, qualityView, researchView, sourceEvidenceLines, stepText } from './intent-details';
 
 /** The Stage C research for one draft: score breakdown, review, debate, source check, venue, momentum and cost. Read only. */
 
@@ -43,6 +43,7 @@ export function IntentDetails({ intent, onUseRewrite }: {
   if (!view) return null;
   const { score: q } = view;
   const sh = intent.evidence?.shadow;
+  const research = researchView(intent.evidence?.research, new Date());
   const refused = sh?.review.status === 'done' ? sh.review.value.rewriteRefused : null;
   // Only a rewrite the code accepted, and that fits the edit fields, can fill them; approval checks the wording again.
   const rewrite = sh?.review.status === 'done' && !refused ? sh.review.value.suggestedRewrite : null;
@@ -121,7 +122,11 @@ export function IntentDetails({ intent, onUseRewrite }: {
         <Reasons items={sh.momentum.value.reasons} />
         <p className="mt-1">7-day baseline: {sh.momentum.baseline.status === 'done' ? `${sh.momentum.baseline.value.posts} posts` : stepText(sh.momentum.baseline)}</p>
       </Block>
-      <Block title="Research cost"><p>{costText(sh.cost)}</p></Block>
+      <Block title="Research cost (latest pass)"><p>{costText(sh.cost)}</p></Block>
     </> : null}
+    {research ? <Block title={`Research: ${research.state}`}>
+      {research.lines.map((l) => <p key={l}>{l}</p>)}
+      <p className="mt-1 text-ink">Cost across passes: {research.cost}</p>
+    </Block> : null}
   </details>;
 }

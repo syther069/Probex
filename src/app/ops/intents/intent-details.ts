@@ -5,6 +5,9 @@
 import type { EvidenceLevel, SourceCheck } from '@/lib/x-intents-source-terms';
 import type { QualityResult } from '@/lib/x-intents-quality';
 import type { ResearchCost, ShadowStep } from '@/lib/x-intents-shadow';
+import {
+  abandoned, MAX_ATTEMPTS, type ResearchCostTally, type ResearchState, type ResearchStatus, type ResearchStep,
+} from '@/lib/x-intents-research';
 import type { XIntent } from '@/lib/x-intents-types';
 
 const utc = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -64,12 +67,45 @@ export function sourceEvidenceLines(check: SourceCheck): { headline: string; sta
 
 const usd = (v: number) => `$${v.toFixed(2)}`;
 
-export function costText(c: ResearchCost): string {
+export function costText(c: ResearchCost | ResearchCostTally): string {
   if (!c.attempts) return 'No paid calls';
   const parts = [`${usd(c.billedUsd)} billed`];
   if (c.estimatedUsd > 0) parts.push(`${usd(c.estimatedUsd)} estimated`);
+  if ((c.reservedUsd ?? 0) > 0) parts.push(`${usd(c.reservedUsd ?? 0)} reserved (not reconciled)`);
   if (c.unknownAttempts) parts.push(`${c.unknownAttempts} with unknown cost`);
   return `${c.attempts} call${c.attempts === 1 ? '' : 's'}: ${parts.join(', ')}`;
+}
+
+const STATE: Record<ResearchStatus, string> = {
+  pending: 'Waiting for an enrich pass',
+  claimed: 'Claimed by a pass',
+  processing: 'Being researched',
+  partially_completed: 'Partly researched',
+  completed: 'Researched',
+  deferred_budget: 'Waiting for budget',
+  deferred_time: 'Waiting for time in a pass',
+  retryable_failure: 'Retry due (failed step)',
+  permanent_failure: 'Failed for good: needs the operator',
+};
+const STEP: Record<ResearchStep, string> = {
+  counter_case: 'counter-case', baseline: 'baseline', debate: 'debate', source_check: 'source check', review: 'review',
+};
+
+export type ResearchView = { state: string; lines: string[]; cost: string };
+
+/** A draft's Stage C research across enrich passes (evidence.research): its state, steps and cumulative cost. */
+export function researchView(r: ResearchState | null | undefined, now: Date): ResearchView | null {
+  if (!r) return null;
+  const claims = r.claims ?? 0;
+  const lines = [`Scan run ${r.scanRunId} · ${r.attempts} of ${MAX_ATTEMPTS} attempts · ${claims} lease${claims === 1 ? '' : 's'}`];
+  if (r.completedSteps.length) lines.push(`Done: ${r.completedSteps.map((s) => STEP[s]).join(', ')}`);
+  // The latest failure per step.
+  const failed = new Map(r.failedSteps.map((f) => [f.step, f]));
+  if (failed.size) lines.push(`Failed: ${[...failed.values()].map((f) => `${STEP[f.step]}${f.permanent ? ' for good' : ''} (${f.error})`).join(', ')}`);
+  if (r.deferredSteps.length) lines.push(`Waiting: ${r.deferredSteps.map((d) => `${STEP[d.step]} (${d.reason})`).join(', ')}`);
+  if (r.nextEligibleAt && Date.parse(r.nextEligibleAt) > Date.parse(r.updatedAt)) lines.push(`Next try from ${r.nextEligibleAt}`);
+  const state = abandoned(r, now) ? 'Abandoned: every pass stopped before saving; needs the operator' : STATE[r.state];
+  return { state, lines, cost: costText(r.cost) };
 }
 
 export type ShortlistComparison = { at: string; current: XIntent[]; shadow: XIntent[] };
