@@ -124,8 +124,9 @@ describe('venueRelation (spec 7.2)', () => {
     const part = (r: typeof eq, key: string) => r.components.find((x) => x.key === key)!;
     expect(part(eq, 'originality').points).toBe(0);
     expect(part(rel, 'originality').points).toBe(1);
-    expect(part(eq, 'demand').reasons.join(' ')).toMatch(/equivalent market .*title.* recent volume and Probex interest are not measured/);
-    expect(part(eq, 'demand').unknown).toBe(9);
+    // No volume or liquidity was read for this match: both stay unknown, with Probex interest and history (v8).
+    expect(part(eq, 'demand')).toMatchObject({ points: 0, unknown: 15 });
+    expect(part(eq, 'demand').reasons.join(' ')).toMatch(/equivalent market .*title.*24-hour volume unknown.*liquidity unknown.*Probex interest and past performance are not measured/);
   });
 });
 
@@ -230,7 +231,7 @@ describe('scoreQuality with a debate extraction (hand-written replies)', () => {
 
   it('takes disagreement from the debate: grounded arguments and the author split', () => {
     const r = scoreQuality(input(base({ yesArguments: [], noArguments: [] }), { debate: debate(debateFixtures.good) }));
-    expect(r.version).toBe('x-intents-quality-7');
+    expect(r.version).toBe('x-intents-quality-8');
     // Two distinct authors a side, but named only in the reply (the API citations carry no author): unverified.
     expect(part(r, 'disagreement')).toMatchObject({ points: 11, unknown: 9, basis: 'estimated' });
     expect(part(r, 'disagreement').reasons.join(' ')).toMatch(/debate/);
@@ -291,5 +292,35 @@ describe('module boundaries', () => {
     const fs = await import('node:fs');
     const src = fs.readFileSync('src/lib/x-intents-quality.ts', 'utf8');
     expect(src).not.toMatch(/from '@\/lib\/(xai|x-intents-scan|x-intents-debate)'/);
+  });
+});
+
+describe('demand from public venue data (independent audit, phase 10): volume 5, liquidity 3, Probex interest 4, history 3', () => {
+  const c = base({ question: 'Will the Federal Reserve cut rates by 25 bps at its December 9, 2026 meeting?', deadline: '2026-12-09', deadlineTime: '2026-12-09T19:00:00Z' });
+  const venue = (over: object = {}) => ({ venue: 'polymarket' as const, url: 'https://polymarket.com/event/x', title: 'Will the Fed cut rates by 25bps at the December 2026 meeting?', yesPrice: 0.4, closesAt: '2026-12-09T19:00:00Z', ...over });
+  const demand = (v: ReturnType<typeof venue> | null, complete = true) => part(scoreQuality(input(c, { venue: v, venueSearchComplete: complete })), 'demand');
+
+  it.each([
+    [250_000, 150_000, 8], [30_000, 20_000, 6], [6_000, 500, 4], [1_500, 0, 2], [50, 0, 1], [0, 0, 0],
+  ])('24-hour volume $%d and liquidity $%d: %d of the 8 outside-demand points', (volume24hUsd, liquidityUsd, points) => {
+    const d = demand(venue({ volume24hUsd, liquidityUsd }));
+    expect(d).toMatchObject({ max: 15, points, unknown: 7, basis: 'measured' });
+    expect(d.reasons.join(' ')).toMatch(/Probex interest and past performance are not measured/);
+  });
+
+  it('a missing number stays unknown, never low', () => {
+    expect(demand(venue({ volume24hUsd: 30_000 }))).toMatchObject({ points: 4, unknown: 10 });
+    expect(demand(venue({ liquidityUsd: 20_000 }))).toMatchObject({ points: 2, unknown: 12 });
+  });
+
+  it('no similar market: none of the outside demand; an incomplete search: all unknown', () => {
+    expect(demand(null)).toMatchObject({ points: 0, unknown: 7, basis: 'measured' });
+    expect(demand(null, false)).toMatchObject({ points: 0, unknown: 15, basis: 'missing' });
+  });
+
+  it('a related (not equivalent) market counts as an estimate', () => {
+    const d = demand(venue({ title: 'Will the Fed cut rates by 50bps at the December 2026 meeting?', volume24hUsd: 250_000, liquidityUsd: 150_000 }));
+    expect(d).toMatchObject({ points: 8, basis: 'estimated' });
+    expect(d.reasons.join(' ')).toMatch(/similar market/);
   });
 });

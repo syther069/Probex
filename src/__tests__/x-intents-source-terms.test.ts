@@ -247,7 +247,7 @@ describe('the source check feeds the reviewer and the score', () => {
 
   it('scores settlement from the checklist, with the source part unknown until it is checked', () => {
     const r = score(event);
-    expect(r.version).toBe('x-intents-quality-7');
+    expect(r.version).toBe('x-intents-quality-8');
     expect(settlement(r)).toMatchObject({ points: 11, unknown: 4 });
     expect(settlement(score(event))).toMatchObject({ basis: 'measured' });
     expect(settlement(score(event, check(fixtures.confirmed)))).toMatchObject({ points: 15, unknown: 0, basis: 'estimated' });

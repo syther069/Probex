@@ -101,6 +101,9 @@ export type VenueMatch = {
   venue: 'kalshi' | 'polymarket'; url: string; title: string; yesPrice: number | null;
   /** When the venue market closes (ISO), if the venue said; absent on rows stored before it was kept. */
   closesAt?: string | null;
+  /** The venue's own 24-hour volume and liquidity in USD, from its public search; null or absent: not known. */
+  volume24hUsd?: number | null;
+  liquidityUsd?: number | null;
 };
 
 /**

@@ -77,7 +77,7 @@ describe('parsers', () => {
     const list = parseKalshiSearch(kalshi['federal reserve rate decision']);
     const h25 = list.find((m) => m.title === 'Will the Federal Reserve Hike rates by 25bps at their December 2026 meeting?');
     expect(h25).toEqual({
-      venue: 'kalshi', url: 'https://kalshi.com/markets/kxfeddecision', title: h25!.title, yesPrice: 0.965, closesAt: '2026-12-09T18:59:00Z',
+      venue: 'kalshi', url: 'https://kalshi.com/markets/kxfeddecision', title: h25!.title, yesPrice: 0.965, closesAt: '2026-12-09T18:59:00Z', volume24hUsd: null, liquidityUsd: null,
     });
     expect(list.every((m) => m.yesPrice === null || (m.yesPrice >= 0 && m.yesPrice <= 1))).toBe(true);
   });
@@ -112,7 +112,7 @@ describe('parsers', () => {
       { question: 'Bad prices?', outcomes: 'not json', outcomePrices: 'x' },
     ] }] };
     expect(parsePolymarketSearch(payload)).toEqual([
-      { venue: 'polymarket', url: 'https://polymarket.com/event/e', title: 'Reversed?', yesPrice: 0.3, closesAt: '2026-12-09T00:00:00Z' },
+      { venue: 'polymarket', url: 'https://polymarket.com/event/e', title: 'Reversed?', yesPrice: 0.3, closesAt: '2026-12-09T00:00:00Z', volume24hUsd: null, liquidityUsd: null },
     ]);
   });
 
@@ -154,7 +154,7 @@ describe('findVenueMatch (recorded 2026-12-05 searches)', () => {
       venue: 'kalshi', url: 'https://kalshi.com/markets/kxfeddecision',
       title: 'Will the Federal Reserve Hike rates by 25bps at their December 2026 meeting?', yesPrice: 0.965,
       // The venue's own close time, kept for the equivalent-or-related check.
-      closesAt: expect.stringMatching(/^2026-12-/),
+      closesAt: expect.stringMatching(/^2026-12-/), volume24hUsd: null, liquidityUsd: null,
     });
   });
 
@@ -163,7 +163,7 @@ describe('findVenueMatch (recorded 2026-12-05 searches)', () => {
       venue: 'kalshi', url: 'https://kalshi.com/markets/kxgovtshutdown',
       title: 'Will the US government be shut down on Dec 12, 2026?', yesPrice: 0.205,
       // The venue's own close time, kept for the equivalent-or-related check.
-      closesAt: expect.stringMatching(/^2026-12-/),
+      closesAt: expect.stringMatching(/^2026-12-/), volume24hUsd: null, liquidityUsd: null,
     });
   });
 
@@ -211,5 +211,45 @@ describe('findVenueMatch (recorded 2026-12-05 searches)', () => {
     });
     const c = { question: 'Will Bitcoin be at or above $50,000 at 00:00 UTC on December 12, 2026?', deadline: '2026-12-12', deadlineTime: '2026-12-12T00:00:00Z' };
     expect(pickVenueMatch(c, [day(5, 0.013), day(8, 0.126), day(10, 0.18)])).toMatchObject({ yesPrice: 0.18 });
+  });
+});
+
+describe('venue demand fields and the search cache (independent audit, phase 10)', () => {
+  const polyPayload = (market: object) => ({ events: [{ slug: 'fed-dec', closed: false, markets: [{
+    question: 'Will the Fed cut rates in December 2026?', outcomes: '["Yes","No"]', outcomePrices: '["0.4","0.6"]', endDate: '2026-12-09T19:00:00Z', ...market,
+  }] }] });
+
+  it('reads Polymarket\'s 24-hour volume and liquidity, and leaves them null when absent or not numbers', () => {
+    expect(parsePolymarketSearch(polyPayload({ volume24hr: 12744.6, liquidityNum: 109123.01 }))[0]).toMatchObject({ volume24hUsd: 12744.6, liquidityUsd: 109123.01 });
+    expect(parsePolymarketSearch(polyPayload({ volume24hr: '12744.6', liquidity: '500' }))[0]).toMatchObject({ volume24hUsd: 12744.6, liquidityUsd: 500 });
+    expect(parsePolymarketSearch(polyPayload({}))[0]).toMatchObject({ volume24hUsd: null, liquidityUsd: null });
+    expect(parsePolymarketSearch(polyPayload({ volume24hr: -5, liquidityNum: 'n/a' }))[0]).toMatchObject({ volume24hUsd: null, liquidityUsd: null });
+  });
+
+  it('Kalshi demand stays unknown: its field names were not confirmed against a live response', () => {
+    const [m] = parseKalshiSearch({ current_page: [{ series_ticker: 'KXFED', event_title: 'Fed', markets: [{ title: 'Cut in December?', close_ts: '2026-12-09T19:00:00Z', volume_24h: 900 }] }] });
+    expect(m).toMatchObject({ volume24hUsd: null, liquidityUsd: null });
+  });
+
+  it('the match carries the demand numbers through', () => {
+    const markets = parsePolymarketSearch(polyPayload({ volume24hr: 5000, liquidityNum: 20000 }));
+    const match = pickVenueMatch({ question: 'Will the Fed cut rates in December 2026?', deadline: '2026-12-09', deadlineTime: null }, markets);
+    expect(match).toMatchObject({ volume24hUsd: 5000, liquidityUsd: 20000 });
+  });
+
+  it('with the cache on, the same search URL is fetched once within its lifetime; failures are not cached', async () => {
+    const fetchFn = vi.fn<VenueFetch>(async () => new Response(JSON.stringify(polyPayload({ volume24hr: 1 })), { status: 200 }));
+    const cache = new Map();
+    const c = { ...markets[0], question: 'Will the Fed cut rates in December 2026?', deadline: '2026-12-09', deadlineTime: null };
+    await checkVenues(c, { fetch: fetchFn, retryDelayMs: 0, cache, now: () => 0 });
+    const first = fetchFn.mock.calls.length;
+    await checkVenues(c, { fetch: fetchFn, retryDelayMs: 0, cache, now: () => 60_000 });
+    expect(fetchFn.mock.calls.length).toBe(first);
+    await checkVenues(c, { fetch: fetchFn, retryDelayMs: 0, cache, now: () => 16 * 60_000 });
+    expect(fetchFn.mock.calls.length).toBe(first * 2);
+    const failing = vi.fn<VenueFetch>(async () => new Response('', { status: 503 }));
+    const cache2 = new Map();
+    await checkVenues(c, { fetch: failing, retryDelayMs: 0, cache: cache2, now: () => 0 });
+    expect(cache2.size).toBe(0);
   });
 });

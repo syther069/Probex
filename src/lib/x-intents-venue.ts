@@ -151,11 +151,20 @@ export function parseKalshiSearch(payload: unknown): VenueMarket[] {
         title,
         yesPrice: kalshiYesPrice(market),
         closesAt: closesAt ?? null,
+        // Not read: Kalshi's volume and liquidity field names (and units) were not confirmed against a live response.
+        volume24hUsd: null,
+        liquidityUsd: null,
       });
     }
   }
   return out;
 }
+
+/** A non-negative USD amount from a number or numeric string; null otherwise. */
+const usdAmount = (value: unknown): number | null => {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
 
 const jsonList = (value: unknown): unknown[] => {
   if (Array.isArray(value)) return value;
@@ -185,6 +194,8 @@ export function parsePolymarketSearch(payload: unknown): VenueMarket[] {
         title: market.question,
         yesPrice: price !== undefined && price >= 0 && price <= 1 ? round(price) : null,
         closesAt: closesAt ?? null,
+        volume24hUsd: usdAmount(market.volume24hr),
+        liquidityUsd: usdAmount(market.liquidityNum) ?? usdAmount(market.liquidity),
       });
     }
   }
@@ -220,9 +231,20 @@ export function polymarketSearchUrl(query: string) {
 
 type SearchOutcome = { markets: VenueMarket[]; ok: boolean };
 
-async function search(url: string, parse: (payload: unknown) => VenueMarket[], fetchFn: VenueFetch, retryDelayMs?: number): Promise<SearchOutcome> {
+async function search(
+  url: string, parse: (payload: unknown) => VenueMarket[], fetchFn: VenueFetch, retryDelayMs?: number,
+  cache?: SearchCache, now: () => number = Date.now,
+): Promise<SearchOutcome> {
+  const hit = cache?.get(url);
+  if (hit && now() - hit.at < SEARCH_CACHE_MS) return { markets: parse(hit.payload), ok: true };
   const payload = await getJson(url, fetchFn, retryDelayMs);
-  return payload === null ? { markets: [], ok: false } : { markets: parse(payload), ok: true };
+  if (payload === null) return { markets: [], ok: false };
+  if (cache) {
+    cache.set(url, { at: now(), payload });
+    // Bounded: oldest entries go first.
+    while (cache.size > 500) cache.delete(cache.keys().next().value!);
+  }
+  return { markets: parse(payload), ok: true };
 }
 
 /** Open Kalshi markets for a query; [] on any failure, empty body or bad JSON. */
@@ -261,11 +283,17 @@ export function pickVenueMatch(candidate: Pick<RawIntentCandidate, 'question' | 
     if (score >= MIN_OVERLAP && (!best || score > best.score || (score === best.score && gap < best.gap))) best = { market, score, gap };
   }
   if (!best) return null;
-  const { venue, url, title, yesPrice, closesAt } = best.market;
-  return { venue, url, title, yesPrice, closesAt };
+  const { venue, url, title, yesPrice, closesAt, volume24hUsd, liquidityUsd } = best.market;
+  return { venue, url, title, yesPrice, closesAt, volume24hUsd: volume24hUsd ?? null, liquidityUsd: liquidityUsd ?? null };
 }
 
-export type VenueDeps = { fetch?: VenueFetch; retryDelayMs?: number };
+/** How long a successful public search answer is reused (shadow demand data, never a paid call). */
+export const SEARCH_CACHE_MS = 15 * 60_000;
+export type SearchCache = Map<string, { at: number; payload: unknown }>;
+/** The process-wide cache, used when the caller passes no fetch of its own (tests pass theirs, and no cache). */
+const defaultCache: SearchCache = new Map();
+
+export type VenueDeps = { fetch?: VenueFetch; retryDelayMs?: number; cache?: SearchCache; now?: () => number };
 
 /**
  * Searches both venues (question and topic phrases, one after the other per venue) and returns the closest match.
@@ -274,11 +302,12 @@ export type VenueDeps = { fetch?: VenueFetch; retryDelayMs?: number };
  */
 export async function checkVenues(candidate: RawIntentCandidate, deps: VenueDeps = {}): Promise<{ match: VenueMatch | null; complete: boolean }> {
   const fetchFn = deps.fetch ?? fetch;
+  const cache = deps.cache ?? (deps.fetch ? undefined : defaultCache);
   try {
     const queries = venueQueries(candidate);
     const runVenue = async (url: (q: string) => string, parse: (payload: unknown) => VenueMarket[]) => {
       const outcomes: SearchOutcome[] = [];
-      for (const q of queries) outcomes.push(await search(url(q), parse, fetchFn, deps.retryDelayMs));
+      for (const q of queries) outcomes.push(await search(url(q), parse, fetchFn, deps.retryDelayMs, cache, deps.now));
       return outcomes;
     };
     const results = (await Promise.all([runVenue(kalshiSearchUrl, parseKalshiSearch), runVenue(polymarketSearchUrl, parsePolymarketSearch)])).flat();

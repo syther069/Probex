@@ -9,7 +9,7 @@ import { newResearch, MAX_CLAIMS } from '@/lib/x-intents-research';
 import { IntentDetails } from '@/app/ops/intents/IntentDetails';
 
 const quality = (over: Partial<QualityResult> = {}): QualityResult => ({
-  version: 'x-intents-quality-7', lower: 36, upper: 93, decision: 'incomplete', hardRejections: [], horizon: 'short',
+  version: 'x-intents-quality-8', lower: 36, upper: 93, decision: 'incomplete', hardRejections: [], horizon: 'short',
   lengthBand: 'preferred', venueRelation: 'related',
   components: [
     { key: 'disagreement', max: 20, points: 12, unknown: 0, basis: 'estimated', reasons: ['both sides argued'] },

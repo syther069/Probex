@@ -206,7 +206,7 @@ describe('Stage C through the real job entry point (recorded scan, mocked fetch,
       }
       expect(sh.sourceCheck.status).toBe(r.kind === 'price' ? 'not_applicable' : 'done');
       expect(sh.momentum.baseline.status).toBe('done');
-      expect(sh.quality.version).toBe('x-intents-quality-7');
+      expect(sh.quality.version).toBe('x-intents-quality-8');
       expect(sh.cost.billedUsd).toBeGreaterThan(0);
       expect(sh.currentRank).toBeGreaterThan(0);
     }

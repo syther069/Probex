@@ -13,7 +13,7 @@ import type { HeatScore, LeanState, RawIntentCandidate, VenueMatch } from '@/lib
 import { addCalendarYearUtc } from '@/lib/x-intents-window';
 
 /** 2: disagreement and upcoming read the debate call when there is one, and its reject is a hard rejection. */
-export const QUALITY_SCORE_VERSION = 'x-intents-quality-7';
+export const QUALITY_SCORE_VERSION = 'x-intents-quality-8';
 
 const DAY_MS = 86_400_000;
 
@@ -200,6 +200,36 @@ function upcoming(c: RawIntentCandidate, nowMs: number, closeMs: number, debate:
     : { key: 'upcoming', max: 5, points: 0, unknown: 0, basis: 'estimated', reasons: ['no dated development between now and the close'] };
 }
 
+/** Volume points (of 5) for a venue market's 24-hour USD volume. */
+const volumePoints = (usd: number) => (usd >= 100_000 ? 5 : usd >= 25_000 ? 4 : usd >= 5_000 ? 3 : usd >= 1_000 ? 2 : usd > 0 ? 1 : 0);
+/** Liquidity points (of 3) for a venue market's USD liquidity. */
+const liquidityPoints = (usd: number) => (usd >= 100_000 ? 3 : usd >= 10_000 ? 2 : usd > 0 ? 1 : 0);
+const money = (usd: number) => `$${Math.round(usd).toLocaleString('en-US')}`;
+const NOT_MEASURED = 'Probex interest and past performance are not measured';
+
+/**
+ * Demand (independent audit, phase 10), shadow only: recent volume (5) and liquidity (3) of the matching market on a
+ * public venue, Probex interest (4) and historical performance (3). The last two are always unknown for now; a venue
+ * number that was not read is unknown too, never low. No similar market: no outside demand (measured zero).
+ */
+function demandPart(relation: VenueRelation, venue: VenueMatch | null | undefined): QualityComponent {
+  if (relation === 'incomplete') return { key: 'demand', max: 15, points: 0, unknown: 15, basis: 'missing', reasons: ['the venue search did not complete'] };
+  if (relation === 'none' || !venue) return { key: 'demand', max: 15, points: 0, unknown: 7, basis: 'measured', reasons: [`no similar market on Kalshi or Polymarket: no outside demand; ${NOT_MEASURED}`] };
+  const volume = typeof venue.volume24hUsd === 'number' ? venue.volume24hUsd : null;
+  const liquidity = typeof venue.liquidityUsd === 'number' ? venue.liquidityUsd : null;
+  const which = relation === 'equivalent' ? 'an equivalent market (by its title and close day; rules not compared)' : 'a similar market';
+  const points = (volume === null ? 0 : volumePoints(volume)) + (liquidity === null ? 0 : liquidityPoints(liquidity));
+  const unknown = 7 + (volume === null ? 5 : 0) + (liquidity === null ? 3 : 0);
+  return {
+    key: 'demand', max: 15, points, unknown,
+    basis: relation === 'equivalent' && volume !== null && liquidity !== null ? 'measured' : 'estimated',
+    reasons: [
+      `${which} trades on ${venue.venue === 'kalshi' ? 'Kalshi' : 'Polymarket'}: 24-hour volume ${volume === null ? 'unknown' : money(volume)}, liquidity ${liquidity === null ? 'unknown' : money(liquidity)}`,
+      NOT_MEASURED,
+    ],
+  };
+}
+
 function clarity(c: RawIntentCandidate, band: LengthBand, problems: string[]): QualityComponent {
   const reasons: string[] = [`${c.question.trim().length} characters (${band})`];
   let points = { preferred: 6, acceptable: 5, review: 2, rewrite: 0 }[band];
@@ -298,13 +328,7 @@ export function scoreQuality(input: QualityInput): QualityResult {
   const components: QualityComponent[] = [
     disagreement(input.debate ? debateReading(input.debate, c) : scanReading(c)),
     momentumPart(input.momentum),
-    relation === 'equivalent'
-      ? { key: 'demand', max: 15, points: 6, unknown: 9, basis: 'estimated', reasons: ['an equivalent market (by its title and close day; rules not compared) trades elsewhere; its recent volume and Probex interest are not measured'] }
-      : relation === 'related'
-      ? { key: 'demand', max: 15, points: 6, unknown: 9, basis: 'estimated', reasons: ['a similar market trades elsewhere; its recent volume and Probex interest are not measured'] }
-      : relation === 'none'
-        ? { key: 'demand', max: 15, points: 0, unknown: 9, basis: 'measured', reasons: ['no similar market elsewhere; Probex interest is not measured'] }
-        : { key: 'demand', max: 15, points: 0, unknown: 15, basis: 'missing', reasons: ['the venue search did not complete'] },
+    demandPart(relation, input.venue),
     clarity(c, lengthBand, problems),
     settlement(checklist, c, input.sourceCheck),
     sustained(c, heat),
