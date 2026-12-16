@@ -217,7 +217,10 @@ function measure(name: string, s: Scenario, env: Record<string, string>) {
   const perCandidate = [...table.values()].filter((r) => r.evidence?.research).map((r) => money(r.evidence!.research!.cost.billedUsd + r.evidence!.research!.cost.estimatedUsd));
   const row = {
     scenario: name, groups: s.groups, shortlist: s.shortlist,
-    expectedHoldUsd: money(s.groups * ESTIMATE.scan + s.shortlist * (ESTIMATE['counter-case'] + ESTIMATE['source-check'] + ESTIMATE.debate + ESTIMATE.review) + 0.3 * s.shortlist),
+    // One hold per planned call, no retries: every group's scan, a counter-case for every saved draft, the Stage C
+    // steps for the shortlist, and the baseline as the gate priced it (its estimate depends on the topic count).
+    plannedHoldUsd: money(s.groups * ESTIMATE.scan + table.size * ESTIMATE['counter-case'] + s.shortlist * (ESTIMATE['source-check'] + ESTIMATE.debate + ESTIMATE.review)
+      + res.filter((r) => r.feature === 'x-intents.baseline').reduce((a, r) => a + r.reservedUsd, 0)),
     heldUsd: money(res.reduce((a, r) => a + r.reservedUsd, 0)), holds: res.length, refused: ledger.refused.length,
     billedUsd: money(att.reduce((a, r) => a + r.costUsd, 0)), httpAttempts: att.length,
     cycleCapUsd: Number(env.X_INTENTS_MAX_COST_PER_RUN_USD), perCandidateCapUsd: Number(env.X_INTENTS_MAX_COST_PER_CANDIDATE_USD),
@@ -293,13 +296,24 @@ describe('budget through the real gate (mocked providers, in-memory ledger)', ()
     expect(m.billedUsd).toBeLessThanOrEqual(m.cycleCapUsd);
   });
 
-  it('retries with room for them ($4 per candidate): two 503s each take their own hold, and the step completes', async () => {
+  it('retries at $4 per candidate: the debate succeeds on its third attempt, then the review no longer fits and waits', async () => {
     const { m } = await cycle('retries (2 x 503 on the debate), $4 per candidate', { groups: 1, shortlist: 1, env: { X_INTENTS_MAX_COST_PER_CANDIDATE_USD: '4' }, faults: { debate5xx: 2 } });
     expect(sent.filter((x) => x.kind === 'debate').map((x) => x.status)).toEqual([503, 503, 200]);
-    // Three holds for the debate (one per HTTP attempt); the failed attempts bill nothing.
+    // Three holds for the debate (one per HTTP attempt); the failed attempts bill nothing but count against the cap:
+    // $0.25 + $0.10 + 3 x $1.30 = $4.25 taken, so the $0.05 review is deferred.
     expect(rows().filter((r) => r.kind === 'reservation' && r.feature === 'x-intents.debate')).toHaveLength(3);
+    expect(sent.some((x) => x.kind === 'review')).toBe(false);
+    expect(m.research).toContain('deferred_budget');
     expect(m.billedUsd).toBeLessThanOrEqual(m.cycleCapUsd);
-    expect(m.research).toContain('completed');
+  }, 30_000);
+
+  it('retries at $4.50 per candidate: two 503s on the debate and the research still completes in one pass', async () => {
+    const { m } = await cycle('retries (2 x 503 on the debate), $4.50 per candidate', { groups: 1, shortlist: 1, env: { X_INTENTS_MAX_COST_PER_CANDIDATE_USD: '4.5' }, faults: { debate5xx: 2 } });
+    expect(sent.filter((x) => x.kind === 'debate').map((x) => x.status)).toEqual([503, 503, 200]);
+    expect(sent.filter((x) => x.kind === 'review')).toHaveLength(1);
+    expect(m.research).not.toContain('deferred_budget');
+    expect(m.research).not.toContain('retryable_failure');
+    expect(m.billedUsd).toBeLessThanOrEqual(m.cycleCapUsd);
   }, 30_000);
 
   it('backup key: a revoked main key moves the review to the backup key, each attempt held', async () => {
