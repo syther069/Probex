@@ -32,8 +32,10 @@ const COMPARATOR_WORDS: Record<string, string> = { at_or_above: 'at or above', a
 export function questionRuleConflicts(c: { question: string; rule: string }): string[] {
   const clause = yesClause(c.rule);
   if (!clause) return [];
-  const q = thresholdOf(c.question.toLowerCase());
-  const r = thresholdOf(clause.toLowerCase());
+  // "$40 billion" and "$100,000" read as 40 and 100000 here; the shared parser takes bare numbers only.
+  const plain = (t: string) => t.toLowerCase().replace(/\$\s?(?=\d)/g, '').replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const q = thresholdOf(plain(c.question));
+  const r = thresholdOf(plain(clause));
   if (!q.comparator || !r.comparator || !(q.comparator in COMPARATOR_WORDS) || !(r.comparator in COMPARATOR_WORDS)) return [];
   const out: string[] = [];
   if (q.comparator !== r.comparator) {

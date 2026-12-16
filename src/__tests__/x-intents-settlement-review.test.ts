@@ -80,6 +80,12 @@ describe('settlement conflicts: confirmed contradictions block, uncertainty warn
     expect(q('Will US unemployment be below 4.5% in November 2026?', 'YES if the rate is below 4.5%; NO if it is at or above 4.5%.')).toEqual([]);
     expect(q('Will the Fed cut rates on December 16, 2026?', 'YES if the FOMC cuts the target range; NO if it raises or holds it.')).toEqual([]);
     expect(q(cpi.question, cpi.rule)).toEqual([]);
+    // Dollar amounts and thousands separators are compared too.
+    expect(q('Will the Nvidia 10-Q report revenue at or above $40 billion?', 'YES if the 10-Q shows revenue above $40 billion. NO otherwise.'))
+      .toEqual([expect.stringMatching(/^contradictory comparison: the question says at or above, the rule says above/)]);
+    expect(q('Will Bitcoin be at or above $100,000 at 00:00 UTC on January 31, 2027?', 'YES if CoinGecko shows BTC at or above $105,000 at 00:00 UTC on January 31, 2027. NO otherwise.'))
+      .toEqual([expect.stringMatching(/^contradictory threshold: the question says 100000, the rule says 105000/)]);
+    expect(q('Will Bitcoin be at or above $100,000 at 00:00 UTC on January 31, 2027?', 'YES if CoinGecko shows BTC at or above $100,000 at 00:00 UTC on January 31, 2027. NO otherwise.')).toEqual([]);
     // Uncertainty is not a contradiction: a rule with no YES clause is not compared.
     expect(q('Will US unemployment be at or above 4.5%?', 'Settles on the BLS release.')).toEqual([]);
     const r = settlementReview(draft({}, { question: 'Will US unemployment be at or above 4.5% in November 2026?', rule: 'YES if the rate is above 4.5%. NO otherwise.', evidence: null }));
