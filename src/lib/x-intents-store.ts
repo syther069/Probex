@@ -5,6 +5,7 @@ import type {
   NewIntentDraft, VenueMatch, XIntent,
 } from '@/lib/x-intents-types';
 import type { ShadowEvidence } from '@/lib/x-intents-shadow';
+import { CLAIM_TTL_MS, MAX_ATTEMPTS, newResearch, type ResearchState } from '@/lib/x-intents-research';
 
 /**
  * X Intents store: the x_intents table (migration 014). Every function takes the chain id first and every
@@ -277,15 +278,16 @@ export type IntentRunSummary = { grokCalls: number; drafted: number; rejected: u
  * Two statements in one transaction: a per-chain advisory lock first, so a second caller waits for the first to commit
  * and its insert (a new snapshot under READ COMMITTED) then sees that run. A single insert ... where not exists is not
  * enough on its own: two of them can both see no recent run and both insert. Not tested against a real Postgres.
+ * The row starts at 0 calls: each attempt takes its slot itself (takeGrokSlot), so nothing is counted twice.
  */
-export async function startRun(chainId: number, minIntervalHours: number, plannedCalls: number): Promise<string | null> {
+export async function startRun(chainId: number, minIntervalHours: number): Promise<string | null> {
   const id = randomUUID();
   const seconds = Math.max(0, Math.round(minIntervalHours * 3600));
   const sql = getSql();
   const [, rows] = await sql.transaction([
     sql`select pg_advisory_xact_lock(hashtext(${`x-intents:${chainId}`}))`,
     sql`insert into x_intents_runs (id, chain_id, grok_calls)
-      select ${id}, ${chainId}, ${Math.max(0, Math.floor(plannedCalls))}
+      select ${id}, ${chainId}, 0
       where not exists (select 1 from x_intents_runs where chain_id = ${chainId}
         and started_at > now() - make_interval(secs => ${seconds}))
       returning id`,
@@ -293,55 +295,107 @@ export async function startRun(chainId: number, minIntervalHours: number, planne
   return rows.length ? String(rows[0].id) : null;
 }
 
-/** Record how a run ended. */
+/** Record how a run ended. The call count is left alone: takeGrokSlot and giveBackGrokSlot keep it. */
 export async function finishRun(chainId: number, id: string, summary: IntentRunSummary): Promise<void> {
-  await getSql()`update x_intents_runs set finished_at = now(), grok_calls = ${Math.max(0, Math.floor(summary.grokCalls))},
+  await getSql()`update x_intents_runs set finished_at = now(),
       drafted = ${Math.max(0, Math.floor(summary.drafted))}, rejected = ${JSON.stringify(summary.rejected)}::jsonb,
       errors = ${JSON.stringify(summary.errors.map((e) => e.slice(0, 300)))}::jsonb
     where chain_id = ${chainId} and id = ${id}`;
 }
 
 /**
- * Pre-live audit 1.7: records a granted Grok attempt in its run row before the request goes out, so a run that dies
- * part way still counts every attempt it made toward the daily call cap (finishRun writes the exact count at the end).
- * `attempt` is the run's running number; the count never goes down. False when the run row is gone.
+ * Independent audit, phase 6: takes one slot of the daily Grok call cap for an attempt about to be sent, counted on the
+ * run row `runId`. The cap check and the count are one statement under the chain's advisory lock, so overlapping passes
+ * (a scan and an enrich pass, or two enrich passes) can never take the last slot twice. False: the cap is used up, or
+ * the run row is gone; nothing may be sent. Counted before the request goes out, so a pass that dies still counts it.
+ * Not tested against a real Postgres.
  */
-export async function recordGrokAttempt(chainId: number, runId: string, attempt: number): Promise<boolean> {
-  const rows = await getSql()`update x_intents_runs set grok_calls = greatest(grok_calls, ${Math.max(0, Math.floor(attempt))}) where chain_id = ${chainId} and id = ${runId} returning id`;
+export async function takeGrokSlot(chainId: number, runId: string, dailyCap: number): Promise<boolean> {
+  const sql = getSql();
+  const [, rows] = await sql.transaction([
+    sql`select pg_advisory_xact_lock(hashtext(${`x-intents:${chainId}`}))`,
+    sql`update x_intents_runs set grok_calls = grok_calls + 1 where chain_id = ${chainId} and id = ${runId}
+      and (select coalesce(sum(grok_calls), 0) from x_intents_runs where chain_id = ${chainId}
+        and started_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc') < ${Math.max(0, Math.floor(dailyCap))}
+      returning id`,
+  ]) as Record<string, unknown>[][];
   return rows.length > 0;
 }
 
-/** Enrich pass: the newest run row on this chain, finishedAt null while that run is still going. */
-export async function latestRun(chainId: number): Promise<{ id: string; startedAt: string; finishedAt: string | null } | null> {
-  const rows = await getSql()`select id, started_at, finished_at from x_intents_runs where chain_id = ${chainId} order by started_at desc limit 1`;
+/** Gives a slot back: the attempt it was taken for was refused before anything was sent (no hold, or out of time). */
+export async function giveBackGrokSlot(chainId: number, runId: string): Promise<boolean> {
+  const rows = await getSql()`update x_intents_runs set grok_calls = greatest(0, grok_calls - 1) where chain_id = ${chainId} and id = ${runId} returning id`;
+  return rows.length > 0;
+}
+
+export type ScanRun = { id: string; startedAt: string; finishedAt: string | null };
+
+/** Enrich pass: the scan run `id` on this chain, or the newest run when no id is given (finishedAt null while it runs). */
+export async function latestRun(chainId: number, id?: string | null): Promise<ScanRun | null> {
+  const rows = id
+    ? await getSql()`select id, started_at, finished_at from x_intents_runs where chain_id = ${chainId} and id::text = ${id} limit 1`
+    : await getSql()`select id, started_at, finished_at from x_intents_runs where chain_id = ${chainId} order by started_at desc limit 1`;
   const r = rows[0];
   return r ? { id: String(r.id), startedAt: iso(r.started_at), finishedAt: nullableIso(r.finished_at) } : null;
 }
 
 /**
- * Enrich pass: claims the drafts that run stored (created while it ran), once. One update marks each row's
- * evidence.enrich and returns it; a row already claimed, decided or expired is skipped, so two overlapping passes never
- * both get a draft (the second waits on the row lock and then sees the mark).
+ * Enrich pass: every row the scan run stored, whatever its status now (so the shortlist drawn from them stays the same
+ * when the operator decides one). Rows of evidence version 2 carry their scan run id; older rows are matched by the
+ * time they were stored, inside the run.
  */
-export async function claimDraftsForEnrich(chainId: number, run: { id: string; startedAt: string; finishedAt: string }, at: string): Promise<XIntent[]> {
-  const mark = JSON.stringify({ enrich: { claimedAt: at, runId: run.id } });
-  const rows = await getSql()`update x_intents set evidence = evidence || ${mark}::jsonb
-    where chain_id = ${chainId} and status = 'draft' and evidence is not null and evidence->'enrich' is null
-      and created_at >= ${run.startedAt} and created_at <= ${run.finishedAt}
+export async function scanRunDrafts(chainId: number, run: { id: string; startedAt: string; finishedAt: string }): Promise<XIntent[]> {
+  const rows = await getSql()`select * from x_intents where chain_id = ${chainId} and evidence is not null
+      and (evidence->>'scanRunId' = ${run.id}
+        or (evidence->>'scanRunId' is null and created_at >= ${run.startedAt} and created_at <= ${run.finishedAt}))
+    order by created_at`;
+  return rows.map(toIntent);
+}
+
+export type ResearchClaim = { claimId: string; passId: string; scanRunId: string; at: string };
+
+/**
+ * Independent audit, phase 4: leases these drafts for research, atomically, in one conditional update. A row is taken
+ * only while it is a fresh draft and its research is free: never claimed; or waiting (pending, partly done, deferred,
+ * a retry that is due) with attempts left; or held by a lease that has expired (its worker died). An older row marked
+ * by the one-time claim (evidence.enrich) with no Stage C evidence counts as free once that mark is older than a lease.
+ * Two overlapping passes never both get a row: the second waits on the row lock, then sees the new lease.
+ * Not tested against a real Postgres.
+ */
+export async function claimResearch(chainId: number, ids: string[], claim: ResearchClaim): Promise<XIntent[]> {
+  if (!ids.length) return [];
+  const expires = new Date(Date.parse(claim.at) + CLAIM_TTL_MS).toISOString();
+  const leaseCutoff = new Date(Date.parse(claim.at) - CLAIM_TTL_MS).toISOString();
+  const fresh = JSON.stringify(newResearch(claim.scanRunId, claim.at));
+  const lease = JSON.stringify({ state: 'claimed', claimId: claim.claimId, runId: claim.passId, claimedAt: claim.at, claimExpiresAt: expires, updatedAt: claim.at });
+  const rows = await getSql()`update x_intents
+    set evidence = jsonb_set(evidence, '{research}', coalesce(evidence->'research', ${fresh}::jsonb) || ${lease}::jsonb)
+    where chain_id = ${chainId} and id::text = any(${ids}::text[]) and status = 'draft' and evidence is not null
+      and created_at > now() - interval '12 hours'
+      and (
+        (evidence->'research' is null and (evidence->'enrich' is null
+          or (evidence->'shadow' is null and (evidence->'enrich'->>'claimedAt')::timestamptz <= ${leaseCutoff}::timestamptz)))
+        or (evidence->'research'->>'state' in ('pending', 'partially_completed', 'deferred_budget', 'deferred_time', 'retryable_failure')
+          and coalesce((evidence->'research'->>'attempts')::int, 0) < ${MAX_ATTEMPTS}
+          and coalesce((evidence->'research'->>'nextEligibleAt')::timestamptz, '-infinity'::timestamptz) <= ${claim.at}::timestamptz)
+        or (evidence->'research'->>'state' in ('claimed', 'processing')
+          and (evidence->'research'->>'claimExpiresAt')::timestamptz <= ${claim.at}::timestamptz)
+      )
     returning *`;
   return rows.map(toIntent);
 }
 
-/** Enrich pass: one more attempt on the scan's run row, counted before it is sent (pre-live audit 1.7). */
-export async function addGrokAttempt(chainId: number, runId: string): Promise<boolean> {
-  const rows = await getSql()`update x_intents_runs set grok_calls = grok_calls + 1 where chain_id = ${chainId} and id = ${runId} returning id`;
-  return rows.length > 0;
-}
-
-/** Enrich pass: a draft's Stage C evidence (recorded for comparison, never read at publish), only while it is a draft. */
-export async function setShadowEvidence(chainId: number, id: string, shadow: ShadowEvidence): Promise<boolean> {
-  const rows = await getSql()`update x_intents set evidence = jsonb_set(evidence, '{shadow}', ${JSON.stringify(shadow)}::jsonb)
-    where chain_id = ${chainId} and id = ${id} and status = 'draft' and evidence is not null returning id`;
+/**
+ * Writes a draft's research state (and, when given, its Stage C evidence) only while this claim still holds it and
+ * it is still a draft: a worker whose lease expired and was taken over writes nothing. Used after every paid step (the
+ * lease kept) and at the end of a pass (the lease released). False: the claim was lost, or the draft was decided.
+ */
+export async function saveResearch(chainId: number, id: string, claimId: string, research: ResearchState, shadow: ShadowEvidence | null = null): Promise<boolean> {
+  const patch = JSON.stringify(shadow ? { research, shadow } : { research });
+  const rows = await getSql()`update x_intents set evidence = evidence || ${patch}::jsonb
+    where chain_id = ${chainId} and id = ${id} and status = 'draft' and evidence is not null
+      and evidence->'research'->>'claimId' = ${claimId}
+    returning id`;
   return rows.length > 0;
 }
 

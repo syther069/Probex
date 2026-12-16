@@ -21,8 +21,8 @@ vi.mock('@/lib/db', () => ({
 import {
   approvedIntentsToPublish, decideIntent, expireOldDrafts, insertIntentDrafts, intentsForEquivalence, listIntents, liveIntentQuestions, livePriceIntents,
   markIntentsFailed, markIntentsFailedEach, markIntentsPublished, ladderMembers, recordObservation, recordActivityState, xIntentsSchemaReady, leanOf, getIntent,
-  finishRun, grokCallsToday, lastRunStartedAt, recordGrokAttempt, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
-  latestRun, claimDraftsForEnrich, addGrokAttempt, setShadowEvidence,
+  finishRun, grokCallsToday, lastRunStartedAt, takeGrokSlot, giveBackGrokSlot, liveIntentsForRescore, startRun, draftsMissingCounterCase, setCounterCase,
+  latestRun, scanRunDrafts, claimResearch, saveResearch,
 } from '@/lib/x-intents-store';
 
 const CHAIN = 5042002;
@@ -239,57 +239,79 @@ describe('ladder status moves together (pre-live audit 1.2)', () => {
   });
 });
 
-describe('recordGrokAttempt (pre-live audit 1.7)', () => {
-  it('raises the run\'s call count to at least this attempt\'s number, never lowering it', async () => {
+describe('call slots (independent audit, phase 6)', () => {
+  it('takeGrokSlot: counts one attempt on the run row only while the day\'s total is under the cap, under the chain lock', async () => {
+    results = [[], [{ id: 'r' }]];
+    expect(await takeGrokSlot(CHAIN, 'r', 30)).toBe(true);
+    // The lock and the conditional update are one transaction: overlapping passes cannot both take the last slot.
+    expect(transactions).toEqual([2]);
+    expect(calls[0].text).toMatch(/^select pg_advisory_xact_lock\(hashtext\(\?\)\)/);
+    expect(calls[0].values).toEqual([`x-intents:${CHAIN}`]);
+    expect(calls[1].text).toMatch(/update x_intents_runs set grok_calls = grok_calls \+ 1 where chain_id = \? and id = \?/);
+    expect(calls[1].text).toMatch(/and \(select coalesce\(sum\(grok_calls\), 0\) from x_intents_runs where chain_id = \? and started_at >= date_trunc\('day'.*\) < \? returning id/);
+    expect(calls[1].values).toEqual([CHAIN, 'r', CHAIN, 30]);
+    results = [[], []];
+    expect(await takeGrokSlot(CHAIN, 'r', 30)).toBe(false);
+  });
+
+  it('giveBackGrokSlot: takes one back, never below zero', async () => {
     results = [[{ id: 'r' }]];
-    expect(await recordGrokAttempt(CHAIN, 'r', 5)).toBe(true);
-    expect(calls[0].text).toMatch(/update x_intents_runs set grok_calls = greatest\(grok_calls, \?\) where chain_id = \? and id = \? returning id/);
-    expect(calls[0].values).toEqual([5, CHAIN, 'r']);
-    expect(await recordGrokAttempt(CHAIN, 'gone', 1)).toBe(false);
+    expect(await giveBackGrokSlot(CHAIN, 'r')).toBe(true);
+    expect(calls[0].text).toMatch(/set grok_calls = greatest\(0, grok_calls - 1\) where chain_id = \? and id = \? returning id/);
   });
 });
 
 describe('enrich pass store (X_INTENTS_ENRICH_PASS)', () => {
-  it('latestRun: the newest run row on the chain, unfinished as null', async () => {
+  it('latestRun: the newest run row on the chain, or the run with the given id; unfinished as null', async () => {
     results = [[{ id: 'r', started_at: '2026-12-14T16:51:37.338Z', finished_at: null }]];
     expect(await latestRun(CHAIN)).toEqual({ id: 'r', startedAt: '2026-12-14T16:51:37.338Z', finishedAt: null });
     expect(calls[0].text).toMatch(/from x_intents_runs where chain_id = \? order by started_at desc limit 1/);
     expect(calls[0].values).toEqual([CHAIN]);
     results = [[]];
-    expect(await latestRun(CHAIN)).toBeNull();
+    expect(await latestRun(CHAIN, 'r9')).toBeNull();
+    expect(calls[1].text).toMatch(/from x_intents_runs where chain_id = \? and id::text = \? limit 1/);
+    expect(calls[1].values).toEqual([CHAIN, 'r9']);
   });
 
-  it('claimDraftsForEnrich: marks only that run\'s unclaimed drafts, in one update, and returns them', async () => {
-    results = [[]];
+  it('scanRunDrafts: every row of that scan run by its id, older rows by when they were stored', async () => {
     const run = { id: 'r', startedAt: '2026-12-14T16:51:37.338Z', finishedAt: '2026-12-14T16:55:52.632Z' };
-    expect(await claimDraftsForEnrich(CHAIN, run, '2026-12-14T17:00:00.000Z')).toEqual([]);
+    await scanRunDrafts(CHAIN, run);
+    expect(calls[0].text).toMatch(/where chain_id = \? and evidence is not null and \(evidence->>'scanRunId' = \? or \(evidence->>'scanRunId' is null and created_at >= \? and created_at <= \?\)\)/);
+    expect(calls[0].text).not.toMatch(/status/);
+    expect(calls[0].values).toEqual([CHAIN, 'r', run.startedAt, run.finishedAt]);
+  });
+
+  it('claimResearch: one conditional update that leases only free research on fresh drafts', async () => {
+    results = [[]];
+    const at = '2026-12-14T17:00:00.000Z';
+    expect(await claimResearch(CHAIN, ['d1', 'd2'], { claimId: 'c1', passId: 'c1', scanRunId: 'r', at })).toEqual([]);
     expect(calls).toHaveLength(1);
-    expect(calls[0].text).toMatch(/update x_intents set evidence = evidence \|\| \?::jsonb/);
-    expect(calls[0].text).toMatch(/where chain_id = \? and status = 'draft' and evidence is not null and evidence->'enrich' is null/);
-    expect(calls[0].text).toMatch(/and created_at >= \? and created_at <= \?\s+returning \*/);
-    expect(calls[0].values).toEqual([
-      JSON.stringify({ enrich: { claimedAt: '2026-12-14T17:00:00.000Z', runId: 'r' } }), CHAIN, run.startedAt, run.finishedAt,
-    ]);
+    const t = calls[0].text;
+    expect(t).toMatch(/set evidence = jsonb_set\(evidence, '\{research\}', coalesce\(evidence->'research', \?::jsonb\) \|\| \?::jsonb\)/);
+    expect(t).toMatch(/id::text = any\(\?::text\[\]\) and status = 'draft' and evidence is not null and created_at > now\(\) - interval '12 hours'/);
+    // Free: never claimed (an older one-time mark counts once it is a lease old and left no Stage C evidence) ...
+    expect(t).toMatch(/evidence->'research' is null and \(evidence->'enrich' is null or \(evidence->'shadow' is null and \(evidence->'enrich'->>'claimedAt'\)::timestamptz <= \?::timestamptz\)\)/);
+    // ... waiting with attempts left and due ...
+    expect(t).toMatch(/'pending', 'partially_completed', 'deferred_budget', 'deferred_time', 'retryable_failure'\) and coalesce\(\(evidence->'research'->>'attempts'\)::int, 0\) < \?/);
+    // ... or held by an expired lease.
+    expect(t).toMatch(/\('claimed', 'processing'\) and \(evidence->'research'->>'claimExpiresAt'\)::timestamptz <= \?::timestamptz/);
+    const lease = JSON.parse(calls[0].values[1] as string);
+    expect(lease).toEqual({ state: 'claimed', claimId: 'c1', runId: 'c1', claimedAt: at, claimExpiresAt: '2026-12-14T17:10:00.000Z', updatedAt: at });
+    expect(calls[0].values).toEqual([expect.any(String), expect.any(String), CHAIN, ['d1', 'd2'], '2026-12-14T16:50:00.000Z', 3, at, at]);
+    expect(await claimResearch(CHAIN, [], { claimId: 'c', passId: 'c', scanRunId: 'r', at })).toEqual([]);
+    expect(calls).toHaveLength(1);
   });
 
-  it('addGrokAttempt: adds one to the run\'s count (never a sequence that could sit under the scan\'s)', async () => {
-    results = [[{ id: 'r' }]];
-    expect(await addGrokAttempt(CHAIN, 'r')).toBe(true);
-    expect(calls[0].text).toMatch(/update x_intents_runs set grok_calls = grok_calls \+ 1 where chain_id = \? and id = \? returning id/);
-    expect(calls[0].values).toEqual([CHAIN, 'r']);
-    results = [[]];
-    expect(await addGrokAttempt(CHAIN, 'gone')).toBe(false);
-  });
-
-  it('setShadowEvidence: sets evidence.shadow only on a draft', async () => {
+  it('saveResearch: writes only while this claim holds the draft and it is still a draft', async () => {
     results = [[{ id: 'd' }]];
-    const shadow = { version: 'x-intents-shadow-1' } as never;
-    expect(await setShadowEvidence(CHAIN, 'd', shadow)).toBe(true);
-    expect(calls[0].text).toMatch(/set evidence = jsonb_set\(evidence, '\{shadow\}', \?::jsonb\)/);
-    expect(calls[0].text).toMatch(/where chain_id = \? and id = \? and status = 'draft' and evidence is not null returning id/);
-    expect(calls[0].values).toEqual([JSON.stringify(shadow), CHAIN, 'd']);
+    const research = { state: 'processing' } as never;
+    expect(await saveResearch(CHAIN, 'd', 'c1', research)).toBe(true);
+    expect(calls[0].text).toMatch(/update x_intents set evidence = evidence \|\| \?::jsonb where chain_id = \? and id = \? and status = 'draft' and evidence is not null and evidence->'research'->>'claimId' = \? returning id/);
+    expect(calls[0].values).toEqual([JSON.stringify({ research }), CHAIN, 'd', 'c1']);
     results = [[]];
-    expect(await setShadowEvidence(CHAIN, 'approved', shadow)).toBe(false);
+    const shadow = { version: 'x-intents-shadow-1' } as never;
+    expect(await saveResearch(CHAIN, 'd', 'stale', research, shadow)).toBe(false);
+    expect(calls[1].values[0]).toBe(JSON.stringify({ research, shadow }));
   });
 });
 
@@ -461,9 +483,9 @@ describe('migration 016: x_intents evidence and activity', () => {
 });
 
 describe('job runs (T5)', () => {
-  it('starts a run only when none started within the interval, under a per-chain lock, recording planned calls', async () => {
+  it('starts a run only when none started within the interval, under a per-chain lock, at 0 calls (each attempt takes its own slot)', async () => {
     results = [[], [{ id: 'r1' }]];
-    const id = await startRun(CHAIN, 4, 3);
+    const id = await startRun(CHAIN, 4);
     expect(id).toEqual(expect.any(String));
     // Two statements in one transaction: the lock first, so the insert's not-exists check sees any run that won it.
     expect(transactions).toEqual([2]);
@@ -471,16 +493,18 @@ describe('job runs (T5)', () => {
     expect(calls[0].values).toEqual([`x-intents:${CHAIN}`]);
     expect(calls[1].text).toMatch(/^insert into x_intents_runs/);
     expect(calls[1].text).toMatch(/where not exists \(select 1 from x_intents_runs where chain_id = \? and started_at > now\(\) - make_interval\(secs => \?\)\)/);
-    expect(calls[1].values).toEqual([expect.any(String), CHAIN, 3, CHAIN, 14400]);
+    expect(calls[1].values).toEqual([expect.any(String), CHAIN, CHAIN, 14400]);
     results = [[], []];
-    expect(await startRun(CHAIN, 4, 3)).toBeNull();
+    expect(await startRun(CHAIN, 4)).toBeNull();
   });
 
-  it('finishes a run with counts, rejections and trimmed errors', async () => {
+  it('finishes a run with counts, rejections and trimmed errors, leaving the call count to the slots', async () => {
     await finishRun(CHAIN, 'r1', { grokCalls: 7, drafted: 5, rejected: [{ question: 'q', reasons: ['x'] }], errors: ['e'.repeat(400)] });
     const c = calls[0];
     expect(c.text).toMatch(/^update x_intents_runs set finished_at = now\(\)/);
-    expect(c.values).toEqual([7, 5, JSON.stringify([{ question: 'q', reasons: ['x'] }]), JSON.stringify(['e'.repeat(300)]), CHAIN, 'r1']);
+    // An overlapping pass may still be taking slots on this row: an absolute count here would overwrite them.
+    expect(c.text).not.toMatch(/grok_calls/);
+    expect(c.values).toEqual([5, JSON.stringify([{ question: 'q', reasons: ['x'] }]), JSON.stringify(['e'.repeat(300)]), CHAIN, 'r1']);
   });
 
   it('reads the last start time and the calls made today', async () => {
@@ -511,7 +535,7 @@ describe('job runs (T5)', () => {
   });
 
   it('scopes every run statement to the chain', async () => {
-    await startRun(CHAIN, 4, 3);
+    await startRun(CHAIN, 4);
     await finishRun(CHAIN, 'r', { grokCalls: 0, drafted: 0, rejected: [], errors: [] });
     await lastRunStartedAt(CHAIN);
     await grokCallsToday(CHAIN);

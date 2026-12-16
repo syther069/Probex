@@ -8,7 +8,7 @@ import {
   budgetConfig, estimateFor, modePolicy, operatingMode, runAllowance, XAI_PRICING, type BudgetConfig, type SpendSummary,
 } from '@/lib/ai-usage';
 import {
-  markStaleReservations, recentCosts, release, reserve, spendSummary, usageLedgerReady, usageReporter, type ReserveLimits,
+  cancelReservation, markStaleReservations, recentCosts, release, reserve, runSpend, spendSummary, usageLedgerReady, usageReporter, type ReserveLimits,
 } from '@/lib/ai-usage-store';
 import type { BudgetPlan, JobBudget } from '@/lib/x-intents-job';
 import { MAX_TOPICS, samplePosts } from '@/lib/x-intents-scan';
@@ -105,6 +105,7 @@ export function xIntentsBudget(chainId: number, env: Env = process.env): JobBudg
       return {
         enforce: config.enforce, mode: decided.mode, limiting: decided.limiting, remaining: decided.remaining,
         allowanceUsd: runAllowance(config, spend, now, intervalHours), policy, scanEstimateUsd, counterEstimateUsd, notes,
+        cycleCapUsd: config.maxPerRunUsd, maxPerCandidateUsd: config.maxPerCandidateUsd,
         // Stage C calls (X_INTENTS_SHADOW_ENRICH, X_INTENTS_RECHECK): the default, or the 90th percentile of 5+ recent
         // bills if higher; one baseline call per group.
         estimates,
@@ -115,6 +116,8 @@ export function xIntentsBudget(chainId: number, env: Env = process.env): JobBudg
       return r.ok ? r.id : null;
     },
     release: (holdId) => release(holdId),
+    cancel: (holdId) => cancelReservation(holdId),
+    cycleSpend: (runId) => runSpend(runId),
     reporter: (feature, call) => usageReporter(feature, { chainId, runId: call.runId, reservationId: call.holdId, estimateUsd: call.estimateUsd }),
   };
 }

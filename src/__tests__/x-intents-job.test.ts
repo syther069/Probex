@@ -41,7 +41,8 @@ function harness(over: { scans?: Partial<Record<IntentGroup, ScanResult | Error>
     grokCallsToday: vi.fn(async () => 0),
     startRun: vi.fn(async () => 'run-1'),
     finishRun: vi.fn(async () => undefined),
-    recordGrokAttempt: vi.fn(async () => true),
+    takeGrokSlot: vi.fn(async () => true),
+    giveBackGrokSlot: vi.fn(async () => true),
     expireOldDrafts: vi.fn(async () => 2),
     liveIntentQuestions: vi.fn(async () => []),
     livePriceIntents: vi.fn(async () => []),
@@ -129,7 +130,7 @@ describe('a run', () => {
     const out = await runXIntents(deps);
     expect(store.expireOldDrafts).toHaveBeenCalledWith(CHAIN);
     expect(deps.scanGroup).toHaveBeenCalledTimes(3);
-    expect(store.startRun).toHaveBeenCalledWith(CHAIN, 4, 3);
+    expect(store.startRun).toHaveBeenCalledWith(CHAIN, 4);
     expect(inserted).toHaveLength(1);
     expect(inserted[0]).toMatchObject({
       chainId: CHAIN, group: 'markets', kind: 'event', category: 'ECONOMICS', ladderId: null, ladderStep: null,
@@ -236,7 +237,7 @@ describe('crash-resistant call accounting (pre-live audit 1.7)', () => {
     let recorded = 0;
     let sent = 0;
     const lateSends: number[] = [];
-    const { deps, store } = harness({ store: { recordGrokAttempt: vi.fn(async () => { recorded += 1; return true; }) } });
+    const { deps, store } = harness({ store: { takeGrokSlot: vi.fn(async () => { recorded += 1; return true; }) } });
     const realScan = deps.scanGroup;
     deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
       const gate = ctl?.beforeAttempt;
@@ -248,18 +249,18 @@ describe('crash-resistant call accounting (pre-live audit 1.7)', () => {
       return realScan(group, wrapped);
     });
     const out = await runXIntents(deps);
-    expect(store.recordGrokAttempt).toHaveBeenCalledTimes(out.grokCalls);
+    expect(store.takeGrokSlot).toHaveBeenCalledTimes(out.grokCalls);
     expect(sent).toBeGreaterThan(0);
     expect(lateSends).toEqual([]);
-    const counts = (store.recordGrokAttempt as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[2]).sort((a, b) => a - b);
-    expect(counts).toEqual(Array.from({ length: out.grokCalls }, (_, k) => k + 1));
+    // Each slot is taken against the daily cap on this run's row (independent audit, phase 6).
+    for (const c of (store.takeGrokSlot as ReturnType<typeof vi.fn>).mock.calls) expect(c).toEqual([CHAIN, 'run-1', 30]);
   });
 
   it('an attempt that cannot be recorded is not sent: the call is refused and the slot given back', async () => {
-    const { deps, store } = harness({ store: { recordGrokAttempt: vi.fn(async () => { throw new Error('db down'); }) } });
+    const { deps, store } = harness({ store: { takeGrokSlot: vi.fn(async () => { throw new Error('db down'); }) } });
     const out = await runXIntents(deps);
     expect(out.grokCalls).toBe(0);
-    expect(out.errors.join(' ')).toMatch(/could not record the Grok attempt: db down/);
+    expect(out.errors.join(' ')).toMatch(/could not take a Grok call slot: db down/);
     expect(store.insertIntentDrafts).not.toHaveBeenCalled();
     expect(store.finishRun).toHaveBeenCalledWith(CHAIN, 'run-1', expect.objectContaining({ grokCalls: 0 }));
   });
@@ -267,7 +268,7 @@ describe('crash-resistant call accounting (pre-live audit 1.7)', () => {
   it('a run that dies after its calls leaves them counted: the records were written as each call went out', async () => {
     const { deps, store } = harness({ store: { insertIntentDrafts: vi.fn(async () => { throw new Error('killed'); }) } });
     await expect(runXIntents(deps)).rejects.toThrow('killed');
-    expect((store.recordGrokAttempt as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
+    expect((store.takeGrokSlot as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
   });
 });
 
@@ -445,10 +446,12 @@ describe('time budget and backfill', () => {
     let clockMs = NOW.getTime();
     deps.now = () => new Date(clockMs);
     deps.timeBudgetMs = 230_000;
-    // Each counter-case takes 100 s of the clock as soon as it starts.
+    // Each counter-case sends its request at once, then takes 100 s of the clock. (The gate checks the time before
+    // every attempt, so an attempt made 100 s into its call would be judged at that later moment.)
     deps.writeCounterCase = vi.fn(async (c: RawIntentCandidate, ctl?: GrokCallControl) => {
+      const sent = attempt(ctl);
       clockMs += 100_000;
-      await attempt(ctl);
+      await sent;
       return { text: `against ${c.topic}`, citations: [] };
     });
     const out = await runXIntents(deps);
@@ -539,7 +542,7 @@ describe('budget (Stage B, plan phase 15)', () => {
   const two = { markets: scan('markets', [base(), base({ topic: 'CPI', question: 'Will US CPI for November 2026 exceed 3.0%?', deadline: '2026-12-10' })]) };
 
   it('enforcing: an attempt that cannot be counted takes no spending hold (pre-live audit 1.7)', async () => {
-    const { deps } = harness({ store: { recordGrokAttempt: vi.fn(async () => { throw new Error('db down'); }) } });
+    const { deps } = harness({ store: { takeGrokSlot: vi.fn(async () => { throw new Error('db down'); }) } });
     const b = budget(plan());
     deps.budget = b;
     const out = await runXIntents(deps);
@@ -899,7 +902,7 @@ describe('Stage C shadow pipeline in the job (X_INTENTS_SHADOW_ENRICH, X_INTENTS
     expect(tightOut.grokCalls).toBe(4);
   });
 
-  it('follows the budget mode: only in normal mode when enforcing, and never past the per-candidate cap', async () => {
+  it('follows the budget mode: only in normal mode when enforcing; blocked counter-cases no longer stop it (independent audit, phase 5)', async () => {
     const plan = (mode: 'normal' | 'efficient' | 'conservation', maxCounterCases: number | null) => ({
       plan: vi.fn(async () => ({
         enforce: true, mode, limiting: 'X Intents daily budget', remaining: 0.5, allowanceUsd: null, notes: [],
@@ -908,7 +911,7 @@ describe('Stage C shadow pipeline in the job (X_INTENTS_SHADOW_ENRICH, X_INTENTS
       })),
       reserve: vi.fn(async () => 'h'), release: vi.fn(async () => undefined), reporter: vi.fn(() => async () => undefined),
     });
-    for (const [mode, cap, runs] of [['normal', null, true], ['efficient', null, false], ['conservation', 3, false], ['normal', 0, false]] as const) {
+    for (const [mode, cap, runs] of [['normal', null, true], ['efficient', null, false], ['conservation', 3, false], ['normal', 0, true]] as const) {
       const h = harness({ cfg: { ...on, shadow: { enrich: true, shortlist: 3, recheck: true } } });
       h.deps.shadow = shadowDeps();
       h.deps.budget = plan(mode, cap);

@@ -126,8 +126,12 @@ export type ShadowStep<T> =
   | { status: 'not_applicable'; reason: string };
 
 /** What a step's HTTP attempts cost: billed by xAI, estimated from tokens or the hold, or unknown (a 5xx). */
-export type ResearchCost = { attempts: number; billedUsd: number; estimatedUsd: number; unknownAttempts: number };
-export const noCost = (): ResearchCost => ({ attempts: 0, billedUsd: 0, estimatedUsd: 0, unknownAttempts: 0 });
+/**
+ * `reservedUsd`: the estimate still counted for attempts whose bill is unknown (the hold stays unreconciled), so the
+ * per-candidate cap counts them at their estimate. Absent on evidence stored before the independent audit.
+ */
+export type ResearchCost = { attempts: number; billedUsd: number; estimatedUsd: number; unknownAttempts: number; reservedUsd?: number };
+export const noCost = (): ResearchCost => ({ attempts: 0, billedUsd: 0, estimatedUsd: 0, unknownAttempts: 0, reservedUsd: 0 });
 
 export type ShadowEvidence = {
   version: string;

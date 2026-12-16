@@ -8,6 +8,8 @@ import { scoreQuality } from '@/lib/x-intents-quality';
 import { momentumOf, windowCounts } from '@/lib/x-intents-windows';
 import type { ScanResult } from '@/lib/x-intents-scan';
 import type { IntentGroup, NewIntentDraft, RawIntentCandidate, XIntent } from '@/lib/x-intents-types';
+import { claimable, CLAIM_TTL_MS, MAX_ATTEMPTS, newResearch, type ResearchState } from '@/lib/x-intents-research';
+import type { ShadowEvidence } from '@/lib/x-intents-shadow';
 
 // Live run 2026-12-14: the scan took 187 s, so the counter-cases and Stage C calls started at 207 s and the 255 s
 // abort cut four of them off. These tests pin the two fixes: no call starts without a minute of headroom, and Stage C
@@ -79,14 +81,56 @@ type Store = XIntentsJobDeps['store'];
 const RUN = { id: 'run-1', startedAt: '2026-12-05T15:55:00.000Z', finishedAt: '2026-12-05T15:59:30.000Z' };
 const on = { qualityShadow: true, shadow: { enrich: true, shortlist: 3, recheck: false, enrichPass: true } };
 
-function harness(over: { store?: Partial<Store>; cfg?: Partial<XIntentsJobDeps['config']>; claimed?: XIntent[]; scans?: Partial<Record<IntentGroup, ScanResult>> } = {}) {
+/**
+ * An in-memory store whose claims follow the same rules as the SQL in x-intents-store.ts (claimResearch, saveResearch):
+ * a lease per draft, taken only when the research is free, and writes only under the claim that holds it. It shows
+ * the job uses leases correctly; it does not prove the SQL is atomic in Postgres.
+ */
+function memoryStore(rows: XIntent[], clock: () => Date) {
+  const byId = new Map(rows.map((r) => [r.id, structuredClone(r)]));
+  const claimResearch = vi.fn(async (_chain: number, ids: string[], claim: { claimId: string; passId: string; scanRunId: string; at: string }) => {
+    const won: XIntent[] = [];
+    for (const id of ids) {
+      const r = byId.get(id);
+      if (!r || r.status !== 'draft' || !r.evidence) continue;
+      const prior = r.evidence.research ?? null;
+      if (prior && prior.attempts >= MAX_ATTEMPTS && !['claimed', 'processing'].includes(prior.state)) continue;
+      if (!claimable(prior, new Date(claim.at))) continue;
+      r.evidence.research = {
+        ...(prior ?? newResearch(claim.scanRunId, claim.at)), state: 'claimed', claimId: claim.claimId, runId: claim.passId, claimedAt: claim.at,
+        claimExpiresAt: new Date(Date.parse(claim.at) + CLAIM_TTL_MS).toISOString(), updatedAt: claim.at,
+      };
+      won.push(structuredClone(r));
+    }
+    return won;
+  });
+  const saveResearch = vi.fn(async (_chain: number, id: string, claimId: string, research: ResearchState, shadow?: ShadowEvidence | null) => {
+    const r = byId.get(id);
+    if (!r || r.status !== 'draft' || !r.evidence || r.evidence.research?.claimId !== claimId) return false;
+    r.evidence = { ...r.evidence, research: structuredClone(research), ...(shadow ? { shadow: structuredClone(shadow) } : {}) };
+    return true;
+  });
+  const setCounterCase = vi.fn(async (_chain: number, id: string, text: string) => {
+    const r = byId.get(id);
+    if (!r || r.status !== 'draft' || r.counterCase !== null) return false;
+    r.counterCase = text;
+    return true;
+  });
+  void clock;
+  return { byId, claimResearch, saveResearch, setCounterCase, scanRunDrafts: vi.fn(async () => [...byId.values()].map((r) => structuredClone(r))) };
+}
+
+function harness(over: { store?: Partial<Store>; cfg?: Partial<XIntentsJobDeps['config']>; rows?: XIntent[]; scans?: Partial<Record<IntentGroup, ScanResult>> } = {}) {
   const inserted: NewIntentDraft[] = [];
+  const clock = { now: NOW.getTime() };
+  const mem = memoryStore(over.rows ?? [stored(base(), 'd1'), stored(cpi, 'd2', { counterCase: 'already argued' })], () => new Date(clock.now));
   const store: Store = {
     lastRunStartedAt: vi.fn(async () => null),
     grokCallsToday: vi.fn(async () => 3),
     startRun: vi.fn(async () => 'run-new'),
     finishRun: vi.fn(async () => undefined),
-    recordGrokAttempt: vi.fn(async () => true),
+    takeGrokSlot: vi.fn(async () => true),
+    giveBackGrokSlot: vi.fn(async () => true),
     expireOldDrafts: vi.fn(async () => 0),
     liveIntentQuestions: vi.fn(async () => []),
     livePriceIntents: vi.fn(async () => []),
@@ -99,18 +143,18 @@ function harness(over: { store?: Partial<Store>; cfg?: Partial<XIntentsJobDeps['
     recordActivityState: vi.fn(async () => true),
     xIntentsSchemaReady: vi.fn(async () => true),
     draftsMissingCounterCase: vi.fn(async () => []),
-    setCounterCase: vi.fn(async () => true),
+    setCounterCase: mem.setCounterCase,
     latestRun: vi.fn(async () => RUN),
-    claimDraftsForEnrich: vi.fn(async () => over.claimed ?? [stored(base(), 'd1'), stored(cpi, 'd2', { counterCase: 'already argued' })]),
-    addGrokAttempt: vi.fn(async () => true),
-    setShadowEvidence: vi.fn(async () => true),
+    scanRunDrafts: mem.scanRunDrafts,
+    claimResearch: mem.claimResearch,
+    saveResearch: mem.saveResearch,
     ...over.store,
   };
   const scans = { markets: scan('markets', [base()]), world: scan('world', []), trending: scan('trending', []), ...over.scans };
   const deps: XIntentsJobDeps = {
     chainId: CHAIN,
     network: 'testnet',
-    now: () => NOW,
+    now: () => new Date(clock.now),
     config: { intervalHours: 24, dailyCallCap: 30, maxPerRun: 2, targetPerRun: 1, blockedElectionCountries: [], ...on, ...over.cfg },
     store,
     scanGroup: vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
@@ -124,7 +168,7 @@ function harness(over: { store?: Partial<Store>; cfg?: Partial<XIntentsJobDeps['
     shadow: shadowDeps(),
     newId: (() => { let n = 0; return () => `L${++n}`; })(),
   };
-  return { deps, store, inserted };
+  return { deps, store, inserted, mem, clock };
 }
 
 describe('X_INTENTS_ENRICH_PASS config', () => {
@@ -181,8 +225,10 @@ describe('scan pass with X_INTENTS_ENRICH_PASS', () => {
     expect(out.shadowDeferred).toBe(true);
     expect(out.counterCases).toBe(1);
     // Only the draft's own citations that the API also cited count as grounded.
-    expect(h.inserted[0].evidence).toMatchObject({ venueSearchComplete: true, groundedPostIds: ['1'] });
-    expect(h.store.claimDraftsForEnrich).not.toHaveBeenCalled();
+    expect(h.inserted[0].evidence).toMatchObject({ venueSearchComplete: true, groundedPostIds: ['1'], scanRunId: 'run-new' });
+    // The scan says which run's drafts wait for research.
+    expect(out.enrichPending).toEqual({ scanRunId: 'run-new', drafts: 1 });
+    expect(h.store.claimResearch).not.toHaveBeenCalled();
   });
 
   it('without the flag, Stage C runs inside the scan as before', async () => {
@@ -218,13 +264,14 @@ describe('a stored draft rebuilt for the enrich pass', () => {
 });
 
 describe('enrich pass (pass=enrich)', () => {
-  const enrich = (h: ReturnType<typeof harness>) => runXIntents({ ...h.deps, pass: 'enrich' });
+  const enrich = (h: ReturnType<typeof harness>, over: Partial<XIntentsJobDeps> = {}) => runXIntents({ ...h.deps, pass: 'enrich', ...over });
+  const research = (h: ReturnType<typeof harness>, id: string) => h.mem.byId.get(id)?.evidence?.research;
 
   it('does nothing unless X_INTENTS_ENRICH_PASS is true', async () => {
     const h = harness({ cfg: { shadow: { enrich: true, shortlist: 3, recheck: false } } });
     const out = await enrich(h);
     expect(out.skipped).toMatch(/X_INTENTS_ENRICH_PASS/);
-    expect(h.store.claimDraftsForEnrich).not.toHaveBeenCalled();
+    expect(h.store.claimResearch).not.toHaveBeenCalled();
     expect(out.grokCalls).toBe(0);
   });
 
@@ -232,28 +279,36 @@ describe('enrich pass (pass=enrich)', () => {
     ['no scan run', null, /no scan run/],
     ['an unfinished scan run', { ...RUN, finishedAt: null }, /has not finished/],
     ['a scan run older than the interval', { ...RUN, startedAt: '2026-12-04T15:00:00.000Z', finishedAt: '2026-12-04T15:04:00.000Z' }, /more than 24 hours ago/],
-    ['a scan run from an earlier UTC day', { ...RUN, startedAt: '2026-12-04T23:58:00.000Z', finishedAt: '2026-12-05T00:02:00.000Z' }, /earlier UTC day/],
+    // UTC midnight: an explicit deferral with its reason, never a silent skip (known limit, see HANDOFF).
+    ['a scan run from an earlier UTC day', { ...RUN, startedAt: '2026-12-04T23:58:00.000Z', finishedAt: '2026-12-05T00:02:00.000Z' }, /^deferred: scan run run-1 started on 2026-12-04 \(UTC\) and today is 2026-12-05/],
   ])('skips with %s and claims nothing', async (_label, run, reason) => {
     const h = harness({ store: { latestRun: vi.fn(async () => run) } });
     const out = await enrich(h);
     expect(out.skipped).toMatch(reason);
-    expect(h.store.claimDraftsForEnrich).not.toHaveBeenCalled();
+    expect(h.store.claimResearch).not.toHaveBeenCalled();
     expect(out.grokCalls).toBe(0);
   });
 
-  it('enriches the last scan\'s drafts on that run\'s row: no new run, no scan, no insert', async () => {
+  it('researches the scan run it is given by id (?run=), not the newest one', async () => {
+    const h = harness();
+    await enrich(h, { scanRunId: 'run-1' });
+    expect(h.store.latestRun).toHaveBeenCalledWith(CHAIN, 'run-1');
+    expect(h.store.scanRunDrafts).toHaveBeenCalledWith(CHAIN, RUN);
+  });
+
+  it('enriches the scan\'s drafts on that run\'s row: no new run, no scan, no insert', async () => {
     const h = harness();
     const out = await enrich(h);
     expect(out.skipped).toBeUndefined();
     expect(out.runId).toBe('run-1');
-    expect(h.store.claimDraftsForEnrich).toHaveBeenCalledWith(CHAIN, RUN, NOW.toISOString());
-    for (const fn of [h.store.startRun, h.store.finishRun, h.store.lastRunStartedAt, h.store.insertIntentDrafts, h.store.expireOldDrafts, h.store.recordGrokAttempt, h.deps.scanGroup]) {
+    for (const fn of [h.store.startRun, h.store.finishRun, h.store.lastRunStartedAt, h.store.insertIntentDrafts, h.store.expireOldDrafts, h.deps.scanGroup]) {
       expect(fn).not.toHaveBeenCalled();
     }
-    // Every attempt is counted on the scan's row, one at a time, before it is sent.
-    expect(h.store.addGrokAttempt).toHaveBeenCalledTimes(out.grokCalls);
-    expect(h.store.addGrokAttempt).toHaveBeenCalledWith(CHAIN, 'run-1');
+    // Every attempt takes its slot on the scan's row, against the daily cap, before it is sent.
+    expect(h.store.takeGrokSlot).toHaveBeenCalledTimes(out.grokCalls);
+    expect(h.store.takeGrokSlot).toHaveBeenCalledWith(CHAIN, 'run-1', 30);
     expect(out.grokCalls).toBeGreaterThan(0);
+    expect(out.research).toMatchObject({ scanRunId: 'run-1', eligible: 2, claimed: 2, lostClaims: 0, states: { completed: 2 } });
   });
 
   it('writes a counter-case only for a draft that has none', async () => {
@@ -263,38 +318,117 @@ describe('enrich pass (pass=enrich)', () => {
     expect(vi.mocked(h.deps.writeCounterCase).mock.calls[0][0].topic).toBe('Fed December decision');
     expect(h.store.setCounterCase).toHaveBeenCalledWith(CHAIN, 'd1', 'against Fed December decision', [{ url: 'https://www.bls.gov/x', title: 'BLS', kind: 'web' }]);
     expect(out.counterCases).toBe(1);
+    expect(research(h, 'd1')?.completedSteps).toContain('counter_case');
   });
 
-  it('rebuilds each draft from its stored evidence (heat inputs are not zeroed) and stores the shadow evidence', async () => {
+  it('rebuilds each draft from its stored evidence (heat inputs are not zeroed), stores the shadow evidence and releases the lease', async () => {
     const h = harness();
     const out = await enrich(h);
     const debated = vi.mocked(h.deps.shadow!.extractDebate).mock.calls.map((c) => c[0]);
     expect(debated.map((c) => c.topic).sort()).toEqual(['CPI', 'Fed December decision']);
     for (const c of debated) expect(c.heatInputs).toMatchObject({ approxPosts: 20000, uniqueAuthors: 40, sampleSize: 50, sustained: true });
-    expect(h.store.setShadowEvidence).toHaveBeenCalledTimes(2);
-    const ids = vi.mocked(h.store.setShadowEvidence!).mock.calls.map((c) => c[1]).sort();
-    expect(ids).toEqual(['d1', 'd2']);
-    for (const call of vi.mocked(h.store.setShadowEvidence!).mock.calls) {
-      expect(call[2]).toMatchObject({ version: 'x-intents-shadow-1', debate: { status: 'done' }, review: { status: 'done' } });
+    for (const id of ['d1', 'd2']) {
+      expect(h.mem.byId.get(id)?.evidence?.shadow).toMatchObject({ version: 'x-intents-shadow-1', debate: { status: 'done' }, review: { status: 'done' } });
+      expect(research(h, id)).toMatchObject({ state: 'completed', claimId: null, claimExpiresAt: null, attempts: 1, scanRunId: 'run-1' });
     }
     expect(out.shadow).toMatchObject({ done: expect.any(Number), failed: 0, refused: 0, skippedForTime: 0 });
   });
 
-  it('a second pass finds nothing left to claim and makes no call', async () => {
-    const h = harness({ claimed: [] });
-    const out = await enrich(h);
-    expect(out.skipped).toMatch(/nothing to enrich/);
-    expect(out.grokCalls).toBe(0);
+  it('a second pass finds nothing left to research and makes no call', async () => {
+    const h = harness();
+    await enrich(h);
+    vi.mocked(h.deps.writeCounterCase).mockClear();
+    const again = await enrich(h);
+    expect(again.skipped).toMatch(/nothing to research/);
+    expect(again.grokCalls).toBe(0);
     expect(h.deps.writeCounterCase).not.toHaveBeenCalled();
   });
 
-  it('an attempt that cannot be counted on the run row is not sent', async () => {
-    const h = harness({ store: { addGrokAttempt: vi.fn(async () => false) } });
+  it('a disabled Stage C flag does not use up claims: with every counter-case written, nothing is claimed', async () => {
+    const h = harness({
+      cfg: { shadow: { enrich: false, shortlist: 3, recheck: false, enrichPass: true } },
+      rows: [stored(base(), 'd1', { counterCase: 'argued' }), stored(cpi, 'd2', { counterCase: 'argued' })],
+    });
+    const out = await enrich(h);
+    expect(out.skipped).toMatch(/nothing to research/);
+    expect(h.store.claimResearch).not.toHaveBeenCalled();
+    expect(research(h, 'd1')).toBeUndefined();
+  });
+
+  it('a pass that dies after some paid steps is resumed by a later pass without paying for them again', async () => {
+    const h = harness();
+    // The first worker dies before it settles: its final writes (which release the lease) never land.
+    const save = h.mem.saveResearch.getMockImplementation()!;
+    h.store.saveResearch = vi.fn(async (chain, id, claimId, r, shadow) => (r.claimId === null ? true : save(chain, id, claimId, r, shadow)));
+    vi.mocked(h.deps.shadow!.reviewDraft).mockImplementation(async () => { throw new Error('worker killed'); });
+    await enrich(h);
+    expect(research(h, 'd1')).toMatchObject({ state: 'processing', claimId: expect.any(String) });
+    expect(research(h, 'd1')?.completedSteps).toEqual(expect.arrayContaining(['counter_case', 'baseline', 'debate', 'source_check']));
+    expect(research(h, 'd1')?.completedSteps).not.toContain('review');
+
+    // While the dead worker's lease lasts, no other pass may take the draft.
+    const blocked = await enrich({ ...h, deps: { ...h.deps, store: { ...h.store, saveResearch: h.mem.saveResearch } } });
+    expect(blocked.skipped).toMatch(/nothing claimed/);
+
+    // After the lease expires, a new pass resumes: only the review runs.
+    h.clock.now += CLAIM_TTL_MS + 60_000;
+    for (const fn of [h.deps.writeCounterCase, h.deps.shadow!.extractDebate, h.deps.shadow!.checkSource, h.deps.shadow!.sampleBaseline, h.deps.shadow!.reviewDraft]) vi.mocked(fn).mockClear();
+    vi.mocked(h.deps.shadow!.reviewDraft).mockImplementation(shadowDeps().reviewDraft);
+    const resumed = await enrich({ ...h, deps: { ...h.deps, store: { ...h.store, saveResearch: h.mem.saveResearch } } });
+    expect(resumed.research).toMatchObject({ claimed: 2, states: { completed: 2 } });
+    for (const fn of [h.deps.writeCounterCase, h.deps.shadow!.extractDebate, h.deps.shadow!.checkSource, h.deps.shadow!.sampleBaseline]) expect(fn).not.toHaveBeenCalled();
+    expect(h.deps.shadow!.reviewDraft).toHaveBeenCalledTimes(2);
+    // The resumed evidence keeps the earlier passes' debate and source check.
+    expect(h.mem.byId.get('d1')?.evidence?.shadow).toMatchObject({ debate: { status: 'done' }, review: { status: 'done' } });
+  });
+
+  it('a stale worker whose lease was taken over cannot overwrite the newer results', async () => {
+    const h = harness();
+    await enrich(h);
+    const newer = research(h, 'd1')!;
+    // A worker still holding an old claim id writes nothing.
+    expect(await h.mem.saveResearch(CHAIN, 'd1', 'old-claim', { ...newer, state: 'pending' })).toBe(false);
+    expect(research(h, 'd1')?.state).toBe('completed');
+  });
+
+  it('two overlapping passes never research the same draft twice', async () => {
+    const h = harness();
+    const [a, b] = await Promise.all([enrich(h), enrich(h)]);
+    expect((a.research?.claimed ?? 0) + (b.research?.claimed ?? 0)).toBe(2);
+    expect(h.deps.shadow!.extractDebate).toHaveBeenCalledTimes(2);
+    expect(h.deps.writeCounterCase).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed step is retried by a later pass once it is due, and after three passes stops for good', async () => {
+    const h = harness({ rows: [stored(base(), 'd1', { counterCase: 'argued' })] });
+    vi.mocked(h.deps.shadow!.checkSource).mockImplementation(async (_c, ctl) => ((await attempt(ctl)) ? { ok: false as const, error: 'Invalid JSON' } : { ok: false as const, error: 'x' }));
+    await enrich(h);
+    expect(research(h, 'd1')).toMatchObject({ state: 'retryable_failure', attempts: 1, nextEligibleAt: expect.any(String) });
+    // Not yet due: not claimed.
+    const early = await enrich(h);
+    expect(early.skipped).toMatch(/nothing claimed/);
+    expect(early.research?.notClaimed[0].reason).toMatch(/retryable_failure until/);
+    for (let k = 0; k < 2; k++) {
+      h.clock.now += 16 * 60_000;
+      vi.mocked(h.deps.shadow!.extractDebate).mockClear();
+      await enrich(h);
+      // Only the failed step runs again; the finished ones are reused.
+      expect(h.deps.shadow!.extractDebate).not.toHaveBeenCalled();
+    }
+    expect(research(h, 'd1')).toMatchObject({ state: 'permanent_failure', attempts: 3 });
+    expect(research(h, 'd1')?.failedSteps.filter((f) => f.step === 'source_check')).toHaveLength(3);
+    h.clock.now += 16 * 60_000;
+    expect((await enrich(h)).skipped).toMatch(/nothing to research|nothing claimed/);
+  });
+
+  it('an attempt whose call slot cannot be taken is not sent', async () => {
+    const h = harness({ store: { takeGrokSlot: vi.fn(async () => false) } });
     const out = await enrich(h);
     expect(out.grokCalls).toBe(0);
-    expect(h.deps.writeCounterCase).toHaveBeenCalled();
     expect(h.store.setCounterCase).not.toHaveBeenCalled();
-    expect(out.errors.join(' ')).toMatch(/could not record the Grok attempt/);
+    expect(out.attempts?.refusedCap).toBeGreaterThan(0);
+    // Nothing was sent, so nothing counts toward the three attempts; the draft waits for a later pass.
+    expect(research(h, 'd1')).toMatchObject({ attempts: 0, state: 'deferred_budget' });
   });
 
   describe('budget', () => {
@@ -307,41 +441,132 @@ describe('enrich pass (pass=enrich)', () => {
       estimates: { 'x-intents.debate': 0.3, 'x-intents.source-check': 0.05, 'x-intents.review': 0.05, 'x-intents.baseline': 0.3 },
       ...over,
     } as Plan);
-    const budget = (p: Plan) => ({
+    const budget = (p: Plan, over: Partial<Budget> = {}) => ({
       plan: vi.fn(async () => p),
       reserve: vi.fn(async () => 'h'),
       release: vi.fn(async () => undefined),
+      cancel: vi.fn(async () => undefined),
       reporter: vi.fn(() => async () => undefined),
+      ...over,
     });
 
-    it('is not skipped for an allowance below one scan, and holds no more than the plan allows', async () => {
+    it('claims only what the allowance covers and holds no more than the plan allows', async () => {
       const h = harness();
       const b = budget(plan());
-      const out = await runXIntents({ ...h.deps, pass: 'enrich', budget: b });
-      expect(out.skipped).toBeUndefined();
+      const out = await enrich(h, { budget: b });
       expect(b.plan).toHaveBeenCalledWith(24, NOW);
-      // The counter-case comes first; Stage C calls take only what is left of the $0.60.
+      // The counter-case comes first; Stage C steps take only what is left of the $0.60.
       expect(h.store.setCounterCase).toHaveBeenCalled();
       expect(out.budget!.heldUsd).toBeLessThanOrEqual(0.6 + 1e-9);
-      expect(out.shadow!.refused).toBeGreaterThan(0);
+      expect(out.research!.notClaimed.length + out.research!.claimed).toBe(2);
     });
 
-    it.each([
-      ['efficient', { mode: 'efficient' as const }],
-      ['counter-cases blocked', { policy: { paidAllowed: true, scanGroups: ['markets'], maxCounterCases: 0, backfill: false } }],
-    ])('does not claim the drafts when the budget does not allow Stage C (%s): a later pass can still enrich them', async (_label, over) => {
+    it('a scan and its enrich passes share one cycle limit (X_INTENTS_MAX_COST_PER_RUN_USD)', async () => {
       const h = harness();
-      const out = await runXIntents({ ...h.deps, pass: 'enrich', budget: budget(plan(over as Partial<Plan>)) });
-      expect(out.skipped).toMatch(/Stage C/);
-      expect(h.store.claimDraftsForEnrich).not.toHaveBeenCalled();
+      const b = budget(plan({ allowanceUsd: 5, cycleCapUsd: 1 }), { cycleSpend: vi.fn(async () => 0.9) });
+      const out = await enrich(h, { budget: b });
+      expect(b.cycleSpend).toHaveBeenCalledWith('run-1');
+      expect(out.budget?.cycle).toEqual({ spentUsd: 0.9, capUsd: 1 });
+      expect(out.budget!.heldUsd).toBeLessThanOrEqual(0.1 + 1e-9);
+    });
+
+    it('plans each draft\'s most useful affordable steps within its per-candidate cap', async () => {
+      const h = harness({ rows: [stored(base(), 'd1')] });
+      const out = await enrich(h, { budget: budget(plan({ allowanceUsd: 5, maxPerCandidateUsd: 0.3 })) });
+      // $0.30: the counter-case ($0.25) and the source check ($0.05); the debate, review and baseline wait.
+      expect(h.deps.writeCounterCase).toHaveBeenCalledTimes(1);
+      expect(h.deps.shadow!.checkSource).toHaveBeenCalledTimes(1);
+      expect(h.deps.shadow!.extractDebate).not.toHaveBeenCalled();
+      expect(research(h, 'd1')).toMatchObject({ state: 'deferred_budget' });
+      expect(research(h, 'd1')?.deferredSteps.map((d) => d.step).sort()).toEqual(['baseline', 'debate', 'review']);
+      expect(out.research?.states).toEqual({ deferred_budget: 1 });
+    });
+
+    it('blocked counter-cases no longer stop Stage C: the shadow steps still run', async () => {
+      const h = harness({ rows: [stored(base(), 'd1')] });
+      await enrich(h, { budget: budget(plan({ allowanceUsd: 5, policy: { paidAllowed: true, scanGroups: ['markets'], maxCounterCases: 0, backfill: false } })) });
+      expect(h.deps.writeCounterCase).not.toHaveBeenCalled();
+      expect(h.deps.shadow!.extractDebate).toHaveBeenCalledTimes(1);
+    });
+
+    it('outside normal mode only counter-cases are researched', async () => {
+      const h = harness({ rows: [stored(base(), 'd1')] });
+      await enrich(h, { budget: budget(plan({ allowanceUsd: 5, mode: 'efficient' })) });
+      expect(h.deps.writeCounterCase).toHaveBeenCalledTimes(1);
+      expect(h.deps.shadow!.extractDebate).not.toHaveBeenCalled();
+      expect(research(h, 'd1')).toMatchObject({ state: 'completed', completedSteps: ['counter_case'] });
+    });
+
+    it('claims nothing when nothing fits, and says why', async () => {
+      const h = harness();
+      const out = await enrich(h, { budget: budget(plan({ allowanceUsd: 0.01 })) });
+      expect(h.store.claimResearch).not.toHaveBeenCalled();
+      expect(out.research?.notClaimed.map((n) => n.reason).join(' ')).toMatch(/does not fit/);
       expect(out.grokCalls).toBe(0);
+    });
+
+    it('a refused hold gives its call slot back and sends nothing', async () => {
+      const h = harness({ rows: [stored(base(), 'd1')] });
+      const out = await enrich(h, { budget: budget(plan({ allowanceUsd: 5 }), { reserve: vi.fn(async () => null) }) });
+      expect(out.grokCalls).toBe(0);
+      expect(h.store.giveBackGrokSlot).toHaveBeenCalledTimes(vi.mocked(h.store.takeGrokSlot).mock.calls.length);
+      expect(out.attempts).toMatchObject({ dispatched: 0, refusedBudget: expect.any(Number) });
+      // Every slot taken for a refused hold was given back (later calls were refused before taking one).
+      expect(out.attempts!.gaveBack).toBe(vi.mocked(h.store.takeGrokSlot).mock.calls.length);
+    });
+
+    it('a hold that comes back too late is cancelled and its slot given back: nothing is sent', async () => {
+      const h = harness({ rows: [stored(base(), 'd1', { counterCase: 'argued' })] });
+      const slow = vi.fn(async () => { h.clock.now += 200_000; return 'h-late'; });
+      const b = budget(plan({ allowanceUsd: 5 }), { reserve: slow });
+      const out = await enrich(h, { budget: b });
+      expect(b.cancel).toHaveBeenCalledWith('h-late');
+      expect(out.attempts?.refusedTime).toBeGreaterThan(0);
+      expect(out.attempts?.dispatched).toBe(0);
+      expect(h.store.giveBackGrokSlot).toHaveBeenCalled();
+    });
+
+    it('a bill over its estimate is taken off what the pass may still hold', async () => {
+      const h = harness({ rows: [stored(base(), 'd1', { counterCase: 'argued' })] });
+      const event = { outcome: 'ok' as const, status: 200, usage: { cost_in_usd_ticks: 9_000_000_000 }, responseId: 'r', model: 'm', keySlot: 'main' as const, durationMs: 1, error: null };
+      // Every attempt reports its usage: the first bill ($0.90) is far over its estimate.
+      const sd = shadowDeps();
+      sd.sampleBaseline = vi.fn(async (topics, ctl) => {
+        const permit = await ctl.beforeAttempt!({ keySlot: 'main' });
+        if (!permit.ok) return { ok: false as const, error: 'refused' };
+        await permit.onUsage?.(event);
+        return { ok: true as const, posts: new Map<number, { url: string }[]>(topics.map((_t: unknown, i: number) => [i, []])), model: 'm' };
+      });
+      const out = await enrich({ ...h, deps: { ...h.deps, shadow: sd } }, { shadow: sd, budget: budget(plan({ allowanceUsd: 0.75 })) });
+      expect(out.budget?.overrunUsd).toBeCloseTo(0.6, 5);
+      // Little is left after the overrun: later steps are refused.
+      expect(out.attempts?.refusedBudget).toBeGreaterThan(0);
     });
 
     it('makes no paid call when the plan allows none', async () => {
       const h = harness();
-      const out = await runXIntents({ ...h.deps, pass: 'enrich', budget: budget(plan({ mode: 'exhausted', policy: { paidAllowed: false, scanGroups: [], maxCounterCases: 0, backfill: false } })) });
+      const out = await enrich(h, { budget: budget(plan({ mode: 'exhausted', policy: { paidAllowed: false, scanGroups: [], maxCounterCases: 0, backfill: false } })) });
       expect(out.skipped).toMatch(/no paid X Intents call/);
-      expect(h.store.claimDraftsForEnrich).not.toHaveBeenCalled();
+      expect(h.store.claimResearch).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('attempt deadlines (independent audit, phase 6)', () => {
+  it('a retry that would start within a minute of its deadline is refused before it takes a slot', async () => {
+    const h = harness({ cfg: { qualityShadow: false, shadow: undefined } });
+    h.deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      await attempt(ctl);
+      if (group === 'markets') {
+        h.clock.now += 150_000; // the first attempt timed out late
+        const retry = await ctl!.beforeAttempt!({ keySlot: 'backup' });
+        expect(retry).toMatchObject({ ok: false, reason: expect.stringMatching(/before this call's deadline/) });
+      }
+      return scan(group, group === 'markets' ? [base()] : []);
+    });
+    const out = await runXIntents(h.deps);
+    expect(out.attempts?.refusedTime).toBe(1);
+    // Three scans went out; the refused retry took no slot.
+    expect(vi.mocked(h.store.takeGrokSlot).mock.calls.length).toBe(out.attempts!.dispatched);
   });
 });

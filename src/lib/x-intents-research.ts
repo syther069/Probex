@@ -84,14 +84,30 @@ export type StepOutcome =
   | { step: ResearchStep; status: 'not_applicable' };
 
 /**
- * The state after one pass: done steps are added (with their results), failures counted, deferrals recorded, and the
- * overall state decided. A step that failed MAX_ATTEMPTS times becomes permanent.
+ * One finished step, saved at once with the lease kept (state processing), so a pass that dies later keeps it and the
+ * next pass skips it. A failure or deferral is only recorded at the end of the pass (settleResearch).
  */
-export function settleResearch(prev: ResearchState, outcomes: StepOutcome[], wanted: readonly ResearchStep[], cost: ResearchCostTally, now: Date): ResearchState {
+export function recordStep(prev: ResearchState, step: ResearchStep, value: unknown, cost: ResearchCostTally, now: Date): ResearchState {
+  const completed = new Set([...prev.completedSteps, step]);
+  return {
+    ...prev, state: 'processing', completedSteps: RESEARCH_STEPS.filter((s) => completed.has(s)),
+    results: value === undefined ? prev.results : { ...prev.results, [step]: value }, cost, updatedAt: now.toISOString(),
+  };
+}
+
+/**
+ * The state after one pass: done steps are added (with their results), failures counted, deferrals recorded, and the
+ * overall state decided. A step that failed MAX_ATTEMPTS times becomes permanent. `dispatched`: the pass sent at least
+ * one paid request for this draft; only such passes count toward MAX_ATTEMPTS (a pass that only deferred did nothing).
+ * A permanently failed step stays visible: the draft ends as permanent_failure, never as completed.
+ */
+export function settleResearch(
+  prev: ResearchState, outcomes: StepOutcome[], wanted: readonly ResearchStep[], cost: ResearchCostTally, now: Date, dispatched: boolean,
+): ResearchState {
   const at = now.toISOString();
   const completed = new Set(prev.completedSteps);
   const results = { ...prev.results };
-  const failed = prev.failedSteps.filter((f) => !outcomes.some((o) => o.step === f.step && o.status === 'done'));
+  const failed = prev.failedSteps.filter((f) => !outcomes.some((o) => o.step === f.step && (o.status === 'done' || o.status === 'not_applicable')));
   const deferred: ResearchState['deferredSteps'] = [];
   for (const o of outcomes) {
     if (o.status === 'done') {
@@ -103,25 +119,54 @@ export function settleResearch(prev: ResearchState, outcomes: StepOutcome[], wan
       failed.push({ step: o.step, error: o.error.slice(0, 300), permanent: Boolean(o.permanent) || tries >= MAX_ATTEMPTS, at });
     } else deferred.push({ step: o.step, reason: o.reason });
   }
+  const attempts = prev.attempts + (dispatched ? 1 : 0);
   const left = remainingSteps({ ...prev, completedSteps: [...completed], failedSteps: failed }, wanted);
   const retryable = failed.some((f) => !f.permanent && left.includes(f.step));
-  const anyDeferredBudget = outcomes.some((o) => o.status === 'deferred_budget');
-  const anyDeferredTime = outcomes.some((o) => o.status === 'deferred_time');
+  const deadStep = failed.some((f) => f.permanent && wanted.includes(f.step) && !completed.has(f.step));
   let state: ResearchStatus;
-  if (!left.length) state = failed.some((f) => f.permanent && wanted.includes(f.step)) && completed.size === 0 ? 'permanent_failure' : 'completed';
-  else if (retryable && prev.attempts >= MAX_ATTEMPTS) state = 'permanent_failure';
+  if (!left.length) state = deadStep ? 'permanent_failure' : 'completed';
+  else if (retryable && attempts >= MAX_ATTEMPTS) state = 'permanent_failure';
   else if (retryable) state = 'retryable_failure';
-  else if (anyDeferredBudget) state = 'deferred_budget';
-  else if (anyDeferredTime) state = 'deferred_time';
+  else if (outcomes.some((o) => o.status === 'deferred_budget')) state = 'deferred_budget';
+  else if (outcomes.some((o) => o.status === 'deferred_time')) state = 'deferred_time';
   else if (completed.size > 0) state = 'partially_completed';
   else state = 'pending';
   return {
-    ...prev, state, completedSteps: RESEARCH_STEPS.filter((s) => completed.has(s)), failedSteps: failed, deferredSteps: deferred,
+    ...prev, state, attempts, completedSteps: RESEARCH_STEPS.filter((s) => completed.has(s)), failedSteps: failed, deferredSteps: deferred,
     results, cost, claimId: null, claimExpiresAt: null, updatedAt: at,
     nextEligibleAt: state === 'retryable_failure' ? new Date(now.getTime() + RETRY_AFTER_MS).toISOString() : null,
     completedAt: state === 'completed' ? at : prev.completedAt,
   };
 }
+
+/**
+ * Most useful first (independent audit, phase 5): the counter-case, then the source check (it can block a market),
+ * then the debate, the review (it reads both) and the 7-day baseline share.
+ */
+export const STEP_PRIORITY: readonly ResearchStep[] = ['counter_case', 'source_check', 'debate', 'review', 'baseline'];
+
+/**
+ * Which of a draft's remaining steps fit what it may still spend (its per-candidate cap left, and what the pass may
+ * still hold): in priority order, each step that fits is taken, and one that does not is left for later without
+ * blocking cheaper steps behind it. An unaffordable counter-case no longer stops all of Stage C.
+ */
+export function planSteps(steps: { step: ResearchStep; estimateUsd: number }[], leftUsd: number): { run: ResearchStep[]; deferred: { step: ResearchStep; reason: string }[] } {
+  const ordered = [...steps].sort((a, b) => STEP_PRIORITY.indexOf(a.step) - STEP_PRIORITY.indexOf(b.step));
+  const run: ResearchStep[] = [];
+  const deferred: { step: ResearchStep; reason: string }[] = [];
+  let left = leftUsd;
+  for (const s of ordered) {
+    const est = Math.max(0, s.estimateUsd);
+    if (est <= left + 1e-9) {
+      run.push(s.step);
+      left -= est;
+    } else deferred.push({ step: s.step, reason: `about $${est.toFixed(2)} does not fit the $${Math.max(0, left).toFixed(2)} left for this candidate` });
+  }
+  return { run, deferred };
+}
+
+/** What a draft has spent so far, as the per-candidate cap counts it: billed, estimated and still held. */
+export const spentOf = (c: ResearchCostTally) => c.billedUsd + c.estimatedUsd + c.reservedUsd;
 
 /** Adds one pass's cost to the running total. */
 export function addCost(a: ResearchCostTally, b: Partial<ResearchCostTally>): ResearchCostTally {

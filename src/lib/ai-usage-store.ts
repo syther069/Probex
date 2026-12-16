@@ -144,6 +144,24 @@ export async function release(id: string): Promise<void> {
 }
 
 /**
+ * Ends a hold whose attempt was never sent (the caller knows nothing went out, e.g. it ran out of time after taking the
+ * hold): released, so it no longer counts. A hold an attempt already used is left to release().
+ */
+export async function cancelReservation(id: string): Promise<void> {
+  await getSql()`update ai_usage r set status = 'released'
+    where r.id = ${id} and r.kind = 'reservation' and r.status = 'reserved'
+      and not exists (select 1 from ai_usage a where a.kind = 'attempt' and a.reservation_id = r.id)`;
+}
+
+/** Spent and still held under one run id (a scan and its enrich passes share the scan's id): attempts plus open holds. */
+export async function runSpend(runId: string): Promise<number> {
+  const rows = await getSql()`select coalesce(sum(case when kind = 'attempt' then cost_usd
+      when status in ('reserved', 'unreconciled') then reserved_usd else 0 end), 0) as usd
+    from ai_usage where run_id = ${runId}`;
+  return Number(rows[0]?.usd ?? 0);
+}
+
+/**
  * Holds older than `minutes` belong to a run that died before releasing them. One whose call recorded an attempt is
  * released (the attempt carries the cost); one with no attempt stays counted at its estimate, as unreconciled, since
  * the call may still have been billed. Returns how many were still open.
