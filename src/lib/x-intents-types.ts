@@ -115,7 +115,8 @@ export type ActivityState = 'active' | 'cooling' | 'awaiting_update' | 'stale' |
  * counter-case citations and the settlement source are kept apart.
  */
 export type IntentEvidence = {
-  version: 1;
+  /** 1: rows stored before the independent audit. 2: also keeps `settlement`, `scoringInputs` and `completeness`. */
+  version: 1 | 2;
   topic: string;
   whyTrending: string;
   discoveredAt: string;
@@ -157,6 +158,35 @@ export type IntentEvidence = {
   enrich?: { claimedAt: string; runId: string };
   /** Set when the operator approved with edited wording: the scores above describe the wording before the edit. */
   editedAt?: string;
+  /** Version 2: the scan run that stored this draft, so its research is tied to that run (not to a time window). */
+  scanRunId?: string;
+  /**
+   * Version 2: the settlement terms as discovered. The trading close and the scheduled release are separate moments
+   * (the close may come before the release); the structured outcome is what the source check compares evidence with.
+   */
+  settlement?: {
+    releaseTime: string | null;
+    tradingCloseTime: string | null;
+    outcome: import('@/lib/x-intents-outcome').OutcomeDefinition;
+    sourceName: string;
+    sourceUrl: string;
+  };
+  /** Version 2: the heat inputs and lean exactly as the scan scored them. */
+  scoringInputs?: { heatInputs: HeatInputs; xLean: number | null; xLeanState: LeanState };
+  /**
+   * Version 2: what the scan could and could not establish. Citations are grounded only when the API cited them;
+   * authors are never identified (the API cites x.com/i/status links without an author), so author identity is unverified.
+   */
+  completeness?: {
+    venueSearchComplete: boolean;
+    releaseTimeKnown: boolean;
+    outcomeRecognised: boolean;
+    groundedCitations: number;
+    citations: number;
+    authorVerification: 'unverified';
+  };
+  /** Recoverable Stage C research for this draft (x-intents-research.ts). */
+  research?: import('@/lib/x-intents-research').ResearchState;
 };
 
 export type HeatPoint = { at: string; heat: number };

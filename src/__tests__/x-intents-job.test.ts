@@ -140,7 +140,9 @@ describe('a run', () => {
     expect(inserted[0].citations.map((c) => c.url)).toEqual(['https://x.com/a/status/1']);
     expect(inserted[0].counterCitations.map((c) => c.url)).toEqual(['https://www.bls.gov/x']);
     expect(inserted[0].evidence).toMatchObject({
-      version: 1, topic: 'Fed December decision', measurement: 'estimated', sampleSize: 50, uniqueAuthors: 40,
+      // Evidence version 2 (independent audit, phase 2): settlement terms and scoring inputs are kept with the draft.
+      version: 2, scanRunId: 'run-1', completeness: { authorVerification: 'unverified' },
+      topic: 'Fed December decision', measurement: 'estimated', sampleSize: 50, uniqueAuthors: 40,
       sampleQuality: 'adequate', xLean: 0.7, xLeanState: 'available', momentum: 'sustained',
       citations: [{ url: 'https://x.com/a/status/1', title: null, kind: 'x' }],
       observationWindow: { from: '2026-12-03T16:00:00.000Z', to: NOW.toISOString() },

@@ -24,6 +24,7 @@ import {
 } from '@/lib/x-intents-shadow';
 import { categoryFor, isCooling, sampleAdequate, scoreHeat, validateCandidate } from '@/lib/x-intents-rules';
 import { canonicalPriceWording } from '@/lib/x-intents-price-terms';
+import { outcomeFromDraft } from '@/lib/x-intents-outcome';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
 import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
 import { matchScore, MIN_OVERLAP } from '@/lib/x-intents-venue';
@@ -314,14 +315,24 @@ async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T, index: num
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const short = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}...` : text);
 
-/** A stored draft in the shape writeCounterCase takes (it reads the question, rule, source, topic and lean). */
-function intentAsCandidate(x: XIntent): RawIntentCandidate {
+/** What a row stored before evidence version 2 did not keep: its checks are incomplete, never upgraded. */
+export const LEGACY_EVIDENCE_GAP = 'stored before evidence version 2: the scheduled release time and the structured outcome were not kept';
+
+/**
+ * A stored draft as a candidate. The scheduled release comes from the stored evidence (version 2); the close
+ * (`deadlineTime`) is never taken for it, since trading may stop before the release. An older row, or one whose
+ * evidence was lost, says so in `storedEvidenceGaps`, and its source check cannot reach the exact outcome.
+ */
+export function intentAsCandidate(x: XIntent): RawIntentCandidate {
+  const e = x.evidence;
+  const v2 = e?.version === 2 && e.settlement ? e.settlement : null;
   return {
-    group: x.group, topic: x.topic, whyTrending: '', question: x.question, kind: x.kind, deadline: x.deadline,
-    deadlineTime: x.deadlineTime, rule: x.rule, ifUnclear: x.ifUnclear, sourceName: x.sourceName, sourceUrl: x.sourceUrl,
-    xLean: x.xLean, xLeanState: x.xLeanState,
+    group: x.group, topic: x.topic, whyTrending: e?.whyTrending ?? '', question: x.question, kind: x.kind, deadline: x.deadline,
+    deadlineTime: x.deadlineTime, releaseTime: v2 ? v2.releaseTime : null, rule: x.rule, ifUnclear: x.ifUnclear, sourceName: x.sourceName,
+    sourceUrl: x.sourceUrl, xLean: x.xLean, xLeanState: x.xLeanState,
     heatInputs: { approxPosts: x.approxPosts, uniqueAuthors: 0, sampleSize: 0, top10AuthorShare: null, newAccountShare: null, sustained: false },
     symbol: x.symbol, threshold: x.threshold, watchWord: x.watchWord, citations: x.citations,
+    ...(x.kind !== 'price' && !v2 ? { storedEvidenceGaps: [LEGACY_EVIDENCE_GAP] } : {}),
   };
 }
 
@@ -329,11 +340,12 @@ function intentAsCandidate(x: XIntent): RawIntentCandidate {
 export function buildEvidence(
   c: RawIntentCandidate, heat: HeatScore, model: string, now: Date, quality?: QualityResult, shadow?: ShadowEvidence,
   /** What the enrich pass needs to score the draft later as the scan would have. */
-  forEnrich?: { venueSearchComplete: boolean; groundedPostIds: string[] },
+  forEnrich?: { venueSearchComplete: boolean; groundedPostIds: string[]; scanRunId?: string },
 ): IntentEvidence {
   const h = c.heatInputs;
+  const release = c.kind !== 'price' && c.releaseTime ? c.releaseTime : null;
   return {
-    version: 1, topic: c.topic, whyTrending: c.whyTrending, discoveredAt: now.toISOString(),
+    version: 2, topic: c.topic, whyTrending: c.whyTrending, discoveredAt: now.toISOString(),
     discovery: { group: c.group, provider: 'xai', model, sources: ['x', 'web'], scope: 'worldwide, any language', promptVersion: SCAN_PROMPT_VERSION },
     observationWindow: { from: new Date(now.getTime() - SCAN_LOOKBACK_HOURS * 3_600_000).toISOString(), to: now.toISOString() },
     measurement: 'estimated', approxPosts: h.approxPosts, sampleSize: h.sampleSize, uniqueAuthors: h.uniqueAuthors,
@@ -344,7 +356,17 @@ export function buildEvidence(
     irrelevantPosts: c.irrelevantPosts ?? null, heatFlags: heat.flags, citations: c.citations,
     ...(quality ? { quality } : {}),
     ...(shadow ? { shadow } : {}),
-    ...(forEnrich ?? {}),
+    ...(forEnrich ? { venueSearchComplete: forEnrich.venueSearchComplete, groundedPostIds: forEnrich.groundedPostIds } : {}),
+    ...(forEnrich?.scanRunId ? { scanRunId: forEnrich.scanRunId } : {}),
+    settlement: {
+      releaseTime: release, tradingCloseTime: c.deadlineTime ?? null, outcome: outcomeFromDraft(c), sourceName: c.sourceName, sourceUrl: c.sourceUrl,
+    },
+    scoringInputs: { heatInputs: { ...h }, xLean: c.xLean, xLeanState: c.xLeanState },
+    completeness: {
+      venueSearchComplete: forEnrich?.venueSearchComplete ?? false, releaseTimeKnown: release !== null,
+      outcomeRecognised: outcomeFromDraft(c).indicator !== null, groundedCitations: forEnrich?.groundedPostIds.length ?? 0,
+      citations: c.citations.length, authorVerification: 'unverified',
+    },
   };
 }
 
@@ -382,7 +404,8 @@ export function draftFromStored(x: XIntent): Draft | null {
   if (!e) return null;
   const candidate: RawIntentCandidate = {
     ...intentAsCandidate(x), whyTrending: e.whyTrending,
-    heatInputs: {
+    // Version 2 keeps the heat inputs as scored; an older row is rebuilt from its summary fields.
+    heatInputs: e.scoringInputs ? { ...e.scoringInputs.heatInputs } : {
       approxPosts: e.approxPosts, uniqueAuthors: e.uniqueAuthors, sampleSize: e.sampleSize, top10AuthorShare: e.top10AuthorShare,
       newAccountShare: e.newAccountShare, repeatedTextShare: e.repeatedTextShare, topThreadShare: e.topThreadShare, sustained: e.momentum === 'sustained',
     },
@@ -1065,7 +1088,7 @@ export async function runXIntents(deps: XIntentsJobDeps): Promise<XIntentsRunRes
         // Discovery and counter-case citations stay apart (plan 1.4); the settlement source is its own field.
         citations: c.citations, counterCitations: d.counter?.citations ?? [],
         evidence: buildEvidence(c, d.heat, d.model, now, qualities[i], shadowOut.get(d), {
-          venueSearchComplete: d.venueComplete,
+          venueSearchComplete: d.venueComplete, scanRunId: runId,
           groundedPostIds: c.citations.map((x) => statusIdOf(x.url)).filter((id): id is string => id !== null && Boolean(apiPostIds.get(c.group)?.has(id))),
         }), model: d.model,
       };
