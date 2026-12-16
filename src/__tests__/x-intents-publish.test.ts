@@ -3,8 +3,9 @@ import { hexToString } from 'viem';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
   buildIntentMarket, creationParams, intentFundingPlan, intentInitialLiquidity, INTENT_CATEGORY_IDS, intentCloseTime, publishNetworkGuard, publishUnit, PublishPendingError,
-  priceTwinsToFail, planPublish, intentMarketId, selectPublishUnits, shouldStartUnit, checkLiquidityBounds, unitTimeNeededMs, type IntentMarket, type PublishTarget,
+  priceTwinsToFail, planPublish, intentMarketId, selectPublishUnits, shouldStartUnit, checkLiquidityBounds, unitTimeNeededMs, termsMismatches, type IntentMarket, type OnChainTerms, type PublishTarget,
 } from '@/lib/x-intents-publish';
+import { keccak256 } from 'viem';
 import { isMirroredAnalysis, isXIntentAnalysis, xIntentKind, decideXIntentProposal } from '@/lib/v2-settlement-keeper';
 import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
 
@@ -889,5 +890,92 @@ describe('publishUnit: a retry is reconciled before any time check (audit 1.3)',
     expect(r.status).toBe('failed');
     expect(r.error).toMatch(/24 hours|outcome window/);
     expect(d.createMarkets).not.toHaveBeenCalled();
+  });
+});
+
+describe('publishUnit: a market found on chain is verified before it is recorded (independent audit, phase 8)', () => {
+  const FACTORY = `0x${'f'.repeat(40)}` as `0x${string}`;
+  const ladder = [intent({ id: 'v1', ladderId: 'L', ladderStep: 1 }), intent({ id: 'v2', ladderId: 'L', ladderStep: 2 })];
+  const build = (i: XIntent, at: Date | null) => buildIntentMarket(i, at ?? NOW, { target, disputeBond: 25_000_000n, cryptoPolicyVersion: 1, reconcile: at === null });
+  const termsOf = (m: IntentMarket, over: Partial<OnChainTerms> = {}): OnChainTerms => ({
+    marketId: m.marketId, factory: FACTORY, closeTime: m.closeTime, termsHash: m.termsHash, resolutionSourceHash: m.resolutionSourceHash,
+    ancillaryDataHash: keccak256(m.ancillaryData), categoryId: m.categoryId, oraclePolicyId: m.oraclePolicyId, ...over,
+  });
+  const addressOf = (n: number) => `0x${String(n + 1).repeat(40)}` as `0x${string}`;
+  const deps = (over: (n: number) => Partial<OnChainTerms> = () => ({})) => {
+    const byAddress = new Map(ladder.map((i, n) => {
+      const m = (build(i, null) as { ok: true; market: IntentMarket }).market;
+      return [addressOf(n), termsOf(m, over(n))] as const;
+    }));
+    return {
+      build, now: () => NOW,
+      createMarkets: vi.fn(async (): Promise<never> => { throw new Error('reverted'); }),
+      indexMarket: vi.fn<(market: IntentMarket, created: { blockNumber: bigint; contractAddress: `0x${string}` }) => Promise<void>>(async () => undefined),
+      markPublished: vi.fn<(entries: { intentId: string; marketId: string }[]) => Promise<number>>(async (e) => e.length),
+      markFailed: vi.fn<(ids: string[], error: string) => Promise<number>>(async (ids) => ids.length),
+      lookupMarkets: vi.fn(async (ids: `0x${string}`[]) => new Map<string, `0x${string}` | null>(ids.map((id, n) => [id.toLowerCase(), addressOf(n)]))),
+      readMarketTerms: vi.fn(async (address: `0x${string}`) => byAddress.get(address)!),
+      factory: FACTORY,
+    };
+  };
+
+  it('same identity and terms: published, with no transaction', async () => {
+    const d = deps();
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('published');
+    expect(d.readMarketTerms).toHaveBeenCalledTimes(2);
+    expect(d.createMarkets).not.toHaveBeenCalled();
+    expect(r.warnings).toEqual([]);
+  });
+
+  it.each([
+    ['terms', { termsHash: `0x${'a'.repeat(64)}` }],
+    ['close time', { closeTime: 1n }],
+    ['factory', { factory: `0x${'e'.repeat(40)}` }],
+    ['resolution source', { resolutionSourceHash: `0x${'b'.repeat(64)}` }],
+    ['ancillary data', { ancillaryDataHash: `0x${'c'.repeat(64)}` }],
+    ['oracle policy', { oraclePolicyId: 99 }],
+  ] as const)('a different %s on one ladder step: the whole ladder fails for operator review, nothing indexed or published', async (field, over) => {
+    const d = deps((n) => (n === 1 ? over as Partial<OnChainTerms> : {}));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('failed');
+    expect(r.error).toMatch(new RegExp(`on chain with different terms: operator review needed \\(XINTENT-v2: ${field} differ\\)`));
+    expect(d.markFailed.mock.calls.flatMap((c) => c[0])).toEqual(['v1', 'v2']);
+    expect(d.indexMarket).not.toHaveBeenCalled();
+    expect(d.markPublished).not.toHaveBeenCalled();
+    expect(d.createMarkets).not.toHaveBeenCalled();
+  });
+
+  it('terms that cannot be read: unknown, the rows stay approved, nothing sent', async () => {
+    const d = deps();
+    d.readMarketTerms.mockRejectedValueOnce(new Error('rpc down'));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('unknown');
+    expect(d.markFailed).not.toHaveBeenCalled();
+    expect(d.markPublished).not.toHaveBeenCalled();
+    expect(d.createMarkets).not.toHaveBeenCalled();
+  });
+
+  it('after a failed send, markets the factory then reports are verified too', async () => {
+    const d = deps((n) => (n === 0 ? { termsHash: `0x${'d'.repeat(64)}` } : {}));
+    d.lookupMarkets.mockImplementationOnce(async (ids) => new Map(ids.map((id) => [id.toLowerCase(), null])));
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(d.createMarkets).toHaveBeenCalledTimes(1);
+    expect(r.status).toBe('failed');
+    expect(r.error).toMatch(/XINTENT-v1: terms differ/);
+  });
+
+  it('without a reader the old behaviour stays, with a warning', async () => {
+    const { readMarketTerms: _r, ...d } = deps();
+    void _r;
+    const r = await publishUnit({ ladderId: 'L', intents: ladder }, d);
+    expect(r.status).toBe('published');
+    expect(r.warnings).toContain('on-chain terms not verified: no reader configured');
+  });
+
+  it('termsMismatches compares ids and hashes without regard to case', () => {
+    const m = (build(ladder[0], null) as { ok: true; market: IntentMarket }).market;
+    const t = termsOf(m);
+    expect(termsMismatches(m, { ...t, marketId: t.marketId.toUpperCase().replace('0X', '0x') as `0x${string}` }, FACTORY)).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
-import { ARCSIGNAL_FACTORY_V2_1_ABI, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
+import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { creationTarget } from '@/lib/v2-creation-target';
 import { checkV2SettlementReady, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
@@ -15,7 +15,7 @@ import { approvedIntentsToPublish, ladderMembers, livePriceIntents, markIntentsF
 import {
   buildIntentMarket, checkLiquidityBounds, creationParams, intentFundingPlan, intentInitialLiquidity, planPublish, publishNetworkGuard, publishUnit, PublishPendingError, shouldStartUnit,
   X_INTENTS_PUBLISH_PAGE,
-  RECEIPT_TIMEOUT_MS, X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type UnitResult,
+  RECEIPT_TIMEOUT_MS, X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type OnChainTerms, type UnitResult,
 } from '@/lib/x-intents-publish';
 
 export const dynamic = 'force-dynamic';
@@ -189,6 +189,21 @@ async function run(request: Request) {
           id.toLowerCase(),
           await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'marketById', args: [id] }) as Address,
         ] as const))),
+        // Read-only (independent audit, phase 8): a market found by its id is checked against the intent before it is recorded.
+        factory: target.address,
+        readMarketTerms: async (address): Promise<OnChainTerms> => {
+          const read = (functionName: 'marketId' | 'factory' | 'closeTime' | 'termsHash' | 'resolutionSourceHash' | 'ancillaryDataHash' | 'categoryId' | 'oraclePolicyId') =>
+            publicClient.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName });
+          const [marketId, factory, closeTime, termsHash, resolutionSourceHash, ancillaryDataHash, categoryId, oraclePolicyId] = await Promise.all([
+            read('marketId'), read('factory'), read('closeTime'), read('termsHash'), read('resolutionSourceHash'), read('ancillaryDataHash'),
+            read('categoryId'), read('oraclePolicyId'),
+          ]);
+          return {
+            marketId: marketId as Hash, factory: factory as Address, closeTime: BigInt(closeTime as bigint | number), termsHash: termsHash as Hash,
+            resolutionSourceHash: resolutionSourceHash as Hash, ancillaryDataHash: ancillaryDataHash as Hash,
+            categoryId: Number(categoryId), oraclePolicyId: Number(oraclePolicyId),
+          };
+        },
       });
       // A unit not sent (beforeSend) keeps the run's skipped shape: its rows stay approved.
       results.push(outcome.status === 'skipped' ? { status: 'skipped', intentIds: outcome.intentIds, reason: outcome.error ?? '' } : outcome);

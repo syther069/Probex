@@ -503,7 +503,40 @@ export type PublishDeps = {
    * rows stay approved.
    */
   beforeSend?: () => Promise<string | null>;
+  /**
+   * Reads a market's immutable identity and terms (read-only). Every market reconciled from a lookup (not from this run's
+   * own receipt) is checked against what the intent would create before it is marked published; a difference fails the
+   * unit for operator review and nothing is indexed. Without it, a reconciled market is published with a warning.
+   */
+  readMarketTerms?: (address: Address) => Promise<OnChainTerms>;
+  /** The factory the markets must come from (compared with each market's factory()). */
+  factory?: Address;
 };
+
+/** A V2.1 market's immutable identity and terms, as its public getters return them. */
+export type OnChainTerms = {
+  marketId: Hash; factory: Address; closeTime: bigint; termsHash: Hash; resolutionSourceHash: Hash; ancillaryDataHash: Hash;
+  categoryId: number; oraclePolicyId: number;
+};
+
+/**
+ * Independent audit, phase 8: where a market found on chain by its deterministic id differs from the market this intent
+ * would create. Empty: same identity (id, factory) and same terms (close, terms, source and ancillary commitments,
+ * category, oracle policy). The policy version is not compared: it may move between runs without changing what settles.
+ */
+export function termsMismatches(expected: IntentMarket, actual: OnChainTerms, factory: Address | null): string[] {
+  const out: string[] = [];
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  if (!same(actual.marketId, expected.marketId)) out.push('market id');
+  if (factory && !same(actual.factory, factory)) out.push('factory');
+  if (actual.closeTime !== expected.closeTime) out.push('close time');
+  if (!same(actual.termsHash, expected.termsHash)) out.push('terms');
+  if (!same(actual.resolutionSourceHash, expected.resolutionSourceHash)) out.push('resolution source');
+  if (!same(actual.ancillaryDataHash, keccak256(expected.ancillaryData))) out.push('ancillary data');
+  if (actual.categoryId !== expected.categoryId) out.push('category');
+  if (actual.oraclePolicyId !== expected.oraclePolicyId) out.push('oracle policy');
+  return out;
+}
 
 export type UnitResult = {
   /** unknown: the outcome could not be settled this run; skipped: not sent (beforeSend). The rows stay approved. */
@@ -544,12 +577,35 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
     return { all: present.size === marketIds.length ? present : null, some: present.size > 0 };
   };
   const partly = () => `${unit.ladderId ? 'ladder' : 'market'} partly on chain: operator check needed`;
+  type Listed = IntentMarket | { intentId: string; marketId: Hash; legacyMarketId: string; error: string };
+  /**
+   * A unit found on chain by lookup (not from this run's receipt) is checked market by market before it is recorded.
+   * Null: verified, or no reader (a warning). A result: the unit's outcome (failed for operator review, or unknown).
+   */
+  const verify = async (addresses: Map<string, Address>, list: Listed[]): Promise<UnitResult | null> => {
+    if (!deps.readMarketTerms) { warnings.push('on-chain terms not verified: no reader configured'); return null; }
+    const problems: string[] = [];
+    for (const m of list) {
+      if ('error' in m) { problems.push(`${m.legacyMarketId}: terms could not be rebuilt to compare (${m.error})`); continue; }
+      const terms = await deps.readMarketTerms(addresses.get(m.marketId.toLowerCase())!).catch(() => null);
+      if (!terms) return unknown('on chain, but its terms could not be read to verify: try again next run');
+      const fields = termsMismatches(m, terms, deps.factory ?? null);
+      if (fields.length) problems.push(`${m.legacyMarketId}: ${fields.join(', ')} differ`);
+    }
+    if (!problems.length) return null;
+    const error = `on chain with different terms: operator review needed (${problems.join('; ')})`.slice(0, 300);
+    console.error(`X Intents: ${error} (${intentIds.join(', ')})`);
+    return fail(error);
+  };
 
   // Review A and audit 1.3: a market may already exist from a run that was cut off after sending. Never send twice, and
   // never fail a landed market for a check (such as the 24-hour minimum) that only applies to new markets.
   const before = await onChain();
   if (!before) return unknown('could not read the factory: try again next run');
-  if (before.all) return finish(before.all, 0n, undefined, reconciled());
+  if (before.all) {
+    const list = reconciled();
+    return (await verify(before.all, list)) ?? finish(before.all, 0n, undefined, list);
+  }
   if (before.some) { console.error(`X Intents: ${partly()} (${intentIds.join(', ')})`); return fail(partly()); }
   if (unit.incomplete) return fail(unit.incomplete.slice(0, 200));
   const skip = deps.beforeSend ? await deps.beforeSend() : null;
@@ -573,7 +629,7 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
   } catch (error) {
     // The transaction may have landed anyway: ask the factory before recording anything.
     const after = await onChain();
-    if (after?.all) return finish(after.all, 0n, undefined, markets);
+    if (after?.all) return (await verify(after.all, markets)) ?? finish(after.all, 0n, undefined, markets);
     if (error instanceof PublishPendingError || !after) {
       return unknown(`outcome unknown: ${shortError(error)}`.slice(0, 200), error instanceof PublishPendingError ? error.hash : undefined);
     }
@@ -587,7 +643,7 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
   }
   if (fromReceipt.size === markets.length) return finish(fromReceipt, batch.blockNumber, batch.hash, markets);
   const after = await onChain();
-  if (after?.all) return finish(after.all, batch.blockNumber, batch.hash, markets);
+  if (after?.all) return (await verify(after.all, markets)) ?? finish(after.all, batch.blockNumber, batch.hash, markets);
   // The transaction succeeded; if the factory cannot be read now, the next run's existence check settles it.
   if (!after) return unknown('created, but the factory could not be read to confirm: try again next run', batch.hash);
   return fail(`market created event missing for ${markets.filter((m) => !fromReceipt.has(m.marketId.toLowerCase())).map((m) => m.legacyMarketId).join(', ')}`.slice(0, 200));
@@ -600,10 +656,7 @@ export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise
     });
   }
 
-  async function finish(
-    addresses: Map<string, Address>, blockNumber: bigint, hash: Hash | undefined,
-    list: (IntentMarket | { intentId: string; marketId: Hash; legacyMarketId: string; error: string })[],
-  ): Promise<UnitResult> {
+  async function finish(addresses: Map<string, Address>, blockNumber: bigint, hash: Hash | undefined, list: Listed[]): Promise<UnitResult> {
     for (const market of list) {
       if ('error' in market) warnings.push(`[${market.legacyMarketId}] on chain but not indexed: ${market.error}`.slice(0, 200));
       else {

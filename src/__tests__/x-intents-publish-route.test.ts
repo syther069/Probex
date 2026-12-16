@@ -179,11 +179,14 @@ describe('x-intents publish route: a duplicate step stops the whole ladder (audi
 });
 
 describe('x-intents publish route: on-chain markets are reconciled before funding and readiness (pre-live audit 1.5)', () => {
-  it('a market already on chain is marked published with no balance, allowance or approve step, even with no USDC', async () => {
+  it('a market already on chain is settled with no balance, allowance or approve step, even with no USDC', async () => {
     reads_({ marketById: '0x' + '1'.repeat(40), balanceOf: () => { throw new Error('balance must not be read'); }, allowance: () => { throw new Error('allowance must not be read'); } });
     const body = await (await call()).json();
-    expect(body.results[0]).toMatchObject({ status: 'published', intentIds: [row.id] });
-    expect(store.markIntentsPublished).toHaveBeenCalledTimes(1);
+    // This stub row cannot be rebuilt into market terms, so the market found on chain cannot be verified against it
+    // (independent audit, phase 8): it is failed for operator review, never recorded as published unverified. The
+    // verified path is covered in x-intents-publish.test.ts.
+    expect(body.results[0]).toMatchObject({ status: 'failed', intentIds: [row.id], error: expect.stringMatching(/operator review needed/) });
+    expect(store.markIntentsPublished).not.toHaveBeenCalled();
     expect(walletClient.writeContract).not.toHaveBeenCalled();
     expect(publicClient.simulateContract).not.toHaveBeenCalled();
   });
