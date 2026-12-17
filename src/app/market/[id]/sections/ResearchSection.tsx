@@ -1,15 +1,10 @@
 import type { ReactNode } from 'react';
 import AskGrok from '@/components/markets/AskGrok';
 import EvidencePack from '@/components/markets/EvidencePack';
-import DetailSection from './DetailSection';
 
-/** Research: Ask Grok and, once trading closes, the evidence pack. */
+/** Research: Ask Grok (its card carries the one heading) and, once trading closes, the evidence pack. */
 export default function ResearchSection({ children }: { children: ReactNode }) {
-  return (
-    <DetailSection id="research" title="Research" description="Ask Grok about the topic, with live posts on X and the web as sources.">
-      {children}
-    </DetailSection>
-  );
+  return <section id="research" aria-label="Research" className="scroll-mt-20 space-y-4">{children}</section>;
 }
 
 /**

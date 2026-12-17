@@ -121,3 +121,35 @@ body {
   background: rgb(var(--c-rule-strong));
   border-radius: 9999px;
 }
+
+/* Market detail: scale markers slide in from 0 to their inline `left`, bands grow from the left, and the live step
+   pulses. Reduced motion is handled by the global rule above (1 ms, no repeat). */
+@keyframes scale-slide {
+  from { left: 0%; }
+}
+
+@keyframes grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes live-ring {
+  0% { box-shadow: 0 0 0 0 rgb(var(--c-success) / 0.45); }
+  100% { box-shadow: 0 0 0 8px rgb(var(--c-success) / 0); }
+}
+
+.anim-slide { animation: scale-slide 800ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-grow { transform-origin: left; animation: grow-x 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.anim-pop { animation: pop-in 320ms cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.anim-rise { animation: rise-in 420ms ease-out both; }
+.anim-live { animation: live-ring 1.6s ease-out infinite; }

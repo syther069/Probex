@@ -5,6 +5,7 @@ import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { formatUnits, type Address, type Hash } from 'viem';
 import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { showTxToast } from '@/components/ui/TxToast';
 import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { planSell } from '@/lib/v2-market-math';
@@ -138,7 +139,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
           account: address, chain: arcChain, address: marketAddress, abi: ARCSIGNAL_MARKET_V2_ABI,
           functionName: 'redeemPairs', args: [pairs, address],
         }), 'Merge failed on-chain.');
-        toast.success(`Merged ${formatUsdc(pairs, 'pairs')} into ${formatUsdc(pairs)}.`);
+        showTxToast({ title: `Merged ${formatUsdc(pairs, 'pairs')} into ${formatUsdc(pairs)}.`, hash: lastHash });
       } else {
         if (!live.open) throw new Error('MarketUnavailable');
         const sellYes = token === 'YES';
@@ -175,7 +176,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
               recipient: address, nowSec: Math.floor(Date.now() / 1000),
             }),
           }), 'Router sell failed on-chain.');
-          toast.success(`Sold for about ${formatUsdc(fresh.pairs)}.`);
+          showTxToast({ title: `Sold for about ${formatUsdc(fresh.pairs)}.`, hash: lastHash });
           setTxHash(lastHash);
           setStep('success');
           setAmount('');
@@ -201,7 +202,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
           account: address, chain: arcChain, address: marketAddress, abi: ARCSIGNAL_MARKET_V2_ABI,
           functionName: 'redeemPairs', args: [fresh.pairs, address],
         }), 'Merge into USDC failed on-chain. Your tokens are safe; try "Merge" again.');
-        toast.success(`Sold for ${formatUsdc(fresh.pairs)}.`);
+        showTxToast({ title: `Sold for ${formatUsdc(fresh.pairs)}.`, hash: lastHash });
       }
       setTxHash(lastHash);
       setStep('success');

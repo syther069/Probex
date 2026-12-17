@@ -31,6 +31,7 @@ import {
   formatPercentage,
 } from './marketDetailFormatters';
 import toast from 'react-hot-toast';
+import { showTxToast } from '@/components/ui/TxToast';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
 import {
   X,
@@ -495,7 +496,7 @@ export function MarketDetailStakeModal({
       router.refresh();
       setTxHash(stakeHash);
       setEstimatedGas(null);
-      toast.success(`${selectedPosition} placed for ${amountStr} USDC.`);
+      showTxToast({ title: `${selectedPosition} placed for ${amountStr} USDC.`, hash: stakeHash });
       setStep('success');
     } catch (err: unknown) {
       console.error('[MarketDetailStakeModal] Stake error:', err);

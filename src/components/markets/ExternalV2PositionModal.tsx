@@ -5,6 +5,7 @@ import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { formatUnits, parseSignature, parseUnits, type Address, type Hash } from 'viem';
 import { AlertCircle, ArrowRight, CheckCircle2, DollarSign, Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { showTxToast } from '@/components/ui/TxToast';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 import { arcChain } from '@/lib/contracts';
 import { USDC_ABI, USDC_ADDRESS } from '@/lib/usdc';
@@ -166,6 +167,7 @@ export function ExternalV2PositionModal({
     : { text: 'text-no', bg: 'bg-no', soft: 'bg-no-subtle', border: 'border-no/40' };
 
   async function placePosition() {
+    let confirmedHash: string | null = null;
     if (isWrongNetwork) {
       switchChain?.({ chainId: arcChain.id });
       return;
@@ -297,6 +299,7 @@ export function ExternalV2PositionModal({
         if (swapReceipt.status !== 'success') throw new Error('AMM swap failed on-chain.');
 
         setTxHash(swapHash);
+        confirmedHash = swapHash;
       } else {
         // Never send a placeholder transaction and call it a position.
         throw new Error('This market contract could not be found on Arc, so no position was placed.');
@@ -304,7 +307,7 @@ export function ExternalV2PositionModal({
 
       setStep('success');
       await refetchWalletUsdc();
-      toast.success(copy.toast);
+      showTxToast({ title: copy.toast, hash: confirmedHash });
     } catch (err) {
       const message = friendlyError(err);
       setError(message);

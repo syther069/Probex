@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePublicClient } from 'wagmi';
 import { formatUnits, type Address, type Hex } from 'viem';
 import { AlertCircle, Loader2 } from 'lucide-react';
@@ -17,11 +17,22 @@ import { spendable } from '@/lib/account/reserve';
 import { describeSendResult, requestSignIn, tradeButtonState, type SendMessage } from '@/lib/account/quote';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { usdcUnit } from '@/components/ui/format';
+import { showTxToast } from '@/components/ui/TxToast';
 
-/** Result line for a user operation; while `pending` it re-checks the bundler every 10 s. */
-export function SendOutcome({ result, onSettled }: { result: CallResult | 'cancelled'; onSettled?: () => void }) {
+/**
+ * Result line for a user operation; while `pending` it re-checks the bundler every 10 s.
+ * With `toastTitle`, a confirmed transaction also raises a toast linking its hash on the Arc explorer (once per hash).
+ */
+export function SendOutcome({ result, onSettled, toastTitle }: { result: CallResult | 'cancelled'; onSettled?: () => void; toastTitle?: string }) {
   const [current, setCurrent] = useState<CallResult | 'cancelled'>(result);
   useEffect(() => { setCurrent(result); }, [result]);
+  const toasted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!toastTitle || current === 'cancelled' || current.status !== 'success' || !current.txHash) return;
+    if (toasted.current === current.txHash) return;
+    toasted.current = current.txHash;
+    showTxToast({ title: toastTitle, hash: current.txHash });
+  }, [current, toastTitle]);
   const hash = current !== 'cancelled' && current.status === 'pending' ? current.userOpHash : null;
   useEffect(() => {
     if (!hash) return;
@@ -139,7 +150,7 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, onCl
           </button>
           {invalid ? <p role="alert" className="text-sm text-danger">Enter a valid amount with up to 6 decimals.</p> : null}
           {error ? <div role="alert" className="flex gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm text-danger"><AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{error}</span></div> : null}
-          {result ? <SendOutcome result={result} onSettled={() => void refreshBalance()} /> : null}
+          {result ? <SendOutcome result={result} onSettled={() => void refreshBalance()} toastTitle={`Bought ${buyYes ? 'YES' : 'NO'}`} /> : null}
         </div>
     </Sheet>
   );

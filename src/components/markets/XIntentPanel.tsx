@@ -100,8 +100,8 @@ export function XIntentPanelView({ intent, marketYes, aiYes, live }: ViewProps) 
   </section>;
 }
 
-/** Fetches the live heat (Coordinated, Cooling) and renders the view. The rest comes from the market's analysis. */
-export default function XIntentPanel({ marketId, ...props }: Omit<ViewProps, 'live'> & { marketId: string }) {
+/** The live heat read (Coordinated, Cooling) for an X Intent market; null until it loads or when there is none. */
+export function useXIntentLive(marketId: string): XIntentLive | null {
   const { data } = useQuery({
     queryKey: ['x-intent-live', marketId],
     queryFn: async () => {
@@ -111,5 +111,33 @@ export default function XIntentPanel({ marketId, ...props }: Omit<ViewProps, 'li
     },
     staleTime: 60_000, retry: 0,
   });
-  return <XIntentPanelView {...props} live={data ?? null} />;
+  return data ?? null;
+}
+
+/** Where the market came from (From X, First on Probex or a similar venue market) and its live heat, as badges. */
+export function XIntentOriginView({ intent, live }: { intent: XIntentDisplay; live: XIntentLive | null }) {
+  return <div className="flex flex-wrap items-center gap-2">{xIntentBadges(intent, live).map((b) => <Badge key={b.key} badge={b} />)}</div>;
+}
+
+export function XIntentOrigin({ marketId, intent }: { marketId: string; intent: XIntentDisplay }) {
+  return <XIntentOriginView intent={intent} live={useXIntentLive(marketId)} />;
+}
+
+/** The strongest case against the market's framing, with its citations. Renders nothing without one. */
+export function XIntentOtherSide({ intent }: { intent: XIntentDisplay }) {
+  if (!intent.counterCase) return null;
+  return <div className="space-y-2">
+    <p className="text-sm leading-relaxed text-ink">{intent.counterCase}</p>
+    {intent.citations.length ? <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+      {intent.citations.map((c, i) => <a key={`${c.url}-${i}`} href={c.url} target="_blank" rel="noreferrer nofollow" className="text-ink underline decoration-rule-strong underline-offset-2 hover:decoration-ink">
+        {c.title ?? (c.kind === 'x' ? `Post ${i + 1} on X` : `Source ${i + 1}`)}
+      </a>)}
+    </div> : null}
+    {intent.ladderId ? <p className="text-xs text-ink-2">Part of a ladder{intent.ladderStep !== null ? ` (step ${intent.ladderStep})` : ''}.</p> : null}
+  </div>;
+}
+
+/** Fetches the live heat (Coordinated, Cooling) and renders the view. The rest comes from the market's analysis. */
+export default function XIntentPanel({ marketId, ...props }: Omit<ViewProps, 'live'> & { marketId: string }) {
+  return <XIntentPanelView {...props} live={useXIntentLive(marketId)} />;
 }

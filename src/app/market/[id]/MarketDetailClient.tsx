@@ -3,7 +3,7 @@
 import { marketLiquidityUsdc, versionBadge } from '@/lib/market-honesty';
 import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
-import SignalIntelligence from '@/components/signals/SignalIntelligence';
+import AgentForecasts from '@/components/signals/AgentForecasts';
 import type { AISignal, SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 import Link from 'next/link';
@@ -60,9 +60,8 @@ import { MarketProbabilityChart } from '@/components/markets/MarketProbabilityCh
 import PriceMoveNote from '@/components/markets/PriceMoveNote';
 import TrendingBadge from '@/components/markets/TrendingBadge';
 import SettlementStatus from '@/components/markets/SettlementStatus';
-import ShareOnX from '@/components/markets/ShareOnX';
+import ShareMenu from '@/components/markets/ShareMenu';
 import { MarketTimeline } from '@/components/markets/MarketTimeline';
-import { CountdownTimer } from '@/components/markets/CountdownTimer';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { Market, StakeSide } from '@/types';
 import { useReadContract, useAccount, usePublicClient, useWalletClient } from 'wagmi';
@@ -71,14 +70,13 @@ import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChai
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
 import { aiPicksYes, sideBuysYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
-import { aiPickLabel, priceDisplay, sideForToken, tradeButton, type Token } from '@/lib/market-display';
+import { aiPickLabel, sideForToken, tradeButton, type Token } from '@/lib/market-display';
 import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
 import { detailPriceModel, PayoutCards, PriceBar, TradingWindowNote } from '@/components/markets/DetailTradeSummary';
 import { tradingStatus } from '@/lib/v2_1-trade';
 import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
-import { ResolutionCard } from '@/components/markets/ResolutionCard';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
-import XIntentPanel from '@/components/markets/XIntentPanel';
+import { XIntentOrigin, XIntentOtherSide } from '@/components/markets/XIntentPanel';
 import { xIntentOwnSource, type XIntentDisplay } from '@/lib/x-intent-display';
 import type { ResolutionEvidence } from '@/lib/oracle-evidence';
 import {
@@ -86,12 +84,16 @@ import {
   toHumanUsdcNumber,
 } from './marketDetailFormatters';
 import toast from 'react-hot-toast';
+import { showTxToast } from '@/components/ui/TxToast';
 import MarketHeader from './sections/MarketHeader';
-import PriceBlock from './sections/PriceBlock';
-import ForecastSection from './sections/ForecastSection';
 import { MarketResearch } from './sections/ResearchSection';
-import IntentSection from './sections/IntentSection';
-import TimelineSection from './sections/TimelineSection';
+import DetailSection from './sections/DetailSection';
+import GapCard from './sections/GapCard';
+import SettlementSection from './sections/SettlementSection';
+import InkLink from '@/components/ui/InkLink';
+import CopyButton from '@/components/ui/CopyButton';
+import { closesInLabel } from '@/lib/market-scale';
+import { activeArcNetwork } from '@/lib/arc-network';
 import TradePanel from '@/components/markets/TradePanel';
 import MobileTradeBar from '@/components/markets/MobileTradeBar';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
@@ -99,8 +101,8 @@ import Sheet from '@/components/ui/Sheet';
 import Button from '@/components/ui/Button';
 import { requestSignIn } from '@/lib/account/quote';
 import {
+  ChevronDown,
   ChevronRight,
-  FileText,
   TrendingUp,
   TrendingDown,
   Gavel,
@@ -280,7 +282,6 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const aiPick = market.hasForecast ? aiPickLabel(market.agentPick) : null;
   const forecastYes = aiPick && Number.isFinite(market.probability) && market.probability! >= 0 && market.probability! <= 100
     ? market.probability! / 100 : null;
-  const forecastDisplay = forecastYes !== null ? priceDisplay({ kind: 'ai-forecast', yesProbability: forecastYes }) : null;
 
   // V2 AMM: the scarcer token is the pricier one, so P(YES) = noReserve / total. Only from live reserves: the indexed
   // fallback holds liabilities, not prices, so before the reserves load the page shows a loading state.
@@ -300,11 +301,6 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   // V1 trades on chain as Follow (0) / Fade (1); V2 as FOLLOW / FADE. Map each token to the side that buys it.
   const v1SideFor = (token: Token): StakeSide => sideForToken(token, market.agentPick) as StakeSide;
   const v2SideFor = (token: Token): PositionSide => (sideForToken(token, market.agentPick) === 0 ? 'FOLLOW' : 'FADE');
-
-  const categoryLabels: string[] =
-    market.category === 'football'
-      ? ['TACTICAL ANALYSIS', 'FORM & FITNESS', 'HISTORICAL DATA', 'ODDS MOVEMENT']
-      : ['ON-CHAIN METRICS', 'ORDER BOOK FLOW', 'SENTIMENT ANALYSIS', 'MACRO FACTORS'];
 
   const followStakeRaw = (followRaw as bigint) || 0n;
   const fadeStakeRaw = (fadeRaw as bigint) || 0n;
@@ -397,7 +393,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
         if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== v2MarketAddress.toLowerCase()) {
           throw new Error('V2 redemption transaction was not finalized successfully on Probex.');
         }
-        toast.success(refundable ? 'V2 refund claimed!' : 'V2 winnings claimed!', { id: toastId });
+        toast.dismiss(toastId);
+        showTxToast({ title: refundable ? 'Refund claimed' : 'Winnings claimed', hash });
         await Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()]);
         return;
       }
@@ -431,7 +428,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
       if (!hasMatchingClaimEvent) {
         throw new Error('The finalized transaction did not contain the expected Probex claim event.');
       }
-      toast.success(refundable ? 'Stake refunded!' : 'Winnings claimed!', { id: toastId });
+      toast.dismiss(toastId);
+      showTxToast({ title: refundable ? 'Stake refunded' : 'Winnings claimed', hash });
       await Promise.all([refetchMarket(), refetchFollow(), refetchFade(), refetchClaimed()]);
     } catch (err: unknown) {
       console.error('Claim failed:', err);
@@ -747,336 +745,297 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
             </div>
           )}
 
-          <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="min-w-0 space-y-10">
-              <div className="space-y-6">
+              <div className="space-y-5">
                 <MarketHeader
                   title={market.title}
                   category={market.category}
                   status={{ label: statusLabel, tone: statusTone }}
                   chips={
                     <>
-                      <Chip tone={isV2 ? 'info' : 'neutral'}>{versionBadge(isV2, market.proof?.tradingCutoff)}</Chip>
+                      {xIntent && <Chip tone="ai">X Intent</Chip>}
                       {timeframe && <Chip>{timeframe}</Chip>}
                     </>
                   }
                   closes={
                     <span className="inline-flex items-center gap-1.5">
                       <Clock aria-hidden size={15} className="text-ink-3" />
-                      {resolved ? 'Settled' : isPending ? 'Awaiting the recorded result' : (
-                        <>Closes in <CountdownTimer resolutionTime={market.resolutionTime} resolved={false} /></>
-                      )}
+                      {resolved ? 'Settled' : isPending ? 'Awaiting the recorded result' : closesInLabel(market.resolutionTime - now)}
+                      <span aria-hidden className="text-ink-3">·</span>
+                      <span className="text-ink-3">{new Date(market.resolutionTime * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                     </span>
                   }
                   actions={
-                <ShareOnX
-                  marketId={market.marketId}
-                  question={market.title}
-                  aiPick={aiPick}
-                  aiConfidence={aiPick && typeof market.confidence === 'number' ? market.confidence : null}
-                  marketYes={v2YesProb}
-                />
+                    <ShareMenu
+                      marketId={market.marketId}
+                      question={market.title}
+                      aiPick={aiPick}
+                      aiConfidence={aiPick && typeof market.confidence === 'number' ? market.confidence : null}
+                      marketYes={v2YesProb}
+                    />
+                  }
+                  origin={
+                    xIntent || oddsVenues.length > 1 || market.trend ? (
+                      <>
+                        {xIntent ? <XIntentOrigin marketId={market.marketId} intent={xIntent} /> : null}
+                        <TrendingBadge trend={market.trend} />
+                        {oddsVenues.length > 1 ? <OddsGapBadge venues={oddsVenues} /> : null}
+                      </>
+                    ) : null
                   }
                 />
-                <PriceBlock
-                  aiPick={aiPick}
-                  agreement={agreementText}
-                  forecast={forecastDisplay ? forecastDisplay.text : null}
-                  priceLabel={isV2 ? 'Market price' : 'Pool share'}
-                  price={priceModel.display ? priceModel.display.text : priceModel.status === 'loading' ? 'Loading…' : 'No stakes yet'}
-                  liquidity={formatMarketDetailUSDC(liquidityUsdc)}
+                <GapCard
+                  price={isV2 ? v2YesProb : priceModel.kind === 'v1-pool' ? priceModel.yesShare : null}
+                  priceKind={isV2 ? 'price' : 'pool'}
+                  ai={forecastYes}
+                  xLean={xIntent?.xLean ?? null}
+                  showX={xIntent !== null}
                 />
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2 empty:hidden">
-                  <TrendingBadge trend={market.trend} />
-                  {oddsVenues.length > 1 ? <OddsGapBadge venues={oddsVenues} /> : null}
-                </div>
-                {isV2 ? <PriceMoveNote marketId={market.marketId} /> : null}
-              <MarketProbabilityChart
-                model={priceModel}
-                aiPick={aiPick}
-                forecastYes={forecastYes}
-                confidence={aiPick ? market.confidence : null}
-                openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
-                resolutionTime={market.resolutionTime}
-                marketId={market.marketId}
-                totalLiquidity={liquidityUsdc}
-              />
-              </div>
-
-              <ForecastSection forecast={forecastYes} marketYes={v2YesProb}>
-              <SignalIntelligence
-                marketId={market.marketId}
-                initialSignals={initialSignals}
-                initialCoverage={signalCoverage}
-                marketYesProbability={v2YesProb}
-              />
-                  <div className="space-y-6 font-sans">
-                    {/* Executive Summary */}
-                    {market.summary && (
-                      <div className="space-y-2">
-                        <h3 className=" text-[16px] leading-[24px] font-bold text-ink flex items-center gap-2">
-                          <FileText size={16} /> Executive Hypothesis
-                        </h3>
-                        <p className="text-sm text-ink leading-[1.65] bg-sunken p-4 rounded-xl border border-rule">
-                          {market.summary}
-                        </p>
-                      </div>
-                    )}
-
-                    {/* Bull / Bear Cases */}
-                    {(market.bull_case || market.bear_case) && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {market.bull_case && (
-                          <div className="p-4 rounded-xl border border-yes/40 bg-yes-subtle space-y-2">
-                            <h4 className="font-mono text-xs font-bold text-yes flex items-center gap-1.5">
-                              <TrendingUp size={15} /> Bull Case
-                            </h4>
-                            <p className="text-xs sm:text-[13px] text-ink leading-[1.6]">
-                              {market.bull_case}
-                            </p>
-                          </div>
-                        )}
-                        {market.bear_case && (
-                          <div className="p-4 rounded-xl border border-no/40 bg-no-subtle space-y-2">
-                            <h4 className="font-mono text-xs font-bold text-no flex items-center gap-1.5">
-                              <TrendingDown size={15} /> Bear Case
-                            </h4>
-                            <p className="text-xs sm:text-[13px] text-ink leading-[1.6]">
-                              {market.bear_case}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Key Conviction Factors */}
-                    {market.keyFactors && market.keyFactors.length > 0 && (
-                      <div className="space-y-2">
-                        <h3 className=" text-[16px] leading-[24px] font-bold text-ink">
-                          Key Conviction Factors
-                        </h3>
-                        <div className="space-y-2">
-                          {market.keyFactors.map((factor, i) => (
-                            <div
-                              key={i}
-                              className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-xl bg-sunken border border-rule gap-2"
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <span className="text-xs font-bold font-mono uppercase px-2 py-0.5 rounded bg-rule text-ink">
-                                  {categoryLabels[i] || `FACTOR ${i + 1}`}
-                                </span>
-                                <span className="text-xs sm:text-[13px] text-ink">{factor}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Data Ingestion Sources */}
-                    <div className="space-y-2">
-                      <h3 className="font-mono text-xs font-bold text-ink-2">
-                        Data Ingestion Feeds & Oracles
-                      </h3>
-                      <div className="flex flex-wrap gap-2 font-mono">
-                        {market.data_sources && market.data_sources.length > 0 ? (
-                          market.data_sources.map((src, i) => (
-                            <span
-                              key={i}
-                              className="px-3 py-1.5 rounded-lg bg-sunken border border-rule text-xs text-ink"
-                            >
-                              {src}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="px-3 py-1.5 rounded-lg bg-sunken border border-rule text-xs text-ink">
-                            {intentSource ? intentSource.name : market.category === 'football' ? 'API-Football Live Oracle' : 'CoinGecko Live Price Feed'}
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                    <dt className="text-xs text-ink-3">AI pick</dt>
+                    <dd className="mt-0.5 font-medium text-ai">{aiPick ?? '—'}</dd>
                   </div>
-              </ForecastSection>
+                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                    <dt className="text-xs text-ink-3">Agents</dt>
+                    <dd className="mt-0.5 truncate text-ink" title={agreementText ?? undefined}>{agreementText ?? '—'}</dd>
+                  </div>
+                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                    <dt className="text-xs text-ink-3">{isV2 ? 'Price' : 'Pool share'}</dt>
+                    <dd className="mt-0.5 font-mono text-ink num">{priceModel.display ? priceModel.display.text : priceModel.status === 'loading' ? 'Loading…' : 'No stakes yet'}</dd>
+                  </div>
+                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                    <dt className="text-xs text-ink-3">Liquidity</dt>
+                    <dd className="mt-0.5 font-mono text-ink num">{formatMarketDetailUSDC(liquidityUsdc)}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <DetailSection id="history" title="How the price moved" description="The market price over time, with the AI forecast for reference.">
+                {isV2 ? <PriceMoveNote marketId={market.marketId} /> : null}
+                <MarketProbabilityChart
+                  model={priceModel}
+                  aiPick={aiPick}
+                  forecastYes={forecastYes}
+                  confidence={aiPick ? market.confidence : null}
+                  openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
+                  resolutionTime={market.resolutionTime}
+                  marketId={market.marketId}
+                  totalLiquidity={liquidityUsdc}
+                />
+              </DetailSection>
+
+              <DetailSection id="forecast" title="Why the AI thinks so" description="Each agent's chance of YES and its reasons. Forecasts can be wrong.">
+                {market.summary && (
+                  <p className="max-w-reading text-[15px] leading-relaxed text-ink">{market.summary}</p>
+                )}
+                {(market.bull_case || market.bear_case) && (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {market.bull_case && (
+                      <div className="rounded-xl border border-rule bg-panel p-4">
+                        <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2"><TrendingUp aria-hidden size={14} /> Case for YES</p>
+                        <p className="mt-1.5 text-sm leading-relaxed text-ink">{market.bull_case}</p>
+                      </div>
+                    )}
+                    {market.bear_case && (
+                      <div className="rounded-xl border border-rule bg-panel p-4">
+                        <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2"><TrendingDown aria-hidden size={14} /> Case for NO</p>
+                        <p className="mt-1.5 text-sm leading-relaxed text-ink">{market.bear_case}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {market.keyFactors && market.keyFactors.length > 0 && (
+                  <ul className="space-y-1.5 text-sm text-ink" aria-label="Key factors">
+                    {market.keyFactors.map((factor, i) => (
+                      <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1 w-1 shrink-0 rounded-full bg-ai" />{factor}</li>
+                    ))}
+                  </ul>
+                )}
+                <AgentForecasts
+                  marketId={market.marketId}
+                  initialSignals={initialSignals}
+                  initialCoverage={signalCoverage}
+                  marketYesProbability={v2YesProb}
+                />
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                  <span>Data sources:</span>
+                  {(market.data_sources && market.data_sources.length > 0
+                    ? market.data_sources
+                    : [intentSource ? intentSource.name : market.category === 'football' ? 'API-Football' : 'CoinGecko price feed']
+                  ).map((src, i) => (
+                    <span key={i} className="rounded-full border border-rule px-2 py-0.5 text-ink-2">{src}</span>
+                  ))}
+                </p>
+              </DetailSection>
+
+              {xIntent?.counterCase ? (
+                <DetailSection id="other-side" title="The other side" description="The strongest case against how this market is framed.">
+                  <XIntentOtherSide intent={xIntent} />
+                </DetailSection>
+              ) : null}
+
+              <SettlementSection
+                xIntent={xIntent}
+                question={market.title}
+                resolution={{
+                  isV2,
+                  settlementLive: isV2 ? process.env.NEXT_PUBLIC_V2_SETTLEMENT_LIVE === 'true' : undefined,
+                  singleOperator: process.env.NEXT_PUBLIC_V2_SINGLE_OPERATOR === 'true',
+                  arbiterMultisig: process.env.NEXT_PUBLIC_V2_ARBITER_MULTISIG === 'true',
+                  category: market.category,
+                  resolutionSource: market.resolution_source,
+                  livenessSeconds: market.proof?.liveness,
+                  voidAfterSeconds: market.proof?.voidAfter ? market.proof.voidAfter - market.resolutionTime : null,
+                  externalSource: market.proof?.externalSettlement?.source,
+                  intentSource: intentSource?.name,
+                  intentSourceUrl: intentSource?.url,
+                }}
+              >
+                <MarketTimeline
+                  resolutionTime={market.resolutionTime}
+                  resolved={resolved}
+                  outcome={market.outcome}
+                  status={market.status}
+                  openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
+                  tradingCutoff={market.proof?.tradingCutoff ?? undefined}
+                  livenessSeconds={market.proof?.liveness}
+                />
+                {isV2 && !isOpen && v2MarketAddress && process.env.NEXT_PUBLIC_V2_SETTLEMENT_LIVE === 'true' ? (
+                  <SettlementStatus
+                    marketAddress={v2MarketAddress}
+                    onChange={() => void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()])}
+                  />
+                ) : null}
+              </SettlementSection>
 
               <MarketResearch askGrok={process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true'} isOpen={isOpen} marketId={market.marketId} yesPrice={v2YesProb} />
 
-              {xIntent ? (
-                <IntentSection>
-              {xIntent ? <XIntentPanel marketId={market.marketId} intent={xIntent} marketYes={v2YesProb} aiYes={forecastYes} /> : null}
-                </IntentSection>
-              ) : null}
-
-              <TimelineSection>
-              <MarketTimeline
-                resolutionTime={market.resolutionTime}
-                resolved={resolved}
-                outcome={market.outcome}
-                status={market.status}
-                openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
-                tradingCutoff={market.proof?.tradingCutoff ?? undefined}
-                livenessSeconds={market.proof?.liveness}
-              />
-              {isV2 && !isOpen && v2MarketAddress && process.env.NEXT_PUBLIC_V2_SETTLEMENT_LIVE === 'true' ? (
-                <SettlementStatus
-                  marketAddress={v2MarketAddress}
-                  onChange={() => void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()])}
-                />
-              ) : null}
-              <ResolutionCard
-                isV2={isV2}
-                settlementLive={isV2 ? process.env.NEXT_PUBLIC_V2_SETTLEMENT_LIVE === 'true' : undefined}
-                singleOperator={process.env.NEXT_PUBLIC_V2_SINGLE_OPERATOR === 'true'}
-                arbiterMultisig={process.env.NEXT_PUBLIC_V2_ARBITER_MULTISIG === 'true'}
-                category={market.category}
-                question={market.title}
-                closesAt={market.resolutionTime}
-                resolutionSource={market.resolution_source}
-                livenessSeconds={market.proof?.liveness}
-                voidAfterSeconds={market.proof?.voidAfter ? market.proof.voidAfter - market.resolutionTime : null}
-                externalSource={market.proof?.externalSettlement?.source}
-                intentSource={intentSource?.name}
-                intentSourceUrl={intentSource?.url}
-              />
-                  <div className="space-y-6 font-sans">
-                    <div className="space-y-2">
-                      <h3 className=" text-[16px] leading-[24px] font-bold text-ink flex items-center gap-2">
-                        <Gavel size={16} /> Official Resolution Clause
-                      </h3>
-                      <div className="bg-sunken p-4 rounded-xl border border-rule text-xs sm:text-[13px] text-ink leading-[1.7] space-y-2">
-                        <p>
-                          {isV2
-                            ? market.proof?.externalSettlement
-                              ? `This V2 market mirrors ${market.proof.externalSettlement.source} market ${market.proof.externalSettlement.externalMarketId}. The source URL and resolution-source commitment are recorded for proof-first review; YES/NO payouts still follow the final V2 oracle result.`
-                              : `This V2 market is governed by category policy ${market.proof?.categoryId}.${market.proof?.categoryVersion}, oracle policy ${market.proof?.oraclePolicyId}.${market.proof?.oraclePolicyVersion}, and the resolution-source commitment stored on-chain. YES/NO token settlement follows the final oracle result.`
-                            : market.category === 'crypto'
-                            ? `The owner resolver verifies the configured market-data observation after the cutoff time. The question result is YES when the stated threshold condition is met and NO otherwise. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`
-                            : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
-                        </p>
-                        <p className="text-xs text-ink-2 border-t border-rule pt-2 font-mono">
-                          Expected Oracle Source: <strong className="text-ink font-sans">{intentSource?.name || market.resolution_source || (market.category === 'football' ? 'API-Football' : 'CoinGecko / Binance')}</strong>
-                        </p>
-                      </div>
-                    </div>
-
-                    {isV2 && market.proof && (
-                      <div className="space-y-2">
-                        <h3 className=" text-[16px] leading-[24px] font-bold text-ink flex items-center gap-2">
-                          <ShieldCheck size={16} /> V2 Proof Commitments
-                        </h3>
-                        <dl className="grid sm:grid-cols-2 gap-3 rounded-xl border border-rule bg-sunken p-4 text-xs font-mono">
-                          <div><dt className="text-ink-2 font-sans">Category Policy</dt><dd className="mt-1 text-ink">{market.proof.categoryId}.{market.proof.categoryVersion}</dd></div>
-                          <div><dt className="text-ink-2 font-sans">Oracle Policy</dt><dd className="mt-1 text-ink">{market.proof.oraclePolicyId}.{market.proof.oraclePolicyVersion}</dd></div>
-                          <div><dt className="text-ink-2 font-sans">State</dt><dd className="mt-1 text-ink">{market.status} / {market.proof.oracleState}</dd></div>
-                          <div><dt className="text-ink-2 font-sans">Dispute Window</dt><dd className="mt-1 text-ink">{market.proof.liveness ? `${Math.round(market.proof.liveness / 60)} min` : 'Not indexed'}</dd></div>
-                          <div><dt className="text-ink-2 font-sans">Final Result</dt><dd className="mt-1 text-ink">{market.outcome ?? 'Pending'}</dd></div>
-                          <div><dt className="text-ink-2 font-sans">Indexed Through</dt><dd className="mt-1 text-ink">{market.proof.indexedThroughBlock ?? 'Pending'}</dd></div>
-                          <div className="sm:col-span-2"><dt className="text-ink-2 font-sans">Resolution Source Commitment</dt><dd className="mt-1 text-ink break-all">{market.proof.resolutionSourceHash}</dd></div>
-                          <div className="sm:col-span-2"><dt className="text-ink-2 font-sans">Terms Hash</dt><dd className="mt-1 text-ink break-all">{market.proof.termsHash}</dd></div>
-                          <div className="sm:col-span-2"><dt className="text-ink-2 font-sans">Ancillary Data Hash</dt><dd className="mt-1 text-ink break-all">{market.proof.ancillaryDataHash}</dd></div>
-                          {market.proof.externalSettlement && (
-                            <>
-                              <div><dt className="text-ink-2 font-sans">External Source</dt><dd className="mt-1 text-ink uppercase">{market.proof.externalSettlement.source}</dd></div>
-                              <div><dt className="text-ink-2 font-sans">External Status</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.status}</dd></div>
-                              <div className="sm:col-span-2"><dt className="text-ink-2 font-sans">Source URL</dt><dd className="mt-1 break-all"><a href={market.proof.externalSettlement.sourceUrl} target="_blank" rel="noreferrer" className="text-ink underline">{market.proof.externalSettlement.sourceUrl}</a></dd></div>
-                              <div><dt className="text-ink-2 font-sans">Source Result</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.sourceOutcome ?? 'Pending or not reported'}</dd></div>
-                              <div><dt className="text-ink-2 font-sans">Source Checked</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.sourceOutcomeObservedAt ? new Date(market.proof.externalSettlement.sourceOutcomeObservedAt).toLocaleString() : 'Pending'}</dd></div>
-                            </>
-                          )}
-                        </dl>
-                      </div>
-                    )}
-
-                    {resolved && (
-                      <div className="space-y-2">
-                        <h3 className=" text-[16px] leading-[24px] font-bold text-ink flex items-center gap-2">
-                          <ShieldCheck size={16} /> Recorded Settlement Evidence
-                        </h3>
-                        {resolutionEvidence ? (
-                          <dl className="grid sm:grid-cols-2 gap-3 rounded-xl border border-rule bg-sunken p-4 text-xs font-mono">
-                            <div><dt className="text-ink-2 font-sans">Provider</dt><dd className="mt-1 text-ink break-words">{resolutionEvidence.provider || 'Not recorded'}</dd></div>
-                            <div><dt className="text-ink-2 font-sans">Observed Value</dt><dd className="mt-1 text-ink break-words">{resolutionEvidence.observedValue || 'Not recorded'}</dd></div>
-                            <div><dt className="text-ink-2 font-sans">AI Prediction</dt><dd className="mt-1 text-ink">{resolutionEvidence.prediction || 'Not recorded'}</dd></div>
-                            <div><dt className="text-ink-2 font-sans">Question Result</dt><dd className="mt-1 text-ink">{resolutionEvidence.questionResult || 'Not recorded'}</dd></div>
-                            <div className="sm:col-span-2"><dt className="text-ink-2 font-sans">Resolution Decision</dt><dd className="mt-1 text-ink break-words">{resolutionEvidence.decisionReason || 'Authoritative on-chain settlement.'}</dd></div>
-                            <div><dt className="text-ink-2 font-sans">Observed At</dt><dd className="mt-1 text-ink">{resolutionEvidence.observedAt ? new Date(resolutionEvidence.observedAt).toLocaleString() : 'Not recorded'}</dd></div>
-                            <div><dt className="text-ink-2 font-sans">Recorded At</dt><dd className="mt-1 text-ink">{new Date(resolutionEvidence.recordedAt).toLocaleString()}</dd></div>
-                            {resolutionEvidence.transactionHash && (
-                              <div className="sm:col-span-2">
-                                <Link href={`/transaction/${resolutionEvidence.transactionHash}`} className="inline-flex min-h-[44px] items-center gap-2 text-ink hover:underline font-sans">
-                                  <ExternalLink size={14} /> Verify resolution transaction on-chain
-                                </Link>
-                              </div>
-                            )}
-                          </dl>
-                        ) : (
-                          <p className="rounded-xl border border-rule bg-sunken p-4 text-xs text-ink-2">
-                            No structured off-chain evidence record is stored for this settlement. The on-chain outcome remains authoritative.
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Blockchain Contract Transparency */}
-                    <div className="space-y-3">
-                      <h3 className="font-mono text-xs font-bold text-ink-2">
-                        Smart Contract Specifications
-                      </h3>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                        <div className="p-3.5 rounded-xl bg-sunken border border-rule space-y-1">
-                          <span className="font-mono text-xs text-ink-2 block">
-                            Contract Address
-                          </span>
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono text-ink truncate max-w-[180px]">
-                              {isV2 ? market.proof?.marketAddress : ARCSIGNAL_ADDRESS}
-                            </span>
-                            <Link href="/docs" className="text-ink hover:underline">
-                              Docs
-                            </Link>
-                          </div>
-                        </div>
-
-                        <div className="p-3.5 rounded-xl bg-sunken border border-rule space-y-1">
-                          <span className="text-xs text-ink-2 block">
-                            Trading fee
-                          </span>
-                          <span className="font-mono text-ink font-medium">
-                            {isV2 ? `${((v2ProtocolFeeBps + v2LpFeeBps) / 100).toFixed(2)}% total AMM fee` : '0.00 USDC (0%)'}
-                          </span>
-                          <p className="font-mono text-xs text-ink-2">
-                            {isV2 ? `Fee version ${market.proof?.feeVersion ?? 'not indexed'}: ${v2ProtocolFeeBps} bps protocol + ${v2LpFeeBps} bps LP.` : 'No protocol fee charged by the deployed contract.'}
-                          </p>
-                        </div>
-                        {isV2 && market.proof && (
-                          <>
-                            <div className="p-3.5 rounded-xl bg-sunken border border-rule space-y-1">
-                              <span className="font-mono text-xs text-ink-2 block">AMM</span>
-                              <span className="font-mono text-ink break-all">{market.proof.ammAddress}</span>
-                            </div>
-                            <div className="p-3.5 rounded-xl bg-sunken border border-rule space-y-1">
-                              <span className="font-mono text-xs text-ink-2 block">YES / NO Tokens</span>
-                              <span className="font-mono text-ink break-all">{market.proof.yesTokenAddress}</span>
-                              <span className="font-mono text-ink break-all block">{market.proof.noTokenAddress}</span>
-                            </div>
-                            <div className="p-3.5 rounded-xl bg-sunken border border-rule space-y-1">
-                              <span className="font-mono text-xs text-ink-2 block">AMM Reserves</span>
-                              <span className="font-mono text-yes block">YES {formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[0] ?? 0n))}</span>
-                              <span className="font-mono text-no block">NO {formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[1] ?? 0n))}</span>
-                            </div>
-                            <div className="p-3.5 rounded-xl bg-sunken border border-rule space-y-1">
-                              <span className="font-mono text-xs text-ink-2 block">Your V2 Position</span>
-                              <span className="font-mono text-yes block">YES {formatMarketDetailUSDC(toHumanUsdcNumber(v2YesBalance))}</span>
-                              <span className="font-mono text-no block">NO {formatMarketDetailUSDC(toHumanUsdcNumber(v2NoBalance))}</span>
-                            </div>
-                          </>
-                        )}
-                      </div>
+              <details id="proof" className="group/proof scroll-mt-20 rounded-xl border border-rule bg-panel" open={resolved || undefined}>
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta [&::-webkit-details-marker]:hidden">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <ShieldCheck aria-hidden size={16} className="shrink-0 text-ink-2" />
+                    <span className="font-medium text-ink">Proof and contracts</span>
+                    <Chip>{versionBadge(isV2, market.proof?.tradingCutoff)}</Chip>
+                    <span className="hidden truncate text-sm text-ink-3 sm:inline">Resolution terms, on-chain commitments and addresses</span>
+                  </span>
+                  <ChevronDown aria-hidden size={16} className="shrink-0 text-ink-3 transition-transform duration-200 group-open/proof:rotate-180" />
+                </summary>
+                <div className="space-y-6 border-t border-rule px-5 py-5 text-sm">
+                  <div className="space-y-2">
+                    <h3 className="flex items-center gap-2 font-medium text-ink"><Gavel aria-hidden size={15} /> Resolution terms</h3>
+                    <div className="space-y-2 rounded-lg bg-sunken p-4 text-[13px] leading-relaxed text-ink">
+                      <p>
+                        {isV2
+                          ? market.proof?.externalSettlement
+                            ? `This V2 market mirrors ${market.proof.externalSettlement.source} market ${market.proof.externalSettlement.externalMarketId}. The source URL and resolution-source commitment are recorded for proof-first review; YES/NO payouts still follow the final V2 oracle result.`
+                            : `This V2 market is governed by category policy ${market.proof?.categoryId}.${market.proof?.categoryVersion}, oracle policy ${market.proof?.oraclePolicyId}.${market.proof?.oraclePolicyVersion}, and the resolution-source commitment stored on-chain. YES/NO token settlement follows the final oracle result.`
+                          : market.category === 'crypto'
+                          ? `The owner resolver verifies the configured market-data observation after the cutoff time. The question result is YES when the stated threshold condition is met and NO otherwise. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`
+                          : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
+                      </p>
+                      <p className="border-t border-rule pt-2 text-xs text-ink-2">
+                        Expected source: <span className="text-ink">{intentSource?.name || market.resolution_source || (market.category === 'football' ? 'API-Football' : 'CoinGecko / Binance')}</span>
+                      </p>
                     </div>
                   </div>
-              </TimelineSection>
+
+                  {resolved && (
+                    <div className="space-y-2">
+                      <h3 className="flex items-center gap-2 font-medium text-ink"><ShieldCheck aria-hidden size={15} /> Recorded settlement evidence</h3>
+                      {resolutionEvidence ? (
+                        <dl className="grid gap-3 rounded-lg bg-sunken p-4 text-xs sm:grid-cols-2">
+                          <div><dt className="text-ink-2">Provider</dt><dd className="mt-1 break-words text-ink">{resolutionEvidence.provider || 'Not recorded'}</dd></div>
+                          <div><dt className="text-ink-2">Observed value</dt><dd className="mt-1 break-words font-mono text-ink">{resolutionEvidence.observedValue || 'Not recorded'}</dd></div>
+                          <div><dt className="text-ink-2">AI prediction</dt><dd className="mt-1 text-ink">{resolutionEvidence.prediction || 'Not recorded'}</dd></div>
+                          <div><dt className="text-ink-2">Question result</dt><dd className="mt-1 text-ink">{resolutionEvidence.questionResult || 'Not recorded'}</dd></div>
+                          <div className="sm:col-span-2"><dt className="text-ink-2">Resolution decision</dt><dd className="mt-1 break-words text-ink">{resolutionEvidence.decisionReason || 'Authoritative on-chain settlement.'}</dd></div>
+                          <div><dt className="text-ink-2">Observed at</dt><dd className="mt-1 text-ink">{resolutionEvidence.observedAt ? new Date(resolutionEvidence.observedAt).toLocaleString() : 'Not recorded'}</dd></div>
+                          <div><dt className="text-ink-2">Recorded at</dt><dd className="mt-1 text-ink">{new Date(resolutionEvidence.recordedAt).toLocaleString()}</dd></div>
+                          {resolutionEvidence.transactionHash && (
+                            <div className="sm:col-span-2">
+                              <InkLink href={`/transaction/${resolutionEvidence.transactionHash}`}>Verify the resolution transaction</InkLink>
+                            </div>
+                          )}
+                        </dl>
+                      ) : (
+                        <p className="rounded-lg bg-sunken p-4 text-xs text-ink-2">
+                          No structured off-chain evidence record is stored for this settlement. The on-chain outcome remains authoritative.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <h3 className="font-medium text-ink">Contracts</h3>
+                    <ul className="divide-y divide-rule rounded-lg border border-rule">
+                      {[
+                        { label: isV2 ? 'Market contract' : 'Contract', value: isV2 ? market.proof?.marketAddress : ARCSIGNAL_ADDRESS },
+                        ...(isV2 && market.proof ? [
+                          { label: 'AMM', value: market.proof.ammAddress },
+                          { label: 'YES token', value: market.proof.yesTokenAddress },
+                          { label: 'NO token', value: market.proof.noTokenAddress },
+                        ] : []),
+                      ].filter((row): row is { label: string; value: string } => typeof row.value === 'string' && row.value.length > 0).map((row) => (
+                        <li key={row.label} className="flex items-center gap-3 px-3 py-2.5">
+                          <span className="w-28 shrink-0 text-xs text-ink-2">{row.label}</span>
+                          <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink" title={row.value}>{row.value}</code>
+                          <CopyButton value={row.value} label={`${row.label} address`} />
+                          {/^0x[a-fA-F0-9]{40}$/.test(row.value) && (
+                            <a href={`${activeArcNetwork.explorer}/address/${row.value}`} target="_blank" rel="noopener noreferrer" aria-label={`${row.label} on the Arc explorer`}
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-rule text-ink-2 transition-colors hover:border-rule-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta">
+                              <ExternalLink aria-hidden size={14} />
+                            </a>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <dl className="grid gap-3 text-xs sm:grid-cols-2">
+                      <div className="rounded-lg bg-sunken p-3">
+                        <dt className="text-ink-2">Trading fee</dt>
+                        <dd className="mt-1 font-mono text-ink num">{isV2 ? `${((v2ProtocolFeeBps + v2LpFeeBps) / 100).toFixed(2)}% total` : '0.00 USDC (0%)'}</dd>
+                        <dd className="mt-0.5 text-ink-3">{isV2 ? `Fee version ${market.proof?.feeVersion ?? 'not indexed'}: ${v2ProtocolFeeBps} bps protocol + ${v2LpFeeBps} bps liquidity providers.` : 'No protocol fee charged by the deployed contract.'}</dd>
+                      </div>
+                      {isV2 && (
+                        <div className="rounded-lg bg-sunken p-3">
+                          <dt className="text-ink-2">AMM reserves</dt>
+                          <dd className="mt-1 font-mono text-ink num">YES {formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[0] ?? 0n))} · NO {formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[1] ?? 0n))}</dd>
+                          {address && <dd className="mt-0.5 text-ink-3">Your tokens: YES {formatMarketDetailUSDC(toHumanUsdcNumber(v2YesBalance))} · NO {formatMarketDetailUSDC(toHumanUsdcNumber(v2NoBalance))}</dd>}
+                        </div>
+                      )}
+                    </dl>
+                    <p className="text-xs text-ink-3"><InkLink href="/docs">How Probex contracts work</InkLink></p>
+                  </div>
+
+                  {isV2 && market.proof && (
+                    <div className="space-y-2">
+                      <h3 className="font-medium text-ink">V2 proof commitments</h3>
+                      <dl className="grid gap-3 rounded-lg bg-sunken p-4 text-xs sm:grid-cols-2">
+                        <div><dt className="text-ink-2">Category policy</dt><dd className="mt-1 font-mono text-ink">{market.proof.categoryId}.{market.proof.categoryVersion}</dd></div>
+                        <div><dt className="text-ink-2">Oracle policy</dt><dd className="mt-1 font-mono text-ink">{market.proof.oraclePolicyId}.{market.proof.oraclePolicyVersion}</dd></div>
+                        <div><dt className="text-ink-2">State</dt><dd className="mt-1 font-mono text-ink">{market.status} / {market.proof.oracleState}</dd></div>
+                        <div><dt className="text-ink-2">Dispute window</dt><dd className="mt-1 font-mono text-ink">{market.proof.liveness ? `${Math.round(market.proof.liveness / 60)} min` : 'Not indexed'}</dd></div>
+                        <div><dt className="text-ink-2">Final result</dt><dd className="mt-1 font-mono text-ink">{market.outcome ?? 'Pending'}</dd></div>
+                        <div><dt className="text-ink-2">Indexed through block</dt><dd className="mt-1 font-mono text-ink">{market.proof.indexedThroughBlock ?? 'Pending'}</dd></div>
+                        <div className="sm:col-span-2"><dt className="text-ink-2">Resolution source commitment</dt><dd className="mt-1 break-all font-mono text-ink">{market.proof.resolutionSourceHash}</dd></div>
+                        <div className="sm:col-span-2"><dt className="text-ink-2">Terms hash</dt><dd className="mt-1 break-all font-mono text-ink">{market.proof.termsHash}</dd></div>
+                        <div className="sm:col-span-2"><dt className="text-ink-2">Ancillary data hash</dt><dd className="mt-1 break-all font-mono text-ink">{market.proof.ancillaryDataHash}</dd></div>
+                        {market.proof.externalSettlement && (
+                          <>
+                            <div><dt className="text-ink-2">External source</dt><dd className="mt-1 uppercase text-ink">{market.proof.externalSettlement.source}</dd></div>
+                            <div><dt className="text-ink-2">External status</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.status}</dd></div>
+                            <div className="sm:col-span-2"><dt className="text-ink-2">Source URL</dt><dd className="mt-1 break-all"><InkLink href={market.proof.externalSettlement.sourceUrl} external>{market.proof.externalSettlement.sourceUrl}</InkLink></dd></div>
+                            <div><dt className="text-ink-2">Source result</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.sourceOutcome ?? 'Pending or not reported'}</dd></div>
+                            <div><dt className="text-ink-2">Source checked</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.sourceOutcomeObservedAt ? new Date(market.proof.externalSettlement.sourceOutcomeObservedAt).toLocaleString() : 'Pending'}</dd></div>
+                          </>
+                        )}
+                        <div className="sm:col-span-2"><dt className="text-ink-2">Market ID</dt><dd className="mt-1 break-all font-mono text-ink">{market.marketId}</dd></div>
+                      </dl>
+                    </div>
+                  )}
+                </div>
+              </details>
             </div>
 
             <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-xl lg:block" aria-label="Trade">

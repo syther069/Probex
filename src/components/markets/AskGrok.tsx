@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Send, Square, Trash2 } from 'lucide-react';
+import { Loader2, Send, Square, Trash2, MessageSquareText } from 'lucide-react';
 import {
   ASK_DISCLAIMER, ASK_MAX_CHARS, ASK_MAX_HISTORY_MESSAGES, ASK_STARTERS, cleanStreamingAnswer, type AskMessage,
 } from '@/lib/ask-grok-shared';
@@ -139,7 +139,7 @@ export default function AskGrok({ marketId, yesPrice = null }: { marketId: strin
   return <section aria-labelledby="ask-grok-title" className="rounded-xl border border-rule bg-panel p-4 sm:p-5 space-y-3 text-ink">
     <div className="flex items-start justify-between gap-3">
       <div>
-        <h2 id="ask-grok-title" className="text-lg font-semibold">Research with Grok</h2>
+        <h2 id="ask-grok-title" className="flex items-center gap-2 text-lg font-semibold"><MessageSquareText aria-hidden size={18} className="text-ai" />Research with Grok</h2>
         <p className="text-sm text-ink-2">Ask about this market&apos;s topic and follow up. Answers use live posts on X and the web, with links.</p>
       </div>
       {messages.length ? <button type="button" onClick={clear} aria-label="Clear conversation"

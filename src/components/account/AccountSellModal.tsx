@@ -168,7 +168,7 @@ export function AccountSellModal({ marketAddress, ammAddress, question, onClose 
           {(validation || error) && (
             <div role="alert" className="flex gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm text-danger"><AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{error ?? validation}</span></div>
           )}
-          {result ? <SendOutcome result={result} onSettled={() => void load()} /> : null}
+          {result ? <SendOutcome result={result} onSettled={() => void load()} toastTitle={`Sold ${token}`} /> : null}
         </div>
     </Sheet>
   );
