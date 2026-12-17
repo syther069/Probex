@@ -8,6 +8,7 @@ const publicClient = vi.hoisted(() => ({
   getBlock: vi.fn(),
   readContract: vi.fn((req: { functionName: string; args?: unknown[] }) => Promise.resolve(reads.handler(req))),
   simulateContract: vi.fn(),
+  estimateContractGas: vi.fn(),
   waitForTransactionReceipt: vi.fn(),
 }));
 const walletClient = vi.hoisted(() => ({ writeContract: vi.fn() }));
@@ -25,9 +26,11 @@ vi.mock('@/lib/x-intents-store', () => store);
 
 import { GET, POST } from '@/app/api/ops/intents/[id]/settle/route';
 import { arcChain } from '@/lib/contracts';
+import { encodeAbiParameters, encodeEventTopics, toFunctionSelector } from 'viem';
+import { ARCSIGNAL_FACTORY_V2_1_ABI } from '@/lib/contracts-v2_1';
 
 const ID = '11111111-2222-3333-4444-555555555555';
-const MARKET = '0x00000000000000000000000000000000000000b1';
+const MARKET = '0x00000000000000000000000000000000000000b1' as const;
 const ORACLE = '0x00000000000000000000000000000000000000c1';
 const KEY = `0x${'ab'.repeat(32)}`;
 const ZERO_KEY = `0x${'00'.repeat(32)}`;
@@ -49,6 +52,12 @@ function chain(over: Record<string, unknown> = {}) {
     return values[functionName];
   };
 }
+const FACTORY = '0x00000000000000000000000000000000000000f1';
+/** The factory's BatchResolutionAction log for one market, as a receipt carries it. */
+function batchLog(success: boolean, market: `0x${string}` = MARKET, fn = 'requestResolution()') {
+  const topics = encodeEventTopics({ abi: ARCSIGNAL_FACTORY_V2_1_ABI, eventName: 'BatchResolutionAction', args: { market, selector: toFunctionSelector(fn) } });
+  return { address: FACTORY, topics, data: encodeAbiParameters([{ type: 'bool' }, { type: 'bytes' }], [success, '0x']) };
+}
 const requested = { marketState: 1, oracleState: 1, oracleRequestKey: KEY, closedEarlyAt: NOW - 10n };
 
 const post = async (body: unknown, auth = true): Promise<Response> => (await POST(new Request('http://localhost/x', {
@@ -64,7 +73,8 @@ beforeEach(() => {
   publicClient.getChainId.mockResolvedValue(arcChain.id);
   publicClient.getBlock.mockResolvedValue({ timestamp: NOW });
   publicClient.simulateContract.mockReset().mockImplementation((req: object) => Promise.resolve({ request: { sim: true, ...req } }));
-  publicClient.waitForTransactionReceipt.mockReset().mockResolvedValue({ status: 'success' });
+  publicClient.estimateContractGas.mockReset().mockResolvedValue(374_097n);
+  publicClient.waitForTransactionReceipt.mockReset().mockResolvedValue({ status: 'success', logs: [batchLog(true, MARKET, 'closeEarly()'), batchLog(true)] });
   walletClient.writeContract.mockReset().mockResolvedValue('0xhash');
   store.getIntent.mockReset().mockResolvedValue(intent);
   chain();
@@ -148,6 +158,23 @@ describe('request resolution', () => {
     chain({ marketState: 1, closedEarlyAt: NOW - 5n });
     expect((await post({ action: 'request', confirm: MARKET })).status).toBe(200);
     expect(publicClient.simulateContract.mock.calls[0][0]).toMatchObject({ functionName: 'batchRequestResolution', args: [[MARKET]] });
+  });
+  it('sends with a 50% gas margin over the estimate, so the inner call is not starved', async () => {
+    chain({ marketState: 1, closedEarlyAt: NOW - 5n });
+    await post({ action: 'request', confirm: MARKET });
+    expect(walletClient.writeContract.mock.calls[0][0]).toMatchObject({ gas: 561_145n });
+  });
+  it('reports no effect when the factory logs the inner call as failed, though the transaction succeeded', async () => {
+    chain({ marketState: 1, closedEarlyAt: NOW - 5n });
+    publicClient.waitForTransactionReceipt.mockResolvedValue({ status: 'success', logs: [batchLog(false)] });
+    const res = await post({ action: 'request', confirm: MARKET });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ status: 'no-effect', hash: '0xhash' });
+  });
+  it('reports no effect when the receipt has no batch result for this market', async () => {
+    chain({ marketState: 1, closedEarlyAt: NOW - 5n });
+    publicClient.waitForTransactionReceipt.mockResolvedValue({ status: 'success', logs: [batchLog(true, '0x00000000000000000000000000000000000000b2')] });
+    expect(await (await post({ action: 'request', confirm: MARKET })).json()).toMatchObject({ status: 'no-effect' });
   });
 });
 

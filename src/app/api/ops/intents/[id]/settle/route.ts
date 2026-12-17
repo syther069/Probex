@@ -10,9 +10,9 @@ import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { RECEIPT_TIMEOUT_MS } from '@/lib/x-intents-publish';
 import { getIntent } from '@/lib/x-intents-store';
 import {
-  availableActions, closeEligibility, confirmationMatches, marketPhase, parseSettleBody, PHASE_LABEL, proposalDeadline,
+  availableActions, batchActionResult, closeEligibility, confirmationMatches, marketPhase, parseSettleBody, PHASE_LABEL, proposalDeadline,
   proposeEligibility, requestEligibility, settleGate, settleKindGate, SETTLE_GAS_RESERVE_UNITS, type MarketSnapshot,
-  type SettleBody,
+  type SettleBody, withGasMargin,
 } from '@/lib/x-intents-settle';
 import { isIntentId } from '@/app/ops/intents/intent-view';
 
@@ -179,11 +179,17 @@ export async function POST(request: Request, { params }: Ctx) {
       const message = error instanceof Error ? ((error as { shortMessage?: string }).shortMessage ?? error.message) : String(error);
       return fail(409, `The transaction would revert: ${message.replace(/\s+/g, ' ').slice(0, 300)}`, { phase });
     }
-    const hash = await walletClient.writeContract(simulated as Parameters<typeof walletClient.writeContract>[0]);
+    // A margin over the estimate: see withGasMargin (an estimate for a factory batch can starve the market call).
+    const gas = withGasMargin(await publicClient.estimateContractGas({ account, ...call } as Parameters<typeof publicClient.estimateContractGas>[0]));
+    const hash = await walletClient.writeContract({ ...(simulated as object), gas } as Parameters<typeof walletClient.writeContract>[0]);
     // Once a hash exists, a failed wait is "pending", never "failed": check the hash on the explorer.
     const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS }).catch(() => null);
     if (!receipt) return NextResponse.json({ status: 'pending', action: body.action, hash, market, ...info, message: 'Sent, but not confirmed yet. Check the hash on the explorer.' }, { status: 202 });
     if (receipt.status !== 'success') return fail(502, `The transaction reverted: ${hash}`, { status: 'reverted', hash });
+    if (body.action !== 'propose') {
+      const batch = batchActionResult(receipt.logs ?? [], target.address, market);
+      if (!batch.ok) return fail(502, `${batch.reason}. Transaction ${hash} was mined but had no effect; it is safe to try again.`, { status: 'no-effect', hash });
+    }
     return NextResponse.json({ status: 'confirmed', action: body.action, hash, market, ...info });
   } catch (error) {
     return fail(502, `Settlement action failed before anything was confirmed: ${short(error)}`);

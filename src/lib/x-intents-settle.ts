@@ -13,6 +13,8 @@ import { publishNetworkGuard } from '@/lib/x-intents-publish';
 import { ORACLE_NO_PRICE, ORACLE_UNDETERMINED_PRICE, ORACLE_YES_PRICE } from '@/lib/settlement-oracle-abi';
 import type { ArcNetworkId } from '@/lib/arc-network';
 import type { IntentKind } from '@/lib/x-intents-types';
+import { parseEventLogs, type Log } from 'viem';
+import { ARCSIGNAL_FACTORY_V2_1_ABI } from '@/lib/contracts-v2_1';
 
 /** Arc pays gas in USDC: the operator must keep this much (0.05 USDC, 6 decimals) to send a transaction. */
 export const SETTLE_GAS_RESERVE_UNITS = 50_000n;
@@ -174,3 +176,22 @@ export function parseSettleBody(body: unknown): { ok: true; value: SettleBody } 
 /** The typed confirmation must be the market address, taken from the chain, not from the client. */
 export const confirmationMatches = (confirm: string, marketAddress: string): boolean =>
   confirm.trim().toLowerCase() === marketAddress.toLowerCase();
+
+/**
+ * Gas limit for a settle transaction: the estimate plus 50%. factory._runBatch catches each market's failure, so
+ * estimateGas finds the lowest limit at which the OUTER call succeeds, and at that limit the inner call can run out of
+ * gas without reverting anything (seen on Arc testnet 2026-12-17: two "successful" requests that changed nothing).
+ */
+export const withGasMargin = (estimate: bigint): bigint => (estimate * 3n) / 2n;
+
+/**
+ * The factory's verdict for one market in a batch transaction. A receipt with status success is not enough: the
+ * factory logs BatchResolutionAction(market, selector, success, result) and carries on when the market call fails.
+ */
+export function batchActionResult(logs: readonly Log[], factory: string, market: string): { ok: true } | { ok: false; reason: string } {
+  const events = parseEventLogs({ abi: ARCSIGNAL_FACTORY_V2_1_ABI, eventName: 'BatchResolutionAction', logs: logs as Log[], strict: false })
+    .filter((e) => e.address.toLowerCase() === factory.toLowerCase() && String(e.args.market ?? '').toLowerCase() === market.toLowerCase());
+  if (events.length === 0) return { ok: false, reason: 'The factory logged no result for this market' };
+  if (events.some((e) => e.args.success !== true)) return { ok: false, reason: 'The market call failed inside the factory batch; nothing changed on chain' };
+  return { ok: true };
+}
