@@ -7,7 +7,8 @@
  *
  * X_INTENTS_V2=true: at least 24 hours and strictly under one calendar year (UTC).
  * Otherwise (the owner's current setting, 2026-12-13): at least 24 hours and at most 45 days, both ends included.
- * X_INTENTS_MAX_DAYS (a whole number from 2 to 45) narrows that maximum for one batch; it never widens it.
+ * X_INTENTS_MAX_DAYS (a whole number of days, at least 2) narrows the maximum for one batch, in both modes: never past 45
+ * days in the default mode, never to one year or more with X_INTENTS_V2. Absent or invalid, the windows above apply.
  */
 
 const HOUR_MS = 3_600_000;
@@ -34,21 +35,26 @@ export function addCalendarYearUtc(ms: number): number {
   return Date.UTC(year, month, Math.min(d.getUTCDate(), lastDay), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
 }
 
-/** X_INTENTS_MAX_DAYS when it is a whole number from 2 to 45, else the default 45. */
-function batchMaxDays(env: Env): number {
+/** X_INTENTS_MAX_DAYS when it is a whole number from 2 to 365, else null (no batch limit). */
+function batchMaxDays(env: Env): number | null {
   const raw = env.X_INTENTS_MAX_DAYS?.trim() ?? '';
   const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
-  return n >= 2 && n <= DEFAULT_MAX_DAYS ? n : DEFAULT_MAX_DAYS;
+  return n >= 2 && n <= 365 ? n : null;
 }
 
 export type OutcomeWindow = { earliestMs: number; latestExclusiveMs: number; label: string };
 
 /** The allowed outcome range at `nowMs`. Default: latestExclusiveMs is 45 days plus 1 ms (45 days is allowed). */
 export function outcomeWindow(nowMs: number, env: Env = process.env): OutcomeWindow {
+  const batch = batchMaxDays(env);
   if (xIntentsV2Enabled(env)) {
-    return { earliestMs: nowMs + V2_MIN_OUTCOME_MS, latestExclusiveMs: addCalendarYearUtc(nowMs), label: '24 hours to under 1 year' };
+    const yearMs = addCalendarYearUtc(nowMs);
+    if (batch !== null && nowMs + batch * DAY_MS + 1 < yearMs) {
+      return { earliestMs: nowMs + V2_MIN_OUTCOME_MS, latestExclusiveMs: nowMs + batch * DAY_MS + 1, label: `24 hours to ${batch} days` };
+    }
+    return { earliestMs: nowMs + V2_MIN_OUTCOME_MS, latestExclusiveMs: yearMs, label: '24 hours to under 1 year' };
   }
-  const maxDays = batchMaxDays(env);
+  const maxDays = batch !== null && batch <= DEFAULT_MAX_DAYS ? batch : DEFAULT_MAX_DAYS;
   return {
     earliestMs: nowMs + DEFAULT_MIN_HOURS * HOUR_MS, latestExclusiveMs: nowMs + maxDays * DAY_MS + 1,
     label: `${DEFAULT_MIN_HOURS} hours to ${maxDays} days`,
@@ -64,6 +70,6 @@ export function outcomeWindowProblem(closeMs: number, nowMs: number, env: Env = 
     return closeMs < w.earliestMs || closeMs >= w.latestExclusiveMs ? `deadline must be ${w.label} out` : null;
   }
   if (closeMs < w.earliestMs) return 'the outcome must be at least 24 hours away';
-  if (closeMs >= w.latestExclusiveMs) return 'the outcome must be under one year away';
+  if (closeMs >= w.latestExclusiveMs) return w.label === '24 hours to under 1 year' ? 'the outcome must be under one year away' : `deadline must be ${w.label} out`;
   return null;
 }

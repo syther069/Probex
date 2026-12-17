@@ -119,7 +119,28 @@ export type JobConfig = {
   qualityShadow?: boolean;
   /** Stage C paid enrichment and the targeted recheck (x-intents-shadow.ts shadowConfig); both off when absent. */
   shadow?: ShadowConfig;
+  /** X_INTENTS_RUN_SECONDS (local runs only, 300 to 900): stretches the pass timers, see passTimes. */
+  runSeconds?: number;
+  /** X_INTENTS_SCAN_ATTEMPTS (1 to 3): HTTP attempts per scan call, retries and the backup key included. */
+  scanAttempts?: number;
+  /** X_INTENTS_MAX_COUNTER_CASES (0 or more): counter-cases per run, below any budget-mode cap. 0: none, no backfill. */
+  maxCounterCases?: number;
 };
+
+/**
+ * The pass timers. Default: sized for the route's 300 s limit on Vercel. A longer local run (X_INTENTS_RUN_SECONDS)
+ * stretches them in proportion, except that a scan stays under 290 s: Node's fetch drops a request whose headers have
+ * not arrived after 300 s, and a non-streaming Grok reply sends none until it is done.
+ */
+export function passTimes(runSeconds?: number): { scanMs: number; counterCaseMs: number; grokDeadlineMs: number; lastCallStartMs: number } {
+  const scale = runSeconds && runSeconds > 300 ? runSeconds / 300 : 1;
+  const grokDeadlineMs = Math.round(GROK_DEADLINE_MS * scale);
+  return {
+    scanMs: Math.min(Math.round(SCAN_TIME_BUDGET_MS * scale), 290_000),
+    counterCaseMs: Math.round(COUNTER_CASE_TIME_BUDGET_MS * scale),
+    grokDeadlineMs, lastCallStartMs: grokDeadlineMs - MIN_CALL_HEADROOM_MS,
+  };
+}
 
 const positive = (value: string | undefined, fallback: number, { integer = false, max = Infinity } = {}) => {
   const n = Number(value);
@@ -129,7 +150,18 @@ const positive = (value: string | undefined, fallback: number, { integer = false
 
 /** X_INTENTS_* settings with defaults (interval 4 h, cap 30 calls/day, 10 counter-cases and a 10-draft target per run). */
 export function jobConfig(env: Record<string, string | undefined> = process.env): JobConfig {
+  const whole = (value: string | undefined, min: number, max: number): number | null => {
+    const raw = value?.trim() ?? '';
+    const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    return n >= min && n <= max ? n : null;
+  };
+  const runSeconds = env.VERCEL ? null : whole(env.X_INTENTS_RUN_SECONDS, 300, 900);
+  const scanAttempts = whole(env.X_INTENTS_SCAN_ATTEMPTS, 1, 3);
+  const maxCounterCases = whole(env.X_INTENTS_MAX_COUNTER_CASES, 0, 20);
   return {
+    ...(runSeconds !== null ? { runSeconds } : {}),
+    ...(scanAttempts !== null ? { scanAttempts } : {}),
+    ...(maxCounterCases !== null ? { maxCounterCases } : {}),
     intervalHours: positive(env.X_INTENTS_INTERVAL_HOURS, 4, { max: 24 }),
     dailyCallCap: positive(env.X_INTENTS_DAILY_CALL_CAP, 30, { integer: true, max: 500 }),
     maxPerRun: positive(env.X_INTENTS_MAX_PER_RUN, 10, { integer: true, max: 20 }),
@@ -503,7 +535,8 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
     grokCalls: 0, counterCases: 0, backfilled: 0, skippedForTime: 0, callsToday: 0, expired: 0, rescored: 0, unseen: 0, verifyFailed: 0,
   };
   const started = now.getTime();
-  const timeBudget = deps.timeBudgetMs ?? COUNTER_CASE_TIME_BUDGET_MS;
+  const times = passTimes(config.runSeconds);
+  const timeBudget = deps.timeBudgetMs ?? times.counterCaseMs;
 
   // Stage A writes the columns of migration 016: without them the run would fail at the insert, so it does not start.
   if (!(await store.xIntentsSchemaReady())) {
@@ -638,7 +671,7 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
   /** Per-candidate spend this cycle (prior passes' research cost plus this pass), for X_INTENTS_MAX_COST_PER_CANDIDATE_USD. */
   const candidateSpent = new Map<string, number>();
   const perCandidateCap = enforce ? plan?.maxPerCandidateUsd ?? null : null;
-  type CallOptions = { lowPriority?: boolean; reservedSlot?: boolean; sink?: ResearchCost; candidate?: string; sentFor?: readonly string[] };
+  type CallOptions = { maxAttempts?: number; lowPriority?: boolean; reservedSlot?: boolean; sink?: ResearchCost; candidate?: string; sentFor?: readonly string[] };
   /** Drafts (by key) for which this pass sent at least one request: only those passes count toward a draft's attempts. */
   const sentKeys = new Set<string>();
   const markSent = (opts: CallOptions) => { for (const k of opts.sentFor ?? (opts.candidate ? [opts.candidate] : [])) sentKeys.add(k); };
@@ -683,6 +716,7 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
       return { ok: false as const, reason };
     };
     const gate: AttemptGate = async () => {
+      if (opts.maxAttempts && c.attempts >= opts.maxAttempts) return refuse('cap', `only ${opts.maxAttempts} attempt(s) per call (X_INTENTS_SCAN_ATTEMPTS)`);
       if (tooLate()) return refuse('time', `less than ${MIN_CALL_HEADROOM_MS / 1000} s left before this call's deadline`);
       const keep = opts.lowPriority ? counterPending : 0;
       if (capLeft - keep <= 0) {
@@ -767,7 +801,7 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
   const counterEstimate = plan?.counterEstimateUsd ?? 0;
   const estimateOf = (feature: XIntentsFeature) => plan?.estimates?.[feature] ?? 0;
   /** No call starts without MIN_CALL_HEADROOM_MS left before GROK_DEADLINE_MS: a call cut off there may still be billed. */
-  const outOfTime = () => deps.now().getTime() - started >= Math.min(timeBudget, LAST_CALL_START_MS);
+  const outOfTime = () => deps.now().getTime() - started >= Math.min(timeBudget, times.lastCallStartMs);
 
   // Stage C paid work (spec phase 20, stage 2), off by default. Enforcing, it runs only in normal mode. A counter-case
   // that does not fit the per-candidate cap no longer stops it (independent audit, phase 5): each step is planned on
@@ -783,7 +817,9 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
   }
   const shadowOn = shadowAllowed && !deferred && Boolean(config.shadow?.enrich && config.qualityShadow && deps.shadow);
   const recheckOn = shadowAllowed && !enrichPass && Boolean(config.shadow?.recheck && deps.shadow);
-  const modeCap = enforce ? plan?.policy.maxCounterCases ?? null : null;
+  const policyCap = enforce ? plan?.policy.maxCounterCases ?? null : null;
+  const configCap = config.maxCounterCases ?? null;
+  const modeCap = policyCap === null ? configCap : configCap === null ? policyCap : Math.min(policyCap, configCap);
   const counterOn = modeCap === null || modeCap > 0;
 
   try {
@@ -916,7 +952,7 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
       // 1. Scan the groups at once (each call takes about two minutes). A group whose hold is refused is not scanned.
       const budgetSkipped = new Set<IntentGroup>();
       const scanOne = async (group: IntentGroup): Promise<ScanResult | null> => {
-        const c = call('x-intents.scan', scanEstimate, SCAN_TIME_BUDGET_MS);
+        const c = call('x-intents.scan', scanEstimate, times.scanMs, { maxAttempts: config.scanAttempts });
         const out = await deps.scanGroup(group, c.control);
         if (refusedOutright(c)) {
           // No request was made: the group is unseen this run, never failed.
@@ -1118,7 +1154,7 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
         return null;
       }
       const sink = d ? noCost() : undefined;
-      const c = call('x-intents.counter-case', counterEstimate, GROK_DEADLINE_MS, { reservedSlot: reserved, sink, candidate: d ? keyOf(d) : undefined });
+      const c = call('x-intents.counter-case', counterEstimate, times.grokDeadlineMs, { reservedSlot: reserved, sink, candidate: d ? keyOf(d) : undefined });
       try {
         const out = await deps.writeCounterCase(candidate, c.control);
         if (d) counterStatus.set(d, refusedOutright(c) ? (c.refused === 'time' ? 'deferred_time' : 'deferred_budget') : out ? 'done' : 'failed');
@@ -1152,7 +1188,7 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
     type Paid<T> = { status: 'done'; value: T } | { status: 'failed'; error: string } | { status: 'refused'; reason: string } | { status: 'skipped_for_time' };
     const paid = async <T>(feature: XIntentsFeature, sink: ResearchCost, fn: (control: GrokCallControl) => Promise<T>, candidate?: string, sentFor?: string[]): Promise<Paid<T>> => {
       if (outOfTime()) return { status: 'skipped_for_time' };
-      const c = call(feature, estimateOf(feature), GROK_DEADLINE_MS, { lowPriority: true, sink, candidate, sentFor });
+      const c = call(feature, estimateOf(feature), times.grokDeadlineMs, { lowPriority: true, sink, candidate, sentFor });
       const refused = (): Paid<T> => (c.refused === 'time' ? { status: 'skipped_for_time' } : { status: 'refused', reason: refusal(c) });
       let value: T;
       try {

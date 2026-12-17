@@ -70,6 +70,28 @@ describe('default window while X_INTENTS_V2 is off: 24 hours to 45 days (owner s
   it('labels the bounds', () => expect(outcomeWindow(now, {}).label).toBe('24 hours to 45 days'));
 });
 
+describe('X_INTENTS_MAX_DAYS with X_INTENTS_V2=true: the presentation batch window', () => {
+  const env = { ...V2, X_INTENTS_MAX_DAYS: '15' };
+  const problem = (closeMs: number) => outcomeWindowProblem(closeMs, now, env);
+  it('allows 24 hours to exactly 15 days', () => {
+    expect(problem(now + 24 * H)).toBeNull();
+    expect(problem(now + 8 * D)).toBeNull();
+    expect(problem(now + 15 * D)).toBeNull();
+    expect(outcomeWindow(now, env).label).toBe('24 hours to 15 days');
+  });
+  it('rejects under 24 hours, 16 days and 100 days', () => {
+    expect(problem(now + 23 * H)).toMatch(/at least 24 hours/);
+    expect(problem(now + 16 * D)).toMatch(/24 hours to 15 days/);
+    expect(problem(now + 100 * D)).toMatch(/24 hours to 15 days/);
+  });
+  it('keeps the one-year V2 window when the batch setting is absent or invalid', () => {
+    for (const v of [undefined, '', '0', '400', 'abc']) {
+      expect(outcomeWindow(now, { ...V2, X_INTENTS_MAX_DAYS: v }).label).toBe('24 hours to under 1 year');
+      expect(outcomeWindowProblem(now + 100 * D, now, { ...V2, X_INTENTS_MAX_DAYS: v })).toBeNull();
+    }
+  });
+});
+
 describe('X_INTENTS_MAX_DAYS narrows the default window for one batch', () => {
   const env = { X_INTENTS_MAX_DAYS: '15' };
   const problem = (closeMs: number) => outcomeWindowProblem(closeMs, now, env);
@@ -81,8 +103,5 @@ describe('X_INTENTS_MAX_DAYS narrows the default window for one batch', () => {
   });
   it('never widens past 45 days, and ignores values that are not whole days from 2 to 45', () => {
     for (const v of ['60', '1', '0', '-3', '7.5', 'abc', '']) expect(outcomeWindow(now, { X_INTENTS_MAX_DAYS: v }).label).toBe('24 hours to 45 days');
-  });
-  it('does not touch the V2 window', () => {
-    expect(outcomeWindow(now, { ...V2, ...env }).label).toBe('24 hours to under 1 year');
   });
 });

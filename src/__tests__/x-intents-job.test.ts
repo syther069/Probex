@@ -3,7 +3,7 @@ import legacyScan from './fixtures/xai/x-intents-scan-2026-12-05.json';
 import liveScan from './fixtures/xai/x-intents-scan-v2-markets-2026-12-05.json';
 import { parseScan, type ScanResult } from '@/lib/x-intents-scan';
 import {
-  assignLadders, jobConfig, questionStem, runXIntents, type GrokCallControl, type XIntentsJobDeps,
+  assignLadders, jobConfig, passTimes, questionStem, runXIntents, type GrokCallControl, type XIntentsJobDeps,
 } from '@/lib/x-intents-job';
 import type { IntentGroup, NewIntentDraft, RawIntentCandidate, XIntent } from '@/lib/x-intents-types';
 import type { GrokSearchResult } from '@/lib/xai';
@@ -983,5 +983,59 @@ describe('Stage C shadow pipeline in the job (X_INTENTS_SHADOW_ENRICH, X_INTENTS
       await runXIntents(h.deps);
       expect(recheck).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('local batch settings (presentation batch 2026-12-17)', () => {
+  it('reads X_INTENTS_RUN_SECONDS, X_INTENTS_SCAN_ATTEMPTS and X_INTENTS_MAX_COUNTER_CASES only when valid', () => {
+    expect(jobConfig({ X_INTENTS_RUN_SECONDS: '600', X_INTENTS_SCAN_ATTEMPTS: '1', X_INTENTS_MAX_COUNTER_CASES: '0' }))
+      .toMatchObject({ runSeconds: 600, scanAttempts: 1, maxCounterCases: 0 });
+    const ignored = jobConfig({ X_INTENTS_RUN_SECONDS: '100', X_INTENTS_SCAN_ATTEMPTS: '9', X_INTENTS_MAX_COUNTER_CASES: '-1' });
+    expect(ignored).not.toHaveProperty('runSeconds');
+    expect(ignored).not.toHaveProperty('scanAttempts');
+    expect(ignored).not.toHaveProperty('maxCounterCases');
+  });
+  it('ignores X_INTENTS_RUN_SECONDS on Vercel, where the route is cut off at 300 s', () => {
+    expect(jobConfig({ X_INTENTS_RUN_SECONDS: '600', VERCEL: '1' })).not.toHaveProperty('runSeconds');
+  });
+  it('keeps the production timers by default and stretches them for a longer local run', () => {
+    expect(passTimes()).toEqual({ scanMs: 200_000, counterCaseMs: 230_000, grokDeadlineMs: 255_000, lastCallStartMs: 195_000 });
+    // The scan stays under the 300 s header timeout of Node's fetch: a non-streaming reply sends no headers until done.
+    expect(passTimes(600)).toEqual({ scanMs: 290_000, counterCaseMs: 460_000, grokDeadlineMs: 510_000, lastCallStartMs: 450_000 });
+  });
+  it('a longer run lets a slow scan attempt start where the default would refuse it', async () => {
+    const run = async (runSeconds?: number) => {
+      const { deps } = harness({ cfg: runSeconds ? { runSeconds } : {} });
+      let clockMs = NOW.getTime();
+      deps.now = () => new Date(clockMs);
+      deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+        clockMs = NOW.getTime() + 180_000; // each scan's attempt starts 180 s into the pass
+        return (await attempt(ctl)) ? scan(group, group === 'markets' ? [base()] : []) : scan(group, [], [`${group}: not attempted`]);
+      });
+      return runXIntents(deps);
+    };
+    expect((await run()).attempts).toMatchObject({ dispatched: 0, refusedTime: 3 });
+    // Three scans and the stored draft's counter-case.
+    expect((await run(600)).attempts).toMatchObject({ dispatched: 4, refusedTime: 0 });
+  });
+  it('X_INTENTS_SCAN_ATTEMPTS=1: a retry or backup-key attempt after the first is refused and sends nothing', async () => {
+    const { deps } = harness({ cfg: { scanAttempts: 1 } });
+    const tries: boolean[] = [];
+    deps.scanGroup = vi.fn(async (group: IntentGroup, ctl?: GrokCallControl) => {
+      tries.push(await attempt(ctl), await attempt(ctl));
+      return scan(group, []);
+    });
+    const out = await runXIntents(deps);
+    expect(tries).toEqual([true, false, true, false, true, false]);
+    expect(out.grokCalls).toBe(3);
+  });
+  it('X_INTENTS_MAX_COUNTER_CASES=0: no counter-case and no backfill, drafts are still stored', async () => {
+    const { deps, inserted, store } = harness({ cfg: { maxCounterCases: 0 } });
+    const out = await runXIntents(deps);
+    expect(deps.writeCounterCase).not.toHaveBeenCalled();
+    expect(store.draftsMissingCounterCase).not.toHaveBeenCalled();
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0].counterCase).toBeNull();
+    expect(out.counterCases).toBe(0);
   });
 });
