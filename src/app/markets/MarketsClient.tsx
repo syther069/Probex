@@ -7,29 +7,26 @@ import { useRouter } from 'next/navigation';
 import { useReadContracts } from 'wagmi';
 import { RotateCw, Search, SlidersHorizontal, ArrowRight } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
-import { ExternalLiveMarketCard } from '@/components/markets/ExternalLiveMarketCard';
 import { MarketRow, MarketRowHeader } from '@/components/markets/MarketRow';
 import LiveActivity from '@/components/markets/LiveActivity';
 import Select from '@/components/ui/Select';
-import Chip from '@/components/ui/Chip';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import { cx } from '@/components/ui/cx';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
-import { compareMarkets, externalMarketScore, marketYesShare, MARKET_SORT_LABELS, type SortableMarket } from '@/lib/market-sort';
+import { compareMarkets, marketYesShare, MARKET_SORT_LABELS, type SortableMarket } from '@/lib/market-sort';
 import { followSideOf } from '@/lib/market-display';
-import { aiPicksYes, sideBuysYes, v2YesProbability } from '@/lib/market-insight';
+import { aiPicksYes, v2YesProbability } from '@/lib/market-insight';
 import { trackRecordText } from '@/lib/market-scale';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
-import type { ArcSignalLiveMarket, LiveMarketSourceStatus } from '@/lib/markets/liveMarketTypes';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { toUiMarket } from '@/lib/ui-market';
 import { useDebounce } from '@/hooks/useDebounce';
 import { arcChain } from '@/lib/contracts';
 import { PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
-import { availableCategories, liveMarketCategory, marketTopic, probexMarketCategory, type MarketCategoryKey } from '@/lib/market-categories';
+import { availableCategories, marketTopic, probexMarketCategory, type MarketCategoryKey } from '@/lib/market-categories';
 
 // Dynamically load heavy interactive modals to reduce initial bundle size
 const StakeModal = dynamic(() => import('@/components/markets/StakeModal').then((mod) => mod.StakeModal), {
@@ -43,27 +40,19 @@ const AccountTradeModal = dynamic(
   () => import('@/components/account/AccountTradeModal').then((mod) => mod.AccountTradeModal),
   { ssr: false }
 );
-const ExternalV2PositionModal = dynamic(
-  () => import('@/components/markets/ExternalV2PositionModal').then((mod) => mod.ExternalV2PositionModal),
-  { ssr: false }
-);
 
 interface MarketsClientProps {
   markets: SerializableMarket[];
   signalCoverage: Record<string, SignalCoverageRecord>;
-  liveMarkets: ArcSignalLiveMarket[];
-  liveMarketStatuses: LiveMarketSourceStatus[];
   /** Settled-market AI record from getPlatformStats; null when unavailable. */
   aiRecord?: { accuracyPercent: number | null; sampleSize: number } | null;
 }
 
 /** Where a market comes from. X Intents is the core feature and the default. */
-type MarketSource = 'x-intents' | 'probex' | 'venues';
-const SOURCE_LABELS: Record<MarketSource, string> = { 'x-intents': 'X Intents', probex: 'Probex', venues: 'Other venues' };
+type MarketSource = 'x-intents' | 'probex';
+const SOURCE_LABELS: Record<MarketSource, string> = { 'x-intents': 'X Intents', probex: 'Probex' };
 
 const TIMEFRAMES = ['5m', '15m', '1h', '4h', '24h'];
-/** External venue cards shown at first and per "Show more"; there can be about a hundred. */
-const EXTERNAL_PAGE = 6;
 const timeframeOf = (marketId: string) => marketId.match(/-PRICE-(5m|15m|1h|4h|24h)-/)?.[1] ?? null;
 
 const VIEW_LABELS: Record<MarketView, string> = { live: 'Open', closingSoon: 'Closing soon', resolved: 'Resolved', all: 'All' };
@@ -73,7 +62,7 @@ interface EnrichedMarket extends SerializableMarket {
   /** V1 YES-side pool share (0–1); null for V2 or empty pools. */
   yesShare: number | null;
   searchString: string;
-  source: Exclude<MarketSource, 'venues'>;
+  source: MarketSource;
   topic: MarketCategoryKey;
 }
 
@@ -147,10 +136,7 @@ function RailCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-export default function MarketsClient({ markets, signalCoverage, liveMarkets: allLiveMarkets, liveMarketStatuses: allLiveStatuses, aiRecord = null }: MarketsClientProps) {
-  // Polymarket is not shown on the markets page (owner decision, 2026-12-17); other venues stay, read only.
-  const liveMarkets = useMemo(() => allLiveMarkets.filter((m) => liveMarketCategory(m) !== null), [allLiveMarkets]);
-  const liveMarketStatuses = useMemo(() => allLiveStatuses.filter((s) => s.source !== 'polymarket'), [allLiveStatuses]);
+export default function MarketsClient({ markets, signalCoverage, aiRecord = null }: MarketsClientProps) {
   const router = useRouter();
   const [selectedSource, setSelectedSource] = useState<MarketSource>('x-intents');
   const [selectedCategory, setSelectedCategory] = useState<MarketCategoryKey>('all');
@@ -161,14 +147,10 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
   const debouncedSearchQuery = useDebounce(searchQuery, 150);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [externalLimit, setExternalLimit] = useState(EXTERNAL_PAGE);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [stakeModal, setStakeModal] = useState<{ market: Market; side: StakeSide } | null>(null);
   const [v2Trade, setV2Trade] = useState<{ marketAddress: `0x${string}`; question: string; buyYes: boolean } | null>(null);
-  const [externalPositionModal, setExternalPositionModal] = useState<{
-    market: ArcSignalLiveMarket;
-    side: 'FOLLOW' | 'FADE';
-  } | null>(null);
+
 
   const nowUnix = useMarketBoundaryTime(markets);
 
@@ -176,12 +158,10 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
     setSelectedSource(source);
     setSelectedCategory('all');
     setSelectedTimeframe(null);
-    setExternalLimit(EXTERNAL_PAGE);
     setOpenRow(null);
   }, []);
   const selectCategory = useCallback((key: MarketCategoryKey) => {
     setSelectedCategory(key);
-    setExternalLimit(EXTERNAL_PAGE);
     if (key !== 'crypto' && key !== 'all') setSelectedTimeframe(null);
   }, []);
 
@@ -192,7 +172,6 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
 
   const handleResetFilters = useCallback(() => {
     setSelectedCategory('all');
-    setExternalLimit(EXTERNAL_PAGE);
     setSelectedTimeframe(null);
     setSelectedView('live');
     setSortBy('disagreement');
@@ -256,22 +235,21 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
     return true;
   }, [statusOf]);
 
-  const showVenues = selectedView === 'live' || selectedView === 'all';
   // Sources offered: only those with markets in the current status view. Shown as tabs once two have markets.
   const sourceCounts = useMemo(() => {
-    const c: Record<MarketSource, number> = { 'x-intents': 0, probex: 0, venues: showVenues ? liveMarkets.length : 0 };
+    const c: Record<MarketSource, number> = { 'x-intents': 0, probex: 0 };
     for (const m of enrichedMarkets) if (inView(m, selectedView)) c[m.source]++;
     return c;
-  }, [enrichedMarkets, inView, liveMarkets.length, selectedView, showVenues]);
+  }, [enrichedMarkets, inView, selectedView]);
   const sources = (Object.keys(SOURCE_LABELS) as MarketSource[]).filter((s) => sourceCounts[s] > 0 || s === selectedSource);
   // Fall back to the first source with markets when the chosen one is empty (e.g. no X Intents open right now).
   const activeSource: MarketSource = sourceCounts[selectedSource] > 0 ? selectedSource : (sources.find((s) => sourceCounts[s] > 0) ?? selectedSource);
 
-  // Status counts for the current source (Probex sources only).
+  // Status counts for the current source.
   const counts = useMemo(() => {
     const c = { live: 0, closingSoon: 0, resolved: 0, all: 0 };
     for (const m of enrichedMarkets) {
-      if (activeSource !== 'venues' && m.source !== activeSource) continue;
+      if (m.source !== activeSource) continue;
       c.all++;
       const s = statusOf(m);
       if (s.isResolved) c.resolved++;
@@ -282,20 +260,17 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
 
   // Topics offered: only those with markets in the current source.
   const categories = useMemo(() => availableCategories(
-    activeSource === 'venues'
-      ? liveMarkets.map(liveMarketCategory).filter((k): k is MarketCategoryKey => k !== null)
-      : enrichedMarkets.filter((m) => m.source === activeSource).map((m) => m.topic),
+    enrichedMarkets.filter((m) => m.source === activeSource).map((m) => m.topic),
     selectedCategory,
-  ), [activeSource, enrichedMarkets, liveMarkets, selectedCategory]);
+  ), [activeSource, enrichedMarkets, selectedCategory]);
   // Timeframes offered only when a loaded price market in this source has them.
   const timeframes = useMemo(() => {
     const present = new Set(enrichedMarkets.filter((m) => m.source === activeSource).map((m) => timeframeOf(m.marketId)));
     return TIMEFRAMES.filter((tf) => present.has(tf));
   }, [enrichedMarkets, activeSource]);
-  const showTimeframes = activeSource !== 'venues' && timeframes.length > 0 && (selectedCategory === 'all' || selectedCategory === 'crypto');
+  const showTimeframes = timeframes.length > 0 && (selectedCategory === 'all' || selectedCategory === 'crypto');
 
   const filteredMarkets = useMemo(() => {
-    if (activeSource === 'venues') return [];
     const q = debouncedSearchQuery.trim().toLowerCase();
     return enrichedMarkets.filter((m) => {
       if (m.source !== activeSource) return false;
@@ -330,20 +305,6 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
     const livePrice = (m: SortableMarket) => v2Prices[(m as EnrichedMarket).marketId] ?? null;
     return [...filteredMarkets].sort(compareMarkets(sortBy, livePrice));
   }, [filteredMarkets, sortBy, v2Prices]);
-
-  const liveSourceUnavailable = liveMarketStatuses.length > 0 && liveMarketStatuses.every((status) => !status.ok);
-  const filteredLiveMarkets = useMemo(() => {
-    if (activeSource !== 'venues' || !showVenues) return [];
-    const q = debouncedSearchQuery.trim().toLowerCase();
-    return liveMarkets.filter((market) => {
-      if (selectedCategory !== 'all' && liveMarketCategory(market) !== selectedCategory) return false;
-      if (!q) return true;
-      return `${market.question} ${market.title} ${market.category} ${market.source}`.toLowerCase().includes(q);
-    }).sort((a, b) => {
-      if (Boolean(a.arcSettlement) !== Boolean(b.arcSettlement)) return a.arcSettlement ? -1 : 1;
-      return externalMarketScore(b) - externalMarketScore(a);
-    });
-  }, [activeSource, debouncedSearchQuery, liveMarkets, selectedCategory, showVenues]);
 
   const filtersActive = Boolean(debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'all');
   const emptyStateContent = filtersActive
@@ -407,26 +368,22 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
                       className="h-10 w-full rounded-lg border border-rule-strong bg-sunken pl-9 pr-3 text-sm text-ink placeholder:text-ink-3 focus:border-cta focus:outline-none focus:ring-2 focus:ring-cta/30"
                     />
                   </div>
-                  {activeSource !== 'venues' && (
-                    <>
-                      <Select
-                        label="Status"
-                        hideLabel
-                        value={selectedView}
-                        onChange={(view) => { setSelectedView(view); setOpenRow(null); }}
-                        options={(Object.keys(VIEW_LABELS) as MarketView[]).map((view) => ({ value: view, label: `${VIEW_LABELS[view]} (${counts[view]})` }))}
-                        className="hidden w-40 sm:block"
-                      />
-                      <Select
-                        label="Sort markets"
-                        hideLabel
-                        value={sortBy}
-                        onChange={setSortBy}
-                        options={(Object.keys(MARKET_SORT_LABELS) as MarketSort[]).map((key) => ({ value: key, label: MARKET_SORT_LABELS[key] }))}
-                        className="hidden w-44 sm:block"
-                      />
-                    </>
-                  )}
+                  <Select
+                    label="Status"
+                    hideLabel
+                    value={selectedView}
+                    onChange={(view) => { setSelectedView(view); setOpenRow(null); }}
+                    options={(Object.keys(VIEW_LABELS) as MarketView[]).map((view) => ({ value: view, label: `${VIEW_LABELS[view]} (${counts[view]})` }))}
+                    className="hidden w-40 sm:block"
+                  />
+                  <Select
+                    label="Sort markets"
+                    hideLabel
+                    value={sortBy}
+                    onChange={setSortBy}
+                    options={(Object.keys(MARKET_SORT_LABELS) as MarketSort[]).map((key) => ({ value: key, label: MARKET_SORT_LABELS[key] }))}
+                    className="hidden w-44 sm:block"
+                  />
                   <button
                     type="button"
                     onClick={handleRefresh}
@@ -491,8 +448,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
               )}
             </div>
 
-            {activeSource !== 'venues' ? (
-              <section aria-label={`${SOURCE_LABELS[activeSource]} markets`} className="space-y-2">
+            <section aria-label={`${SOURCE_LABELS[activeSource]} markets`} className="space-y-2">
                 <p className="text-xs text-ink-3">
                   <span className="font-mono text-ink-2 num">{sortedMarkets.length}</span> market{sortedMarkets.length !== 1 ? 's' : ''}
                   {' · '}sorted by {MARKET_SORT_LABELS[sortBy].toLowerCase()}
@@ -524,50 +480,6 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
                   />
                 )}
               </section>
-            ) : (
-              <section aria-labelledby="external-title" className="space-y-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                  <div>
-                    <h2 id="external-title" className="text-lg font-semibold tracking-[-0.01em] text-ink">Other venues</h2>
-                    <p className="mt-0.5 max-w-reading text-sm text-ink-2">
-                      Prices from other prediction venues, read only. They do not settle on Arc.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {liveMarketStatuses.map((status) => (
-                      <Chip key={status.source} tone={status.ok ? 'neutral' : 'warning'} className="capitalize">
-                        {status.source} · {status.ok ? status.count : 'unavailable'}
-                      </Chip>
-                    ))}
-                  </div>
-                </div>
-
-                {liveSourceUnavailable ? (
-                  <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm text-ink">
-                    Prices from other venues are unavailable right now. Probex markets are not affected.
-                  </p>
-                ) : filteredLiveMarkets.length > 0 ? (
-                  <div className="space-y-2.5">
-                    {filteredLiveMarkets.slice(0, externalLimit).map((market) => (
-                      <ExternalLiveMarketCard
-                        key={market.id}
-                        market={market}
-                        onTrade={(side) => setExternalPositionModal({ market, side })}
-                      />
-                    ))}
-                    {filteredLiveMarkets.length > externalLimit && (
-                      <div className="flex justify-center pt-2">
-                        <Button variant="secondary" size="sm" onClick={() => setExternalLimit((n) => n + EXTERNAL_PAGE)}>
-                          Show more ({filteredLiveMarkets.length - externalLimit} left)
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="rounded-xl border border-rule bg-panel p-6 text-sm text-ink-2">No markets from other venues match right now.</p>
-                )}
-              </section>
-            )}
           </div>
 
           <aside className="space-y-3 xl:sticky xl:top-20 xl:self-start" aria-label="Your positions, AI record and recent trades">
@@ -618,21 +530,6 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets: al
           question={v2Trade.question}
           initialBuyYes={v2Trade.buyYes}
           onClose={() => setV2Trade(null)}
-        />
-      )}
-      {externalPositionModal && ACCOUNTS_ENABLED && externalPositionModal.market.arcSettlement?.marketAddress && (
-        <AccountTradeModal
-          marketAddress={externalPositionModal.market.arcSettlement.marketAddress as `0x${string}`}
-          question={externalPositionModal.market.title}
-          initialBuyYes={sideBuysYes(externalPositionModal.side, externalPositionModal.market.aiSuggestedSide)}
-          onClose={() => setExternalPositionModal(null)}
-        />
-      )}
-      {externalPositionModal && !ACCOUNTS_ENABLED && (
-        <ExternalV2PositionModal
-          market={externalPositionModal.market}
-          initialSide={externalPositionModal.side}
-          onClose={() => setExternalPositionModal(null)}
         />
       )}
 
