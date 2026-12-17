@@ -7,22 +7,24 @@ import Faq from './Faq';
 import Hero from './Hero';
 import HowItWorks from './HowItWorks';
 import LiveMarketsStrip from './LiveMarketsStrip';
+import Settlement from './Settlement';
 import { pickLandingMarkets } from './marketSummary';
+import s from './landing.module.css';
 
 export default function LandingView({ markets }: { markets: SerializableMarket[] }) {
-  const picked = pickLandingMarkets(markets, 7);
-  const [hero, ...rest] = picked;
+  const picked = pickLandingMarkets(markets, 6);
   return (
     <>
-      <PageContainer>
-        <Hero market={hero ?? null} />
-        <LiveMarketsStrip markets={rest.slice(0, 6)} />
+      <PageContainer width="full" padded={false} className={s.landing}>
+        <Hero markets={picked} />
+        <LiveMarketsStrip markets={picked} />
         <HowItWorks />
-        <AiVsPrice markets={picked} />
-        <AccountsSection />
+        <AiVsPrice market={picked[0]} />
+        <Settlement market={picked[0]} />
         <Faq />
+        <AccountsSection />
       </PageContainer>
-      <Footer />
+      <Footer showTheme />
     </>
   );
 }

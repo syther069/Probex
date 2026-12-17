@@ -47,5 +47,6 @@ export function MobileBottomNavView({ pathname, onSearch }: { pathname: string; 
 /** Bottom bar below 768px. */
 export default function MobileBottomNav() {
   const pathname = usePathname() ?? '/';
+  if (pathname === '/') return null;
   return <MobileBottomNavView pathname={pathname} onSearch={() => window.dispatchEvent(new Event(OPEN_SEARCH_EVENT))} />;
 }

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import Logo from '@/components/ui/Logo';
+import ThemeToggle from '@/components/ui/ThemeToggle';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
 import { GITHUB_URL } from '@/lib/links';
 
@@ -35,7 +36,7 @@ const columns = [
   },
 ];
 
-export default function Footer() {
+export default function Footer({ showTheme = false }: { showTheme?: boolean }) {
   const testnet = activeArcNetworkId === 'testnet';
   return (
     <footer className="border-t border-rule bg-page text-ink">
@@ -47,8 +48,9 @@ export default function Footer() {
             </Link>
             <p className="mt-4 max-w-sm text-sm leading-6 text-ink-2">
               Prediction markets on {activeArcNetwork.name} with AI forecasts you can check against the price.
-              {testnet && ' Test USDC only; it has no real value.'}
+              {testnet && ' Test USDC has no real value.'}
             </p>
+            {showTheme && <ThemeToggle className="mt-5" />}
           </div>
 
           {columns.map(column => (

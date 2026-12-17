@@ -23,12 +23,12 @@ function subscribeDismissed(notify: () => void) {
   return () => window.removeEventListener(DISMISS_EVENT, notify);
 }
 
-export function TestnetBannerView({ onDismiss }: { onDismiss?: () => void }) {
+export function TestnetBannerView({ onDismiss, compact }: { onDismiss?: () => void; compact?: boolean }) {
   return (
     <div role="status" className="relative w-full border-b border-rule bg-sunken px-10 py-2 text-center text-xs leading-5 text-ink-2">
       <span aria-hidden className="mr-2 inline-block h-1.5 w-1.5 translate-y-[-1px] rounded-full bg-warning" />
-      {TESTNET_BANNER_TEXT}{' '}
-      <Link href="/guide" className="whitespace-nowrap text-ink underline underline-offset-2 hover:text-ink-2">Read the guide</Link>
+      {compact ? 'Arc Testnet · Test USDC has no real value.' : TESTNET_BANNER_TEXT}{' '}
+      <Link href="/guide" className="whitespace-nowrap text-ink underline underline-offset-2 hover:text-ink-2">{compact ? 'Guide' : 'Read the guide'}</Link>
       {onDismiss && (
         <button
           type="button"
@@ -53,5 +53,5 @@ export default function TestnetBanner() {
     window.dispatchEvent(new Event(DISMISS_EVENT));
   };
   if (!visible) return null;
-  return <TestnetBannerView onDismiss={dismiss} />;
+  return <TestnetBannerView onDismiss={dismiss} compact={pathname === '/'} />;
 }

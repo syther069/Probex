@@ -1,35 +1,26 @@
+import { ArrowRight, Wallet, Fingerprint, CircleDollarSign, CheckCheck } from 'lucide-react';
+import Button from '@/components/ui/Button';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
+import s from './landing.module.css';
 
 export default function AccountsSection() {
   const testnet = activeArcNetworkId === 'testnet';
-  const facts = ACCOUNTS_ENABLED
-    ? [
-        { title: 'Sign in with a passkey', body: 'Your Probex account is a smart account you own. No seed phrase, and Probex never holds your keys or funds.' },
-        { title: testnet ? 'Add test USDC' : 'Add USDC', body: testnet ? 'Get free test USDC from the Circle faucet and send it to your account address. It has no real value.' : `Send USDC on ${activeArcNetwork.name} to your account address.` },
-        { title: 'Trade in one confirmation', body: 'Approving and buying happen together, and the network fee is paid in USDC.' },
-      ]
-    : [
-        { title: 'Connect a wallet', body: `Any wallet that supports ${activeArcNetwork.name} works. Probex never holds your keys or funds.` },
-        { title: testnet ? 'Add test USDC' : 'Add USDC', body: testnet ? 'Get free test USDC from the Circle faucet. It has no real value, and it also pays the network fee.' : 'USDC also pays the network fee, so you need no other token.' },
-        { title: 'Trade and claim', body: 'Buy YES or NO, sell before trading stops, and claim winnings from your portfolio.' },
-      ];
+  const Access = ACCOUNTS_ENABLED ? Fingerprint : Wallet;
   return (
-    <section aria-labelledby="accounts-heading" className="border-t border-rule py-12 sm:py-16">
-      <h2 id="accounts-heading" className="text-2xl font-semibold tracking-tight text-ink">Getting started takes a minute</h2>
-      <dl className="mt-8 grid gap-8 md:grid-cols-3">
-        {facts.map((f) => (
-          <div key={f.title}>
-            <dt className="text-base font-medium text-ink">{f.title}</dt>
-            <dd className="mt-2 text-[15px] leading-relaxed text-ink-2">{f.body}</dd>
-          </div>
-        ))}
-      </dl>
-      {testnet && (
-        <p className="mt-8 max-w-reading text-sm text-ink-3">
-          Probex is on {activeArcNetwork.name}. Mainnet comes after the contracts are audited.
-        </p>
-      )}
+    <section aria-labelledby="accounts-heading" className={s.access}>
+      <div className={s.frame + ' ' + s.split}>
+        <div>
+          <p className={s.label}>{activeArcNetwork.name}</p>
+          <h2 id="accounts-heading">{testnet ? 'Try a trade with test USDC.' : 'Trade in USDC.'}</h2>
+          <Button href="/markets" size="lg">Open markets <ArrowRight size={18} aria-hidden /></Button>
+        </div>
+        <ul>
+          <li><Access aria-hidden />{ACCOUNTS_ENABLED ? 'Sign in with a passkey or connect your wallet.' : 'Connect a wallet that supports ' + activeArcNetwork.name + '.'}</li>
+          <li><CircleDollarSign aria-hidden />{testnet ? 'Get free test USDC from the Circle faucet. It has no real value.' : 'Fund your account with USDC on Arc.'}</li>
+          <li><CheckCheck aria-hidden />{ACCOUNTS_ENABLED ? 'Approve and buy in one confirmation with your Probex account.' : 'Preview your order and confirm in your wallet. USDC covers network fees too.'}</li>
+        </ul>
+      </div>
     </section>
   );
 }

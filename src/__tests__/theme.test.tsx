@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { resolveTheme, THEME_INIT_SCRIPT, THEME_STORAGE_KEY, parseThemePref } from '@/lib/design/theme';
 import Logo from '@/components/ui/Logo';
 
-function runInitScript(stored: string | null, prefersDark: boolean) {
+function runInitScript(stored: string | null, prefersDark: boolean, pathname = '/markets') {
   const classes = new Set<string>();
   const documentElement = {
     classList: {
@@ -15,11 +15,16 @@ function runInitScript(stored: string | null, prefersDark: boolean) {
   };
   const localStorage = { getItem: (key: string) => (key === THEME_STORAGE_KEY ? stored : null) };
   const matchMedia = () => ({ matches: prefersDark });
-  new Function('document', 'localStorage', 'matchMedia', THEME_INIT_SCRIPT)({ documentElement }, localStorage, matchMedia);
+  new Function('document', 'localStorage', 'matchMedia', 'location', THEME_INIT_SCRIPT)({ documentElement }, localStorage, matchMedia, { pathname });
   return classes;
 }
 
 describe('theme preference', () => {
+  it('starts the landing page in light mode and respects explicit choices', () => {
+    expect(runInitScript(null, true, '/').has('dark')).toBe(false);
+    expect(runInitScript('dark', false, '/').has('dark')).toBe(true);
+    expect(runInitScript('system', true, '/').has('dark')).toBe(true);
+  });
   it('defaults to dark with no stored preference', () => {
     expect(resolveTheme(null, false)).toBe('dark');
   });

@@ -16,10 +16,11 @@ export function resolveTheme(pref: ThemePref | null, prefersDark: boolean): Reso
 }
 
 /** Runs in <head> before paint so a stored light preference never flashes dark. Kept dependency-free. */
-export const THEME_INIT_SCRIPT = `try {
+export const THEME_INIT_SCRIPT = `var home = typeof location !== 'undefined' && location.pathname === '/';
+try {
   var p = localStorage.getItem('${THEME_STORAGE_KEY}');
-  var dark = p === 'light' ? false : p === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
+  var dark = p === 'light' ? false : p === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : p === 'dark' || !home;
   document.documentElement.classList.toggle('dark', dark);
 } catch (e) {
-  document.documentElement.classList.add('dark');
+  document.documentElement.classList.toggle('dark', !home);
 }`;

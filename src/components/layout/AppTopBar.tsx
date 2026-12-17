@@ -6,6 +6,7 @@ import { useAccount } from 'wagmi';
 import toast from 'react-hot-toast';
 import { Plus } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import { useRouteTheme } from '@/components/ui/useTheme';
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useUnclaimedWinnings } from '@/hooks/useUnclaimedWinnings';
@@ -14,6 +15,7 @@ import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import MarketSearch from './MarketSearch';
 import MoreMenu from './MoreMenu';
+import LandingHeader from './LandingHeader';
 import { AppTopBarView, NAV_PRIMARY, topBarVariant } from './AppTopBarView';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { usdcUnit } from '@/components/ui/format';
@@ -68,7 +70,13 @@ function TopBarActions() {
 
 /** Site header, on every page including docs. */
 export default function AppTopBar() {
+  useRouteTheme();
   const pathname = usePathname() ?? '/';
+  if (pathname === '/') return <LandingHeader />;
+  return <SiteNavigation pathname={pathname} />;
+}
+
+function SiteNavigation({ pathname }: { pathname: string }) {
   const unclaimed = useUnclaimedWinnings();
   const variant = topBarVariant(pathname);
   return (

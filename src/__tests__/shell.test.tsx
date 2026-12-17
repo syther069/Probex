@@ -43,7 +43,7 @@ describe('app top bar', () => {
   });
 
   it('marketing variant shows marketing links and the open markets call to action', () => {
-    const marketing = renderToStaticMarkup(<AppTopBarView pathname="/" variant="marketing" actions={null} more={null} search={null} />);
+    const marketing = renderToStaticMarkup(<AppTopBarView pathname="/terms" variant="marketing" actions={null} more={null} search={null} />);
     for (const item of NAV_MARKETING) expect(marketing).toContain(`href="${item.href}"`);
     expect(marketing).toContain('Open markets');
   });

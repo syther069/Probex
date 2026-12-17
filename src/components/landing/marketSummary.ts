@@ -1,5 +1,6 @@
 import type { SerializableMarket } from '@/lib/markets';
-import { aiForecastYes, aiPickLabel, hasArcSignalForecast } from '@/lib/market-display';
+import { aiForecastYes, hasArcSignalForecast } from '@/lib/market-display';
+import { tradingStatus } from '@/lib/v2_1-trade';
 import { agreementLabel } from '@/lib/signal-intelligence/forecast-summary';
 
 export type LandingMarket = {
@@ -9,7 +10,9 @@ export type LandingMarket = {
   category: string;
   /** AI YES probability 0..1, or null when there is no Probex forecast. */
   aiYes: number | null;
-  aiPick: 'YES' | 'NO' | null;
+  amm: `0x${string}` | null;
+  contract: string | null;
+  liveness: number | null;
   agreement: string | null;
   closes: string;
 };
@@ -20,13 +23,17 @@ export function toLandingMarket(m: SerializableMarket): LandingMarket {
   const forecast = hasArcSignalForecast(m.analysis);
   const agreement = forecast ? m.analysis?.agreement : undefined;
   const category = String(m.category ?? '');
+  const address = m.proof?.marketAddress ?? m.contractAddress;
   return {
     id: m.marketId,
     href: `/market/${encodeURIComponent(m.marketId)}`,
     question: m.question || m.marketId,
     category: category ? category.charAt(0) + category.slice(1).toLowerCase() : 'Market',
     aiYes: aiForecastYes(m.analysis),
-    aiPick: forecast ? aiPickLabel(m.analysis?.prediction) : null,
+    contract: address && /^0x[\da-f]{40}$/i.test(address) ? address : null,
+    liveness: m.proof?.liveness && m.proof.liveness > 0 ? m.proof.liveness : null,
+    amm: m.proof?.ammAddress && /^0x[\da-f]{40}$/i.test(m.proof.ammAddress)
+      ? m.proof.ammAddress as `0x${string}` : null,
     agreement: agreement ? agreementLabel(agreement) : null,
     closes: Number.isFinite(m.resolutionTime) && m.resolutionTime > 0 ? closeFormat.format(new Date(m.resolutionTime * 1000)) : '—',
   };
@@ -34,8 +41,11 @@ export function toLandingMarket(m: SerializableMarket): LandingMarket {
 
 /** Open markets first, those with a forecast ahead of those without; keeps index order otherwise. */
 export function pickLandingMarkets(markets: SerializableMarket[], limit: number): LandingMarket[] {
-  const open = markets.filter((m) => !m.resolved && m.status === 'OPEN');
-  const pool = open.length ? open : markets;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const pool = markets.filter((m) => !m.resolved && m.status === 'OPEN' && tradingStatus({
+    closeTime: m.resolutionTime, tradingCutoff: m.proof?.tradingCutoff ?? 0,
+    closedEarlyAt: m.proof?.closedEarlyAt ?? null, nowSec,
+  }).open);
   const withAi = pool.filter((m) => aiForecastYes(m.analysis) !== null);
   const without = pool.filter((m) => aiForecastYes(m.analysis) === null);
   return [...withAi, ...without].slice(0, limit).map(toLandingMarket);
