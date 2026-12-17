@@ -40,6 +40,24 @@ describe('compareMarkets', () => {
     expect(order([small, v2, big], 'disagreement')).toEqual(['big', 'small', 'v2']);
   });
 
+  it('disagreement: ranks V2 markets by the live price when the list has one', () => {
+    // AI 56% vs live price 90% → gap 0.34; AI 52% vs 50% → gap 0.02; no live price → last.
+    const fomc = m({ id: 'fomc', protocolVersion: 2, followPool: '1', analysis: real(70, 56) });
+    const cpi = m({ id: 'cpi', protocolVersion: 2, followPool: '1', analysis: real(70, 52) });
+    const unknown = m({ id: 'unknown', protocolVersion: 2, followPool: '1', analysis: real(70, 99) });
+    const prices: Record<string, number> = { fomc: 0.9, cpi: 0.5 };
+    const live = (x: SortableMarket) => prices[(x as unknown as { id: string }).id] ?? null;
+    expect(disagreementScore(fomc, live)).toBeCloseTo(0.34);
+    expect([cpi, unknown, fomc].sort(compareMarkets('disagreement', live)).map((x) => x.id)).toEqual(['fomc', 'cpi', 'unknown']);
+  });
+
+  it('disagreement: equal gaps keep a stable order, nearest close first', () => {
+    const late = m({ id: 'late', protocolVersion: 2, resolutionTime: 300, analysis: real(70, 60) });
+    const soon = m({ id: 'soon', protocolVersion: 2, resolutionTime: 200, analysis: real(70, 60) });
+    const live = () => 0.5;
+    expect([late, soon].sort(compareMarkets('disagreement', live)).map((x) => x.id)).toEqual(['soon', 'late']);
+  });
+
   it('imbalance: V1 pools only; V2 (no pools) ranks last instead of as 50/50', () => {
     const skewed = m({ id: 'skewed', followPool: '90000000', fadePool: '10000000', analysis: real(60) });
     const even = m({ id: 'even', followPool: '50000000', fadePool: '50000000', analysis: real(60) });

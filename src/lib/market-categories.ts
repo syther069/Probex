@@ -42,6 +42,9 @@ const TOPICS: Record<string, MarketCategoryKey> = {
 const topic = (category: string | null | undefined): MarketCategoryKey =>
   TOPICS[String(category ?? '').toUpperCase()] ?? 'crypto';
 
+/** A market's topic, whatever its source (X Intents markets have a topic too). */
+export const marketTopic = (category: string | null | undefined): MarketCategoryKey => topic(category);
+
 export function probexMarketCategory(market: {
   category: string;
   analysis?: { source?: string | null } | null;

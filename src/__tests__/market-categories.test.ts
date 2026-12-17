@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   availableCategories,
   liveMarketCategory,
+  marketTopic,
   probexMarketCategory,
   type MarketCategoryKey,
 } from '@/lib/market-categories';
@@ -22,6 +23,13 @@ describe('probexMarketCategory', () => {
 
   it('files football markets under Sports (there is no Football or World Cup category)', () => {
     expect(probexMarketCategory({ category: 'FOOTBALL', analysis: undefined })).toBe('sports');
+  });
+});
+
+describe('marketTopic', () => {
+  it('files any market by its topic, X Intents included', () => {
+    expect(marketTopic('ECONOMICS')).toBe('economics');
+    expect(marketTopic('FOOTBALL')).toBe('sports');
   });
 });
 

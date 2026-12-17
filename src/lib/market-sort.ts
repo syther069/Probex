@@ -6,7 +6,8 @@ import { aiPicksYes } from './market-insight';
  * Market list ordering (rebuild plan Phase 2). Every comparison uses one kind of number:
  *   - confidence: the model's self-rating, only for a real ArcSignal forecast;
  *   - disagreement: the AI forecast (YES probability) against the market YES number;
- *   - imbalance: V1 pool skew. V2 markets have no pools and the list has no V2 price, so they get no score.
+ *   - imbalance: V1 pool skew. V2 markets have no pools, so they get no score.
+ * For disagreement a V2 market uses the live price the list read from its AMM (livePrice); without one it has no score.
  * A market without a score sorts last, never as a fake 50/50. Pure functions, no I/O.
  */
 export type MarketSortKey = 'closingSoon' | 'liquidity' | 'active' | 'newest' | 'confidence' | 'disagreement' | 'imbalance';
@@ -53,9 +54,12 @@ export function confidenceScore(m: SortableMarket): number | null {
   return Number.isFinite(c) ? c : null;
 }
 
-export function disagreementScore(m: SortableMarket): number | null {
+/** Live YES price (0–1) the list read for a V2 market, or null when it has none. */
+export type LivePrice = (m: SortableMarket) => number | null;
+
+export function disagreementScore(m: SortableMarket, livePrice?: LivePrice): number | null {
   const ai = aiForecastYes(analysisOf(m));
-  const market = marketYesShare(m);
+  const market = m.protocolVersion === 2 ? (livePrice?.(m) ?? null) : marketYesShare(m);
   return ai === null || market === null ? null : Math.abs(ai - market);
 }
 
@@ -64,19 +68,20 @@ export function imbalanceScore(m: SortableMarket): number | null {
   return share === null ? null : Math.abs(share - 0.5);
 }
 
-/** Descending by score; markets without a score last. */
-function byScoreDesc(score: (m: SortableMarket) => number | null) {
+/** Descending by score; markets without a score last. With tieBreak, equal scores keep a stable order. */
+function byScoreDesc(score: (m: SortableMarket) => number | null, tieBreak?: (a: SortableMarket, b: SortableMarket) => number) {
   return (a: SortableMarket, b: SortableMarket) => {
     const sa = score(a);
     const sb = score(b);
-    if (sa === null && sb === null) return 0;
+    if (sa === null && sb === null) return tieBreak?.(a, b) ?? 0;
     if (sa === null) return 1;
     if (sb === null) return -1;
-    return sb - sa;
+    return (sb - sa) || (tieBreak?.(a, b) ?? 0);
   };
 }
+const nearestClose = (a: SortableMarket, b: SortableMarket) => a.resolutionTime - b.resolutionTime;
 
-export function compareMarkets(key: MarketSortKey) {
+export function compareMarkets(key: MarketSortKey, livePrice?: LivePrice) {
   switch (key) {
     case 'liquidity':
       return (a: SortableMarket, b: SortableMarket) => b.totalLiquidityNum - a.totalLiquidityNum;
@@ -89,7 +94,7 @@ export function compareMarkets(key: MarketSortKey) {
     case 'confidence':
       return byScoreDesc(confidenceScore);
     case 'disagreement':
-      return byScoreDesc(disagreementScore);
+      return byScoreDesc((m) => disagreementScore(m, livePrice), nearestClose);
     case 'imbalance':
       return byScoreDesc(imbalanceScore);
     case 'closingSoon':

@@ -108,7 +108,8 @@ export function MarketFiltersDrawer({
           </div>
         </Group>
 
-        <Group title="Category">
+        {categories.length > 1 && (
+        <Group title="Topic">
           <div className="grid grid-cols-2 gap-2">
             {categories.map(({ key, label }) => (
               <button key={key} type="button" aria-pressed={selectedCategory === key} onClick={() => onSelectCategory(key)} className={option(selectedCategory === key)}>
@@ -117,6 +118,7 @@ export function MarketFiltersDrawer({
             ))}
           </div>
         </Group>
+        )}
 
         {timeframes.length > 0 && (
         <Group title="Timeframe">
