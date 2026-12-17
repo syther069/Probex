@@ -11,8 +11,8 @@ describe('probexMarketCategory', () => {
     expect(probexMarketCategory({ category: 'ECONOMICS', analysis: { source: 'x-intent' } })).toBe('x-intents');
   });
 
-  it('puts markets mirrored from Polymarket in the Polymarket category', () => {
-    expect(probexMarketCategory({ category: 'POLITICS', analysis: { source: 'polymarket' } })).toBe('polymarket');
+  it('files markets mirrored from Polymarket under their topic (there is no Polymarket category)', () => {
+    expect(probexMarketCategory({ category: 'POLITICS', analysis: { source: 'polymarket' } })).toBe('politics');
   });
 
   it('files other markets under their topic', () => {
@@ -26,8 +26,8 @@ describe('probexMarketCategory', () => {
 });
 
 describe('liveMarketCategory', () => {
-  it('puts every Polymarket market in the Polymarket category', () => {
-    expect(liveMarketCategory({ source: 'polymarket', category: 'politics' })).toBe('polymarket');
+  it('leaves Polymarket markets out of the markets page', () => {
+    expect(liveMarketCategory({ source: 'polymarket', category: 'politics' })).toBeNull();
   });
 
   it('files Kalshi and Manifold markets under their topic', () => {
@@ -40,8 +40,8 @@ describe('availableCategories', () => {
   const keys = (list: { key: MarketCategoryKey }[]) => list.map((c) => c.key);
 
   it('lists All, then X Intents, then only the categories that have markets', () => {
-    expect(keys(availableCategories(['economics', 'x-intents', 'polymarket', 'x-intents'], 'all'))).toEqual([
-      'all', 'x-intents', 'economics', 'polymarket',
+    expect(keys(availableCategories(['economics', 'x-intents', 'x-intents'], 'all'))).toEqual([
+      'all', 'x-intents', 'economics',
     ]);
   });
 
@@ -57,6 +57,7 @@ describe('availableCategories', () => {
   });
 
   it('labels the categories in plain words', () => {
-    expect(availableCategories(['x-intents', 'polymarket'], 'all').map((c) => c.label)).toEqual(['All', 'X Intents', 'Polymarket']);
+    expect(availableCategories(['x-intents'], 'all').map((c) => c.label)).toEqual(['All', 'X Intents']);
+    expect(availableCategories(['x-intents'], 'all').map((c) => c.label)).not.toContain('Polymarket');
   });
 });

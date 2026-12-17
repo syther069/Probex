@@ -121,7 +121,10 @@ function useMarketBoundaryTime(markets: SerializableMarket[]): number {
   return nowUnix;
 }
 
-export default function MarketsClient({ markets, signalCoverage, liveMarkets, liveMarketStatuses }: MarketsClientProps) {
+export default function MarketsClient({ markets, signalCoverage, liveMarkets: allLiveMarkets, liveMarketStatuses: allLiveStatuses }: MarketsClientProps) {
+  // Polymarket is not shown on the markets page (owner decision, 2026-12-17); other venues stay, read only.
+  const liveMarkets = useMemo(() => allLiveMarkets.filter((m) => liveMarketCategory(m) !== null), [allLiveMarkets]);
+  const liveMarketStatuses = useMemo(() => allLiveStatuses.filter((s) => s.source !== 'polymarket'), [allLiveStatuses]);
   const router = useRouter();
   const [selectedCategory, setSelectedCategory] = useState<MarketCategoryKey>('all');
   const [selectedTimeframe, setSelectedTimeframe] = useState<string | null>(null);
@@ -267,7 +270,7 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
 
   // Categories offered as filters: only those with at least one loaded market (Probex or external).
   const categories = useMemo(() => availableCategories(
-    [...enrichedMarkets.map((m) => m.categoryKey), ...liveMarkets.map(liveMarketCategory)],
+    [...enrichedMarkets.map((m) => m.categoryKey), ...liveMarkets.map(liveMarketCategory).filter((k): k is MarketCategoryKey => k !== null)],
     selectedCategory,
   ), [enrichedMarkets, liveMarkets, selectedCategory]);
   // Timeframes offered only when a loaded price market has them.
@@ -530,8 +533,6 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
               </div>
             </div>
 
-            {/* Polymarket is mostly read-only venue prices: skip the empty Probex block there. */}
-            {!(selectedCategory === 'polymarket' && sortedMarkets.length === 0 && filteredLiveMarkets.length > 0) && (
             <section aria-label="Probex markets" className="space-y-2">
               <p className="text-xs text-ink-3">
                 Showing <span className="font-mono text-ink-2 num">{sortedMarkets.length}</span> market{sortedMarkets.length !== 1 ? 's' : ''}
@@ -565,21 +566,20 @@ export default function MarketsClient({ markets, signalCoverage, liveMarkets, li
                 />
               )}
             </section>
-            )}
 
-            {showExternal && (filteredLiveMarkets.length > 0 || (liveSourceUnavailable && (selectedCategory === 'all' || selectedCategory === 'polymarket'))) && (
+            {showExternal && (filteredLiveMarkets.length > 0 || (liveSourceUnavailable && selectedCategory === 'all')) && (
               <section aria-labelledby="external-title" className="space-y-3">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                   <div>
                     <h2 id="external-title" className="text-lg font-semibold tracking-[-0.01em] text-ink">
-                      {selectedCategory === 'polymarket' ? 'Polymarket' : 'External markets'}
+                      External markets
                     </h2>
                     <p className="mt-0.5 max-w-reading text-sm text-ink-2">
-                      {selectedCategory === 'polymarket' ? 'Polymarket prices, read only. They do not settle on Arc.' : 'Prices from other prediction venues, read only. They do not settle on Arc.'}
+                      Prices from other prediction venues, read only. They do not settle on Arc.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {liveMarketStatuses.filter((status) => selectedCategory !== 'polymarket' || status.source === 'polymarket').map((status) => (
+                    {liveMarketStatuses.map((status) => (
                       <Chip key={status.source} tone={status.ok ? 'neutral' : 'warning'} className="capitalize">
                         {status.source} · {status.ok ? status.count : 'unavailable'}
                       </Chip>

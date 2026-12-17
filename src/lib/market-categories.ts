@@ -1,6 +1,7 @@
 /**
- * Market page categories. Each market sits in exactly one: X Intents and Polymarket are categories of their own
- * (whatever the topic), everything else is filed by topic. Only categories with markets are offered as filters.
+ * Market page categories. Each market sits in exactly one: X Intents is a category of its own (whatever the topic),
+ * everything else is filed by topic. Polymarket is not shown on the markets page at all (owner decision, 2026-12-17).
+ * Only categories with markets are offered as filters.
  */
 import { X_INTENT_SOURCE } from '@/lib/market-display';
 
@@ -12,8 +13,7 @@ export type MarketCategoryKey =
   | 'economics'
   | 'technology'
   | 'sports'
-  | 'culture'
-  | 'polymarket';
+  | 'culture';
 
 export type MarketCategoryOption = { key: MarketCategoryKey; label: string };
 
@@ -27,7 +27,6 @@ export const MARKET_CATEGORIES: MarketCategoryOption[] = [
   { key: 'technology', label: 'Technology' },
   { key: 'sports', label: 'Sports' },
   { key: 'culture', label: 'Culture' },
-  { key: 'polymarket', label: 'Polymarket' },
 ];
 
 const TOPICS: Record<string, MarketCategoryKey> = {
@@ -49,12 +48,12 @@ export function probexMarketCategory(market: {
 }): MarketCategoryKey {
   const source = market.analysis?.source;
   if (source === X_INTENT_SOURCE) return 'x-intents';
-  if (source === 'polymarket') return 'polymarket';
   return topic(market.category);
 }
 
-export function liveMarketCategory(market: { source: string; category: string }): MarketCategoryKey {
-  return market.source === 'polymarket' ? 'polymarket' : topic(market.category);
+/** External venue market's category, or null for a source the markets page does not show (Polymarket). */
+export function liveMarketCategory(market: { source: string; category: string }): MarketCategoryKey | null {
+  return market.source === 'polymarket' ? null : topic(market.category);
 }
 
 /** All, then each category that has at least one market (or is selected), in display order. */
