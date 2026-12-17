@@ -7,6 +7,7 @@
  *
  * X_INTENTS_V2=true: at least 24 hours and strictly under one calendar year (UTC).
  * Otherwise (the owner's current setting, 2026-12-13): at least 24 hours and at most 45 days, both ends included.
+ * X_INTENTS_MAX_DAYS (a whole number from 2 to 45) narrows that maximum for one batch; it never widens it.
  */
 
 const HOUR_MS = 3_600_000;
@@ -33,6 +34,13 @@ export function addCalendarYearUtc(ms: number): number {
   return Date.UTC(year, month, Math.min(d.getUTCDate(), lastDay), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
 }
 
+/** X_INTENTS_MAX_DAYS when it is a whole number from 2 to 45, else the default 45. */
+function batchMaxDays(env: Env): number {
+  const raw = env.X_INTENTS_MAX_DAYS?.trim() ?? '';
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return n >= 2 && n <= DEFAULT_MAX_DAYS ? n : DEFAULT_MAX_DAYS;
+}
+
 export type OutcomeWindow = { earliestMs: number; latestExclusiveMs: number; label: string };
 
 /** The allowed outcome range at `nowMs`. Default: latestExclusiveMs is 45 days plus 1 ms (45 days is allowed). */
@@ -40,9 +48,10 @@ export function outcomeWindow(nowMs: number, env: Env = process.env): OutcomeWin
   if (xIntentsV2Enabled(env)) {
     return { earliestMs: nowMs + V2_MIN_OUTCOME_MS, latestExclusiveMs: addCalendarYearUtc(nowMs), label: '24 hours to under 1 year' };
   }
+  const maxDays = batchMaxDays(env);
   return {
-    earliestMs: nowMs + DEFAULT_MIN_HOURS * HOUR_MS, latestExclusiveMs: nowMs + DEFAULT_MAX_DAYS * DAY_MS + 1,
-    label: `${DEFAULT_MIN_HOURS} hours to ${DEFAULT_MAX_DAYS} days`,
+    earliestMs: nowMs + DEFAULT_MIN_HOURS * HOUR_MS, latestExclusiveMs: nowMs + maxDays * DAY_MS + 1,
+    label: `${DEFAULT_MIN_HOURS} hours to ${maxDays} days`,
   };
 }
 
