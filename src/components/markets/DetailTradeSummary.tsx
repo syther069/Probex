@@ -91,7 +91,7 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
         <div className="h-2.5 w-full overflow-hidden rounded-full bg-page flex border border-rule"
           title={model.display ? `${model.display.label}: ${model.display.text}` : undefined}>
           <div className="bg-yes transition-all duration-250 rounded-l-full" style={{ width: `${yes * 100}%` }} />
-          <div className="bg-no/35 transition-all duration-250 rounded-r-full" style={{ width: `${(1 - yes) * 100}%` }} />
+          <div className="bg-no transition-all duration-250 rounded-r-full" style={{ width: `${(1 - yes) * 100}%` }} />
         </div>
       )}
     </div>

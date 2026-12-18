@@ -329,7 +329,7 @@ export default function FundUSDCModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px] dark:bg-page/80"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
       onMouseDown={(event) => {
         event.stopPropagation();
         if (event.target === event.currentTarget && !isBusy) handleClose();

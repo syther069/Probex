@@ -83,7 +83,7 @@ export default function DocsTableOfContents({
         <aside className="hidden xl:block w-[240px] shrink-0" aria-label="Table of contents">
           <div className="sticky top-24 max-h-[calc(100vh-120px)] overflow-y-auto pr-4 custom-scrollbar">
             <div className="mb-3 flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-cta" />
+              <span className="h-1.5 w-1.5 rounded-full bg-cta shadow-[0_0_8px_rgba(221,183,255,0.6)]" />
               <span>On this page</span>
             </div>
             <TocLinks headings={headings} activeId={activeId} />

@@ -56,7 +56,7 @@ export default function SlippageGuardModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="slippage-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-page/80 p-0 sm:items-center sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-200"
     >
       <div className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-rule bg-panel p-6 text-ink sm:rounded-xl">
         <div className="flex items-center justify-between border-b border-rule pb-4">

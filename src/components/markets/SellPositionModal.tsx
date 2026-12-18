@@ -218,7 +218,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   const pricePerToken = plan && amountRaw > 0n ? Number(plan.pairs) / Number(amountRaw) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-page/80 p-0 sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="sell-position-title" className="max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl w-full max-w-lg overflow-y-auto border border-rule bg-panel">
         <div className="flex items-center justify-between border-b border-rule p-5">
           <div>

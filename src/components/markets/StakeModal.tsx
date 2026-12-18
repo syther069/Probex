@@ -499,7 +499,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
 
   return (
     <>
-    <div className={`fixed inset-0 z-[100] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-page/80 p-0 sm:items-center sm:p-4 animate-in fade-in duration-[140ms]`}>
+    <div className={`fixed inset-0 z-[100] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-[140ms]`}>
       {/* Modal Card */}
       <div ref={dialogRef} tabIndex={-1} onKeyDown={event => { if (event.key === 'Escape') handleClose(); }} role="dialog" aria-modal="true" aria-labelledby="stake-modal-title" className="bg-panel border border-rule w-full max-w-lg relative overflow-hidden flex flex-col max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl">
 
@@ -698,11 +698,11 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
                   onClick={() => setSelectedSide(1)}
                   className={`min-h-[42px] rounded-lg font-mono text-xs font-bold transition-all flex items-center justify-center gap-2 ${
                     !isFollow
-                      ? 'bg-no text-on-no'
+                      ? 'bg-no text-on-cta'
                       : 'text-ink-2 hover:text-ink hover:bg-sunken'
                   }`}
                 >
-                  <X size={14} className={!isFollow ? 'text-on-no' : 'text-no'} />
+                  <X size={14} className={!isFollow ? 'text-on-cta' : 'text-no'} />
                   <span>{fadeButton.label}</span>
                   {fadeButton.hint && <span className="opacity-80 font-normal">({fadeButton.hint.toLowerCase()})</span>}
                 </button>

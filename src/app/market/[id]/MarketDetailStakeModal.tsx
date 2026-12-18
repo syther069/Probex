@@ -520,7 +520,7 @@ export function MarketDetailStakeModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-[100] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-page/80 p-0 sm:items-center sm:p-4 animate-in fade-in duration-140">
+      <div className="fixed inset-0 z-[100] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-140">
         {/* Modal Card */}
         <div
           ref={dialogRef}

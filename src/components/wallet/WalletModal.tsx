@@ -229,7 +229,7 @@ export default function WalletModal({ isOpen, onClose }: WalletModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px] dark:bg-page/80 animate-in fade-in duration-[140ms]"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px] dark:bg-black/60 animate-in fade-in duration-[140ms]"
       onClick={() => {
         if (!pendingUid) onClose();
       }}

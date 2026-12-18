@@ -51,7 +51,7 @@ export function Overlay({ open, onClose, title, description, children, footer, c
   const { frame, panel } = LAYOUTS[layout];
   const node = (
     <div className={cx('fixed inset-0 z-[80] flex', frame)}>
-      <div aria-hidden className="absolute inset-0 bg-ink/40 backdrop-blur-[2px] dark:bg-page/80" onClick={onClose} />
+      <div aria-hidden className="absolute inset-0 bg-ink/40 backdrop-blur-[2px] dark:bg-black/60" onClick={onClose} />
       <div
         ref={ref}
         role="dialog"

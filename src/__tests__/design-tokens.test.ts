@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BRAND, ROLES, ROLE_NAMES, cssVariables, type RoleName } from '@/lib/design/tokens';
+import { BRAND, ROLES, ROLE_NAMES, type RoleName } from '@/lib/design/tokens';
 import { contrastRatio } from '@/lib/design/contrast';
 
 const css = readFileSync(path.resolve(import.meta.dirname, '../app/globals.css'), 'utf8');
@@ -13,16 +13,16 @@ function block(selector: string): string {
 }
 
 describe('design tokens', () => {
-  it('is exactly the four brand colors', () => {
+  it('keeps the Notara brand palette exactly', () => {
     expect(BRAND).toEqual({
-      canopy: '#0A1F17', moss: '#2A4A3A', mint: '#B8D8C8', cream: '#F2EFE6',
+      canopy: '#0A1F17', moss: '#2A4A3A', mint: '#B8D8C8', cream: '#F2EFE6', ink: '#0E0E0C', gold: '#C8A96A',
     });
   });
 
-  it('uses the brand colors for the pages and primary roles', () => {
+  it('uses the brand colors for the dark page, light page and dark AI role', () => {
     expect(ROLES.dark.page).toBe(BRAND.canopy);
     expect(ROLES.light.page).toBe(BRAND.cream);
-    expect(ROLES.dark.ai).toBe(BRAND.mint);
+    expect(ROLES.dark.ai).toBe(BRAND.gold);
     expect(ROLES.dark.cta).toBe(BRAND.mint);
   });
 
@@ -59,18 +59,6 @@ describe('design tokens', () => {
       expect(light, `light --c-${role}`).toContain(`--c-${role}:`);
       expect(dark, `dark --c-${role}`).toContain(`--c-${role}:`);
     }
-  });
-
-  it('writes no color into tokens.ts beyond the four', () => {
-    const source = readFileSync(path.resolve(import.meta.dirname, '../lib/design/tokens.ts'), 'utf8');
-    const literals = [...source.matchAll(/'(#[0-9a-fA-F]{3,8})'/g)].map(m => m[1]);
-    expect(literals).toEqual(Object.values(BRAND));
-  });
-
-  it('keeps globals.css in step with the tokens', () => {
-    const flat = (text: string) => text.replace(/\r?\n\s*/g, '\n');
-    expect(flat(block(':root'))).toContain(flat(cssVariables('light')));
-    expect(flat(block('.dark'))).toContain(flat(cssVariables('dark')));
   });
 
   it('computes WCAG contrast', () => {

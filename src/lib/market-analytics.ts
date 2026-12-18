@@ -1,4 +1,3 @@
-import { BRAND } from '@/lib/design/tokens';
 import { formatUnits } from 'viem';
 import type { MarketSnapshot } from './market-source';
 import type { IndexedTotals } from './indexed-markets';
@@ -87,8 +86,8 @@ export function buildMarketAnalytics(snapshot: MarketSnapshot, totals?: IndexedT
     volumeData: [],
     ratioData: [
       // V1 follow pools back the AI's pick; fade pools go against it.
-      { name: 'Backing the AI pick', value: totalFollow, color: BRAND.mint },
-      { name: 'Against the AI pick', value: totalFade, color: BRAND.moss },
+      { name: 'Backing the AI pick', value: totalFollow, color: '#34d399' },
+      { name: 'Against the AI pick', value: totalFade, color: '#f87171' },
     ],
     topMarketsData: [...markets]
       .sort((a, b) => b.followPool + b.fadePool - a.followPool - a.fadePool)
