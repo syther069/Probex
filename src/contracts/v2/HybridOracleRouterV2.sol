@@ -65,7 +65,9 @@ contract HybridOracleRouterV2 is IArcSignalOracleAdapterV2, ReentrancyGuard, Own
         uint128 bond,
         uint64 liveness
     );
-    event OutcomeProposed(bytes32 indexed requestKey, address indexed proposer, int256 proposedPrice, uint64 disputeDeadline);
+    event OutcomeProposed(
+        bytes32 indexed requestKey, address indexed proposer, int256 proposedPrice, uint64 disputeDeadline
+    );
     event OutcomeDisputed(bytes32 indexed requestKey, address indexed disputer);
     event OutcomeSettled(bytes32 indexed requestKey, int256 settledPrice);
 
@@ -95,9 +97,8 @@ contract HybridOracleRouterV2 is IArcSignalOracleAdapterV2, ReentrancyGuard, Own
     ) external nonReentrant returns (bytes32 requestKey) {
         uint64 timestamp = uint64(block.timestamp);
         bytes memory committedData = abi.encode(marketId, msg.sender, ancillaryData);
-        requestKey = keccak256(
-            abi.encode(block.chainid, address(this), msg.sender, identifier, timestamp, committedData)
-        );
+        requestKey =
+            keccak256(abi.encode(block.chainid, address(this), msg.sender, identifier, timestamp, committedData));
         if (_requests[requestKey].market != address(0)) revert RequestAlreadyExists();
 
         if (reward > 0 && currency != address(0)) {

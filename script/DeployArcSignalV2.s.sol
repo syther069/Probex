@@ -106,17 +106,27 @@ contract DeployArcSignalV2 is Script {
         _handoffPolicyRoles(OraclePolicyRegistryV2(d.policies), config.deployer, config.protocolAdmin);
         _handoffFeeRoles(ProtocolFeeControllerV2(d.fees), config.deployer, config.protocolAdmin);
         _handoffFactoryRoles(
-            ArcSignalFactoryV2(d.factory), config.deployer, config.protocolAdmin, config.marketCreator,
-            config.resolutionOperator, config.pauseGuardian
+            ArcSignalFactoryV2(d.factory),
+            config.deployer,
+            config.protocolAdmin,
+            config.marketCreator,
+            config.resolutionOperator,
+            config.pauseGuardian
         );
         vm.stopBroadcast();
     }
 
     function _deployOracle(DeploymentConfig memory config) internal returns (address adapter, address oracle) {
         if (config.settlementOracle) {
-            oracle = address(new ArcSignalSettlementOracleV2(
-                config.protocolAdmin, config.settlementProposer, config.settlementArbiter, config.usdc, config.treasury
-            ));
+            oracle = address(
+                new ArcSignalSettlementOracleV2(
+                    config.protocolAdmin,
+                    config.settlementProposer,
+                    config.settlementArbiter,
+                    config.usdc,
+                    config.treasury
+                )
+            );
             return (oracle, oracle); // acts as its own adapter
         }
         oracle = config.oracle;
@@ -129,17 +139,28 @@ contract DeployArcSignalV2 is Script {
     }
 
     function _deployFactory(DeploymentConfig memory config, Deployed memory d) internal returns (address) {
-        return address(new ArcSignalFactoryV2(
-            config.deployer, config.usdc, d.categories, d.policies, d.fees, d.marketDeployer, d.ammDeployer,
-            config.maxMarketCollateral, config.maxProtocolCollateral, config.maxInitialLiquidity
-        ));
+        return address(
+            new ArcSignalFactoryV2(
+                config.deployer,
+                config.usdc,
+                d.categories,
+                d.policies,
+                d.fees,
+                d.marketDeployer,
+                d.ammDeployer,
+                config.maxMarketCollateral,
+                config.maxProtocolCollateral,
+                config.maxInitialLiquidity
+            )
+        );
     }
 
     function _registerPolicy(DeploymentConfig memory config, Deployed memory d) internal {
-        OraclePolicyRegistryV2(d.policies).registerVersion(
-            1,
-            1,
-            OraclePolicyVersionData({
+        OraclePolicyRegistryV2(d.policies)
+            .registerVersion(
+                1,
+                1,
+                OraclePolicyVersionData({
                 adapter: d.adapter,
                 oracle: d.oracle,
                 bondCurrency: config.usdc,
@@ -151,7 +172,7 @@ contract DeployArcSignalV2 is Script {
                 rulesURI: config.rulesURI,
                 activeForNewMarkets: true
             })
-        );
+            );
     }
 
     function _checkRoles(DeploymentConfig memory c) internal pure {
@@ -163,10 +184,14 @@ contract DeployArcSignalV2 is Script {
         require(!_isCompromised(c.treasury), "treasury wallet is compromised");
         require(!_isCompromised(c.oracle), "oracle address is compromised");
         if (c.settlementOracle) {
-            require(c.settlementProposer != address(0) && c.settlementArbiter != address(0), "settlement roles required");
+            require(
+                c.settlementProposer != address(0) && c.settlementArbiter != address(0), "settlement roles required"
+            );
             require(!_isCompromised(c.settlementProposer), "settlement proposer wallet is compromised");
             require(!_isCompromised(c.settlementArbiter), "settlement arbiter wallet is compromised");
-            if (!c.allowSingleOperator) require(c.settlementProposer != c.settlementArbiter, "proposer and arbiter must differ");
+            if (!c.allowSingleOperator) {
+                require(c.settlementProposer != c.settlementArbiter, "proposer and arbiter must differ");
+            }
         }
     }
 

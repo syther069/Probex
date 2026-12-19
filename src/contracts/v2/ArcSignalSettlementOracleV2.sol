@@ -71,7 +71,12 @@ contract ArcSignalSettlementOracleV2 is IArcSignalOracleAdapterV2, ReentrancyGua
     event ArbiterUpdated(address indexed previousArbiter, address indexed newArbiter);
     event TreasuryUpdated(address indexed previousTreasury, address indexed newTreasury);
     event ResolutionRequested(
-        bytes32 indexed requestKey, address indexed market, bytes32 indexed marketId, uint256 reward, uint128 bond, uint64 liveness
+        bytes32 indexed requestKey,
+        address indexed market,
+        bytes32 indexed marketId,
+        uint256 reward,
+        uint128 bond,
+        uint64 liveness
     );
     event OutcomeProposed(bytes32 indexed requestKey, address indexed proposer, int256 price, uint64 expiresAt);
     event OutcomeDisputed(bytes32 indexed requestKey, address indexed disputer, uint128 bond);
@@ -151,7 +156,8 @@ contract ArcSignalSettlementOracleV2 is IArcSignalOracleAdapterV2, ReentrancyGua
         if (liveness == 0) revert InvalidLiveness();
         if (marketRequest[msg.sender] != bytes32(0)) revert AlreadyRequested();
 
-        requestKey = keccak256(abi.encode(block.chainid, address(this), msg.sender, marketId, ++requestNonce, ancillaryData));
+        requestKey =
+            keccak256(abi.encode(block.chainid, address(this), msg.sender, marketId, ++requestNonce, ancillaryData));
         _requests[requestKey] = Request({
             market: msg.sender,
             marketId: marketId,
