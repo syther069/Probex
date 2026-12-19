@@ -28,6 +28,11 @@ export function tradeButton(input: { token: Token; aiPick: Token | null }): { la
   };
 }
 
+/** A hint shown inside a sentence, such as "Buy YES (against the AI)": lowercase the first letter only, so AI keeps its capitals. */
+export function inlineHint(hint: string): string {
+  return hint.charAt(0).toLowerCase() + hint.slice(1);
+}
+
 export function positionLabel(input: { token: Token; aiPick: Token | null }): string {
   if (input.aiPick === null) return `${input.token} position`;
   return `${input.token} position (${input.token === input.aiPick ? 'follows' : 'against'} the AI)`;

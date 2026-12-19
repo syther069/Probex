@@ -190,3 +190,10 @@ html[data-rail='closed'] .app-rail .rail-open-only { display: none; }
 /* Route change: opacity only, so no transformed ancestor breaks the fixed trade bar or sticky panels. */
 .anim-page { animation: fade-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .anim-fade { animation: fade-in 240ms ease-out both; }
+
+/* A quiet scrollbar for panels that scroll inside the page, such as the sticky trade panel. */
+.scroll-quiet { scrollbar-width: thin; scrollbar-color: rgb(var(--c-rule-strong) / 0.7) transparent; scrollbar-gutter: stable; }
+.scroll-quiet::-webkit-scrollbar { width: 6px; }
+.scroll-quiet::-webkit-scrollbar-track { background: transparent; }
+.scroll-quiet::-webkit-scrollbar-thumb { background: rgb(var(--c-rule-strong) / 0.6); border-radius: 9999px; }
+.scroll-quiet:hover::-webkit-scrollbar-thumb { background: rgb(var(--c-ink-3) / 0.6); }

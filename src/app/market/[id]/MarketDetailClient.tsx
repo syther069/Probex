@@ -70,7 +70,7 @@ import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChai
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
 import { aiPicksYes, sideBuysYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
-import { aiPickLabel, sideForToken, tradeButton, type Token } from '@/lib/market-display';
+import { aiPickLabel, sideForToken, tradeButton, type Token, inlineHint } from '@/lib/market-display';
 import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
 import { detailPriceModel, PayoutCards, PriceBar, TradingWindowNote } from '@/components/markets/DetailTradeSummary';
 import { tradingStatus } from '@/lib/v2_1-trade';
@@ -478,8 +478,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const tradeControls = (
     <div className="space-y-5">
                 {/* Protocol Trading Fee Visible */}
-                <div className="flex items-center justify-between border-b border-rule pb-3 text-sm">
-                  <span className="text-ink-2">Trading fee</span>
+                <div className="flex items-center justify-between border-b border-rule pb-3.5 text-[13px]">
+                  <span className="font-medium text-ink-2">Trading fee</span>
                   <span className="font-mono text-ink num">{isV2 ? `${v2ProtocolFeeBps + v2LpFeeBps} bps` : '0% (No Fee)'}</span>
                 </div>
 
@@ -508,7 +508,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         <div className="flex items-center gap-2">
                           <CheckCircle2 size={18} />
                           <span>{buyYes.label}</span>
-                          {buyYes.hint && <span className="font-normal opacity-80">({buyYes.hint.toLowerCase()})</span>}
+                          {buyYes.hint && <span className="font-normal opacity-80">({inlineHint(buyYes.hint)})</span>}
                         </div>
                         
                       </button>
@@ -520,7 +520,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         <div className="flex items-center gap-2">
                           <XCircle size={18} />
                           <span>{buyNo.label}</span>
-                          {buyNo.hint && <span className="font-normal opacity-80">({buyNo.hint.toLowerCase()})</span>}
+                          {buyNo.hint && <span className="font-normal opacity-80">({inlineHint(buyNo.hint)})</span>}
                         </div>
                         
                       </button>
@@ -551,7 +551,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         <div className="flex items-center gap-2">
                           <CheckCircle2 size={18} />
                           <span>{buyYes.label}</span>
-                          {buyYes.hint && <span className="font-normal opacity-80">({buyYes.hint.toLowerCase()})</span>}
+                          {buyYes.hint && <span className="font-normal opacity-80">({inlineHint(buyYes.hint)})</span>}
                         </div>
                         <span className="font-mono text-xs tabular-nums font-bold">{priceModel.tokenPrice('YES') ?? '…'}</span>
                       </button>
@@ -563,7 +563,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         <div className="flex items-center gap-2">
                           <XCircle size={18} />
                           <span>{buyNo.label}</span>
-                          {buyNo.hint && <span className="font-normal opacity-80">({buyNo.hint.toLowerCase()})</span>}
+                          {buyNo.hint && <span className="font-normal opacity-80">({inlineHint(buyNo.hint)})</span>}
                         </div>
                         <span className="font-mono text-xs tabular-nums font-bold">{priceModel.tokenPrice('NO') ?? '…'}</span>
                       </button>
@@ -1038,7 +1038,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
               </details>
             </div>
 
-            <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-[24px] lg:block" aria-label="Trade">
+            <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-[24px] scroll-quiet lg:block" aria-label="Trade">
               <TradePanel title={panelTitle} subtitle={panelSubtitle} needsSignIn={needsSignIn} onSignIn={requestSignIn}>
                 {tradeControls}
               </TradePanel>

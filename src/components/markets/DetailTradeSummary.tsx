@@ -1,4 +1,5 @@
 import { aiPicksYes } from '@/lib/market-insight';
+import { Clock } from 'lucide-react';
 import { priceDisplay, type Token } from '@/lib/market-display';
 
 /**
@@ -80,18 +81,17 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
   const label = model.kind === 'v2-price' ? 'Market price' : 'Pool share';
   const yes = model.yesShare;
   return (
-    <div className="space-y-2 font-mono">
-      <div className="flex items-center justify-between text-xs font-semibold">
-        <span className="text-ink-2 font-sans">{label}</span>
-        <span className="text-ink tabular-nums tracking-tight">
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-3 text-[13px]">
+        <span className="font-medium text-ink-2">{label}</span>
+        <span className="font-mono font-semibold text-ink tabular-nums tracking-tight">
           {model.display ? model.display.text : model.status === 'loading' ? 'Loading price…' : 'No stakes yet'}
         </span>
       </div>
       {yes !== null && (
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-page flex border border-rule"
-          title={model.display ? `${model.display.label}: ${model.display.text}` : undefined}>
-          <div className="bg-yes transition-all duration-250 rounded-l-full" style={{ width: `${yes * 100}%` }} />
-          <div className="bg-no transition-all duration-250 rounded-r-full" style={{ width: `${(1 - yes) * 100}%` }} />
+        <div className="flex h-2 w-full gap-1" title={model.display ? `${model.display.label}: ${model.display.text}` : undefined}>
+          <div className="rounded-full bg-yes transition-[width] duration-300 ease-out-expo" style={{ width: `${yes * 100}%` }} />
+          <div className="rounded-full bg-no transition-[width] duration-300 ease-out-expo" style={{ width: `${(1 - yes) * 100}%` }} />
         </div>
       )}
     </div>
@@ -100,19 +100,23 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
 
 export function PayoutCards({ model }: { model: DetailPriceModel }) {
   const empty = model.status === 'loading' ? 'Loading…' : 'No stakes yet';
-  const card = (token: Token, color: string) => (
-    <div className="p-3.5 rounded-2xl bg-sunken/60 border border-rule">
-      <span className="text-xs text-ink-2 block mb-1 font-sans">If {token} wins</span>
+  const card = (token: Token, color: string, dot: string) => (
+    <div className="rounded-2xl border border-rule bg-sunken/50 px-4 py-3">
+      <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3">
+        <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${dot}`} />If {token} wins
+      </span>
       {model.payouts[token]
-        ? <span className={`text-[20px] font-semibold ${color} tabular-nums tracking-[-0.02em]`}>{model.payouts[token]}</span>
-        : <span className="block text-xs text-ink-2">{empty}</span>}
-      <span className="block text-xs text-ink-2/70 mt-0.5">{model.payoutNote}</span>
+        ? <span className={`mt-1 block text-[22px] font-semibold leading-none tracking-[-0.02em] tabular-nums ${color}`}>{model.payouts[token]}</span>
+        : <span className="mt-1.5 block text-[13px] text-ink-3">{empty}</span>}
     </div>
   );
   return (
-    <div className="grid grid-cols-2 gap-3 text-center font-mono">
-      {card('YES', 'text-yes')}
-      {card('NO', 'text-no')}
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2.5">
+        {card('YES', 'text-yes', 'bg-yes')}
+        {card('NO', 'text-no', 'bg-no')}
+      </div>
+      <p className="text-[12px] text-ink-3">{model.payoutNote}.</p>
     </div>
   );
 }
@@ -121,8 +125,9 @@ export function PayoutCards({ model }: { model: DetailPriceModel }) {
 export function TradingWindowNote({ status }: { status: { open: boolean; text: string } | null }) {
   if (!status) return null;
   return (
-    <p className={`rounded-full border px-4 py-2 font-mono text-xs ${status.open ? 'border-rule text-ink-2' : 'border-warning/40 bg-warning/10 text-warning'}`}>
-      {status.text}
+    <p className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[13px] ${status.open ? 'bg-sunken/60 text-ink-2' : 'border border-warning/40 bg-warning/10 text-warning'}`}>
+      <Clock aria-hidden size={15} className="shrink-0" />
+      <span>{status.text}</span>
     </p>
   );
 }

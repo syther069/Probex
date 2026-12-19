@@ -152,3 +152,11 @@ describe('sideTokens: what the follow side buys, and the real AI pick, from a st
     expect(sideTokens(null)).toEqual({ followToken: 'YES', aiPick: null });
   });
 });
+
+describe('inlineHint', () => {
+  it('lowercases only the first letter so AI keeps its capitals', async () => {
+    const { inlineHint } = await import('@/lib/market-display');
+    expect(inlineHint('Against the AI')).toBe('against the AI');
+    expect(inlineHint('Follows the AI')).toBe('follows the AI');
+  });
+});
