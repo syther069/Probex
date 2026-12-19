@@ -153,3 +153,40 @@ body {
 .anim-pop { animation: pop-in 320ms cubic-bezier(0.3, 1.6, 0.5, 1) both; }
 .anim-rise { animation: rise-in 420ms ease-out both; }
 .anim-live { animation: live-ring 1.6s ease-out infinite; }
+
+/* App shell. The sidebar is 236px open and 72px closed; THEME_INIT_SCRIPT sets data-rail before paint, so the
+   page never jumps. Below 1024px the sidebar is a drawer and takes no room. */
+:root { --rail-w: 236px; }
+html[data-rail='closed'] { --rail-w: 72px; }
+html[data-rail='closed'] .app-rail .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+html[data-rail='closed'] .app-rail .rail-open-only { display: none; }
+/* 1024–1279px: the rail stays icons-only so the market page keeps room for its trade panel. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  :root { --rail-w: 72px; }
+  .app-rail .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .app-rail .rail-open-only { display: none; }
+}
+@media (min-width: 1024px) {
+  .app-content { padding-left: var(--rail-w); transition: padding-left 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+}
+
+/* Primary buttons: a faint light sheen from the top, like a pressed pill. */
+.sheen { background-image: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0)); }
+
+@keyframes pop-menu {
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes drawer-left {
+  from { transform: translateX(-100%); }
+  to { transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.anim-menu { transform-origin: top right; animation: pop-menu 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-drawer { animation: drawer-left 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* Route change: opacity only, so no transformed ancestor breaks the fixed trade bar or sticky panels. */
+.anim-page { animation: fade-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-fade { animation: fade-in 240ms ease-out both; }

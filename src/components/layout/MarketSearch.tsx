@@ -89,13 +89,13 @@ export default function MarketSearch({ className }: { className?: string }) {
         type="button"
         onClick={() => setOpen(true)}
         className={cx(
-          'inline-flex h-9 items-center gap-2 rounded-lg border border-rule bg-sunken px-3 text-sm text-ink-3 hover:border-rule-strong hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta',
+          'inline-flex h-10 items-center gap-2.5 rounded-full border border-rule bg-sunken/70 pl-4 pr-2 text-sm text-ink-3 transition-[border-color,color,background-color] duration-200 hover:border-rule-strong hover:bg-sunken hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta',
           className,
         )}
       >
         <Search aria-hidden className="h-4 w-4" />
         <span className="flex-1 text-left">Search markets</span>
-        <kbd className="rounded border border-rule px-1.5 font-mono text-[11px] text-ink-3">/</kbd>
+        <kbd className="inline-flex h-6 min-w-6 items-center justify-center rounded-full border border-rule bg-panel px-1.5 font-mono text-[11px] text-ink-3">/</kbd>
       </button>
       <Dialog open={open} onClose={close} title="Search markets" className="sm:max-w-xl">
         <div className="relative">

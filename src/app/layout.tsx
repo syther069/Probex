@@ -2,11 +2,10 @@ import type { Metadata } from 'next';
 import dynamic from 'next/dynamic';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { THEME_INIT_SCRIPT } from '@/lib/design/theme';
-import AppTopBar from '@/components/layout/AppTopBar';
+import AppFrame from '@/components/layout/AppFrame';
 import MobileBottomNav from '@/components/layout/MobileBottomNav';
 import { Web3Provider } from '@/components/layout/Web3Provider';
 import NetworkSwitcher from '@/components/wallet/NetworkSwitcher';
-import TestnetBanner from '@/components/layout/TestnetBanner';
 import { SITE_URL } from '@/lib/site-url';
 import './globals.css';
 
@@ -54,10 +53,10 @@ export default function RootLayout({
       </head>
       <body>
         <Web3Provider>
-          <TestnetBanner />
-          <AppTopBar />
-          <NetworkSwitcher />
-          {children}
+          <AppFrame>
+            <NetworkSwitcher />
+            {children}
+          </AppFrame>
           <MobileBottomNav />
         </Web3Provider>
         <Toaster

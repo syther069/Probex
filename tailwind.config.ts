@@ -53,7 +53,11 @@ const config: Config = {
         "full": "9999px"
       },
       boxShadow: {
-        "card": "0 1px 2px rgb(14 14 12 / 0.06), 0 8px 24px -12px rgb(14 14 12 / 0.12)"
+        "card": "0 1px 2px rgb(10 31 23 / 0.06), 0 24px 48px -28px rgb(10 31 23 / 0.22)",
+        "lift": "0 2px 4px rgb(10 31 23 / 0.06), 0 32px 56px -28px rgb(10 31 23 / 0.3)",
+        "pop": "0 2px 6px rgb(10 31 23 / 0.1), 0 40px 80px -32px rgb(10 31 23 / 0.4)",
+        // Primary buttons and the active sidebar row: a 1px light edge on top and a soft drop below.
+        "press": "inset 0 1px 0 rgb(255 255 255 / 0.16), 0 10px 24px -14px rgb(10 31 23 / 0.55)"
       },
       transitionTimingFunction: {
         "out-expo": "cubic-bezier(0.22, 1, 0.36, 1)",

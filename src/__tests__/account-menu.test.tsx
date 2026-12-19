@@ -85,7 +85,7 @@ describe('account menu panel', () => {
 
   it('offers deposit, withdraw, profile, theme and sign out, and shows the full address', () => {
     const html = panel(12_340_000n);
-    for (const label of ['Deposit', 'Withdraw', 'Profile', 'Sign out']) expect(html).toContain(label);
+    for (const label of ['Deposit', 'Withdraw', 'Your profile', 'Sign out']) expect(html).toContain(label);
     expect(html).toContain('href="/profile"');
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain(ADDRESS);

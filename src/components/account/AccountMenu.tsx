@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, Copy, Loader2, LogOut, UserRound, Wallet } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, Copy, Loader2, LogOut, Wallet } from 'lucide-react';
 import WalletModal from '@/components/wallet/WalletModal';
 import Button from '@/components/ui/Button';
 import ThemeToggle from '@/components/ui/ThemeToggle';
@@ -12,12 +11,14 @@ import { activeArcNetworkId } from '@/lib/arc-network';
 import { formatUsdc, shortAddress } from '@/lib/account/format';
 import { OPEN_SIGNIN_EVENT } from '@/lib/account/quote';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import Identicon from '@/components/ui/Identicon';
+import { CHIP, MENU_SURFACE, ProfileButton } from '@/components/wallet/WalletMenuPanel';
 import DepositPanel from './DepositPanel';
 import SignInModal from './SignInModal';
 import WithdrawPanel from './WithdrawPanel';
 
-const chip = 'inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta';
-const row = 'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-sunken hover:text-ink focus-visible:bg-sunken focus-visible:text-ink focus-visible:outline-none';
+const chip = 'inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta';
+const row = 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left text-sm font-medium text-ink-2 transition-colors duration-200 hover:bg-sunken hover:text-ink focus-visible:bg-sunken focus-visible:text-ink focus-visible:outline-none';
 
 /** Dropdown body for a signed-in account. Pure, so it can be rendered in tests. */
 export function AccountMenuPanel({
@@ -35,8 +36,9 @@ export function AccountMenuPanel({
 }) {
   const testnet = activeArcNetworkId === 'testnet';
   return (
-    <div className="flex w-[300px] flex-col">
-      <div className="px-2.5 pb-3 pt-2">
+    <div className="flex flex-col gap-1">
+      <ProfileButton address={address} onNavigate={onNavigate} />
+      <div className="px-2.5 pb-3 pt-3">
         <p className="text-[13px] text-ink-3">Balance</p>
         <p className="mt-0.5 font-mono text-xl font-semibold text-ink num">
           {balance === null ? '—' : formatUsdcLabel(Number(balance) / 1e6, { test: testnet })}
@@ -60,12 +62,6 @@ export function AccountMenuPanel({
             {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-success" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
           </button>
         </div>
-      </div>
-      <div className="border-t border-rule p-1">
-        <Link href="/profile" onClick={onNavigate} className={row}>
-          <UserRound aria-hidden className="h-4 w-4" />
-          Profile
-        </Link>
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-rule px-2.5 py-2.5">
         <span className="text-sm text-ink-2">Theme</span>
@@ -152,14 +148,14 @@ export function AccountMenu() {
           aria-expanded={open}
           aria-label={`Account ${shortAddress(address)}`}
           onClick={() => setOpen((v) => !v)}
-          className={cx(chip, 'border border-rule text-ink hover:border-rule-strong hover:bg-sunken')}
+          className={CHIP}
         >
-          <UserRound aria-hidden className="h-4 w-4 text-ink-3" />
+          <span className="inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-select"><Identicon address={address} className="h-5 w-5" /></span>
           <span className="font-mono num">{balance === null ? '—' : `${formatUsdc(balance)} ${usdcUnit(activeArcNetworkId === 'testnet')}`}</span>
-          <ChevronDown aria-hidden className={cx('h-3.5 w-3.5 text-ink-3 transition-transform duration-150', open && 'rotate-180')} />
+          <ChevronDown aria-hidden className={cx('h-3.5 w-3.5 text-ink-3 transition-transform duration-300', open && 'rotate-180')} />
         </button>
         {open && (
-          <div className="absolute right-0 top-11 z-50 rounded-xl border border-rule bg-panel p-1.5 shadow-card animate-[overlay-in_160ms_cubic-bezier(0.22,1,0.36,1)]">
+          <div role="dialog" aria-label="Account" className={MENU_SURFACE}>
             <AccountMenuPanel
               address={address}
               signedInWith={account.owner === 'passkey'

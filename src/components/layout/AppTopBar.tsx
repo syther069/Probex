@@ -20,7 +20,7 @@ import { AppTopBarView, NAV_PRIMARY, topBarVariant } from './AppTopBarView';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { usdcUnit } from '@/components/ui/format';
 
-function TopBarActions() {
+export function TopBarActions() {
   const { address, isConnected } = useAccount();
   const probex = useProbexAccount();
   const { display: usdcBalance, refetch: refetchUsdc } = useArcUsdcBalance(address);
@@ -43,7 +43,7 @@ function TopBarActions() {
       <Button
         variant="secondary"
         size="sm"
-        className="hidden sm:inline-flex"
+        className="hidden md:inline-flex"
         title="Bridge USDC to Arc with Circle CCTP"
         onClick={async () => { await loadFundUSDCModal(); setFundingOpen(true); }}
       >

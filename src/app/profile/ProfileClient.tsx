@@ -10,7 +10,8 @@ import {
   useSignMessage,
 } from 'wagmi';
 import { decodeEventLog, type Address } from 'viem';
-import { Check, Copy, Pencil, Wallet } from 'lucide-react';
+import { Check, Copy, Globe, Pencil, Wallet } from 'lucide-react';
+import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import Button from '@/components/ui/Button';
 import Chip from '@/components/ui/Chip';
 import Dialog from '@/components/ui/Dialog';
@@ -22,7 +23,7 @@ import { StatCard } from '@/components/ui/StatCard';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import { cx } from '@/components/ui/cx';
-import { formatUsd, formatUsdc } from '@/components/ui/format';
+import { formatUsd, formatUsdc, usdcUnit } from '@/components/ui/format';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import PageContainer from '@/components/layout/PageContainer';
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
@@ -43,6 +44,56 @@ const testnet = activeArcNetworkId === 'testnet';
 function fmt(address?: string) {
   if (!address) return '—';
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+function ProfileHead({ title, sub, actions }: { title: string; sub: string; actions?: React.ReactNode }) {
+  return (
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div className="max-w-2xl">
+        <h1 className="text-[clamp(28px,2.4vw+14px,40px)] font-semibold leading-[1.08] tracking-[-0.035em] text-ink">{title}</h1>
+        <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{sub}</p>
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+function ProfileCard({ title, note, className, children }: { title?: string; note?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <section className={cx('rounded-2xl border border-rule/80 bg-panel p-5 shadow-card dark:shadow-none sm:p-6', className)}>
+      {title && (
+        <div className="mb-4">
+          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+          {note && <p className="mt-0.5 text-[13px] text-ink-3">{note}</p>}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Spendable USDC for your own profile, read live from Arc, with the way to top up. */
+function FundsCard({ address, className }: { address: string; className?: string }) {
+  const { display, refetch } = useArcUsdcBalance(address);
+  return (
+    <ProfileCard className={className}>
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Funds</h2>
+        <button type="button" onClick={() => void refetch()} className="text-[13px] font-medium text-ink-3 underline underline-offset-4 transition-colors hover:text-ink">Refresh</button>
+      </div>
+      <div className="divide-y divide-rule rounded-xl border border-rule bg-page/50 px-4">
+        <div className="flex items-center justify-between gap-4 py-3">
+          <span className="text-sm font-medium text-ink-2">{usdcUnit(testnet)} on Arc</span>
+          <span className="font-mono text-[17px] font-semibold tracking-[-0.02em] text-ink num">{display ?? '—'}</span>
+        </div>
+        <div className="flex items-center justify-between gap-4 py-3">
+          <span className="text-sm font-medium text-ink-2">Open positions</span>
+          <Link href="/portfolio" className="text-sm font-medium text-ink underline underline-offset-4 hover:no-underline">Portfolio</Link>
+        </div>
+      </div>
+      {testnet && <p className="mt-2 text-[13px] text-ink-3">Test USDC on Arc Testnet has no real value.</p>}
+    </ProfileCard>
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -371,75 +422,129 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
   if (!targetAddress) {
     return (
       <PageContainer className="pt-8 pb-24 md:pb-16">
-        <h1 className="mb-6 text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">Profile</h1>
-        <EmptyState
-          icon={<Wallet aria-hidden className="h-6 w-6" />}
-          title="Sign in to see your profile"
-          body="Your name, bio and trading record live here."
-          action={<ConnectWalletButton />}
-        />
+        <ProfileHead title="Profile" sub="How you appear on Probex, your trading record and your settings." />
+        <div className="mx-auto mt-4 flex w-full max-w-[520px] flex-col items-center rounded-2xl border border-rule/80 bg-panel px-6 py-12 text-center shadow-card dark:shadow-none sm:px-10 sm:py-14">
+          <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-select text-ink">
+            <Wallet aria-hidden strokeWidth={1.7} className="h-6 w-6" />
+          </span>
+          <h2 className="mt-6 text-[24px] font-semibold leading-tight tracking-[-0.03em] text-ink">Connect to see your profile</h2>
+          <p className="mx-auto mt-2.5 max-w-[40ch] text-[15px] leading-relaxed text-ink-2">Your name, bio and trading record live here.</p>
+          <div className="mt-7"><ConnectWalletButton /></div>
+          <p className="mx-auto mt-3.5 max-w-[36ch] text-[13px] leading-relaxed text-ink-3">Connecting only signs you in. Nothing is sent or spent.</p>
+        </div>
       </PageContainer>
     );
   }
 
   const fmtUsdc = (n: number) => formatUsdc(n, { test: testnet });
   const resolvedCount = stakes.filter((s) => s.pnl !== undefined).length;
+  const own = !isPublic;
 
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
-      <header className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-1 items-start gap-4">
-          {avatarUrl ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={avatarUrl} alt="" className="h-16 w-16 shrink-0 rounded-full border border-rule object-cover" />
-          ) : (
-            <Identicon address={targetAddress} className="h-16 w-16 shrink-0 border border-rule" />
-          )}
-          <div className="min-w-0 flex-1 space-y-1">
-            <h1 className="break-words text-[24px] font-semibold tracking-tight text-ink sm:text-[28px]">
-              {username || fmt(targetAddress)}
-            </h1>
-            <div className="flex items-center gap-1.5 text-sm text-ink-2">
-              <span className="font-mono">{fmt(targetAddress)}</span>
-              <button
-                type="button"
-                onClick={copyAddress}
-                aria-label="Copy wallet address"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
-              >
-                {copied ? <Check aria-hidden size={14} className="text-success" /> : <Copy aria-hidden size={14} />}
-              </button>
+      <ProfileHead
+        title={own ? 'Profile' : 'Public profile'}
+        sub={own ? 'How you appear on Probex, your trading record and your settings.' : 'Name, bio and trading record for this address, read from Arc.'}
+        actions={own ? (
+          <Button variant="secondary" href={`/profile/${targetAddress}`} icon={<Globe aria-hidden strokeWidth={1.7} className="h-4 w-4" />}>
+            Open my public profile
+          </Button>
+        ) : undefined}
+      />
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
+          <ProfileCard className="anim-rise">
+            <div className="flex items-start gap-4">
+              <div className="relative shrink-0">
+                {avatarUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={avatarUrl} alt="" className="h-16 w-16 rounded-full border border-rule object-cover sm:h-[72px] sm:w-[72px]" />
+                ) : (
+                  <span className="inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-select sm:h-[72px] sm:w-[72px]">
+                    <Identicon address={targetAddress} className="h-10 w-10" />
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h2 className="min-w-0 break-words text-[20px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[22px]">
+                    {username || fmt(targetAddress)}
+                  </h2>
+                  {own && (
+                    <Button variant="secondary" size="sm" icon={<Pencil aria-hidden strokeWidth={1.7} className="h-3.5 w-3.5" />} onClick={handleEditClick}>
+                      Edit details
+                    </Button>
+                  )}
+                </div>
+                <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+                  <span className="min-w-0 truncate font-mono text-xs text-ink-2" title={targetAddress}>{targetAddress}</span>
+                  <button
+                    type="button"
+                    onClick={copyAddress}
+                    aria-label={copied ? 'Address copied' : 'Copy wallet address'}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
+                  >
+                    {copied ? <Check aria-hidden size={14} className="anim-pop text-success" /> : <Copy aria-hidden size={14} />}
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Chip>{arcChain.name}</Chip>
+                  {username && <Chip>@{username}</Chip>}
+                </div>
+              </div>
             </div>
-            {bio && <p className="max-w-reading break-words pt-1 text-sm text-ink-2">{bio}</p>}
+            <div className="mt-5 border-t border-rule pt-4">
+              <p className="text-xs font-medium text-ink-3">About</p>
+              {bio
+                ? <p className="mt-1 max-w-reading break-words text-[15px] leading-relaxed text-ink">{bio}</p>
+                : <p className="mt-1 text-sm text-ink-3">{own ? 'No bio yet. Add one with Edit details.' : 'No bio.'}</p>}
+            </div>
+          </ProfileCard>
+
+          <ProfileCard title="Trading record" note="From the markets this address has staked in." className="anim-rise [animation-delay:60ms]">
+            <div className="grid grid-cols-2 gap-3">
+              {loadingPositions ? (
+                <><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /></>
+              ) : (
+                <>
+                  <StatCard className="bg-page/50" label="Markets traded" value={String(new Set(stakes.map((s) => s.marketId)).size)} hint="Pool markets this address has staked in." />
+                  <StatCard className="bg-page/50" label="Staked" value={fmtUsdc(stats.totalStaked)} hint="Total staked across those markets, settled or not." />
+                  <StatCard
+                    className="bg-page/50"
+                    label="Net profit and loss"
+                    value={resolvedCount ? `${stats.netProfit > 0 ? '+' : ''}${fmtUsdc(stats.netProfit)}` : '—'}
+                    tone={!resolvedCount || stats.netProfit === 0 ? 'neutral' : stats.netProfit > 0 ? 'success' : 'danger'}
+                    hint="Winnings minus lost stakes on settled markets."
+                  />
+                  <StatCard className="bg-page/50" label="Win rate" value={resolvedCount ? `${stats.winRate.toFixed(1)}%` : '—'} hint="Share of settled positions that won." />
+                </>
+              )}
+            </div>
+          </ProfileCard>
+        </div>
+
+        <div className="min-w-0 space-y-6">
+          {own && <FundsCard address={targetAddress} className="anim-rise [animation-delay:90ms]" />}
+          {own && (
+            <ProfileCard title="Preferences" className="anim-rise [animation-delay:120ms]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-ink">Theme</p>
+                  <p className="text-[13px] text-ink-3">Light, dark, or follow your device.</p>
+                </div>
+                <ThemeToggle />
+              </div>
+            </ProfileCard>
+          )}
+          <div className="rounded-2xl border border-rule bg-sunken/60 px-5 py-4 text-[13.5px] leading-relaxed text-ink-2">
+            <span className="font-semibold text-ink">Saved on Arc.</span> Your name, bio and photo are written to the Probex contract, so anyone can see them. Changing them is a transaction you confirm in your wallet.
           </div>
         </div>
-        {!isPublic && (
-          <Button variant="secondary" icon={<Pencil aria-hidden className="h-4 w-4" />} onClick={handleEditClick} className="self-start">
-            Edit profile
-          </Button>
-        )}
-      </header>
-
-      <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {loadingPositions ? (
-          <><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /><Skeleton className="h-[76px]" /></>
-        ) : (
-          <>
-            <StatCard label="Markets traded" value={String(new Set(stakes.map((s) => s.marketId)).size)} hint="Pool markets this address has staked in." />
-            <StatCard label="Staked" value={fmtUsdc(stats.totalStaked)} hint="Total staked across those markets, settled or not." />
-            <StatCard
-              label="Net profit and loss"
-              value={resolvedCount ? `${stats.netProfit > 0 ? '+' : ''}${fmtUsdc(stats.netProfit)}` : '—'}
-              tone={!resolvedCount || stats.netProfit === 0 ? 'neutral' : stats.netProfit > 0 ? 'success' : 'danger'}
-              hint="Winnings minus lost stakes on settled markets."
-            />
-            <StatCard label="Win rate" value={resolvedCount ? `${stats.winRate.toFixed(1)}%` : '—'} hint="Share of settled positions that won." />
-          </>
-        )}
       </div>
 
       <section aria-labelledby="profile-positions-heading" className="mt-10 space-y-3">
-        <h2 id="profile-positions-heading" className="text-lg font-semibold text-ink">Positions</h2>
+        <h2 id="profile-positions-heading" className="text-lg font-semibold tracking-[-0.01em] text-ink">Positions</h2>
         {loadingPositions ? (
           <div className="space-y-2" aria-hidden><Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
         ) : stakes.length === 0 ? (
@@ -449,7 +554,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
             action={<Button variant="secondary" href="/markets">Browse markets</Button>}
           />
         ) : (
-          <div className="rounded-xl border border-rule bg-panel">
+          <div className="overflow-hidden rounded-2xl border border-rule/80 bg-panel shadow-card dark:shadow-none">
             <Table>
               <thead className="border-b border-rule">
                 <tr><Th>Market</Th><Th>Side</Th><Th numeric>Stake</Th><Th numeric className="hidden sm:table-cell">Result</Th></tr>
@@ -479,19 +584,6 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
           </div>
         )}
       </section>
-
-      {!isPublic && (
-        <section aria-labelledby="profile-settings-heading" className="mt-10 space-y-3">
-          <h2 id="profile-settings-heading" className="text-lg font-semibold text-ink">Settings</h2>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rule bg-panel p-4">
-            <div>
-              <p className="text-sm font-medium text-ink">Theme</p>
-              <p className="text-sm text-ink-2">Light, dark, or follow your device.</p>
-            </div>
-            <ThemeToggle />
-          </div>
-        </section>
-      )}
 
       <Dialog
         open={isEditing}
