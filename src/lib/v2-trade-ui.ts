@@ -2,6 +2,10 @@ import { formatUnits, parseUnits } from 'viem';
 
 /** Shared by the V2 buy and sell modals. */
 export const SLIPPAGE_BPS = 250n;
+/** The SLIPPAGE_BPS cushion as text, such as "2.5%". */
+export const SLIPPAGE_LABEL = `${Number(SLIPPAGE_BPS) / 100}%`;
+/** The least a trade accepts: the quote less the slippage cushion. */
+export const minAfterSlippage = (amount: bigint): bigint => amount * (10_000n - SLIPPAGE_BPS) / 10_000n;
 
 export function parseUsdc(value: string): bigint | null {
   if (!/^\d*(?:\.\d{0,6})?$/.test(value)) return null;
@@ -22,6 +26,12 @@ export function friendlyError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
   if (lower.includes('user rejected') || lower.includes('user denied')) return 'Transaction cancelled in wallet.';
+  if (lower.includes('chain mismatch') || lower.includes('wrong network')) return 'Wrong network. Switch to Arc in your wallet and try again.';
+  if (lower.includes('insufficient native usdc') || (lower.includes('gas') && lower.includes('insufficient'))) return 'Not enough USDC left for the network fee. Try a smaller amount.';
+  if (lower.includes('market expired') || lower.includes('market already resolved')) return 'This market has closed and no longer accepts trades.';
+  if (lower.includes('market does not exist')) return 'This market was not found on Arc.';
+  if (lower.includes('nonce')) return 'Transaction conflict. Please wait a moment and try again.';
+  if (lower.includes('429') || lower.includes('rate limit')) return 'Too many requests. Please wait a few seconds and try again.';
   if (lower.includes('slippage')) return 'The AMM price moved or liquidity is too thin. Try a smaller amount.';
   if (lower.includes('insufficient') || lower.includes('exceeds the balance')) return 'Insufficient balance for this transaction.';
   if (lower.includes('allowance')) return 'Allowance is too low. Please approve again.';

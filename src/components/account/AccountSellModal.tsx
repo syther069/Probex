@@ -15,7 +15,7 @@ import { buttonClasses } from '@/components/ui/Button';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { sellCalls } from '@/lib/account/calls';
 import type { CallResult } from '@/lib/account/circle';
-import { requestSignIn } from '@/lib/account/quote';
+import { requestSignIn, tradeLocked } from '@/lib/account/quote';
 import { SendOutcome } from './AccountTradeModal';
 
 type Chain = {
@@ -108,7 +108,7 @@ export function AccountSellModal({ marketAddress, ammAddress, question, onClose 
       const r = await send(sellCalls({
         router, market: marketAddress, token: sellYes ? live.yesToken : live.noToken, isYes: sellYes, tokensIn: amountRaw,
         swapIn: fresh.swapIn, quotedSwapOut, account: address, nowSec: nowSeconds(),
-      }), 'sell');
+      }));
       setResult(r);
       if (r !== 'cancelled' && r.status === 'success') setAmount('');
       void refreshBalance();
@@ -159,7 +159,7 @@ export function AccountSellModal({ marketAddress, ammAddress, question, onClose 
                   <span className="block text-xs text-ink-2">After fees and a 2.5% price-move cushion. One confirmation covers the approval and the sale. The network fee is paid in USDC from this account.</span>
                 </div>
               ) : null}
-              <button type="button" onClick={() => void sell()} disabled={!enabled || busy}
+              <button type="button" onClick={() => void sell()} disabled={!enabled || busy || tradeLocked(result)}
                 className={`${buttonClasses('primary', 'lg')} w-full gap-2`}>
                 {busy ? <Loader2 size={16} className="animate-spin" /> : null}{busy ? 'Confirm in your account…' : label}
               </button>
@@ -168,7 +168,7 @@ export function AccountSellModal({ marketAddress, ammAddress, question, onClose 
           {(validation || error) && (
             <div role="alert" className="flex gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm text-danger"><AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{error ?? validation}</span></div>
           )}
-          {result ? <SendOutcome result={result} onSettled={() => void load()} toastTitle={`Sold ${token}`} /> : null}
+          {result ? <SendOutcome result={result} onSettled={(r) => { setResult(r); void load(); }} toastTitle={`Sold ${token}`} /> : null}
         </div>
     </Sheet>
   );

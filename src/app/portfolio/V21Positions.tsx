@@ -6,7 +6,8 @@ import toast from 'react-hot-toast';
 import { formatUnits, type Address } from 'viem';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { arcChain } from '@/lib/contracts';
-import { isUserRejection, runClaimAll, sendClaim, type ClaimItem } from '@/lib/v2_1-claim';
+import { runClaimAll, sendClaim, type ClaimItem } from '@/lib/v2_1-claim';
+import { isUserCancel } from '@/lib/user-cancel';
 import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
@@ -97,7 +98,7 @@ export default function V21Positions() {
   const claimOne = useCallback(async (item: ClaimItem) => {
     if (usingAccount && address) {
       if (probexAccount.status !== 'signed-in') throw new Error('Reconnect your wallet to claim.');
-      const r = await probexAccount.send(claimCalls(item.marketAddress as Address, item.claim, address), 'claim');
+      const r = await probexAccount.send(claimCalls(item.marketAddress as Address, item.claim, address));
       // A cancelled prompt looks like a wallet rejection so Claim all stops quietly.
       if (r === 'cancelled') throw Object.assign(new Error('User rejected the request'), { name: 'UserRejectedRequestError' });
       const m = describeSendResult(r);
@@ -120,7 +121,7 @@ export default function V21Positions() {
       toast.success(item.claim.kind === 'voided' ? 'Refund claimed' : 'Winnings claimed', { id: toastId });
       load();
     } catch (e) {
-      if (isUserRejection(e)) { toast.dismiss(toastId); return; }
+      if (isUserCancel(e)) { toast.dismiss(toastId); return; }
       toast.error(`Claim failed: ${e instanceof Error ? e.message : 'Unknown error'}`, { id: toastId });
     } finally {
       setBusy((b) => ({ ...b, [item.marketId]: false }));

@@ -1,4 +1,4 @@
-import { SLIPPAGE_BPS } from '@/lib/v2-trade-ui';
+import { minAfterSlippage } from '@/lib/v2-trade-ui';
 
 /**
  * V2.1 trading through ArcSignalRouterV2_1 (rebuild plan Phase 4): every trade carries a deadline and a minimum
@@ -9,14 +9,12 @@ export const TRADE_DEADLINE_SECONDS = 600;
 export const ARC_USDC_ADDRESS = '0x3600000000000000000000000000000000000000' as const;
 
 type Hex = `0x${string}`;
-const BPS = 10_000n;
-const lessSlippage = (amount: bigint) => amount * (BPS - SLIPPAGE_BPS) / BPS;
 
 export function routerBuyArgs(input: {
   market: Hex; buyYes: boolean; usdcIn: bigint; quotedOut: bigint; recipient: Hex; nowSec: number;
 }) {
   return [
-    input.market, input.buyYes, input.usdcIn, lessSlippage(input.quotedOut),
+    input.market, input.buyYes, input.usdcIn, minAfterSlippage(input.quotedOut),
     BigInt(input.nowSec + TRADE_DEADLINE_SECONDS), input.recipient,
   ] as const;
 }
@@ -28,7 +26,7 @@ export function routerSellArgs(input: {
   const kept = input.tokensIn - input.swapIn;
   const pairs = kept < input.quotedSwapOut ? kept : input.quotedSwapOut;
   return [
-    input.market, input.isYes, input.tokensIn, input.swapIn, lessSlippage(pairs),
+    input.market, input.isYes, input.tokensIn, input.swapIn, minAfterSlippage(pairs),
     BigInt(input.nowSec + TRADE_DEADLINE_SECONDS), input.recipient,
   ] as const;
 }

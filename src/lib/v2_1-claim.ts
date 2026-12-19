@@ -1,5 +1,6 @@
 import type { Address, Hash, PublicClient, WalletClient } from 'viem';
 import { ARCSIGNAL_MARKET_V2_1_ABI } from './contracts-v2_1';
+import { isUserCancel } from './user-cancel';
 import type { PortfolioPosition } from './v2_1-portfolio';
 
 /** The claim the Portfolio API returns for a market the wallet can redeem. Both redeem calls pay only msg.sender's tokens. */
@@ -19,18 +20,6 @@ export function claimArgs(claim: ClaimInfo, recipient: Address) {
   return { functionName: 'redeemVoided' as const, args: [yes, no, recipient] as const };
 }
 
-export function isUserRejection(error: unknown): boolean {
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  while (current && typeof current === 'object' && !seen.has(current)) {
-    seen.add(current);
-    const e = current as { code?: unknown; name?: unknown; message?: unknown; cause?: unknown };
-    if (e.code === 4001 || e.name === 'UserRejectedRequestError') return true;
-    if (typeof e.message === 'string' && /user (rejected|denied)/i.test(e.message)) return true;
-    current = e.cause;
-  }
-  return false;
-}
 
 /**
  * Simulate, send and confirm one market's claim. The simulation runs first so a claim that would revert never reaches
@@ -86,7 +75,7 @@ export async function runClaimAll(
       await claimOne(item);
       result.claimed.push(item.marketId);
     } catch (error) {
-      if (isUserRejection(error)) {
+      if (isUserCancel(error)) {
         result.stoppedByUser = true;
         result.skipped = items.slice(i + 1).map((rest) => rest.marketId);
         break;

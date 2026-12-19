@@ -16,7 +16,7 @@ export type ProbexAccountApi = {
   signInWithWallet(): Promise<'ok' | 'cancelled'>;
   signOut(): Promise<void>;
   /** One user operation. Throws unless signed in; resolves 'cancelled' when the user dismisses the prompt. */
-  send(calls: AccountCall[], label: string): Promise<CallResult | 'cancelled'>;
+  send(calls: AccountCall[]): Promise<CallResult | 'cancelled'>;
   refreshBalance(): Promise<void>;
   /** Makes sure the server session cookie belongs to this account, signing in again if it does not. */
   ensureSession(): Promise<'ok' | 'cancelled'>;

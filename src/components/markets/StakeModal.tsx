@@ -1,10 +1,5 @@
 'use client';
 
-import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
-import { StakeSummary } from './StakeSummary';
-import { aiPickLabel, positionLabel, tradeButton } from '@/lib/market-display';
-import { aiPicksYes } from '@/lib/market-insight';
-
 import React, { useEffect, useState } from 'react';
 import { useAccount, useWalletClient, usePublicClient } from 'wagmi';
 import { decodeEventLog, parseUnits, formatUnits } from 'viem';
@@ -25,10 +20,22 @@ import {
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
+import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
+import { StakeSummary } from '@/components/markets/StakeSummary';
+import { aiPickLabel, positionLabel, tradeButton, type Token } from '@/lib/market-display';
+import { aiPicksYes } from '@/lib/market-insight';
+import {
+  formatMarketDetailUSDC,
+  toHumanUsdcNumber,
+  formatMultiplier,
+  formatPercentage,
+} from '@/app/market/[id]/marketDetailFormatters';
 import toast from 'react-hot-toast';
+import { showTxToast } from '@/components/ui/TxToast';
+import { useGlobalTime } from '@/hooks/useGlobalTime';
+import { friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import {
   X,
-  Sparkles,
   CheckCircle2,
   AlertCircle,
   ChevronRight,
@@ -36,51 +43,6 @@ import {
   ArrowRight,
 } from 'lucide-react';
 
-function friendlyError(err: unknown): string {
-  console.error('[StakeModal Error]:', err);
-  const raw = err instanceof Error ? err.message : String(err);
-  const lower = raw.toLowerCase();
-
-  if (lower.includes('user rejected') || lower.includes('user denied') || lower.includes('rejected the request'))
-    return 'Transaction cancelled — you rejected the request in your wallet.';
-  if (lower.includes('chain mismatch') || lower.includes('wrong network') || lower.includes('switch to'))
-    return `Wrong network — please switch to ${arcChain.name} (${arcChain.id}) in your wallet.`;
-  if (lower.includes('insufficient native usdc') || (lower.includes('gas') && lower.includes('insufficient')))
-    return 'Insufficient native USDC for Arc gas. Add native USDC or reduce activity and try again.';
-  if (lower.includes('insufficient funds') || lower.includes('exceeds the balance'))
-    return 'Insufficient USDC for the stake and Arc network fee. Reduce the amount or top up.';
-  if (lower.includes('insufficient erc-20 usdc') || lower.includes('insufficient usdc') || lower.includes('insufficient balance'))
-    return 'Insufficient ERC-20 USDC balance for this stake.';
-  if (lower.includes('allowance') || lower.includes('approve first'))
-    return 'USDC allowance too low. Please approve first.';
-  if (lower.includes('market expired') || lower.includes('market already resolved'))
-    return 'This market has closed and is no longer accepting stakes.';
-  if (lower.includes('market does not exist'))
-    return 'Market not found on-chain. It may have been removed.';
-  if (lower.includes('reverted') || lower.includes('execution reverted'))
-    return 'Transaction reverted on-chain. The market may be closed or conditions changed.';
-  if (lower.includes('nonce'))
-    return 'Transaction conflict — please wait a moment and try again.';
-  if (lower.includes('timeout') || lower.includes('timed out'))
-    return 'Network request timed out. Please check your connection and retry.';
-  if (lower.includes('429') || lower.includes('rate limit'))
-    return 'Too many requests. Please wait a few seconds and retry.';
-  if (lower.includes('disconnected') || lower.includes('failed to fetch'))
-    return 'Network connection error — unable to reach Arc RPC. Please try again.';
-
-  const firstSentence = raw.split(/(?:Details:|Docs:|Contract Call:|Request Arguments:|Version:)/i)[0].trim();
-  if (firstSentence.length > 120) return firstSentence.slice(0, 117) + '…';
-  return firstSentence || 'Something went wrong. Please try again.';
-}
-
-function parseUsdcInput(value: string) {
-  if (!/^\d*(?:\.\d{0,6})?$/.test(value)) return null;
-  try {
-    return value && Number(value) > 0 ? parseUnits(value, 6) : 0n;
-  } catch {
-    return null;
-  }
-}
 
 export interface StakeModalProps {
   market: Market;
@@ -89,11 +51,23 @@ export interface StakeModalProps {
   onClose: () => void;
 }
 
-export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
+export function StakeModal({
+  market,
+  side,
+  isOpen,
+  onClose,
+}: StakeModalProps) {
   const dialogRef = useTradingDialog(isOpen);
   const router = useRouter();
   const [amount, setAmount] = useState('');
   const [selectedSide, setSelectedSide] = useState<StakeSide>(side);
+  const [prevSide, setPrevSide] = useState<StakeSide>(side);
+
+  if (side !== prevSide) {
+    setPrevSide(side);
+    setSelectedSide(side);
+  }
+
   const [step, setStep] = useState<'idle' | 'review' | 'approving' | 'staking' | 'confirming' | 'success'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
@@ -102,10 +76,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
   const [fundingOpen, setFundingOpen] = useState(false);
   const { FundUSDCModal, loadFundUSDCModal } = useFundUSDCModalLoader();
 
-  useEffect(() => {
-    if (isOpen) setSelectedSide(side);
-  }, [isOpen, side]);
-
+  const nowSeconds = useGlobalTime();
   const { address } = useAccount();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: arcChain.id });
@@ -116,11 +87,11 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
     allowanceRaw,
     refetch: refetchWalletUsdc,
   } = useArcUsdcBalance(address);
+
   const usdcBalanceKnown = erc20Raw != null;
   const nativeBalanceKnown = nativeWei != null;
   const nativeGasBalanceRaw = nativeWei ?? 0n;
   const usdcBalanceBigInt = erc20Raw ?? 0n;
-  const usdcBalanceFormatted = formatUnits(usdcBalanceBigInt, 6);
   const currentAllowance = allowanceRaw ?? 0n;
 
   useEffect(() => {
@@ -129,9 +100,9 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
   }, [address, isOpen, refetchWalletUsdc]);
 
   const parsedAmount = Math.max(Number(amount) || 0, 0);
-  const amountBigInt = parseUsdcInput(amount) ?? 0n;
-  const amountStr = formatUnits(amountBigInt, 6);
-  const invalidPrecision = amount.length > 0 && parseUsdcInput(amount) === null;
+  const amountBigInt = parseUsdc(amount) ?? 0n;
+  const amountStr = formatMarketDetailUSDC(parsedAmount, { includeSuffix: false });
+  const invalidPrecision = amount.length > 0 && parseUsdc(amount) === null;
 
   useEffect(() => {
     if (!isOpen || step !== 'review' || !publicClient || !address) return;
@@ -160,46 +131,54 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
 
   const isFollow = selectedSide === 0;
 
-  // Violet theme for the follow side (ArcSignal brand color), coral/rose for the fade side
+  // Visual accent styles based on palette
   const selectedIsYes = (selectedSide === 0) === aiPicksYes(market.agentPick);
   const accent = selectedIsYes
     ? { dot: 'bg-yes', text: 'text-yes', badgeBg: 'bg-yes-subtle', badgeBorder: 'border-yes/40', border: 'border-yes/40', bg: 'bg-yes-subtle', focus: 'focus-within:border-yes', ring: '', btnActive: 'bg-yes text-on-yes', pillActive: 'bg-yes text-on-yes' }
     : { dot: 'bg-no', text: 'text-no', badgeBg: 'bg-no-subtle', badgeBorder: 'border-no/40', border: 'border-no/40', bg: 'bg-no-subtle', focus: 'focus-within:border-no', ring: '', btnActive: 'bg-no text-on-no', pillActive: 'bg-no text-on-no' };
 
-  // V1 trades on chain as Follow/Fade. Show them as YES/NO: the follow side backs the AI's pick (aiPicksYes is the one
-  // definition; 'FADE' counts as a NO pick). The AI probability is shown only as "AI forecast", never as a pool split.
+  const confidenceValue = market.confidence ?? 50;
+  const currentFollowPoolRaw = BigInt(market.followPoolRaw ?? parseUnits(String(market.followPool || 0), 6));
+  const currentFadePoolRaw = BigInt(market.fadePoolRaw ?? parseUnits(String(market.fadePool || 0), 6));
+  const totalPoolRaw = currentFollowPoolRaw + currentFadePoolRaw;
+  const currentFollowShare = totalPoolRaw > 0n ? Number((currentFollowPoolRaw * 10000n) / totalPoolRaw) / 100 : null;
+  // The selected side's share of the stakes; null before anyone has staked (never a fake 50%).
+  const currentPoolSplit = currentFollowShare === null ? null : isFollow ? currentFollowShare : 100 - currentFollowShare;
+  const poolSplitText = currentPoolSplit === null ? 'No stakes yet' : formatPercentage(currentPoolSplit);
+
+  // V1 trades on chain as Follow/Fade; the user sees YES/NO. The follow side backs agentPick (the AI pick).
   const aiPick = market.hasForecast ? aiPickLabel(market.agentPick) : null;
-  const followToken: 'YES' | 'NO' = aiPicksYes(market.agentPick) ? 'YES' : 'NO';
-  const fadeToken: 'YES' | 'NO' = followToken === 'YES' ? 'NO' : 'YES';
-  const selectedToken = isFollow ? followToken : fadeToken;
+  const followToken: Token = aiPicksYes(market.agentPick) ? 'YES' : 'NO';
+  const fadeToken: Token = followToken === 'YES' ? 'NO' : 'YES';
   const followButton = tradeButton({ token: followToken, aiPick });
   const fadeButton = tradeButton({ token: fadeToken, aiPick });
-  const selectedPosition = positionLabel({ token: selectedToken, aiPick });
+  const selectedPosition = positionLabel({ token: isFollow ? followToken : fadeToken, aiPick });
   const forecastYesPercent = aiPick && Number.isFinite(market.probability) ? Number(market.probability) : null;
-  const currentFollowPoolRaw = BigInt(market.followPoolRaw ?? parseUnits(market.followPool.toFixed(6), 6));
-  const currentFadePoolRaw = BigInt(market.fadePoolRaw ?? parseUnits(market.fadePool.toFixed(6), 6));
+
   const newFollowPoolRaw = isFollow ? currentFollowPoolRaw + amountBigInt : currentFollowPoolRaw;
   const newFadePoolRaw = !isFollow ? currentFadePoolRaw + amountBigInt : currentFadePoolRaw;
   const winningPoolRaw = isFollow ? newFollowPoolRaw : newFadePoolRaw;
   const losingPoolRaw = isFollow ? newFadePoolRaw : newFollowPoolRaw;
+
   const payoutRaw = calculateParimutuelPayoutRaw({
     stakeRaw: amountBigInt,
     winningPoolRaw,
     losingPoolRaw,
   });
+
   const poolShare = winningPoolRaw > 0n
     ? Number((amountBigInt * 10_000n) / winningPoolRaw) / 100
     : 0;
-  const estimatedWin = Number(formatUnits(payoutRaw, 6));
-  const payoutMultiplier = parsedAmount > 0 ? estimatedWin / parsedAmount : 0;
+
+  const estimatedWin = toHumanUsdcNumber(payoutRaw);
+  const payoutMultiplier = parsedAmount > 0 ? estimatedWin / parsedAmount : 2.0;
   const profit = estimatedWin - parsedAmount;
-  
-  const nowSeconds = Math.floor(Date.now() / 1000);
+
   const closesInSeconds = Math.max(market.resolutionTime - nowSeconds, 0);
   const closeHours = Math.floor(closesInSeconds / 3600);
   const closeMinutes = Math.floor((closesInSeconds % 3600) / 60);
   const closesLabel = closesInSeconds > 0 ? `${closeHours}h ${closeMinutes}m` : 'closed';
-  
+
   const marketClosed =
     market.resolved ||
     market.status === 'CLOSED' ||
@@ -207,27 +186,29 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
     market.status === 'RESOLVED' ||
     market.status === 'VOIDED' ||
     closesInSeconds <= 0;
-    
-  const minStake = 1;
+
+  const minStake = 1.0;
   const hasAmount = parsedAmount > 0;
   const belowMinimum = hasAmount && parsedAmount < minStake;
   const nativeGasReserveWei = erc20UsdcToNativeWei(gasReserve);
   const insufficientNativeGas = hasAmount && nativeBalanceKnown && nativeGasBalanceRaw < nativeGasReserveWei;
-  const insufficientBalance = hasAmount && usdcBalanceKnown && amountBigInt > usdcBalanceBigInt;
-  
+  // Arc pays gas from the same USDC balance, so the stake and the network fee must both fit.
+  const insufficientBalance = hasAmount && usdcBalanceKnown && amountBigInt + gasReserve > usdcBalanceBigInt;
+
   const validationMessage = marketClosed
     ? 'This market has closed. Trading is disabled.'
     : invalidPrecision
       ? 'Enter a valid USDC amount with no more than 6 decimal places.'
-    : belowMinimum
-      ? `Minimum stake: ${minStake.toFixed(2)} USDC`
-      : insufficientNativeGas
-        ? `Add native USDC for Arc gas. Keep at least ${Number(formatUnits(gasReserve, 6)).toFixed(4)} native USDC available.`
-      : insufficientBalance
-        ? 'Insufficient ERC-20 USDC balance for this stake.'
-        : null;
-        
+      : belowMinimum
+        ? `Minimum stake: ${minStake.toFixed(2)} USDC`
+        : insufficientNativeGas
+          ? `Add native USDC for Arc gas. Keep at least ${formatMarketDetailUSDC(gasReserve)} native USDC available.`
+        : insufficientBalance
+          ? 'Not enough USDC for this stake plus the network fee. Try a smaller amount or press Max.'
+          : null;
+
   const canContinue = step === 'idle' && hasAmount && !validationMessage && !isWrongNetwork;
+
   const ctaLabel = !hasAmount
     ? 'Enter an amount'
     : marketClosed
@@ -256,11 +237,12 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
       ]);
       const balance = latest.data ? BigInt(latest.data.erc20Raw) : 0n;
       const allowance = latest.data ? BigInt(latest.data.allowanceRaw) : 0n;
-      const { reserve } = calculateMaxArcStakeForAllowance(balance, allowance, gasPrice);
+      // Arc pays gas from the same USDC, so Max leaves the network fee in the wallet.
+      const { reserve, maxStake } = calculateMaxArcStakeForAllowance(balance, allowance, gasPrice);
       setGasReserve(reserve);
-      setAmount(formatUnits(balance, 6));
-      setError(balance < parseUnits('1', 6)
-        ? 'ERC-20 USDC balance is below the minimum stake.'
+      setAmount(formatUnits(maxStake, 6));
+      setError(maxStake < parseUnits('1', 6)
+        ? 'USDC balance is below the minimum stake after the network fee.'
         : null);
     } catch (err) {
       const message = friendlyError(err);
@@ -284,8 +266,12 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
     try {
       setError(null);
       setStep('approving');
-      const walletUsdc = await refetchWalletUsdc();
-      const reserve = gasReserve;
+      const [walletUsdc, gasPrice] = await Promise.all([
+        refetchWalletUsdc(),
+        publicClient.getGasPrice().catch(() => null),
+      ]);
+      // The approval and the stake both pay gas, so the reserve covers both.
+      const reserve = gasPrice ? calculateArcGasReserveUsdc(gasPrice, true) : gasReserve;
       setGasReserve(reserve);
       if (!walletUsdc.data) {
         throw new Error('USDC balance is temporarily unavailable. Retry in a moment.');
@@ -293,10 +279,10 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
       const freshBalance = BigInt(walletUsdc.data.erc20Raw);
       const freshNative = BigInt(walletUsdc.data.nativeWei);
       if (freshNative < erc20UsdcToNativeWei(reserve)) {
-        throw new Error(`Insufficient native USDC for Arc gas. Keep at least ${formatUnits(reserve, 6)} native USDC available for approval and staking.`);
+        throw new Error(`Insufficient native USDC for Arc gas. Keep at least ${formatMarketDetailUSDC(reserve)} native USDC available for approval and staking.`);
       }
-      if (freshBalance < amountBigInt) {
-        throw new Error('Insufficient ERC-20 USDC balance for this stake.');
+      if (freshBalance < amountBigInt + reserve) {
+        throw new Error('Not enough USDC for this stake plus the network fee. Try a smaller amount or press Max.');
       }
       const approveHash = await walletClient.writeContract({
         account: address,
@@ -321,7 +307,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
       await refetchWalletUsdc();
       toast.success('USDC approved successfully!');
       setStep('idle');
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[StakeModal] Approval error:', err);
       const message = friendlyError(err);
       toast.error(message);
@@ -370,11 +356,11 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
       setGasReserve(reserve);
       if (freshNative < erc20UsdcToNativeWei(reserve)) {
         await refetchWalletUsdc();
-        throw new Error(`Insufficient native USDC for Arc gas. Keep at least ${formatUnits(reserve, 6)} native USDC available for staking.`);
+        throw new Error(`Insufficient native USDC for Arc gas. Keep at least ${formatMarketDetailUSDC(reserve)} native USDC available for staking.`);
       }
-      if (freshBalance < amountBigInt) {
+      if (freshBalance < amountBigInt + reserve) {
         await refetchWalletUsdc();
-        throw new Error(`Insufficient ERC-20 USDC balance. You need ${amountStr} USDC for this stake.`);
+        throw new Error(`Insufficient ERC-20 USDC balance. You need ${formatMarketDetailUSDC(amountBigInt)} for this stake.`);
       }
 
       if (freshAllowance < amountBigInt) {
@@ -452,8 +438,6 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
         }),
       });
 
-      // Keep the confirmed transaction available to PortfolioClient for an
-      // immediate receipt-based read while the database index catches up.
       try {
         const pending = JSON.parse(localStorage.getItem('arcsignal:portfolio:pending-stakes') ?? '[]') as Array<Record<string, string>>;
         const next = [
@@ -462,7 +446,7 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
         ].slice(-5);
         localStorage.setItem('arcsignal:portfolio:pending-stakes', JSON.stringify(next));
       } catch {
-        // Local storage is an optimization; the on-chain transaction remains authoritative.
+        // Local storage is a fast local fallback; contract remains authoritative
       }
 
       if (!voteResponse.ok) {
@@ -474,9 +458,9 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
       router.refresh();
       setTxHash(stakeHash);
       setEstimatedGas(null);
-      toast.success(`${selectedPosition} placed for ${amountStr} USDC.`);
+      showTxToast({ title: `${selectedPosition} placed for ${amountStr} USDC.`, hash: stakeHash });
       setStep('success');
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[StakeModal] Stake error:', err);
       const message = friendlyError(err);
       toast.error(message);
@@ -493,471 +477,532 @@ export function StakeModal({ market, side, isOpen, onClose }: StakeModalProps) {
       setTxHash(null);
       setEstimatedGas(null);
       setStep('idle');
-    }, 300);
+    }, 250);
     onClose();
   };
 
   return (
     <>
-    <div className={`fixed inset-0 z-[100] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-[140ms]`}>
-      {/* Modal Card */}
-      <div ref={dialogRef} tabIndex={-1} onKeyDown={event => { if (event.key === 'Escape') handleClose(); }} role="dialog" aria-modal="true" aria-labelledby="stake-modal-title" className="bg-panel border border-rule w-full max-w-lg relative overflow-hidden flex flex-col max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl">
+      <div className="fixed inset-0 z-[100] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4 animate-in fade-in duration-140">
+        {/* Modal Card */}
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') handleClose();
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="market-stake-modal-title"
+          className="bg-panel border border-rule w-full max-w-lg relative overflow-hidden flex flex-col max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl"
+        >
 
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-rule flex justify-between items-center bg-panel">
-          <div className="flex items-center gap-2">
-            <span id="stake-modal-title" className=" text-xl font-semibold text-ink">
-              Place a position
-            </span>
+          {/* Modal Header */}
+          <div className="px-6 py-4 border-b border-rule flex justify-between items-center bg-panel">
+            <div className="flex items-center gap-2">
+              <span id="market-stake-modal-title" className=" text-xl font-bold text-ink">
+                Stake Position
+              </span>
+            </div>
+            <button
+              onClick={handleClose}
+              disabled={step === 'approving' || step === 'staking' || step === 'confirming'}
+              className="min-h-[44px] min-w-[44px] rounded-lg p-2 text-ink-2 hover:text-ink hover:bg-sunken transition-colors disabled:opacity-40 flex items-center justify-center"
+              aria-label="Close modal"
+            >
+              <X size={18} />
+            </button>
           </div>
-          <button
-            onClick={handleClose}
-            disabled={step === 'approving' || step === 'staking' || step === 'confirming'}
-            className="rounded-full p-1.5 text-ink-2 hover:text-ink hover:bg-sunken transition-colors disabled:opacity-50"
-            aria-label="Close modal"
+
+          {/* 3-Step Progress Stepper */}
+          <ol
+            aria-label="Stake progress"
+            className="grid grid-cols-3 gap-2 border-b border-rule px-6 py-3 font-sans text-xs font-semibold"
           >
-            <X size={18} />
-          </button>
-        </div>
+            <li className={`flex items-center gap-1.5 ${step === 'idle' ? 'text-ink' : 'text-ink-2'}`}>
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-mono font-bold ${
+                step === 'idle' ? 'bg-cta text-on-cta' : 'bg-sunken text-ink-2'
+              }`}>
+                1
+              </span>
+              <span>Position & Amount</span>
+            </li>
+            <li className={`flex items-center gap-1.5 ${step === 'review' ? 'text-ink' : 'text-ink-2'}`}>
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-mono font-bold ${
+                step === 'review' ? 'bg-cta text-on-cta' : 'bg-sunken text-ink-2'
+              }`}>
+                2
+              </span>
+              <span>Review</span>
+            </li>
+            <li
+              aria-live="polite"
+              className={`flex items-center gap-1.5 ${
+                step === 'success'
+                  ? 'text-yes'
+                  : step === 'confirming' || step === 'staking' || step === 'approving'
+                  ? 'text-warning'
+                  : 'text-ink-2'
+              }`}
+            >
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-mono font-bold ${
+                step === 'success'
+                  ? 'bg-yes text-on-yes'
+                  : step === 'confirming' || step === 'staking' || step === 'approving'
+                  ? 'bg-warning text-page'
+                  : 'bg-sunken text-ink-2'
+              }`}>
+                3
+              </span>
+              <span>{step === 'success' ? 'Confirmed' : 'Confirm'}</span>
+            </li>
+          </ol>
 
-        <ol aria-label="Stake progress" className="grid grid-cols-3 gap-3 border-b border-rule px-6 py-3 text-[13px]">
-          <li className={step === 'idle' ? 'text-ink' : 'text-ink-2'}>1. Position & amount</li>
-          <li className={step === 'review' ? 'text-ink' : 'text-ink-2'}>2. Review</li>
-          <li aria-live="polite" className={step === 'success' ? 'text-yes' : 'text-ink-2'}>{step === 'success' ? '3. Confirmed' : '3. Confirm'}</li>
-        </ol>
-        {/* Modal Content */}
-        <div className="overflow-y-auto custom-scrollbar flex-1">
-          
-          {step === 'success' && txHash ? (
-            /* ── SUCCESS CONFIRMATION STATE ── */
-            <div className="p-8 flex flex-col items-center justify-center text-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-success/10 border border-success/40 flex items-center justify-center mb-1">
-                <CheckCircle2 size={32} className="text-success" />
-              </div>
-              
-              <h3 className=" text-2xl font-bold text-ink tracking-tight">
-                Position Confirmed
-              </h3>
-              
-              <p className="font-sans text-xs text-ink max-w-xs leading-relaxed">
-                Your <strong className={accent.text}>{selectedPosition}</strong> of <strong className="font-mono text-ink">{amountStr} USDC</strong> has been executed on-chain.
-              </p>
+          {/* Modal Scrollable Body */}
+          <div className="overflow-y-auto flex-1 p-6 space-y-5">
+            {step === 'success' && txHash ? (
+              /* ── 3. SUCCESS STATE ── */
+              <div className="py-6 flex flex-col items-center justify-center text-center gap-4">
+                <div className="w-16 h-16 rounded-full bg-yes/15 border border-yes/40 flex items-center justify-center mb-1">
+                  <CheckCircle2 size={32} className="text-yes" />
+                </div>
 
-              <div className="bg-panel w-full p-4 rounded-xl mt-2 border border-rule flex flex-col gap-1.5 text-left font-mono">
-                <span className="text-[13px] text-ink-2">
-                  Transaction Hash
-                </span>
-                <Link
-                  href={`/transaction/${txHash}`}
-                  className="text-ink text-xs break-all hover:underline"
-                >
-                  {txHash}
-                </Link>
-              </div>
-
-              <button
-                onClick={handleClose}
-                className="w-full mt-3 bg-cta hover:bg-cta/90 text-on-cta font-bold py-3.5 rounded-xl transition-colors font-mono text-xs tracking-wider uppercase"
-              >
-                Done & View Position
-              </button>
-            </div>
-
-          ) : step === 'review' ? (
-            /* ── REVIEW / SIGNING CONFIRMATION STATE ── */
-            <div className="p-6 space-y-5">
-              <div>
-                <p className={`font-mono text-[13px] font-bold ${accent.text} uppercase tracking-widest mb-1`}>
-                  Review Position
-                </p>
-                <h3 className=" text-xl font-bold text-ink tracking-tight leading-snug">
-                  Confirm Parameters Before Signing
+                <h3 className=" text-2xl font-bold text-ink tracking-tight">
+                  Position Confirmed
                 </h3>
-                <p className="font-sans text-xs text-ink-2 mt-1 leading-relaxed">
-                  Verify the market side, amount, and projected payout.
-                </p>
-              </div>
 
-              {/* Review Specs Card */}
-              <div className="rounded-xl border border-rule bg-sunken p-4 space-y-3 font-mono text-xs">
-                <div className="flex justify-between gap-4">
-                  <span className="text-ink-2 font-sans">Market</span>
-                  <span className="text-ink text-right max-w-[220px] truncate font-semibold">
-                    {(market as any).question || (market as any).title || 'Prediction Market'}
+                <p className="font-sans text-sm text-ink-2 max-w-sm leading-relaxed">
+                  Your{' '}
+                  <strong className={isFollow ? 'text-yes' : 'text-no'}>
+                    {selectedPosition}
+                  </strong>{' '}
+                  position of{' '}
+                  <strong className="font-mono text-ink">{formatMarketDetailUSDC(parsedAmount)}</strong> has been executed and confirmed on the Arc network.
+                </p>
+
+                <div className="bg-sunken w-full p-4 rounded-xl border border-rule flex flex-col gap-1.5 text-left font-mono">
+                  <span className="text-xs text-ink-2">
+                    Transaction Hash
                   </span>
+                  <Link
+                    href={`/transaction/${txHash}`}
+                    className="text-ink text-xs break-all hover:underline"
+                  >
+                    {txHash}
+                  </Link>
                 </div>
-                <div className="flex justify-between gap-4">
-                  <span className="text-ink-2 font-sans">Position</span>
-                  <span className={`${accent.text} font-bold`}>{selectedPosition}</span>
+
+                <button
+                  onClick={handleClose}
+                  className="w-full min-h-[46px] mt-2 bg-cta hover:bg-cta/90 text-on-cta font-bold py-3 rounded-xl transition-colors font-mono text-xs tracking-wider uppercase flex items-center justify-center"
+                >
+                  Done & View Position
+                </button>
+              </div>
+            ) : step === 'review' ? (
+              /* ── 2. REVIEW STATE ── */
+              <div className="space-y-5">
+                <div>
+                  <p className={`font-mono text-xs font-bold ${accent.text} uppercase tracking-widest mb-1`}>
+                    Step 2: Review Parameters
+                  </p>
+                  <h3 className=" text-xl font-bold text-ink tracking-tight leading-snug">
+                    Confirm Position Before Signing
+                  </h3>
+                  <p className="font-sans text-xs text-ink-2 mt-1 leading-relaxed">
+                    Verify the market side, amount, pool shares, and payout estimates.
+                  </p>
                 </div>
-                <div className="flex justify-between gap-4">
-                  <span className="text-ink-2 font-sans">Est. payout (pool estimate)</span>
-                  <span className="text-ink tabular-nums">{payoutMultiplier.toFixed(2)}x</span>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <span className="text-ink-2 font-sans">Your Stake</span>
-                  <span className="text-ink font-bold tabular-nums">{amountStr} USDC</span>
-                </div>
-                <div className="flex justify-between gap-4">
-                    <span className="text-ink-2 font-sans">Contract Fee</span>
-                    <span className="text-ink-2 tabular-nums">0.00 USDC</span>
-                </div>
-                <div className="space-y-1">
+
+                {/* Review Specifications Card */}
+                <div className="rounded-xl border border-rule bg-sunken p-4 space-y-3 font-mono text-xs">
                   <div className="flex justify-between gap-4">
-                    <span className="text-ink-2 font-sans">Network fee</span>
-                    <span className="text-ink tabular-nums">{estimatedGas ?? '< $0.01'}</span>
+                    <span className="text-ink-2 font-sans">Market</span>
+                    <span className="text-ink text-right max-w-[220px] truncate font-sans font-semibold">
+                      {market.title}
+                    </span>
                   </div>
-                  <p className="text-[13px] text-ink-2">{ARC_NETWORK_FEE_HELPER}</p>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <span className="text-ink-2 font-sans">Estimated Pool Share</span>
-                  <span className="text-ink tabular-nums">{poolShare.toFixed(2)}%</span>
-                </div>
-                <div className="h-px bg-sunken w-full" />
-                <div className="flex justify-between gap-4 text-sm">
-                  <span className="text-ink-2 font-sans font-medium">Estimated Win</span>
-                  <span className={`${accent.text} font-bold tabular-nums`}>~{estimatedWin.toFixed(2)} USDC</span>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <span className="text-ink-2 font-sans">Net Profit</span>
-                  <span className={`font-bold tabular-nums ${accent.text}`}>
-                    {profit >= 0 ? '+' : ''}{profit.toFixed(2)} USDC
-                  </span>
-                </div>
-              </div>
-
-              <p className="font-sans text-[13px] text-ink-2 leading-relaxed">
-                  Payouts are non-custodial estimates calculated from current pool shares. The contract charges no platform fee. Final payout is determined upon oracle settlement.
-              </p>
-
-              {isWrongNetwork && (
-                <button
-                  onClick={() => switchChain({ chainId: arcChain.id })}
-                  className="w-full min-h-[44px] rounded-xl border border-warning/50 bg-warning/10 text-warning text-xs font-semibold font-sans"
-                >
-                  Switch to {arcChain.name} ({arcChain.id})
-                </button>
-              )}
-
-              <div className="grid grid-cols-2 gap-3 pt-2 font-sans">
-                <button
-                  onClick={() => setStep('idle')}
-                  className="min-h-[46px] rounded-xl border border-rule bg-sunken text-ink hover:text-ink text-xs font-semibold transition-colors"
-                >
-                  Back
-                </button>
-                <button
-                  onClick={handleStake}
-                  disabled={isWrongNetwork || !hasAmount || !!validationMessage}
-                  className="min-h-[46px] rounded-xl bg-cta hover:bg-cta/90 text-on-cta text-xs font-bold transition-all disabled:opacity-50"
-                >
-                  Confirm & Sign
-                </button>
-              </div>
-            </div>
-
-          ) : (
-            /* ── MAIN INPUT & SPECIFICATION STATE ── */
-            <div className="p-6 space-y-5">
-              
-              {/* Question Summary & Closes Status */}
-              <div>
-                <h3 className=" text-sm sm:text-[15px] font-bold text-ink mb-1.5 leading-snug">
-                  {(market as any).question || (market as any).title || 'Prediction Market'}
-                </h3>
-                <StakeSummary
-                  prediction={market.agentPick}
-                  aiPick={aiPick}
-                  forecastYesPercent={forecastYesPercent}
-                  followPoolRaw={currentFollowPoolRaw}
-                  fadePoolRaw={currentFadePoolRaw}
-                />
-                <div className="font-mono text-[13px] text-ink-2 tabular-nums">Closes {closesLabel}</div>
-              </div>
-
-              {/* Follow / Fade Direction Dual Selector Tabs */}
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-page p-1.5 border border-rule">
-                {/* Follow AI (Violet) */}
-                <button
-                  type="button"
-                  onClick={() => setSelectedSide(0)}
-                  className={`min-h-[42px] rounded-lg font-mono text-xs font-bold transition-all flex items-center justify-center gap-2 ${
-                    isFollow
-                      ? 'bg-ai text-on-ai'
-                      : 'text-ink-2 hover:text-ink hover:bg-sunken'
-                  }`}
-                >
-                  <Sparkles size={14} className={isFollow ? 'text-on-ai' : 'text-ai'} />
-                  <span>{followButton.label}</span>
-                  {followButton.hint && <span className="opacity-80 font-normal">({followButton.hint.toLowerCase()})</span>}
-                </button>
-
-                {/* Fade AI (Coral) */}
-                <button
-                  type="button"
-                  onClick={() => setSelectedSide(1)}
-                  className={`min-h-[42px] rounded-lg font-mono text-xs font-bold transition-all flex items-center justify-center gap-2 ${
-                    !isFollow
-                      ? 'bg-no text-on-cta'
-                      : 'text-ink-2 hover:text-ink hover:bg-sunken'
-                  }`}
-                >
-                  <X size={14} className={!isFollow ? 'text-on-cta' : 'text-no'} />
-                  <span>{fadeButton.label}</span>
-                  {fadeButton.hint && <span className="opacity-80 font-normal">({fadeButton.hint.toLowerCase()})</span>}
-                </button>
-              </div>
-
-              {/* Live Direction Spec Indicator */}
-              <div className="flex items-center justify-between text-xs font-sans px-1">
-                <span className="inline-flex items-center gap-2 text-ink font-medium">
-                  <span className={`h-2 w-2 rounded-full ${accent.dot} animate-pulse`} />
-                  Selected: <strong className={accent.text}>{selectedPosition}</strong>
-                </span>
-                <span className="font-mono text-[13px] text-ink-2">
-                  {market.category === 'football' ? `${market.homeTeam} vs ${market.awayTeam}` : market.subType || market.category}
-                </span>
-              </div>
-
-              {/* Entry Odds Specifications Box */}
-              <div className={`rounded-xl border ${accent.border} ${accent.bg} ${accent.ring} p-4 space-y-2.5 transition-all`}>
-                <div className="flex items-center justify-between font-mono">
-                  <span className="text-[13px] uppercase tracking-widest text-ink-2 font-bold">
-                     Pool estimate
-                  </span>
-                  <span className={`text-xs font-bold ${accent.text} tabular-nums`}>
-                     {selectedPosition}
-                  </span>
-                </div>
-
-                <div className="flex items-baseline justify-between gap-4">
-                  <div>
-                    <div className="text-2xl font-bold font-mono text-ink tabular-nums tracking-tight">
-                      {payoutMultiplier.toFixed(2)}x
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-2 font-sans">Position</span>
+                    <span className={`${accent.text} font-bold`}>{selectedPosition}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-2 font-sans">Pool share (your side)</span>
+                    <span className="text-ink tabular-nums">{poolSplitText}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-2 font-sans">Current Pool Payout Estimate</span>
+                    <span className="text-ink tabular-nums font-bold">{formatMultiplier(payoutMultiplier)}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-2 font-sans">Your Stake</span>
+                    <span className="text-ink font-bold tabular-nums">{formatMarketDetailUSDC(parsedAmount)}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-2 font-sans">Protocol Contract Fee</span>
+                    <span className="text-yes tabular-nums font-bold">0.00 USDC (0%)</span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between gap-4">
+                      <span className="text-ink-2 font-sans">Arc Network Fee</span>
+                      <span className="text-ink tabular-nums">{estimatedGas ?? '< $0.01'}</span>
                     </div>
-                    <div className="text-[13px] text-ink-2 font-sans">Current pool payout multiplier</div>
+                    <p className="text-xs text-ink-2/80 font-sans">{ARC_NETWORK_FEE_HELPER}</p>
                   </div>
-                  
-                  <div className="text-right text-xs font-mono text-ink-2 space-y-0.5">
-                    <div>Pays from the pool, not a fixed price</div>
-                    <div className="text-[13px] opacity-70">Payout: stake share × total pool</div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-2 font-sans">Estimated Pool Share</span>
+                    <span className="text-ink tabular-nums">{formatPercentage(poolShare, 2)}</span>
                   </div>
-                </div>
-              </div>
-
-              {/* Amount to Stake Input Box */}
-              <div className="space-y-2 font-sans">
-                <div className="flex justify-between items-end">
-                  <label htmlFor="stake-amount" className="font-mono text-[13px] font-bold text-ink-2">
-                    Amount to Stake
-                  </label>
-                  <div className="text-right font-mono text-[13px]">
-                    <span className="text-ink-2">
-                      ERC-20:{' '}
-                      <strong className="text-ink tabular-nums">
-                        {usdcBalanceKnown ? Number(usdcBalanceFormatted).toFixed(2) : '…'}
-                      </strong>{' '}
-                      USDC · Gas:{' '}
-                      <strong className="text-ink tabular-nums">
-                        {nativeBalanceKnown ? Number(formatUnits(nativeGasBalanceRaw, 18)).toFixed(4) : '…'}
-                      </strong>{' '}
-                      native
+                  <div className="h-px bg-rule/70 w-full" />
+                  <div className="flex justify-between gap-4 text-sm">
+                    <span className="text-ink-2 font-sans font-medium">Estimated Win (If Resolved)</span>
+                    <span className={`${accent.text} font-bold tabular-nums`}>
+                      ~{formatMarketDetailUSDC(estimatedWin)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-2 font-sans">Estimated Net Profit</span>
+                    <span className={`font-bold tabular-nums ${isFollow ? 'text-yes' : 'text-no'}`}>
+                      {profit >= 0 ? '+' : ''}{formatMarketDetailUSDC(profit)}
                     </span>
                   </div>
                 </div>
 
-                {/* Input Field with Violet Focus */}
-                <div className={`relative flex items-center bg-panel border-2 border-rule ${accent.focus} rounded-xl p-4 transition-all`}>
-                  <div className="flex items-center gap-1.5 mr-3 px-2 py-1 rounded bg-sunken font-mono text-xs font-bold text-ink">
-                    <DollarSign size={13} className="text-ink" />
-                    <span>USDC</span>
-                  </div>
-                  
-                  <input id="stake-amount"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={amount}
-                    onChange={(e) => {
-                      setAmount(e.target.value);
-                      setError(null);
-                    }}
-                    className="w-full min-w-0 bg-transparent outline-none text-2xl sm:text-3xl font-mono font-bold text-ink placeholder:text-ink tabular-nums"
-                    placeholder="0.00"
-                  />
-                  
-                  <button
-                    type="button"
-                    onClick={() => void handleMax()}
-                    className="px-2.5 py-1 rounded-lg bg-sunken hover:bg-rule border border-rule text-ink font-mono text-xs font-bold transition-colors shrink-0"
-                  >
-                    MAX
-                  </button>
-                </div>
-
-                {/* Quick Add Presets */}
-                <div className="flex items-center gap-1.5 pt-1 font-mono text-xs">
-                  {[10, 25, 50, 100].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => handleQuickAdd(preset)}
-                      className="flex-1 py-1 rounded-lg bg-sunken hover:bg-sunken border border-rule text-ink hover:text-ink text-[13px] font-semibold transition-colors"
-                    >
-                      +${preset}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-between text-xs pt-0.5">
-                  <span className="text-ink-2 font-mono text-[13px]">≈ ${parsedAmount.toFixed(2)} USD</span>
-                  {validationMessage && !marketClosed && (
-                    <span className="text-no font-mono text-[13px] font-medium text-right">
-                      {validationMessage}
-                    </span>
-                  )}
-                </div>
-                <p className="font-mono text-[13px] text-ink-2">
-                  Arc gas is paid from native USDC. Keep at least {Number(formatUnits(gasReserve, 6)).toFixed(4)} native USDC available.
+                <p className="font-sans text-xs text-ink-2/90 leading-relaxed">
+                  Payouts are non-custodial estimates calculated from current liquidity shares. The contract charges 0% platform fee. Final payout is determined upon oracle settlement.
                 </p>
-                {(insufficientBalance || insufficientNativeGas) && (
+
+                {isWrongNetwork && (
                   <button
-                    type="button"
-                    onClick={() => {
-                      void loadFundUSDCModal().then(() => setFundingOpen(true));
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-rule-strong bg-sunken py-2.5 text-xs font-bold text-ink transition-colors hover:bg-sunken"
+                    onClick={() => switchChain({ chainId: arcChain.id })}
+                    className="w-full min-h-[44px] rounded-xl border border-warning/50 bg-warning/10 text-warning text-xs font-semibold font-sans flex items-center justify-center"
                   >
-                    Fund USDC on Arc <ArrowRight size={14} />
+                    Switch to {arcChain.name} ({arcChain.id})
                   </button>
                 )}
-              </div>
 
-              {/* Payout Breakdown Specifications */}
-              <div className="rounded-xl border border-rule bg-panel p-4 space-y-2.5 font-mono text-xs">
-                <div className="text-[13px] font-bold text-ink-2 mb-1">
-                  Payout Breakdown Specifications
-                </div>
-                
-                <div className="flex justify-between items-center">
-                  <span className="text-ink-2 font-sans">Your Stake</span>
-                  <span className="text-ink font-semibold tabular-nums">{parsedAmount.toFixed(2)} USDC</span>
-                </div>
-
-                <div className="flex justify-between items-center">
-                  <span className="text-ink-2 font-sans">Contract Fee</span>
-                  <span className="text-ink-2 tabular-nums">0.00 USDC</span>
-                </div>
-
-                <div className="flex justify-between items-center">
-                  <span className="text-ink-2 font-sans">Estimated Pool Share</span>
-                  <span className="text-ink tabular-nums">{poolShare.toFixed(2)}%</span>
-                </div>
-
-                <div className="h-px bg-sunken w-full" />
-
-                <div className="flex justify-between items-center">
-                  <span className="text-ink font-sans font-medium">Potential Payout (If Win)</span>
-                  <span className={`${accent.text} font-bold text-sm tabular-nums`}>
-                    {estimatedWin.toFixed(2)} USDC
-                  </span>
-                </div>
-
-                <div className="flex justify-between items-center">
-                  <span className="text-ink-2 font-sans">Estimated Net Profit</span>
-                  <span className={`font-bold tabular-nums ${accent.text}`}>
-                    {profit >= 0 ? '+' : ''}{profit.toFixed(2)} USDC
-                  </span>
+                <div className="grid grid-cols-2 gap-3 pt-2 font-sans">
+                  <button
+                    onClick={() => setStep('idle')}
+                    className="min-h-[46px] rounded-xl border border-rule bg-sunken hover:bg-rule/40 text-ink text-xs font-semibold transition-colors flex items-center justify-center"
+                  >
+                    Back
+                  </button>
+                  <button
+                    onClick={handleStake}
+                    disabled={isWrongNetwork || !hasAmount || !!validationMessage}
+                    className="min-h-[46px] rounded-xl bg-cta hover:bg-cta/90 text-on-cta text-xs font-bold transition-all disabled:opacity-40 flex items-center justify-center"
+                  >
+                    Confirm & Sign
+                  </button>
                 </div>
               </div>
-
-              {/* Error Message */}
-              {error && (
-                <div className="p-3 bg-no-subtle border border-no/40 rounded-xl text-no text-xs font-mono flex items-center gap-2">
-                  <AlertCircle size={14} className="shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {/* Market Details Dropdown */}
-              <details className="group rounded-xl border border-rule bg-panel p-3 text-xs font-mono">
-                <summary className="cursor-pointer list-none text-[13px] font-bold text-ink-2 flex items-center justify-between">
-                  <span>Smart Contract & Protocol Specs</span>
-                  <ChevronRight size={12} className="transition-transform group-open:rotate-90 text-ink-2" />
-                </summary>
-                <div className="mt-3 space-y-2 text-[13px] text-ink-2 border-t border-rule pt-2">
-                  <div className="flex justify-between gap-3">
-                    <span>Contract</span>
-                    <span className="text-ink truncate max-w-[190px]">{ARCSIGNAL_ADDRESS}</span>
-                  </div>
-                  {estimatedGas && (
-                    <div className="space-y-1">
-                      <div className="flex justify-between gap-3">
-                        <span>Network fee</span>
-                        <span className="text-ink tabular-nums">{estimatedGas}</span>
-                      </div>
-                      <p className="text-ink-2">{ARC_NETWORK_FEE_HELPER}</p>
-                    </div>
-                  )}
-                  <div className="flex justify-between gap-3">
-                    <span>Market ID</span>
-                    <span className="text-ink truncate max-w-[190px]">{market.marketId}</span>
-                  </div>
-                </div>
-              </details>
-
-            </div>
-          )}
-
-        </div>
-
-        {/* Modal Footer CTA */}
-        {step !== 'success' && step !== 'review' && (
-          <div className="p-6 pt-2 border-t border-rule bg-panel">
-            {currentAllowance < amountBigInt ? (
-              <button
-                onClick={handleApprove}
-                disabled={!canContinue}
-                className="w-full bg-cta hover:bg-cta/90 text-on-cta font-mono text-xs font-bold py-4 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {step === 'approving' ? (
-                  <>
-                    <span className="animate-spin text-sm leading-none">↻</span>
-                    <span>Approving USDC...</span>
-                  </>
-                ) : (
-                  <span>{canContinue ? 'Approve USDC' : ctaLabel}</span>
-                )}
-              </button>
             ) : (
-              <button
-                onClick={() => setStep('review')}
-                disabled={!canContinue}
-                className="w-full bg-cta hover:bg-cta/90 text-on-cta font-mono text-xs font-bold py-4 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {step === 'staking' || step === 'confirming' ? (
-                  <>
-                    <span className="animate-spin text-sm leading-none">↻</span>
-                    <span>{step === 'confirming' ? 'Finalizing on Arc...' : 'Submitting Stake...'}</span>
-                  </>
-                ) : (
-                  <span>{ctaLabel}</span>
+              /* ── 1. MAIN INPUT & SPECIFICATION STATE ── */
+              <div className="space-y-5">
+                {/* Market Title Summary */}
+                <div>
+                  <h3 className=" text-[16px] leading-[22px] font-bold text-ink mb-1.5 leading-snug">
+                    {market.title}
+                  </h3>
+                  <StakeSummary
+                    prediction={market.agentPick}
+                    aiPick={aiPick}
+                    forecastYesPercent={forecastYesPercent}
+                    followPoolRaw={currentFollowPoolRaw}
+                    fadePoolRaw={currentFadePoolRaw}
+                  />
+                  <div className="font-mono text-xs text-ink-2 tabular-nums">Closes {closesLabel}</div>
+                </div>
+
+                {/* Follow / Fade Direction Dual Selector */}
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-page p-1.5 border border-rule">
+                  {/* Follow AI */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSide(0)}
+                    className={`min-h-[44px] rounded-lg font-sans text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                      isFollow
+                        ? (followToken === 'YES' ? 'bg-yes text-on-yes' : 'bg-no text-on-no')
+                        : 'text-ink-2 hover:text-ink hover:bg-sunken'
+                    }`}
+                  >
+                    <CheckCircle2 size={16} className={isFollow ? '' : followToken === 'YES' ? 'text-yes' : 'text-no'} />
+                    <span>{followButton.label}</span>
+                    {followButton.hint && <span className="text-xs font-normal opacity-80">({followButton.hint.toLowerCase()})</span>}
+                  </button>
+
+                  {/* Fade AI */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSide(1)}
+                    className={`min-h-[44px] rounded-lg font-sans text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                      !isFollow
+                        ? (fadeToken === 'YES' ? 'bg-yes text-on-yes' : 'bg-no text-on-no')
+                        : 'text-ink-2 hover:text-ink hover:bg-sunken'
+                    }`}
+                  >
+                    <X size={16} className={!isFollow ? '' : fadeToken === 'YES' ? 'text-yes' : 'text-no'} />
+                    <span>{fadeButton.label}</span>
+                    {fadeButton.hint && <span className="text-xs font-normal opacity-80">({fadeButton.hint.toLowerCase()})</span>}
+                  </button>
+                </div>
+
+                {/* Live Direction Spec Indicator */}
+                <div className="flex items-center justify-between text-xs font-sans px-0.5">
+                  <span className="inline-flex items-center gap-2 text-ink font-medium">
+                    <span className={`h-2 w-2 rounded-full ${accent.dot} animate-pulse`} />
+                    Selected: <strong className={accent.text}>{selectedPosition}</strong>
+                  </span>
+                  {aiPick && (
+                    <span className="font-mono text-xs text-ink-2">
+                      Self-rated confidence: <strong className="text-ink">{confidenceValue}%</strong>
+                    </span>
+                  )}
+                </div>
+
+                {/* Pool & Payout Specifications Box */}
+                <div className={`rounded-xl border ${accent.border} ${accent.bg} ${accent.ring} p-4 space-y-2.5 transition-all`}>
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="text-xs text-ink-2 font-bold font-sans">
+                      Current Pool Payout Estimate
+                    </span>
+                    <span className={`text-xs font-bold ${accent.text} tabular-nums`}>
+                      {selectedPosition}
+                    </span>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-4">
+                    <div>
+                      <div className="text-3xl font-bold font-mono text-ink tabular-nums tracking-tight">
+                        {formatMultiplier(payoutMultiplier)}
+                      </div>
+                      <div className="text-xs text-ink-2 font-sans mt-0.5">Estimated return multiplier</div>
+                    </div>
+
+                    <div className="text-right text-xs font-mono text-ink-2 space-y-0.5">
+                      <div>Pool share (your side): <strong className="text-ink">{poolSplitText}</strong></div>
+                      <div className="text-xs opacity-75 font-sans">Payout = stake share × total pool</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Amount to Stake Input Box */}
+                <div className="space-y-2 font-sans">
+                  <div className="flex justify-between items-end">
+                    <label htmlFor="market-stake-amount" className="font-mono text-xs font-bold text-ink-2">
+                      Amount to Stake
+                    </label>
+                    <div className="text-right font-mono text-xs">
+                      <span className="text-ink-2">
+                        ERC-20:{' '}
+                        <strong className="text-ink tabular-nums">
+                          {usdcBalanceKnown ? formatMarketDetailUSDC(usdcBalanceBigInt) : '…'}
+                        </strong>{' '}
+                        · Gas:{' '}
+                        <strong className="text-ink tabular-nums">
+                          {nativeBalanceKnown ? Number(formatUnits(nativeGasBalanceRaw, 18)).toFixed(4) : '…'}
+                        </strong>{' '}
+                        native
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Input Field with Focus Ring */}
+                  <div className={`relative flex items-center bg-sunken border border-rule ${accent.focus} rounded-xl p-3.5 transition-all focus-within:ring-2 focus-within:ring-cta/40`}>
+                    <div className="flex items-center gap-1.5 mr-3 px-2.5 py-1 rounded bg-panel font-mono text-xs font-bold text-ink border border-rule">
+                      <DollarSign size={13} className="text-ink" />
+                      <span>USDC</span>
+                    </div>
+
+                    <input
+                      id="market-stake-amount"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={amount}
+                      onChange={(e) => {
+                        setAmount(e.target.value);
+                        setError(null);
+                      }}
+                      className="w-full min-w-0 bg-transparent outline-none text-2xl sm:text-3xl font-mono font-bold text-ink placeholder:text-ink-2/30 tabular-nums"
+                      placeholder="0.00"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => void handleMax()}
+                      className="min-h-[36px] px-3 py-1 rounded-lg bg-sunken hover:bg-rule border border-rule text-ink font-mono text-xs font-bold transition-colors shrink-0 flex items-center justify-center"
+                    >
+                      MAX
+                    </button>
+                  </div>
+
+                  {/* Quick Add Presets (min 44px touch targets) */}
+                  <div className="flex items-center gap-2 pt-1 font-mono text-xs">
+                    {[10, 25, 50, 100].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handleQuickAdd(preset)}
+                        className="min-h-[44px] flex-1 py-1 rounded-lg bg-sunken hover:bg-rule/50 border border-rule text-ink text-xs font-semibold transition-colors flex items-center justify-center"
+                      >
+                        +${preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs pt-0.5 font-mono">
+                    <span className="text-ink-2">≈ {formatMarketDetailUSDC(parsedAmount)}</span>
+                    {validationMessage && !marketClosed && (
+                      <span className="text-danger font-medium text-right font-sans">
+                        {validationMessage}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="font-sans text-xs text-ink-2/80">
+                    Arc gas is paid from native USDC. Keep at least {formatMarketDetailUSDC(gasReserve)} native USDC available.
+                  </p>
+
+                  {(insufficientBalance || insufficientNativeGas) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void loadFundUSDCModal().then(() => setFundingOpen(true));
+                      }}
+                      className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border border-rule-strong bg-sunken py-2.5 text-xs font-bold text-ink transition-colors hover:bg-sunken font-sans"
+                    >
+                      Fund USDC on Arc <ArrowRight size={14} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Payout Breakdown Specifications */}
+                <div className="rounded-xl border border-rule bg-sunken p-4 space-y-2.5 font-mono text-xs">
+                  <div className="text-xs font-bold text-ink-2 mb-1 font-sans">
+                    Payout Breakdown Specifications
+                  </div>
+
+                  <div className="flex justify-between items-center">
+                    <span className="text-ink-2 font-sans">Your Stake</span>
+                    <span className="text-ink font-semibold tabular-nums">{formatMarketDetailUSDC(parsedAmount)}</span>
+                  </div>
+
+                  <div className="flex justify-between items-center">
+                    <span className="text-ink-2 font-sans">Contract Trading Fee</span>
+                    <span className="text-yes font-semibold tabular-nums">0.00 USDC (0%)</span>
+                  </div>
+
+                  <div className="flex justify-between items-center">
+                    <span className="text-ink-2 font-sans">Estimated Pool Share</span>
+                    <span className="text-ink tabular-nums">{formatPercentage(poolShare, 2)}</span>
+                  </div>
+
+                  <div className="h-px bg-rule/70 w-full" />
+
+                  <div className="flex justify-between items-center">
+                    <span className="text-ink font-sans font-medium">Potential Payout (If Win)</span>
+                    <span className={`${accent.text} font-bold text-sm tabular-nums`}>
+                      ~{formatMarketDetailUSDC(estimatedWin)}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center">
+                    <span className="text-ink-2 font-sans">Estimated Net Profit</span>
+                    <span className={`font-bold tabular-nums ${isFollow ? 'text-yes' : 'text-no'}`}>
+                      {profit >= 0 ? '+' : ''}{formatMarketDetailUSDC(profit)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Error Message */}
+                {error && (
+                  <div className="p-3 bg-danger/10 border border-danger/30 rounded-xl text-danger text-xs font-sans flex items-center gap-2">
+                    <AlertCircle size={14} className="shrink-0" />
+                    <span>{error}</span>
+                  </div>
                 )}
-              </button>
+
+                {/* Smart Contract Transparency */}
+                <details className="group rounded-xl border border-rule bg-sunken p-3 text-xs font-mono">
+                  <summary className="min-h-[36px] cursor-pointer list-none text-xs font-bold text-ink-2 flex items-center justify-between font-sans">
+                    <span>Protocol Contract & Gas Info</span>
+                    <ChevronRight size={14} className="transition-transform group-open:rotate-90 text-ink-2" />
+                  </summary>
+                  <div className="mt-3 space-y-2 text-xs text-ink-2 border-t border-rule pt-2">
+                    <div className="flex justify-between gap-3">
+                      <span>Contract</span>
+                      <span className="text-ink truncate max-w-[200px]">{ARCSIGNAL_ADDRESS}</span>
+                    </div>
+                    {estimatedGas && (
+                      <div className="space-y-0.5">
+                        <div className="flex justify-between gap-3">
+                          <span>Network Fee</span>
+                          <span className="text-ink tabular-nums">{estimatedGas}</span>
+                        </div>
+                        <p className="text-xs text-ink-2/80 font-sans">{ARC_NETWORK_FEE_HELPER}</p>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-3">
+                      <span>Market ID</span>
+                      <span className="text-ink truncate max-w-[200px]">{market.marketId}</span>
+                    </div>
+                  </div>
+                </details>
+              </div>
             )}
           </div>
-        )}
 
+          {/* Modal Footer CTA */}
+          {step !== 'success' && step !== 'review' && (
+            <div className="p-6 pt-3 border-t border-rule bg-panel">
+              {currentAllowance < amountBigInt ? (
+                <button
+                  onClick={handleApprove}
+                  disabled={!canContinue}
+                  className="w-full min-h-[48px] bg-cta hover:bg-cta/90 text-on-cta font-mono text-xs font-bold py-3 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  {step === 'approving' ? (
+                    <>
+                      <span className="animate-spin text-sm leading-none">↻</span>
+                      <span>Approving USDC...</span>
+                    </>
+                  ) : (
+                    <span>{canContinue ? 'Approve USDC' : ctaLabel}</span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  onClick={() => setStep('review')}
+                  disabled={!canContinue}
+                  className="w-full min-h-[48px] bg-cta hover:bg-cta/90 text-on-cta font-mono text-xs font-bold py-3 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  {step === 'staking' || step === 'confirming' ? (
+                    <>
+                      <span className="animate-spin text-sm leading-none">↻</span>
+                      <span>{step === 'confirming' ? 'Finalizing on Arc...' : 'Submitting Stake...'}</span>
+                    </>
+                  ) : (
+                    <span>{ctaLabel}</span>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
-    {fundingOpen && FundUSDCModal && <FundUSDCModal
-      isOpen
-      onClose={() => setFundingOpen(false)}
-      suggestedAmount={amount}
-      onFunded={async () => {
-        await refetchWalletUsdc();
-      }}
-    />}
+
+      {fundingOpen && FundUSDCModal && (
+        <FundUSDCModal
+          isOpen
+          onClose={() => setFundingOpen(false)}
+          suggestedAmount={amount}
+          onFunded={async () => {
+            await refetchWalletUsdc();
+          }}
+        />
+      )}
     </>
   );
 }

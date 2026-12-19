@@ -383,7 +383,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
       if (viaAccount) {
         // Passkey account: one user operation. It arrives through the account system, so receipt.to is not the
         // Probex contract; the ProfileUpdated event below is what proves the save.
-        const result = await probexAccount.send(setProfileCalls(values), 'profile');
+        const result = await probexAccount.send(setProfileCalls(values));
         if (result === 'cancelled') return;
         const message = describeSendResult(result);
         if (message.kind === 'reverted') throw new Error(message.text);

@@ -40,7 +40,7 @@ function WithdrawBody({ onClose }: Readonly<{ onClose: () => void }>) {
     if (!confirming) return;
     setBusy(true);
     try {
-      const result = await send(withdrawCalls({ to: confirming.to, amount: confirming.amount }), 'Withdraw');
+      const result = await send(withdrawCalls({ to: confirming.to, amount: confirming.amount }));
       if (result === 'cancelled') setOutcome({ kind: 'cancelled', text: 'Cancelled. No funds were moved.' });
       else if (result.status === 'success') setOutcome({ kind: 'success', text: 'Withdrawal sent.', txHash: result.txHash ?? undefined });
       else if (result.status === 'pending') setOutcome({ kind: 'pending', text: 'Pending. The network has not confirmed it yet; check your balance in a minute.' });

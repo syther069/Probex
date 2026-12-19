@@ -7,14 +7,14 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
 import { nowSeconds } from '@/lib/v2_1-trade';
-import { formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { SLIPPAGE_LABEL, formatUsdc, friendlyError, minAfterSlippage, parseUsdc } from '@/lib/v2-trade-ui';
 import Sheet from '@/components/ui/Sheet';
 import { buttonClasses } from '@/components/ui/Button';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { buyCalls } from '@/lib/account/calls';
 import { checkUserOp, type CallResult } from '@/lib/account/circle';
 import { spendable } from '@/lib/account/reserve';
-import { describeSendResult, requestSignIn, tradeButtonState, type SendMessage } from '@/lib/account/quote';
+import { describeSendResult, requestSignIn, tradeButtonState, tradeLocked, type SendMessage } from '@/lib/account/quote';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { usdcUnit } from '@/components/ui/format';
 import { showTxToast } from '@/components/ui/TxToast';
@@ -23,7 +23,7 @@ import { showTxToast } from '@/components/ui/TxToast';
  * Result line for a user operation; while `pending` it re-checks the bundler every 10 s.
  * With `toastTitle`, a confirmed transaction also raises a toast linking its hash on the Arc explorer (once per hash).
  */
-export function SendOutcome({ result, onSettled, toastTitle }: { result: CallResult | 'cancelled'; onSettled?: () => void; toastTitle?: string }) {
+export function SendOutcome({ result, onSettled, toastTitle }: { result: CallResult | 'cancelled'; onSettled?: (settled: CallResult) => void; toastTitle?: string }) {
   const [current, setCurrent] = useState<CallResult | 'cancelled'>(result);
   useEffect(() => { setCurrent(result); }, [result]);
   const toasted = useRef<string | null>(null);
@@ -37,7 +37,7 @@ export function SendOutcome({ result, onSettled, toastTitle }: { result: CallRes
   useEffect(() => {
     if (!hash) return;
     const id = setInterval(() => {
-      checkUserOp(hash as Hex).then((r) => { if (r.status !== 'pending') { setCurrent(r); onSettled?.(); } }, () => {});
+      checkUserOp(hash as Hex).then((r) => { if (r.status !== 'pending') { setCurrent(r); onSettled?.(r); } }, () => {});
     }, 10_000);
     return () => clearInterval(id);
   }, [hash, onSettled]);
@@ -55,16 +55,18 @@ export function SendOutcome({ result, onSettled, toastTitle }: { result: CallRes
 }
 
 /** Buy YES or NO on a V2.1 market from the Probex account: approve + buy in one user operation. */
-export function AccountTradeModal({ marketAddress, question, initialBuyYes, onClose }: {
+export function AccountTradeModal({ marketAddress, question, initialBuyYes, initialAmount, onClose }: {
   marketAddress: Address;
   question: string;
   initialBuyYes: boolean;
+  /** Pre-filled amount in USDC, from the Follow the AI quick bet. */
+  initialAmount?: number;
   onClose: () => void;
 }) {
   const publicClient = usePublicClient({ chainId: arcChain.id });
   const { status, address, balance, send, refreshBalance } = useProbexAccount();
   const [buyYes, setBuyYes] = useState(initialBuyYes);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(initialAmount ? String(initialAmount) : '');
   const [tradingOpen, setTradingOpen] = useState<boolean | null>(null);
   const [quotedOut, setQuotedOut] = useState<bigint | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,7 +108,7 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, onCl
       // Fresh quote right before sending so the minimum output tracks the live price.
       const [, out] = await publicClient.readContract({ address: router, abi: ARCSIGNAL_ROUTER_V2_1_ABI, functionName: 'quoteBuy', args: [marketAddress, buyYes, amountRaw] });
       if (out <= 0n) throw new Error('AMM liquidity is too thin for this position.');
-      const r = await send(buyCalls({ router, market: marketAddress, buyYes, usdcIn: amountRaw, quotedOut: out, account: address, nowSec: nowSeconds() }), 'buy');
+      const r = await send(buyCalls({ router, market: marketAddress, buyYes, usdcIn: amountRaw, quotedOut: out, account: address, nowSec: nowSeconds() }));
       setResult(r);
       if (r !== 'cancelled' && r.status === 'success') setAmount('');
       void refreshBalance();
@@ -140,17 +142,17 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, onCl
           </p>
           {quotedOut !== null && amountRaw > 0n ? (
             <div className="rounded-lg border border-rule bg-sunken p-3 text-sm" aria-live="polite">
-              <strong className="font-mono font-semibold text-ink num">You get at least ≈ {formatUsdc(quotedOut * 9_750n / 10_000n, buyYes ? 'YES' : 'NO')}</strong>
-              <span className="block text-xs text-ink-2">After a 2.5% price-move cushion. One confirmation covers the approval and the buy. The network fee is paid in USDC from this account.</span>
+              <strong className="font-mono font-semibold text-ink num">You get about {formatUsdc(quotedOut, buyYes ? 'YES' : 'NO')}</strong>
+              <span className="block text-xs text-ink-2">At least {formatUsdc(minAfterSlippage(quotedOut), buyYes ? 'YES' : 'NO')} at this price. The price is checked again when you confirm, and the trade stops if it would pay more than {SLIPPAGE_LABEL} less. One confirmation covers the approval and the buy. The network fee is paid in USDC from this account.</span>
             </div>
           ) : null}
-          <button type="button" onClick={() => void place()} disabled={!state.enabled || busy || invalid}
+          <button type="button" onClick={() => void place()} disabled={!state.enabled || busy || invalid || tradeLocked(result)}
             className={`${buttonClasses('primary', 'lg')} w-full gap-2`}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : null}{busy ? 'Confirm in your account…' : state.label}
           </button>
           {invalid ? <p role="alert" className="text-sm text-danger">Enter a valid amount with up to 6 decimals.</p> : null}
           {error ? <div role="alert" className="flex gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm text-danger"><AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{error}</span></div> : null}
-          {result ? <SendOutcome result={result} onSettled={() => void refreshBalance()} toastTitle={`Bought ${buyYes ? 'YES' : 'NO'}`} /> : null}
+          {result ? <SendOutcome result={result} onSettled={(r) => { setResult(r); void refreshBalance(); }} toastTitle={`Bought ${buyYes ? 'YES' : 'NO'}`} /> : null}
         </div>
     </Sheet>
   );

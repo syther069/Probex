@@ -8,7 +8,7 @@ import type { AISignal, SignalCoverageRecord } from '@/lib/signal-intelligence/t
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 import Link from 'next/link';
 import PageContainer from '@/components/layout/PageContainer';
-import { MarketDetailStakeModal } from './MarketDetailStakeModal';
+import { StakeModal } from '@/components/markets/StakeModal';
 
 const ExternalV2PositionModal = dynamic(
   () => import('@/components/markets/ExternalV2PositionModal').then((mod) => mod.ExternalV2PositionModal),
@@ -1064,7 +1064,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
       {/* Dedicated Market Detail Stake Modal */}
       {stakeModalSide !== null && !isV2 && (
-        <MarketDetailStakeModal
+        <StakeModal
           market={market}
           side={stakeModalSide}
           isOpen={true}
@@ -1078,6 +1078,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
           marketAddress={v2MarketAddress}
           question={market.title}
           initialBuyYes={sideBuysYes(v2TradeSide, market.agentPick)}
+          initialAmount={quickBetLimit ?? undefined}
           onClose={() => {
             setV2TradeSide(null);
             setQuickBetLimit(null);

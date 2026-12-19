@@ -42,3 +42,6 @@ export function describeSendResult(r: CallResult | 'cancelled'): SendMessage {
   }
   return { kind: 'reverted', text: 'The transaction was rejected on chain, so nothing changed. The price may have moved. Try again.' };
 }
+
+/** True while a trade is sent but not confirmed: the button stays locked so a second click cannot repeat it. */
+export const tradeLocked = (r: CallResult | 'cancelled' | null): boolean => r !== null && r !== 'cancelled' && r.status === 'pending';

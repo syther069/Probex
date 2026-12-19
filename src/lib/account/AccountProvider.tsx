@@ -152,8 +152,7 @@ export function AccountProvider({ children }: Readonly<{ children: React.ReactNo
     await fetch('/api/account/session', { method: 'DELETE' }).catch(() => {});
   }, []);
 
-  const send = useCallback<ProbexAccountApi['send']>(async (calls: AccountCall[], label: string) => {
-    void label;
+  const send = useCallback<ProbexAccountApi['send']>(async (calls: AccountCall[]) => {
     assertChain();
     const result = await guardedSend(stateRef.current, calls, { send: sendCalls, isCancel: isUserCancel });
     void refreshBalance();

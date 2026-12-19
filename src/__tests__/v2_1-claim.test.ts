@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { claimArgs, isUserRejection, runClaimAll, type ClaimItem } from '@/lib/v2_1-claim';
+import { claimArgs, runClaimAll, type ClaimItem } from '@/lib/v2_1-claim';
+import { isUserCancel as isUserRejection } from '@/lib/user-cancel';
 
 const item = (marketId: string, kind: 'winning' | 'voided' = 'winning'): ClaimItem => ({
   marketId,

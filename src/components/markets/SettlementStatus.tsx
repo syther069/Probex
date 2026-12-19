@@ -82,7 +82,7 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
     setBusy(true);
     try {
       const r = await probexAccount.send(
-        disputeCalls({ adapter: adapter as Address, bondToken: bondToken as Address, bond: req.bond, requestKey: key as Hash }), 'dispute');
+        disputeCalls({ adapter: adapter as Address, bondToken: bondToken as Address, bond: req.bond, requestKey: key as Hash }));
       const m = describeSendResult(r);
       if (m.kind === 'success') { toast.success('Dispute filed. The arbiter will decide.'); await refetch(); onChange?.(); }
       else if (m.kind === 'reverted') toast.error(m.text);
