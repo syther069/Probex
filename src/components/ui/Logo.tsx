@@ -7,33 +7,20 @@ interface LogoProps {
   wordmark?: boolean;
 }
 
-/** Probex mark: gold triangle (AI) with a mint zigzag (market). Colors follow the active theme. */
+/** One half of the split X. The other half is the same shape turned 180 degrees about the centre. */
+export const LOGO_HALF =
+  'M156 192H275C318 192 344 208 364 236L396 286Q400 293 404 286L470 192H652V258L160 500C205 478 235 445 235 400C235 365 215 341 190 320C165 299 148 280 148 245V200Q148 192 156 192Z';
+export const LOGO_VIEWBOX = '136 135 528 528';
+export const LOGO_TURN = 'rotate(180 400 399)';
+
+/** Probex mark: an X split by a diagonal cut. Filled with the mark role, so it is moss on cream and mint on canopy. */
 export default function Logo({ size = 28, className, wordmark = false }: LogoProps) {
   return (
     <span className={cx('inline-flex items-center gap-2', className)}>
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 32 32"
-        fill="none"
-        role="img"
-        aria-label="Probex"
-        className="shrink-0"
-      >
+      <svg width={size} height={size} viewBox={LOGO_VIEWBOX} role="img" aria-label="Probex" className="shrink-0 fill-mark">
         <title>Probex</title>
-        <path
-          d="M16 4.5 28.5 27H3.5Z"
-          className="stroke-ai"
-          strokeWidth={2.6}
-          strokeLinejoin="round"
-        />
-        <path
-          d="M2.5 19.5 7 13l4 5.5L15.5 11l4 6.5L24 10.5l5.5 7"
-          className="stroke-mark"
-          strokeWidth={2.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        <path d={LOGO_HALF} />
+        <path d={LOGO_HALF} transform={LOGO_TURN} />
       </svg>
       {wordmark && <span className="text-[17px] font-semibold tracking-[-0.02em] text-ink">Probex</span>}
     </span>

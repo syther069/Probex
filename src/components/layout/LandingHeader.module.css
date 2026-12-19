@@ -119,10 +119,6 @@
   .brand span span { font-size: 18px; }
   .actions { gap: 0; }
 }
-@keyframes trace {
-  from { stroke-dashoffset: 52; }
-  to { stroke-dashoffset: 0; }
-}
 @media (prefers-reduced-motion: no-preference) {
   html:has(.header)::view-transition-old(root),
   html:has(.header)::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
@@ -132,5 +128,6 @@
   .links a::after, .cta svg { transition: transform .23s cubic-bezier(.22, 1, .36, 1); }
   .cta { transition: background-color .18s; }
   .cta:is(:hover,:focus-visible) svg { transform: translate(2px,-2px); }
-  .brand:is(:hover,:focus-visible) path:last-child { stroke-dasharray: 52; animation: trace .42s cubic-bezier(.22,1,.36,1); }
+  .brand svg { transition: transform .32s cubic-bezier(.22,1,.36,1); }
+  .brand:is(:hover,:focus-visible) svg { transform: rotate(-8deg) scale(1.04); }
 }

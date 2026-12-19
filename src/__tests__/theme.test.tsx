@@ -56,11 +56,12 @@ describe('theme preference', () => {
 });
 
 describe('Logo', () => {
-  it('is an inline SVG colored only through the ai and mark roles', () => {
+  it('is the split X mark, filled only through the mark role so it follows the theme', () => {
     const html = renderToStaticMarkup(<Logo />);
     expect(html).toContain('<svg');
-    expect(html).toContain('stroke-ai');
-    expect(html).toContain('stroke-mark');
+    expect(html.match(/<path/g)).toHaveLength(2);
+    expect(html).toContain('fill-mark');
+    expect(html).not.toContain('stroke-');
     expect(html).not.toMatch(/#[0-9a-fA-F]{6}/);
     expect(html).toContain('Probex');
   });
