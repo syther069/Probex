@@ -39,16 +39,16 @@ export function QuickFollowAi({
   }
 
   return (
-    <div className="space-y-2 rounded-xl border border-ai/30 bg-ai-subtle p-3">
+    <div className="space-y-2.5 rounded-2xl border border-ai/30 bg-ai-subtle p-3">
       <button
         type="button"
         onClick={() => onQuickBet(limit)}
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-ai px-4 text-sm font-bold text-on-ai transition hover:bg-ai/90 active:scale-[0.98]"
+        className="sheen flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-full bg-ai px-4 text-[13.5px] font-semibold tracking-[-0.01em] text-on-ai hover:bg-ai/90 hover:shadow-press transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ai focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
       >
         <Sparkles size={16} /> Follow the AI · {limit} USDC on {aiSideLabel}
       </button>
       <div className="flex items-center justify-between gap-2 text-xs text-ink-2">
-        <span id="quick-bet-limit-label">Max per quick bet</span>
+        <span id="quick-bet-limit-label" className="whitespace-nowrap">Max per quick bet</span>
         <div role="radiogroup" aria-labelledby="quick-bet-limit-label" className="flex gap-1">
           {QUICK_BET_OPTIONS.map((value) => (
             <button
@@ -57,7 +57,7 @@ export function QuickFollowAi({
               role="radio"
               aria-checked={limit === value}
               onClick={() => choose(value)}
-              className={`min-h-[32px] rounded-lg border px-2.5 font-mono font-bold ${limit === value ? 'border-ai bg-ai-subtle text-ai' : 'border-rule text-ink-2 hover:text-ink'}`}
+              className={`min-h-[32px] min-w-[38px] rounded-full border px-3 font-mono font-semibold transition-colors duration-200 ${limit === value ? 'border-ai bg-ai-subtle text-ai' : 'border-rule text-ink-2 hover:text-ink'}`}
             >
               {value}
             </button>

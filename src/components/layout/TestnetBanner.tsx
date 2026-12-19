@@ -2,7 +2,7 @@
 
 import React, { useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { TriangleAlert, X } from 'lucide-react';
+import { TriangleAlert, X } from '@/components/ui/icons';
 import { usePathname } from 'next/navigation';
 import { activeArcNetworkId, type ArcNetworkId } from '@/lib/arc-network';
 import { TESTNET_BANNER_TEXT, shouldShowTestnetBanner } from '@/lib/testnet-banner';

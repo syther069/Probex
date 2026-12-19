@@ -18,6 +18,7 @@ import Chip from '@/components/ui/Chip';
 import EmptyState from '@/components/ui/EmptyState';
 import Skeleton from '@/components/ui/Skeleton';
 import { StatCard } from '@/components/ui/StatCard';
+import { Coins, Trend, Trophy, Wallet } from '@/components/ui/icons';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import { cx } from '@/components/ui/cx';
 import { formatCents, formatUsd, formatUsdc } from '@/components/ui/format';
@@ -176,22 +177,23 @@ export default function V21Positions() {
 
   return (
     <section className="space-y-4" aria-labelledby="v21-positions-heading">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Positions value" value={formatUsdc(positionsValue, { test: testnet })} hint="What your YES and NO tokens are worth at the current market price, or their settled value." />
-        <StatCard label="Cash" value={formatUsdc(cash, { test: testnet })} hint="USDC in your Probex account that is not in a position." />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <StatCard icon={<Trend size={18} />} label="Positions value" value={formatUsdc(positionsValue, { test: testnet })} hint="What your YES and NO tokens are worth at the current market price, or their settled value." />
+        <StatCard icon={<Wallet size={18} />} label="Cash" value={formatUsdc(cash, { test: testnet })} hint="USDC in your Probex account that is not in a position." />
         <StatCard
+          icon={<Coins size={18} />}
           label="Profit and loss"
           value={totalPnl === null ? '—' : `${totalPnl > 0 ? '+' : ''}${formatUsdc(totalPnl, { test: testnet })}`}
           tone={totalPnl === null || totalPnl === 0 ? 'neutral' : totalPnl > 0 ? 'success' : 'danger'}
           hint="Value now minus what you paid, less what you sold for, through Probex. Unknown sides are left out."
         />
-        <StatCard label="Ready to claim" value={formatUsdc(toNumber(claimableTotal.toString()), { test: testnet })} tone={claimable.length ? 'success' : 'neutral'} hint="Payouts and refunds from settled or voided markets that you have not claimed yet." />
+        <StatCard icon={<Trophy size={18} />} label="Ready to claim" value={formatUsdc(toNumber(claimableTotal.toString()), { test: testnet })} tone={claimable.length ? 'success' : 'neutral'} hint="Payouts and refunds from settled or voided markets that you have not claimed yet." />
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
-          <h2 id="v21-positions-heading" className="text-lg font-semibold text-ink">Positions</h2>
-          <p className="mt-1 max-w-reading text-sm text-ink-2">
+          <h2 id="v21-positions-heading" className="text-[18px] font-semibold tracking-[-0.02em] text-ink">Positions</h2>
+          <p className="mt-1 max-w-reading text-[13.5px] text-ink-3">
             Value is at the current market price.
             {source === 'arc-chain' ? ' Balances are read from the chain while the index catches up.' : ''}
           </p>
@@ -210,14 +212,14 @@ export default function V21Positions() {
           <Skeleton className="h-12" /><Skeleton className="h-12" /><Skeleton className="h-12" />
         </div>
       ) : error ? (
-        <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-ink">
+        <div role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-ink">
           {error}{' '}
           <button type="button" onClick={() => { setLoading(true); load(); }} className="font-medium underline underline-offset-2">Try again</button>
         </div>
       ) : positions.length === 0 ? (
         <EmptyState title="No positions yet" body="Buy YES or NO on a market and it shows up here." action={<Button variant="secondary" href="/markets">Browse markets</Button>} />
       ) : (
-        <div className="rounded-xl border border-rule bg-panel">
+        <div className="overflow-hidden rounded-2xl border border-rule/80 bg-panel shadow-card dark:shadow-none">
           <Table>
             <thead className="border-b border-rule">
               <tr>

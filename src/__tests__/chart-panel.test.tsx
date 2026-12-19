@@ -19,7 +19,7 @@ describe('ChartPanel', () => {
       <ChartPanel title="Volume" empty={false} emptyText="none"><svg data-chart /></ChartPanel>,
     );
     expect(html).toContain('<svg');
-    expect(html).not.toContain('none');
+    expect(html).not.toContain('>none<');
   });
 
   it('takes series colours from the theme variables', () => {

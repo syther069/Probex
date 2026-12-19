@@ -6,10 +6,10 @@ export default function EmptyState({
   title, body, action, icon, className,
 }: { title: string; body?: string; action?: ReactNode; icon?: ReactNode; className?: string }) {
   return (
-    <div className={cx('flex flex-col items-start gap-3 rounded-xl border border-dashed border-rule-strong px-6 py-10', className)}>
-      {icon && <span className="text-ink-3">{icon}</span>}
+    <div className={cx('flex flex-col items-start gap-3 rounded-2xl border border-dashed border-rule-strong bg-panel/40 px-6 py-10 sm:px-8', className)}>
+      {icon && <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-select text-mark">{icon}</span>}
       <div className="space-y-1">
-        <p className="text-[15px] font-medium text-ink">{title}</p>
+        <p className="text-[16px] font-semibold tracking-[-0.01em] text-ink">{title}</p>
         {body && <p className="max-w-reading text-sm text-ink-2">{body}</p>}
       </div>
       {action}

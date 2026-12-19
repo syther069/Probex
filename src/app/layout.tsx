@@ -53,10 +53,8 @@ export default function RootLayout({
       </head>
       <body>
         <Web3Provider>
-          <AppFrame>
-            <NetworkSwitcher />
-            {children}
-          </AppFrame>
+          <NetworkSwitcher />
+          <AppFrame>{children}</AppFrame>
           <MobileBottomNav />
         </Web3Provider>
         <Toaster

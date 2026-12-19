@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Wallet, ChevronDown, AlertTriangle, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { Wallet, ChevronDown, TriangleAlert } from '@/components/ui/icons';
 import Identicon from '@/components/ui/Identicon';
 import { buttonClasses } from '@/components/ui/Button';
 import { CHIP, MENU_SURFACE, WalletMenuPanel } from './WalletMenuPanel';
@@ -88,7 +89,7 @@ function WalletConnectButton() {
         onClick={() => switchChain({ chainId: arcChain.id })}
         className="flex min-h-[36px] items-center justify-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-1.5 text-sm font-semibold text-warning transition-all duration-[140ms] hover:bg-warning/20 hover:border-warning/60 shadow-card"
       >
-        <AlertTriangle size={16} className="text-warning" />
+        <TriangleAlert size={16} className="text-warning" />
         Wrong Network
       </button>
     );

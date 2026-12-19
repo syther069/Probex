@@ -24,6 +24,8 @@ describe('design tokens', () => {
     expect(ROLES.light.page).toBe(BRAND.cream);
     expect(ROLES.dark.ai).toBe(BRAND.gold);
     expect(ROLES.dark.cta).toBe(BRAND.mint);
+    // Notara: the light-mode primary action is canopy green, not black.
+    expect(ROLES.light.cta).toBe(BRAND.canopy);
   });
 
   for (const mode of ['light', 'dark'] as const) {

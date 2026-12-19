@@ -15,7 +15,9 @@ import { archivedMarketNote, ARCHIVED_NOTE_V1 } from '@/lib/public-markets';
 import { decodeEventLog, formatUnits } from 'viem';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { ExternalLink, RefreshCw, Wallet } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
+import { Coins, RefreshCw, Trend, Trophy, Wallet } from '@/components/ui/icons';
+import PageHeader from '@/components/layout/PageHeader';
 import Button from '@/components/ui/Button';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
 import EmptyState from '@/components/ui/EmptyState';
@@ -425,16 +427,15 @@ export default function PortfolioClient() {
   const shortAddress = address ? `${address.slice(0, 6)}…${address.slice(-4)}` : null;
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
-      <header className="mb-6 space-y-1">
-        <h1 className="text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">Portfolio</h1>
-        <p className="text-sm text-ink-2">
-          {shortAddress ? <>Positions held by <span className="font-mono">{shortAddress}</span> on {activeArcNetwork.name}.</> : `Your positions on ${activeArcNetwork.name}.`}
-        </p>
-      </header>
+      <PageHeader
+        title="Portfolio"
+        sub={shortAddress ? <>Positions held by <span className="font-mono text-[14px] text-ink">{shortAddress}</span> on {activeArcNetwork.name}.</> : `Your positions on ${activeArcNetwork.name}.`}
+        actions={address ? <Button variant="secondary" href="/markets">Browse markets</Button> : undefined}
+      />
 
       {!address ? (
         <EmptyState
-          icon={<Wallet aria-hidden className="h-6 w-6" />}
+          icon={<Wallet size={22} />}
           title="Sign in to see your portfolio"
           body="Your positions, what they are worth and anything ready to claim appear here."
           action={<ConnectWalletButton />}
@@ -447,8 +448,8 @@ export default function PortfolioClient() {
             <section aria-labelledby="v1-positions-heading" className="space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <h2 id="v1-positions-heading" className="text-lg font-semibold text-ink">Earlier pool markets</h2>
-                  <p className="mt-1 max-w-reading text-sm text-ink-2">Follow and Fade stakes from the first version of Probex.</p>
+                  <h2 id="v1-positions-heading" className="text-[18px] font-semibold tracking-[-0.02em] text-ink">Earlier pool markets</h2>
+                  <p className="mt-1 max-w-reading text-[13.5px] text-ink-3">Follow and Fade stakes from the first version of Probex.</p>
                 </div>
                 {!loading && (
                   <Segmented
@@ -471,30 +472,31 @@ export default function PortfolioClient() {
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    <StatCard label="Staked" value={formatUsdc(stats.totalStaked, { test: testnet })} hint="Everything you staked in these markets, including settled ones." />
+                  <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                    <StatCard icon={<Coins size={18} />} label="Staked" value={formatUsdc(stats.totalStaked, { test: testnet })} hint="Everything you staked in these markets, including settled ones." />
                     <StatCard
+                      icon={<Trend size={18} />}
                       label="Net profit and loss"
                       value={`${stats.totalPnl > 0 ? '+' : ''}${formatUsdc(stats.totalPnl, { test: testnet })}`}
                       tone={stats.totalPnl > 0 ? 'success' : stats.totalPnl < 0 ? 'danger' : 'neutral'}
                       hint="Winnings minus lost stakes on settled markets. Cancelled markets are left out."
                     />
-                    <StatCard label="Win rate" value={stats.resolved > 0 ? `${stats.winRate.toFixed(1)}%` : '—'} hint="Share of your settled positions that won." />
-                    <StatCard label="Unclaimed" value={formatUsdc(stats.unclaimed, { test: testnet })} tone={stats.unclaimed > 0 ? 'success' : 'neutral'} hint="Winnings you have not claimed yet." />
+                    <StatCard icon={<Trophy size={18} />} label="Win rate" value={stats.resolved > 0 ? `${stats.winRate.toFixed(1)}%` : '—'} hint="Share of your settled positions that won." />
+                    <StatCard icon={<Wallet size={18} />} label="Unclaimed" value={formatUsdc(stats.unclaimed, { test: testnet })} tone={stats.unclaimed > 0 ? 'success' : 'neutral'} hint="Winnings you have not claimed yet." />
                   </div>
 
                   {displayed.length === 0 ? (
                     <EmptyState
                       title={activeTab === 'open' ? 'Nothing open here' : activeTab === 'resolved' ? 'Nothing settled yet' : 'No positions'}
                       body={activeTab === 'open' ? 'All of your earlier pool positions have settled.' : 'Positions appear here once their markets settle.'}
-                      action={<Button variant="secondary" size="sm" icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />} onClick={fetchPortfolio}>Refresh</Button>}
+                      action={<Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={fetchPortfolio}>Refresh</Button>}
                     />
                   ) : (
                     <div className="space-y-6">
                       {renderGroups(displayed.filter((pos) => archivedMarketNote(pos.market) === null))}
                       {archivedDisplayed.length > 0 && (
                         <section className="space-y-3" aria-labelledby="archived-positions-heading">
-                          <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3">
+                          <div className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3">
                             <h3 id="archived-positions-heading" className="text-sm font-medium text-ink">Archived Probex markets</h3>
                             <p className="mt-1 text-sm text-ink-2">
                               {ARCHIVED_NOTE_V1} Your positions are listed here so you can still see and claim your funds.
@@ -562,7 +564,7 @@ const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, 
       : { label: 'If it wins', value: sidePool > 0 ? fmt(pos.stakeUsdc * (totalPool / sidePool)) : '—', cls: 'text-ink' };
 
   return (
-    <article className={cx('rounded-xl border bg-panel p-4 sm:p-5', canClaim ? 'border-success/50' : 'border-rule', pos.isResolved && pos.userWon === false && 'opacity-80')}>
+    <article className={cx('rounded-2xl border bg-panel p-5 shadow-card transition-[transform,box-shadow] duration-300 ease-out-expo hover:-translate-y-0.5 hover:shadow-lift motion-reduce:transform-none dark:shadow-none sm:p-6', canClaim ? 'border-success/50' : 'border-rule/80', pos.isResolved && pos.userWon === false && 'opacity-80')}>
       <div className="flex flex-wrap items-center gap-2">
         <Chip>{pos.market.category.charAt(0) + pos.market.category.slice(1).toLowerCase()}</Chip>
         <Chip tone={status.tone}>{status.label}</Chip>

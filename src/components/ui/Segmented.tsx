@@ -17,7 +17,7 @@ export default function Segmented<T extends string>({
     refs.current[next]?.focus();
   };
   return (
-    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-lg border border-rule bg-sunken p-0.5', className)}>
+    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-full border border-rule bg-sunken/80 p-1', className)}>
       {items.map((item, index) => {
         const checked = item.id === value;
         return (
@@ -31,10 +31,10 @@ export default function Segmented<T extends string>({
             onClick={() => onChange(item.id)}
             onKeyDown={e => onKeyDown(e, index)}
             className={cx(
-              'inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-md font-medium transition-colors duration-150',
+              'inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-full font-semibold transition-[background-color,color,box-shadow] duration-200 ease-in-std',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta',
-              size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
-              checked ? 'bg-panel text-ink shadow-sm' : 'text-ink-2 hover:text-ink',
+              size === 'sm' ? 'h-7 px-3 text-xs' : 'h-8 px-3.5 text-[13px]',
+              checked ? 'bg-panel text-ink shadow-card dark:bg-select' : 'text-ink-2 hover:text-ink',
             )}
           >
             {item.label}

@@ -1,4 +1,5 @@
-import { Info } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Info } from '@/components/ui/icons';
 import Tooltip from './Tooltip';
 import { cx } from './cx';
 
@@ -17,14 +18,17 @@ export interface StatCardProps {
   /** What the number means; shown in a tooltip on the info icon. */
   hint?: string;
   tone?: StatTone;
+  /** Optional icon, drawn in a soft sage tile as on Notara. */
+  icon?: ReactNode;
   className?: string;
 }
 
 /** One headline number with its label. */
-export function StatCard({ label, value, hint, tone = 'neutral', className }: StatCardProps) {
+export function StatCard({ label, value, hint, tone = 'neutral', icon, className }: StatCardProps) {
   return (
-    <div className={cx('flex min-w-0 flex-col gap-1.5 rounded-xl border border-rule bg-panel p-4', className)}>
-      <div className="flex items-center gap-1.5 text-xs text-ink-3">
+    <div className={cx('flex min-w-0 flex-col gap-2 rounded-2xl border border-rule/80 bg-panel p-4 shadow-card transition-[transform,box-shadow] duration-300 ease-out-expo hover:-translate-y-0.5 hover:shadow-lift motion-reduce:transform-none dark:shadow-none sm:p-5', className)}>
+      {icon && <span aria-hidden className="mb-1 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-select text-mark">{icon}</span>}
+      <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink-3">
         <span>{label}</span>
         {hint && (
           <Tooltip label={hint}>
@@ -32,7 +36,7 @@ export function StatCard({ label, value, hint, tone = 'neutral', className }: St
           </Tooltip>
         )}
       </div>
-      <div className={cx('break-words font-mono text-xl font-medium num', TONE[tone])}>{value}</div>
+      <div className={cx('break-words text-[22px] font-semibold leading-tight tracking-[-0.02em] num', TONE[tone])}>{value}</div>
     </div>
   );
 }

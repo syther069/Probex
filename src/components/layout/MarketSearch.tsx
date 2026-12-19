@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search } from 'lucide-react';
+import { Search } from '@/components/ui/icons';
 import Dialog from '@/components/ui/Dialog';
 import { cx } from '@/components/ui/cx';
 

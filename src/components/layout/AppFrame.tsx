@@ -3,7 +3,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronRight, Menu, SidebarCollapse, SidebarExpand } from '@/components/ui/icons';
 import Logo from '@/components/ui/Logo';
 import ThemeIconButton from '@/components/ui/ThemeIconButton';
 import { cx } from '@/components/ui/cx';
@@ -17,6 +17,11 @@ import NetworkPill from './NetworkPill';
 import TestnetBanner from './TestnetBanner';
 
 const iconButton = 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors duration-200 hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta';
+
+/** The fade between routes restarts only when the top-level section changes. */
+export function sectionKey(pathname: string): string {
+  return '/' + (pathname.split('/')[1] ?? '');
+}
 
 /** Breadcrumb from the path; the last part is the page you are on. */
 export function Breadcrumb({ crumbs }: { crumbs: string[] }) {
@@ -60,7 +65,7 @@ function AppHeader({ pathname, onOpenDrawer, drawerOpen }: { pathname: string; o
           onClick={rail.toggle}
           className={cx(iconButton, '-ml-2 hidden xl:inline-flex')}
         >
-          {rail.open ? <PanelLeftClose aria-hidden strokeWidth={1.7} className="h-5 w-5" /> : <PanelLeftOpen aria-hidden strokeWidth={1.7} className="h-5 w-5" />}
+          {rail.open ? <SidebarCollapse aria-hidden strokeWidth={1.7} className="h-5 w-5" /> : <SidebarExpand aria-hidden strokeWidth={1.7} className="h-5 w-5" />}
         </button>
         <Breadcrumb crumbs={breadcrumbFor(pathname)} />
         <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
@@ -108,7 +113,8 @@ function AppShell({ pathname, children }: { pathname: string; children: ReactNod
       <div className="app-content">
         <AppHeader pathname={pathname} onOpenDrawer={() => setDrawer(true)} drawerOpen={drawer} />
         <TestnetBanner pill />
-        <div key={pathname} className="anim-page">{children}</div>
+        {/* Keyed by section, not full path: moving between docs pages keeps the docs sidebar and search state. */}
+        <div key={sectionKey(pathname)} className="anim-page">{children}</div>
       </div>
     </>
   );

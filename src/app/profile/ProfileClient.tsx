@@ -25,6 +25,7 @@ import ThemeToggle from '@/components/ui/ThemeToggle';
 import { cx } from '@/components/ui/cx';
 import { formatUsd, formatUsdc, usdcUnit } from '@/components/ui/format';
 import { activeArcNetworkId } from '@/lib/arc-network';
+import PageHeader from '@/components/layout/PageHeader';
 import PageContainer from '@/components/layout/PageContainer';
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
@@ -44,18 +45,6 @@ const testnet = activeArcNetworkId === 'testnet';
 function fmt(address?: string) {
   if (!address) return '—';
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
-}
-
-function ProfileHead({ title, sub, actions }: { title: string; sub: string; actions?: React.ReactNode }) {
-  return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-      <div className="max-w-2xl">
-        <h1 className="text-[clamp(28px,2.4vw+14px,40px)] font-semibold leading-[1.08] tracking-[-0.035em] text-ink">{title}</h1>
-        <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{sub}</p>
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </div>
-  );
 }
 
 function ProfileCard({ title, note, className, children }: { title?: string; note?: string; className?: string; children: React.ReactNode }) {
@@ -422,7 +411,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
   if (!targetAddress) {
     return (
       <PageContainer className="pt-8 pb-24 md:pb-16">
-        <ProfileHead title="Profile" sub="How you appear on Probex, your trading record and your settings." />
+        <PageHeader title="Profile" sub="How you appear on Probex, your trading record and your settings." />
         <div className="mx-auto mt-4 flex w-full max-w-[520px] flex-col items-center rounded-2xl border border-rule/80 bg-panel px-6 py-12 text-center shadow-card dark:shadow-none sm:px-10 sm:py-14">
           <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-select text-ink">
             <Wallet aria-hidden strokeWidth={1.7} className="h-6 w-6" />
@@ -442,7 +431,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
 
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
-      <ProfileHead
+      <PageHeader
         title={own ? 'Profile' : 'Public profile'}
         sub={own ? 'How you appear on Probex, your trading record and your settings.' : 'Name, bio and trading record for this address, read from Arc.'}
         actions={own ? (

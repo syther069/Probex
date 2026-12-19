@@ -417,7 +417,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                           aria-pressed={selectedCategory === key}
                           className={cx(
                             'whitespace-nowrap rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta',
-                            selectedCategory === key ? 'border-ink bg-ink text-page' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink',
+                            selectedCategory === key ? 'border-cta bg-cta text-on-cta' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink',
                           )}
                         >
                           {label}
@@ -436,7 +436,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                           aria-pressed={selectedTimeframe === tf}
                           className={cx(
                             'whitespace-nowrap rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta',
-                            selectedTimeframe === tf ? 'border-ink bg-ink text-page' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink',
+                            selectedTimeframe === tf ? 'border-cta bg-cta text-on-cta' : 'border-rule text-ink-2 hover:border-rule-strong hover:text-ink',
                           )}
                         >
                           {tf ?? 'Any'}

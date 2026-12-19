@@ -9,10 +9,10 @@ export default function TradePanel({
   title, subtitle, needsSignIn, onSignIn, children,
 }: { title: string; subtitle?: string; needsSignIn: boolean; onSignIn: () => void; children: ReactNode }) {
   return (
-    <div className="space-y-5 rounded-xl border border-rule bg-panel p-5">
+    <div className="space-y-5 rounded-[24px] border border-rule/80 bg-panel p-5 shadow-card dark:shadow-none">
       <div>
         <h2 className="text-lg font-semibold tracking-[-0.01em] text-ink">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-sm text-ink-2">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-[13.5px] text-ink-3">{subtitle}</p>}
       </div>
       {needsSignIn && (
         <div className="space-y-2">

@@ -101,10 +101,10 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
 export function PayoutCards({ model }: { model: DetailPriceModel }) {
   const empty = model.status === 'loading' ? 'Loading…' : 'No stakes yet';
   const card = (token: Token, color: string) => (
-    <div className="p-3 rounded-xl bg-sunken border border-rule">
+    <div className="p-3.5 rounded-2xl bg-sunken/60 border border-rule">
       <span className="text-xs text-ink-2 block mb-1 font-sans">If {token} wins</span>
       {model.payouts[token]
-        ? <span className={`text-lg font-bold ${color} tabular-nums tracking-tight`}>{model.payouts[token]}</span>
+        ? <span className={`text-[20px] font-semibold ${color} tabular-nums tracking-[-0.02em]`}>{model.payouts[token]}</span>
         : <span className="block text-xs text-ink-2">{empty}</span>}
       <span className="block text-xs text-ink-2/70 mt-0.5">{model.payoutNote}</span>
     </div>
@@ -121,7 +121,7 @@ export function PayoutCards({ model }: { model: DetailPriceModel }) {
 export function TradingWindowNote({ status }: { status: { open: boolean; text: string } | null }) {
   if (!status) return null;
   return (
-    <p className={`rounded-xl border px-3 py-2 font-mono text-xs ${status.open ? 'border-rule text-ink-2' : 'border-warning/40 bg-warning/10 text-warning'}`}>
+    <p className={`rounded-full border px-4 py-2 font-mono text-xs ${status.open ? 'border-rule text-ink-2' : 'border-warning/40 bg-warning/10 text-warning'}`}>
       {status.text}
     </p>
   );

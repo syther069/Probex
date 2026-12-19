@@ -69,14 +69,14 @@ export function MarketTimeline({
           const isStepCancelled = step.state === 'cancelled';
           const Icon = step.Icon;
           const last = idx === steps.length - 1;
-          const node = isComplete ? 'border-ink bg-ink text-page'
+          const node = isComplete ? 'border-cta bg-cta text-on-cta'
             : isActive ? 'border-cta bg-cta text-on-cta anim-live'
               : isStepCancelled ? 'border-danger bg-danger/15 text-danger'
                 : 'border-rule-strong bg-panel text-ink-3';
           return (
             <li key={idx} aria-current={isActive ? 'step' : undefined} className="relative flex min-w-0 flex-1 gap-3 sm:flex-col sm:items-center sm:gap-2 sm:text-center">
               {!last && (
-                <span aria-hidden className={`absolute left-3 top-7 h-[calc(100%-4px)] w-px sm:left-[calc(50%+14px)] sm:top-3 sm:h-px sm:w-[calc(100%-28px)] ${isComplete ? 'bg-ink' : 'bg-rule-strong'}`} />
+                <span aria-hidden className={`absolute left-3 top-7 h-[calc(100%-4px)] w-px sm:left-[calc(50%+14px)] sm:top-3 sm:h-px sm:w-[calc(100%-28px)] ${isComplete ? 'bg-cta' : 'bg-rule-strong'}`} />
               )}
               <span className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${node}`}>
                 <Icon aria-hidden size={12} />

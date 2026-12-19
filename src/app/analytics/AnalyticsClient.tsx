@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import PageContainer from '@/components/layout/PageContainer';
+import PageHeader from '@/components/layout/PageHeader';
+import { Check, Coins, Grid, Sparks, Wallet, X } from '@/components/ui/icons';
 import ChartPanel from '@/components/ui/ChartPanel';
 import { BarSeriesChart, LineSeriesChart } from '@/components/ui/SimpleChart';
 import Chip from '@/components/ui/Chip';
@@ -117,29 +119,29 @@ export default function AnalyticsClient({
 
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
-      <header className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <h1 className="text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">Analytics</h1>
-          <p className="mt-1 text-sm text-ink-2">Platform activity from indexed Arc events. Pool markets only.</p>
-        </div>
-        <Segmented
-          label="Time range"
-          value={range}
-          onChange={setRange}
-          items={[{ id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: 'all', label: 'All time' }]}
-        />
-      </header>
+      <PageHeader
+        title="Analytics"
+        sub="Platform activity from indexed Arc events. Pool markets only."
+        actions={(
+          <Segmented
+            label="Time range"
+            value={range}
+            onChange={setRange}
+            items={[{ id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: 'all', label: 'All time' }]}
+          />
+        )}
+      />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-        <StatCard label="Volume" value={rangeStats.totalVolume ? usdc(rangeStats.totalVolume) : '—'} hint="USDC staked in markets that close in this range." />
-        <StatCard label="Open markets" value={String(rangeStats.activeMarkets)} hint={`Not yet settled, of ${filteredMarkets.length} markets in this range.`} />
-        <StatCard label="AI accuracy" value={rangeStats.accuracy !== null ? `${rangeStats.accuracy}%` : '—'} tone={rangeStats.accuracy !== null ? 'ai' : 'neutral'} hint="Share of settled, scored markets where the AI's pick won. Shown only when there is a settled sample." />
-        <StatCard label="Settled" value={String(rangeStats.resolvedMarkets)} hint="Markets with a recorded result." />
-        <StatCard label="Cancelled" value={String(rangeStats.cancelledMarkets)} hint="Markets closed without a YES or NO result." />
-        <StatCard label="Average pool" value={filteredMarkets.length ? usdc(rangeStats.averageLiquidity) : '—'} hint="Average USDC staked per market in this range." />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 2xl:grid-cols-6">
+        <StatCard icon={<Coins size={18} />} label="Volume" value={rangeStats.totalVolume ? usdc(rangeStats.totalVolume) : '—'} hint="USDC staked in markets that close in this range." />
+        <StatCard icon={<Grid size={18} />} label="Open markets" value={String(rangeStats.activeMarkets)} hint={`Not yet settled, of ${filteredMarkets.length} markets in this range.`} />
+        <StatCard icon={<Sparks size={18} />} label="AI accuracy" value={rangeStats.accuracy !== null ? `${rangeStats.accuracy}%` : '—'} tone={rangeStats.accuracy !== null ? 'ai' : 'neutral'} hint="Share of settled, scored markets where the AI's pick won. Shown only when there is a settled sample." />
+        <StatCard icon={<Check size={18} />} label="Settled" value={String(rangeStats.resolvedMarkets)} hint="Markets with a recorded result." />
+        <StatCard icon={<X size={18} />} label="Cancelled" value={String(rangeStats.cancelledMarkets)} hint="Markets closed without a YES or NO result." />
+        <StatCard icon={<Wallet size={18} />} label="Average pool" value={filteredMarkets.length ? usdc(rangeStats.averageLiquidity) : '—'} hint="Average USDC staked per market in this range." />
       </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-3">
+      <div className="mt-6 grid gap-4 sm:gap-5 lg:grid-cols-3">
         <ChartPanel
           className="lg:col-span-2"
           title="AI accuracy over time"
@@ -185,11 +187,11 @@ export default function AnalyticsClient({
       </div>
 
       <section aria-labelledby="activity-heading" className="mt-10 space-y-3">
-        <h2 id="activity-heading" className="text-lg font-semibold text-ink">Markets in this range</h2>
+        <h2 id="activity-heading" className="text-[18px] font-semibold tracking-[-0.02em] text-ink">Markets in this range</h2>
         {filteredMarkets.length === 0 ? (
           <EmptyState title="No markets in this range" body="Pick a longer range to see more." />
         ) : (
-          <div className="rounded-xl border border-rule bg-panel">
+          <div className="overflow-hidden rounded-2xl border border-rule/80 bg-panel shadow-card dark:shadow-none">
             <Table>
               <thead className="border-b border-rule">
                 <tr>

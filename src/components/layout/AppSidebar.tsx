@@ -2,27 +2,23 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import {
-  Activity, ArrowUpRight, BookOpen, ChartColumn, ChevronDown, CircleQuestionMark, Ellipsis, LifeBuoy, LayoutDashboard, UserRound, Wallet, X,
-  type LucideIcon,
-} from 'lucide-react';
+import { Activity, ArrowUpRight, Book, Analytics, ChevronDown, HelpCircle, MoreHoriz, LifeBuoy, Grid, User, Wallet, X, type Icon } from '@/components/ui/icons';
 import Logo from '@/components/ui/Logo';
 import { cx } from '@/components/ui/cx';
 import { GITHUB_URL } from '@/lib/links';
 
-type Icon = LucideIcon;
 export interface SidebarItem { label: string; href: string; icon: Icon; external?: boolean }
 
 export const SIDEBAR_MAIN: SidebarItem[] = [
-  { label: 'Markets', href: '/markets', icon: LayoutDashboard },
+  { label: 'Markets', href: '/markets', icon: Grid },
   { label: 'Portfolio', href: '/portfolio', icon: Wallet },
-  { label: 'Analytics', href: '/analytics', icon: ChartColumn },
+  { label: 'Analytics', href: '/analytics', icon: Analytics },
 ];
 
 export const SIDEBAR_FOOT: SidebarItem[] = [
-  { label: 'Profile', href: '/profile', icon: UserRound },
-  { label: 'Guide', href: '/guide', icon: CircleQuestionMark },
-  { label: 'Docs', href: '/docs', icon: BookOpen },
+  { label: 'Profile', href: '/profile', icon: User },
+  { label: 'Guide', href: '/guide', icon: HelpCircle },
+  { label: 'Docs', href: '/docs', icon: Book },
 ];
 
 export const SIDEBAR_MORE: SidebarItem[] = [
@@ -69,10 +65,13 @@ export function useRail() {
 
 const row = cx(
   'group/row relative flex h-11 items-center gap-3.5 rounded-2xl px-[13px] text-[14.5px] font-medium text-ink-2',
-  'transition-[background-color,color,box-shadow] duration-200 ease-in-std hover:bg-sunken hover:text-ink',
+  'transition-[background-color,color,box-shadow,filter] duration-200 ease-in-std',
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta',
 );
-const active = 'sheen bg-cta text-on-cta shadow-press hover:bg-cta hover:text-on-cta';
+// Idle and active hovers stay apart: Tailwind orders hover utilities by its own stylesheet, so mixing both on one
+// element let the sunken hover win and washed the active pill out.
+const idle = 'hover:bg-sunken hover:text-ink';
+const active = 'sheen bg-cta font-semibold text-on-cta shadow-press hover:brightness-110';
 
 function Row({ item, pathname, badge, onNavigate }: { item: SidebarItem; pathname: string; badge?: string; onNavigate?: () => void }) {
   const current = !item.external && isCurrent(pathname, item.href);
@@ -98,7 +97,7 @@ function Row({ item, pathname, badge, onNavigate }: { item: SidebarItem; pathnam
     );
   }
   return (
-    <Link href={item.href} title={item.label} aria-current={current ? 'page' : undefined} onClick={onNavigate} className={cx(row, current && active)}>
+    <Link href={item.href} title={item.label} aria-current={current ? 'page' : undefined} onClick={onNavigate} className={cx(row, current ? active : idle)}>
       {body}
     </Link>
   );
@@ -117,7 +116,7 @@ export function AppSidebarView({ pathname, badges = {}, onNavigate }: { pathname
       <div className="mt-auto flex flex-col gap-1 border-t border-rule pt-2">
         {SIDEBAR_FOOT.map((item) => <Row key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
         <button type="button" aria-expanded={moreOpen} aria-controls="rail-more" title="More" onClick={() => setMoreOpen((o) => !o)} className={cx(row, 'w-full text-left')}>
-          <Ellipsis aria-hidden strokeWidth={1.7} className="h-5 w-5 shrink-0" />
+          <MoreHoriz aria-hidden strokeWidth={1.7} className="h-5 w-5 shrink-0" />
           <span className="rail-label flex-1">More</span>
           <ChevronDown aria-hidden className={cx('rail-open-only h-4 w-4 shrink-0 transition-transform duration-300 ease-out-expo', moreOpen && 'rotate-180')} />
         </button>

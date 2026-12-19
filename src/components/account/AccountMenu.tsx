@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, Copy, Loader2, LogOut, Wallet } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Loader2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, LogOut, Wallet } from '@/components/ui/icons';
 import WalletModal from '@/components/wallet/WalletModal';
 import Button from '@/components/ui/Button';
 import ThemeToggle from '@/components/ui/ThemeToggle';

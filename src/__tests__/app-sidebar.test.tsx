@@ -86,3 +86,21 @@ describe('account menu panel', () => {
     expect(html).toContain('Your profile');
   });
 });
+
+describe('sidebar active row', () => {
+  it('has no sunken hover that would wash out the active pill', () => {
+    const html = renderToStaticMarkup(<AppSidebarView pathname="/analytics" badges={{}} />);
+    const tag = html.match(/<a[^>]*aria-current="page"[^>]*>/)?.[0] ?? '';
+    expect(tag).toContain('bg-cta');
+    expect(tag).not.toContain('hover:bg-sunken');
+  });
+});
+
+describe('route fade key', () => {
+  it('keeps one key across docs pages and changes between sections', async () => {
+    const { sectionKey } = await import('@/components/layout/AppFrame');
+    expect(sectionKey('/docs/contracts')).toBe(sectionKey('/docs/fees'));
+    expect(sectionKey('/markets')).not.toBe(sectionKey('/market/0xabc'));
+    expect(sectionKey('/portfolio')).toBe('/portfolio');
+  });
+});

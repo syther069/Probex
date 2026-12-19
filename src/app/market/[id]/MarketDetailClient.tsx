@@ -503,7 +503,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <button
                         type="button"
                         onClick={() => setStakeModalSide(v1SideFor('YES'))}
-                        className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-yes/40 bg-yes-subtle hover:bg-yes text-yes hover:text-on-yes font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] group"
+                        className="w-full min-h-[50px] flex items-center justify-between py-3 px-5 rounded-full border border-yes/40 bg-yes-subtle hover:bg-yes text-yes hover:text-on-yes hover:shadow-press font-sans font-semibold text-[14px] tracking-[-0.01em] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yes focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                       >
                         <div className="flex items-center gap-2">
                           <CheckCircle2 size={18} />
@@ -515,7 +515,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <button
                         type="button"
                         onClick={() => setStakeModalSide(v1SideFor('NO'))}
-                        className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-no/40 bg-no-subtle hover:bg-no text-no hover:text-on-no font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] group"
+                        className="w-full min-h-[50px] flex items-center justify-between py-3 px-5 rounded-full border border-no/40 bg-no-subtle hover:bg-no text-no hover:text-on-no hover:shadow-press font-sans font-semibold text-[14px] tracking-[-0.01em] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-no focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                       >
                         <div className="flex items-center gap-2">
                           <XCircle size={18} />
@@ -526,7 +526,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </button>
                     </div>
 
-                    <div className="p-3.5 rounded-xl bg-sunken border border-rule text-xs text-ink-2 leading-relaxed space-y-1">
+                    <div className="p-4 rounded-2xl bg-sunken/60 border border-rule text-[12.5px] text-ink-2 leading-relaxed space-y-1">
                       <p>Buy YES if you think the answer is yes, Buy NO if not.{aiPick ? ` The AI picked ${aiPick}.` : ''}</p>
                       <p>Winners split the pool, so the payout is an estimate until the market closes.</p>
                     </div>
@@ -546,7 +546,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <button
                         type="button"
                         onClick={() => { setQuickBetLimit(null); setV2TradeSide(v2SideFor('YES')); }}
-                        className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-yes/40 bg-yes-subtle hover:bg-yes text-yes hover:text-on-yes font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] group"
+                        className="w-full min-h-[50px] flex items-center justify-between py-3 px-5 rounded-full border border-yes/40 bg-yes-subtle hover:bg-yes text-yes hover:text-on-yes hover:shadow-press font-sans font-semibold text-[14px] tracking-[-0.01em] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yes focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                       >
                         <div className="flex items-center gap-2">
                           <CheckCircle2 size={18} />
@@ -558,7 +558,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <button
                         type="button"
                         onClick={() => { setQuickBetLimit(null); setV2TradeSide(v2SideFor('NO')); }}
-                        className="w-full min-h-[48px] flex items-center justify-between py-3 px-4 rounded-xl border border-no/40 bg-no-subtle hover:bg-no text-no hover:text-on-no font-sans font-bold text-xs transition-all duration-140 active:scale-[0.98] group"
+                        className="w-full min-h-[50px] flex items-center justify-between py-3 px-5 rounded-full border border-no/40 bg-no-subtle hover:bg-no text-no hover:text-on-no hover:shadow-press font-sans font-semibold text-[14px] tracking-[-0.01em] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-no focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                       >
                         <div className="flex items-center gap-2">
                           <XCircle size={18} />
@@ -571,23 +571,23 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         <button
                           type="button"
                           onClick={() => setSellOpen(true)}
-                          className="w-full min-h-[44px] rounded-xl border border-rule-strong text-ink hover:bg-sunken font-sans font-bold text-xs"
+                          className="w-full min-h-[44px] rounded-full border border-rule bg-panel text-ink hover:border-rule-strong hover:bg-sunken font-sans font-semibold text-[13.5px] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
                         >
                           Sell your position for USDC
                         </button>
                       ) : null}
                     </div>
 
-                    <div className="p-3.5 rounded-xl bg-sunken border border-rule text-xs text-ink-2 leading-relaxed space-y-1">
+                    <div className="p-4 rounded-2xl bg-sunken/60 border border-rule text-[12.5px] text-ink-2 leading-relaxed space-y-1">
                       <p>
                         <strong className="text-ink">AMM Liquidity:</strong> Instant swaps with continuous AMM pricing and early exit support.
                       </p>
                       <dl className="grid grid-cols-2 gap-2 text-xs font-mono mt-2">
-                        <div className="rounded-lg border border-rule bg-page p-2">
+                        <div className="rounded-xl border border-rule bg-panel p-2.5">
                           <dt className="text-ink-2 font-sans">YES reserve</dt>
                           <dd className="mt-1 text-yes">{formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[0] ?? 0n))}</dd>
                         </div>
-                        <div className="rounded-lg border border-rule bg-page p-2">
+                        <div className="rounded-xl border border-rule bg-panel p-2.5">
                           <dt className="text-ink-2 font-sans">NO reserve</dt>
                           <dd className="mt-1 text-no">{formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[1] ?? 0n))}</dd>
                         </div>
@@ -595,7 +595,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                     </div>
                   </div>
                 ) : !resolved ? (
-                  <div className="p-4 rounded-xl bg-sunken border border-rule space-y-2 text-center">
+                  <div className="p-5 rounded-2xl bg-sunken/60 border border-rule space-y-2 text-center">
                     <Clock size={24} className="mx-auto text-warning" />
                     <h4 className="font-mono text-xs font-bold text-ink">
                       Trading closed
@@ -607,7 +607,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <button
                         type="button"
                         onClick={() => setSellOpen(true)}
-                        className="w-full min-h-[44px] rounded-xl border border-rule-strong text-ink hover:bg-sunken font-sans font-bold text-xs"
+                        className="w-full min-h-[44px] rounded-full border border-rule bg-panel text-ink hover:border-rule-strong hover:bg-sunken font-sans font-semibold text-[13.5px] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
                       >
                         Merge YES + NO back into USDC
                       </button>
@@ -616,7 +616,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 ) : (
                   /* Resolved / Claim Section */
                   <div className="space-y-4 pt-1">
-                    <div className="p-4 rounded-xl bg-sunken border border-rule space-y-2 text-center">
+                    <div className="p-5 rounded-2xl bg-sunken/60 border border-rule space-y-2 text-center">
                       <Gavel size={24} className="mx-auto text-ink" />
                       <h4 className="font-mono text-xs font-bold text-ink">
                         Official Outcome Recorded
@@ -632,7 +632,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <button
                         onClick={handleClaim}
                         disabled={isClaiming}
-                        className="w-full min-h-[48px] py-3 rounded-xl font-bold text-xs font-mono tracking-wider transition-all disabled:opacity-50 bg-cta hover:bg-cta/90 text-on-cta flex items-center justify-center gap-2"
+                        className="w-full min-h-[48px] py-3 rounded-full font-semibold text-[14px] tracking-[-0.01em] disabled:opacity-50 sheen bg-cta hover:bg-cta/90 text-on-cta shadow-press flex items-center justify-center gap-2 transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                       >
                         {isClaiming
                           ? 'Submitting claim…'
@@ -641,19 +641,19 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                     )}
 
                     {(userWon || refundable) && isClaimed && (
-                      <div className="w-full min-h-[44px] py-3 rounded-xl bg-success/10 border border-success/40 text-success text-center font-medium text-sm flex items-center justify-center">
+                      <div className="w-full min-h-[44px] py-3 rounded-full bg-success/10 border border-success/40 text-success text-center font-medium text-sm flex items-center justify-center">
                         {refundable ? 'Refund' : 'Winnings'} claimed
                       </div>
                     )}
 
                     {!userWon && !refundable && (followStakeRaw > 0n || fadeStakeRaw > 0n) && (
-                      <div className="w-full min-h-[44px] py-3 rounded-xl bg-no-subtle border border-no/40 text-no text-center font-semibold text-xs font-sans flex items-center justify-center">
+                      <div className="w-full min-h-[44px] py-3 rounded-full bg-no-subtle border border-no/40 text-no text-center font-semibold text-xs font-sans flex items-center justify-center">
                         Position Closed (No Winnings)
                       </div>
                     )}
 
                     {followStakeRaw === 0n && fadeStakeRaw === 0n && (
-                      <div className="w-full min-h-[44px] py-3 rounded-xl bg-sunken border border-rule text-ink-2 text-center text-xs font-sans flex items-center justify-center">
+                      <div className="w-full min-h-[44px] py-3 rounded-full bg-sunken border border-rule text-ink-2 text-center text-xs font-sans flex items-center justify-center">
                         No active wallet position in this pool
                       </div>
                     )}
@@ -662,7 +662,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
                 {/* User's Current Position */}
                 {address && (isV2 ? (v2YesBalance > 0n || v2NoBalance > 0n) : (followStakeRaw > 0n || fadeStakeRaw > 0n)) && (
-                  <div className="p-3.5 rounded-xl bg-sunken border border-rule-strong space-y-2 font-sans">
+                  <div className="p-4 rounded-2xl bg-sunken/60 border border-rule space-y-2 font-sans">
                     <span className="font-mono text-xs font-bold text-ink block">
                       Your Position
                     </span>
@@ -793,19 +793,19 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   showX={xIntent !== null}
                 />
                 <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                  <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
                     <dt className="text-xs text-ink-3">AI pick</dt>
                     <dd className="mt-0.5 font-medium text-ai">{aiPick ?? '—'}</dd>
                   </div>
-                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                  <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
                     <dt className="text-xs text-ink-3">Agents</dt>
                     <dd className="mt-0.5 truncate text-ink" title={agreementText ?? undefined}>{agreementText ?? '—'}</dd>
                   </div>
-                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                  <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
                     <dt className="text-xs text-ink-3">{isV2 ? 'Price' : 'Pool share'}</dt>
                     <dd className="mt-0.5 font-mono text-ink num">{priceModel.display ? priceModel.display.text : priceModel.status === 'loading' ? 'Loading…' : 'No stakes yet'}</dd>
                   </div>
-                  <div className="rounded-lg border border-rule px-3 py-2.5">
+                  <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
                     <dt className="text-xs text-ink-3">Liquidity</dt>
                     <dd className="mt-0.5 font-mono text-ink num">{formatMarketDetailUSDC(liquidityUsdc)}</dd>
                   </div>
@@ -833,13 +833,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 {(market.bull_case || market.bear_case) && (
                   <div className="grid gap-3 md:grid-cols-2">
                     {market.bull_case && (
-                      <div className="rounded-xl border border-rule bg-panel p-4">
+                      <div className="rounded-2xl border border-rule/80 bg-panel p-5 shadow-card dark:shadow-none">
                         <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2"><TrendingUp aria-hidden size={14} /> Case for YES</p>
                         <p className="mt-1.5 text-sm leading-relaxed text-ink">{market.bull_case}</p>
                       </div>
                     )}
                     {market.bear_case && (
-                      <div className="rounded-xl border border-rule bg-panel p-4">
+                      <div className="rounded-2xl border border-rule/80 bg-panel p-5 shadow-card dark:shadow-none">
                         <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2"><TrendingDown aria-hidden size={14} /> Case for NO</p>
                         <p className="mt-1.5 text-sm leading-relaxed text-ink">{market.bear_case}</p>
                       </div>
@@ -912,7 +912,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
               <MarketResearch askGrok={process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true'} isOpen={isOpen} marketId={market.marketId} yesPrice={v2YesProb} />
 
-              <details id="proof" className="group/proof scroll-mt-20 rounded-xl border border-rule bg-panel" open={resolved || undefined}>
+              <details id="proof" className="group/proof scroll-mt-20 rounded-2xl border border-rule/80 bg-panel shadow-card dark:shadow-none" open={resolved || undefined}>
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta [&::-webkit-details-marker]:hidden">
                   <span className="flex min-w-0 items-center gap-2.5">
                     <ShieldCheck aria-hidden size={16} className="shrink-0 text-ink-2" />
@@ -1038,7 +1038,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
               </details>
             </div>
 
-            <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-xl lg:block" aria-label="Trade">
+            <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-[24px] lg:block" aria-label="Trade">
               <TradePanel title={panelTitle} subtitle={panelSubtitle} needsSignIn={needsSignIn} onSignIn={requestSignIn}>
                 {tradeControls}
               </TradePanel>

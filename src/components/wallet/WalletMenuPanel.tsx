@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Check, ChevronRight, Copy, LogOut, Plus, UserRound, Wallet } from 'lucide-react';
+import { Check, ChevronRight, Copy, LogOut, Plus, User, Wallet } from '@/components/ui/icons';
 import Identicon from '@/components/ui/Identicon';
 import { cx } from '@/components/ui/cx';
 
@@ -28,7 +28,7 @@ export function ProfileButton({ address, onNavigate }: { address: string; onNavi
         <Identicon address={address} className="h-7 w-7" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-sm font-semibold text-ink"><UserRound aria-hidden className="h-3.5 w-3.5" />Your profile</span>
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-ink"><User aria-hidden className="h-3.5 w-3.5" />Your profile</span>
         <span className="block truncate text-xs text-ink-3">Name, picture, record and settings</span>
       </span>
       <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-ink-3 transition-transform duration-200 group-hover/profile:translate-x-0.5" />

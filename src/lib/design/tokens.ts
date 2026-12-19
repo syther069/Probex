@@ -73,7 +73,7 @@ export const ROLES: Record<ThemeMode, Record<RoleName, string>> = {
     ink: BRAND.ink,
     'ink-2': '#4B4A44',
     'ink-3': '#6F6C63',
-    cta: BRAND.ink,
+    cta: BRAND.canopy,
     'on-cta': BRAND.cream,
     yes: '#1A7350',
     'yes-subtle': mix('#1A7350', lightPanel, 0.1),
