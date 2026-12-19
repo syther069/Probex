@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowUpRight, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Check, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { LandingMarket } from './marketSummary';
 import { MarketQuote, cents } from './MarketQuote';
@@ -46,20 +46,33 @@ function Plot({ market, yes }: { market?: LandingMarket; yes: number | null }) {
 
 export default function AiVsPrice({ market }: { market?: LandingMarket }) {
   return (
-    <section id="forecasts" className={s.compare} aria-labelledby="compare-title">
-      <div className={s.frame + ' ' + s.split}>
-        {market ? <MarketQuote market={market}>{yes => <Plot market={market} yes={yes} />}</MarketQuote> : <Plot yes={null} />}
+    <section id="forecasts" aria-labelledby="compare-title" className={s.section}>
+      <div className={`${s.frame} ${s.split} ${s.splitFlip}`}>
+        <div className={s.card}>
+          <div className={s.chrome}>
+            <span>{market ? <><i className={s.dot} aria-hidden /> Open market</> : 'probex · your estimate'}</span>
+            <span className={s.tag}>{market ? market.category : 'Example'}</span>
+          </div>
+          <div className={s.cardBody}>
+            {market ? <MarketQuote market={market}>{yes => <Plot market={market} yes={yes} />}</MarketQuote> : <Plot yes={null} />}
+          </div>
+        </div>
         <div>
-          <p className={s.label}>02 / AI forecasts</p>
-          <h2 id="compare-title">What are your odds?</h2>
-          <p className={s.description}>
-            Traders move the price. AI agents read the rules and weigh the evidence independently.
-            Move the slider to see where your estimate falls.
+          <p className={s.kicker}>02 · AI forecasts</p>
+          <h2 id="compare-title" className={s.h2}>What are your odds?</h2>
+          <p className={s.lede}>
+            Traders move the price. AI agents read the rules and weigh the evidence on their own. Move the slider to see where your estimate falls.
           </p>
-          <p className={s.note}>Forecasts can be wrong. They’re not financial advice.</p>
-          <Link href={market?.href ?? '/docs'} className={s.inline}>
-            {market ? 'Open this market' : 'Read the docs'} <ArrowUpRight aria-hidden size={18} />
-          </Link>
+          <ul className={s.checks}>
+            <li><span><Check aria-hidden size={14} /></span><span><b>Several agents, one number.</b> Probex shows the middle forecast and how many agents agree.</span></li>
+            <li><span><Check aria-hidden size={14} /></span><span><b>Next to the price.</b> A gap between the two is a reason to look closer, not proof either is right.</span></li>
+            <li><span><Check aria-hidden size={14} /></span><span><b>You decide.</b> Buy either side. Forecasts can be wrong and are not financial advice.</span></li>
+          </ul>
+          <div className={s.sectionCta}>
+            <Link href={market?.href ?? '/docs'} className={`${s.btn} ${s.btnDark}`}>
+              {market ? 'Open this market' : 'Read the docs'} <ArrowUpRight aria-hidden size={17} />
+            </Link>
+          </div>
         </div>
       </div>
     </section>

@@ -19,21 +19,24 @@ export default function Faq() {
     ACCOUNTS_ENABLED
       ? { q: 'Do I need a crypto wallet?', a: 'No. Sign in with a passkey and Probex creates a smart account that you own. You can also connect an existing wallet.' }
       : { q: 'Which wallet do I need?', a: 'Any wallet that can connect to Arc. Probex never holds your keys or funds.' },
-    { q: 'Where can I read more?', a: <>The <Link href="/docs" className="font-medium text-ink underline underline-offset-2">docs</Link> cover markets, forecasts and settlement in detail, and the <Link href="/guide" className="font-medium text-ink underline underline-offset-2">guide</Link> walks through a first trade.</> },
+    { q: 'Where can I read more?', a: <>The <Link href="/docs">docs</Link> cover markets, forecasts and settlement in detail, and the <Link href="/guide">guide</Link> walks through a first trade.</> },
   ];
   return (
-    <section id="faq" aria-labelledby="faq-heading" className={s.frame + ' ' + s.split}>
-      <div><p className={s.label}>FAQ</p><h2 id="faq-heading">Questions</h2></div>
-      <div className="mt-6 lg:mt-0">
-        {items.map((item) => (
-          <details key={item.q} className="group border-b border-rule first:border-t lg:first:border-t-0">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-4 text-left text-base font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta [&::-webkit-details-marker]:hidden">
-              {item.q}
-              <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-ink-3 transition-transform duration-150 group-open:rotate-180" />
-            </summary>
-            <div className="max-w-reading pb-5 text-base leading-relaxed text-ink-2">{item.a}</div>
-          </details>
-        ))}
+    <section id="faq" aria-labelledby="faq-heading" className={s.section}>
+      <div className={`${s.frame} ${s.split} ${s.faqSplit}`}>
+        <div>
+          <p className={s.kicker}>05 · Questions</p>
+          <h2 id="faq-heading" className={s.h2}>Questions, answered plainly.</h2>
+          <p className={s.lede}>Still unsure? The <Link href="/guide" className={s.inline}>first trade guide</Link> walks through one step by step.</p>
+        </div>
+        <div className={`${s.card} ${s.faq}`}>
+          {items.map((item) => (
+            <details key={item.q}>
+              <summary>{item.q}<ChevronDown aria-hidden size={18} /></summary>
+              <div>{item.a}</div>
+            </details>
+          ))}
+        </div>
       </div>
     </section>
   );

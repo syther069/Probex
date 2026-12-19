@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, BookOpen, MessagesSquare, FileCheck2, Pause, Play } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Check, MessagesSquare, FileCheck2, Pause, Play } from 'lucide-react';
 import s from './landing.module.css';
 
 const examples = [
@@ -34,44 +34,56 @@ export default function HowItWorks() {
     return () => window.clearInterval(timer);
   }, [playing]);
   return (
-    <section id="how-it-works" aria-labelledby="how-title" className={s.frame + ' ' + s.split + ' ' + s.intents}>
-      <div>
-        <p className={s.label}>01 / X Intents</p>
-        <h2 id="how-title">From debate to market.</h2>
-        <p className={s.description}>
-          Grok finds questions people are debating on X. Probex drafts a YES or NO market.
-          A reviewer checks the question, deadline and source before it opens for trading.
-        </p>
-        <Link href="/guide" className={s.inline}>First trade guide <ArrowUpRight size={18} aria-hidden /></Link>
-      </div>
-      <div className={s.example}>
-        <div className={s.topics} role="group" aria-label="Choose an example topic">
-          {examples.map(item => (
-            <button key={item.topic} type="button" aria-pressed={item === selected}
-              onClick={() => { setPlaying(false); setSelected(item); }}>{item.topic}</button>
-          ))}
-          <button type="button" className={s.play} onClick={() => setPlaying(!playing)}
-            aria-label={playing ? 'Pause examples' : 'Play examples'}>
-            {playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
-            <span>{playing ? 'Pause' : 'Play'}</span>
-          </button>
+    <section id="how-it-works" aria-labelledby="how-title" className={s.section}>
+      <div className={`${s.frame} ${s.split}`}>
+        <div>
+          <p className={s.kicker}>01 · X Intents</p>
+          <h2 id="how-title" className={s.h2}>From a debate on X to a market you can trade.</h2>
+          <p className={s.lede}>
+            Grok finds questions people are arguing about on X. Probex drafts a YES or NO market, and a person checks it before any trading starts.
+          </p>
+          <ul className={s.checks}>
+            <li><span><Check aria-hidden size={14} /></span><span><b>Found on X.</b> Grok surfaces the questions people are debating right now.</span></li>
+            <li><span><Check aria-hidden size={14} /></span><span><b>Written as YES or NO.</b> Each draft gets a clear deadline and one source that settles it.</span></li>
+            <li><span><Check aria-hidden size={14} /></span><span><b>Checked by a reviewer.</b> The question, deadline and source are approved before the market opens.</span></li>
+          </ul>
+          <div className={s.sectionCta}>
+            <Link href="/guide" className={`${s.btn} ${s.btnDark}`}>First trade guide <ArrowUpRight size={17} aria-hidden /></Link>
+          </div>
         </div>
-        <div className={s.stories} aria-live={playing ? 'off' : 'polite'} aria-atomic="true">
-          {examples.map(item => (
-            <div key={item.topic} className={s.story} aria-hidden={selected !== item}>
-              <div>
-                <MessagesSquare aria-hidden size={20} />
-                <span className={s.label}>Example debate</span>
-                <p>{item.debate}</p>
-              </div>
-              <div>
-                <FileCheck2 aria-hidden size={20} />
-                <span className={s.label}>Draft question</span>
-                <h3>{item.question}</h3>
-                <p className={s.source}><BookOpen aria-hidden size={16} />{item.source}</p>
-              </div>
+        <div className={s.card}>
+          <div className={s.chrome}><span>probex · draft from X</span><span className={s.tag}>Example</span></div>
+          <div className={s.cardBody}>
+            <div className={s.topics} role="group" aria-label="Choose an example topic">
+              {examples.map(item => (
+                <button key={item.topic} type="button" aria-pressed={item === selected}
+                  onClick={() => { setPlaying(false); setSelected(item); }}>{item.topic}</button>
+              ))}
+              <button type="button" className={s.play} onClick={() => setPlaying(!playing)}
+                aria-label={playing ? 'Pause examples' : 'Play examples'}>
+                {playing ? <Pause size={15} aria-hidden /> : <Play size={15} aria-hidden />}
+                <span>{playing ? 'Pause' : 'Play'}</span>
+              </button>
             </div>
-          ))}
+            <div className={s.stories} aria-live={playing ? 'off' : 'polite'} aria-atomic="true">
+              {examples.map(item => (
+                <div key={item.topic} className={s.story} aria-hidden={selected !== item}>
+                  <div className={s.storyRow}>
+                    <MessagesSquare aria-hidden size={19} />
+                    <div><span className={s.label}>Debate on X</span><p>{item.debate}</p></div>
+                  </div>
+                  <div className={s.storyRow}>
+                    <FileCheck2 aria-hidden size={19} />
+                    <div>
+                      <span className={s.label}>Draft question</span>
+                      <h3>{item.question}</h3>
+                      <p className={s.source}><BookOpen aria-hidden size={15} />{item.source}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </section>

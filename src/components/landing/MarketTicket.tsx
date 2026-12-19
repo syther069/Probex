@@ -21,9 +21,13 @@ function Stub({ children, href, action }: { children: ReactNode; href: string; a
   return (
     <div className={s.stub}>
       <span>{children}</span>
-      <Link href={href}>{action} <ArrowUpRight size={17} aria-hidden /></Link>
+      <Link href={href}>{action} <ArrowUpRight size={16} aria-hidden /></Link>
     </div>
   );
+}
+
+function Chrome({ children, tag }: { children: ReactNode; tag: string }) {
+  return <div className={s.chrome}><span>{children}</span><span className={s.tag}>{tag}</span></div>;
 }
 
 function Example() {
@@ -31,8 +35,9 @@ function Example() {
   const currency = activeArcNetworkId === 'testnet' ? 'test USDC' : 'USDC';
   return (
     <>
+      <Chrome tag="Practice only">probex · pricing example</Chrome>
       <div className={s.body}>
-        <div className={s.top}><span className={s.label}>Pricing example</span><span>Practice only</span></div>
+        <p className={s.label}>Pricing example</p>
         <h2>What does a YES share cost?</h2>
         <Sides yes={price / 100} />
         <input aria-label="Example YES price in cents" type="range" min="1" max="99" value={price}
@@ -50,16 +55,14 @@ function LiveTicket({ markets }: { markets: LandingMarket[] }) {
   const move = (step: number) => setIndex(i => (i + step + markets.length) % markets.length);
   return (
     <>
+      <Chrome tag={market.category}><i className={s.dot} aria-hidden /> Live market</Chrome>
       <div className={s.body}>
-        <div className={s.top}>
-          <span className={s.label}><i className={s.dot} /> Live market</span>
-          {markets.length > 1 ? (
-            <div className={s.pager}>
-              <button type="button" aria-label="Previous market" onClick={() => move(-1)}><ChevronLeft size={17} /></button>
-              <button type="button" aria-label="Next market" onClick={() => move(1)}><ChevronRight size={17} /></button>
-            </div>
-          ) : <span>{market.category}</span>}
-        </div>
+        {markets.length > 1 && (
+          <div className={`${s.pager} ${s.pagerFloat}`}>
+            <button type="button" aria-label="Previous market" onClick={() => move(-1)}><ChevronLeft size={16} /></button>
+            <button type="button" aria-label="Next market" onClick={() => move(1)}><ChevronRight size={16} /></button>
+          </div>
+        )}
         <div aria-live="polite" aria-atomic="true">
           <h2 key={market.id}><Link href={market.href}>{market.question}</Link></h2>
         </div>
@@ -68,7 +71,8 @@ function LiveTicket({ markets }: { markets: LandingMarket[] }) {
             <>
               <Sides yes={yes} />
               <div aria-hidden className={s.track}>
-                <div style={{ width: yes === null ? '0%' : yes * 100 + '%' }} />
+                <div style={{ width: yes === null ? '50%' : yes * 100 + '%' }} />
+                <div style={{ width: yes === null ? '50%' : (1 - yes) * 100 + '%' }} />
               </div>
               <div className={s.forecast}>
                 {market.aiYes === null
@@ -87,10 +91,8 @@ function LiveTicket({ markets }: { markets: LandingMarket[] }) {
 
 export function MarketTicket({ markets }: { markets: LandingMarket[] }) {
   return (
-    <div className={s.ticketWrap}>
-      <article className={s.ticket}>
-        {markets.length ? <LiveTicket markets={markets} /> : <Example />}
-      </article>
-    </div>
+    <article className={s.ticket}>
+      {markets.length ? <LiveTicket markets={markets} /> : <Example />}
+    </article>
   );
 }
