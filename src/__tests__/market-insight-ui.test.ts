@@ -49,3 +49,11 @@ describe('TrackRecordNote', () => {
     for (const text of ['AI track record', '100.0% correct', '0.014', 'coin flip', 'far too few']) expect(html).toContain(text);
   });
 });
+
+describe('QuickFollowAi colours', () => {
+  it('uses the green action colour, not AI gold, for the box and its button', () => {
+    const html = renderToStaticMarkup(createElement(QuickFollowAi, { aiSideLabel: 'NO', onQuickBet: () => {} }));
+    expect(html).toContain('bg-cta');
+    expect(html).not.toMatch(/\b(bg|border|text)-ai\b|ai-subtle/);
+  });
+});
