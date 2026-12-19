@@ -9,7 +9,11 @@ import {
   usePublicClient,
   useSignMessage,
 } from 'wagmi';
-import { decodeEventLog, type Address } from 'viem';
+import { type Address } from 'viem';
+import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import { describeSendResult } from '@/lib/account/quote';
+import { hasProfileEvent, profileOwner, setProfileCalls } from '@/lib/profile-owner';
 import { Check, Copy, Globe, Pencil, Wallet } from 'lucide-react';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import Button from '@/components/ui/Button';
@@ -62,7 +66,7 @@ function ProfileCard({ title, note, className, children }: { title?: string; not
 }
 
 /** Spendable USDC for your own profile, read live from Arc, with the way to top up. */
-function FundsCard({ address, className }: { address: string; className?: string }) {
+function FundsCard({ address, via, className }: { address: string; via: 'account' | 'wallet'; className?: string }) {
   const { display, refetch } = useArcUsdcBalance(address);
   return (
     <ProfileCard className={className}>
@@ -72,7 +76,7 @@ function FundsCard({ address, className }: { address: string; className?: string
       </div>
       <div className="divide-y divide-rule rounded-xl border border-rule bg-page/50 px-4">
         <div className="flex items-center justify-between gap-4 py-3">
-          <span className="text-sm font-medium text-ink-2">{usdcUnit(testnet)} on Arc</span>
+          <span className="text-sm font-medium text-ink-2">{usdcUnit(testnet)} in your {via === 'account' ? 'Probex account' : 'wallet'}</span>
           <span className="font-mono text-[17px] font-semibold tracking-[-0.02em] text-ink num">{display ?? '—'}</span>
         </div>
         <div className="flex items-center justify-between gap-4 py-3">
@@ -97,7 +101,11 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
   const publicClient = usePublicClient({ chainId: arcChain.id });
   
   // The address we are viewing
-  const targetAddress = (isPublic ? walletAddress : connectedAddress) as Address | undefined;
+  // Your own profile belongs to the signed-in Probex account when there is one, else the connected wallet.
+  const probexAccount = useProbexAccount();
+  const owner = profileOwner({ accountsEnabled: ACCOUNTS_ENABLED, accountAddress: probexAccount.address, walletAddress: connectedAddress });
+  const viaAccount = !isPublic && owner?.via === 'account';
+  const targetAddress = (isPublic ? walletAddress : owner?.address) as Address | undefined;
   
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -271,23 +279,26 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
     // Upload via server proxy endpoint
     setIsUploading(true);
     try {
-      if (!connectedAddress) throw new Error('Connect the wallet that owns this profile before uploading.');
-      const timestamp = Date.now().toString();
-      const fileHash = await sha256Hex(await file.arrayBuffer());
-      const signature = await signMessageAsync({
-        message: profileUploadMessage(connectedAddress, timestamp, fileHash),
-      });
       const formData = new FormData();
       formData.append('image', file);
-      const res = await fetch('/api/profile/upload', {
-        method: 'POST',
-        headers: {
+      let headers: Record<string, string> = {};
+      if (viaAccount) {
+        // Accounts on: the server takes the address from the signed-in session cookie, no wallet signature needed.
+        if ((await probexAccount.ensureSession()) === 'cancelled') throw new Error('Sign-in was cancelled, so the photo was not uploaded.');
+      } else {
+        if (!connectedAddress) throw new Error('Connect the wallet that owns this profile before uploading.');
+        const timestamp = Date.now().toString();
+        const fileHash = await sha256Hex(await file.arrayBuffer());
+        const signature = await signMessageAsync({
+          message: profileUploadMessage(connectedAddress, timestamp, fileHash),
+        });
+        headers = {
           'x-wallet-address': connectedAddress,
           'x-upload-timestamp': timestamp,
           'x-upload-signature': signature,
-        },
-        body: formData,
-      });
+        };
+      }
+      const res = await fetch('/api/profile/upload', { method: 'POST', headers, body: formData });
       const json = await res.json();
       if (!res.ok || !json.success || !json.url) {
         throw new Error(json.error || 'Profile image upload failed');
@@ -312,7 +323,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
       toast.error('ARC RPC is unavailable. Please try again.');
       return;
     }
-    if (chainId !== arcChain.id) {
+    if (!viaAccount && chainId !== arcChain.id) {
       toast.error(`Switch to ${arcChain.name} (${arcChain.id}) before updating your profile.`);
       return;
     }
@@ -367,31 +378,29 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
         functionName: 'setProfile',
         args: [newUsername, editForm.bio, editForm.avatarUrl],
       });
-      const hash = await writeContractAsync(request);
+      const values = { username: newUsername, bio: editForm.bio, avatarUrl: editForm.avatarUrl };
+      let hash: `0x${string}`;
+      if (viaAccount) {
+        // Passkey account: one user operation. It arrives through the account system, so receipt.to is not the
+        // Probex contract; the ProfileUpdated event below is what proves the save.
+        const result = await probexAccount.send(setProfileCalls(values), 'profile');
+        if (result === 'cancelled') return;
+        const message = describeSendResult(result);
+        if (message.kind === 'reverted') throw new Error(message.text);
+        if (!result.txHash) {
+          toast(message.text);
+          setIsEditing(false);
+          return;
+        }
+        hash = result.txHash;
+      } else {
+        hash = await writeContractAsync(request);
+      }
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
-      if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
+      if (receipt.status !== 'success' || (!viaAccount && receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase())) {
         throw new Error('Profile transaction was not finalized successfully on Probex.');
       }
-      const hasMatchingProfileEvent = receipt.logs.some((log) => {
-        if (log.address.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) return false;
-        try {
-          const decoded = decodeEventLog({ abi: ARCSIGNAL_ABI, data: log.data, topics: log.topics });
-          if (decoded.eventName !== 'ProfileUpdated') return false;
-          const args = decoded.args as {
-            user: string;
-            username: string;
-            bio: string;
-            avatarUrl: string;
-          };
-          return args.user.toLowerCase() === targetAddress.toLowerCase()
-            && args.username === newUsername
-            && args.bio === editForm.bio
-            && args.avatarUrl === editForm.avatarUrl;
-        } catch {
-          return false;
-        }
-      });
-      if (!hasMatchingProfileEvent) {
+      if (!hasProfileEvent(receipt.logs, targetAddress, values)) {
         throw new Error('The finalized transaction did not contain the expected Probex profile event.');
       }
 
@@ -514,7 +523,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
         </div>
 
         <div className="min-w-0 space-y-6">
-          {own && <FundsCard address={targetAddress} className="anim-rise [animation-delay:90ms]" />}
+          {own && <FundsCard address={targetAddress} via={owner?.via ?? 'wallet'} className="anim-rise [animation-delay:90ms]" />}
           {own && (
             <ProfileCard title="Preferences" className="anim-rise [animation-delay:120ms]">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -527,7 +536,7 @@ export default function ProfileClient({ walletAddress, isPublic = false }: Profi
             </ProfileCard>
           )}
           <div className="rounded-2xl border border-rule bg-sunken/60 px-5 py-4 text-[13.5px] leading-relaxed text-ink-2">
-            <span className="font-semibold text-ink">Saved on Arc.</span> Your name, bio and photo are written to the Probex contract, so anyone can see them. Changing them is a transaction you confirm in your wallet.
+            <span className="font-semibold text-ink">Saved on Arc.</span> Your name, bio and photo are written to the Probex contract, so anyone can see them. Changing them is a transaction you approve {viaAccount ? 'with your passkey' : 'in your wallet'}.
           </div>
         </div>
       </div>
