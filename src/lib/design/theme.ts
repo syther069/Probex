@@ -18,7 +18,8 @@ export function resolveTheme(pref: ThemePref | null, prefersDark: boolean): Reso
 /** Runs in <head> before paint so a stored light preference never flashes dark. Kept dependency-free. */
 export const THEME_INIT_SCRIPT = `var home = typeof location !== 'undefined' && location.pathname === '/';
 try {
-  if (localStorage.getItem('probex-rail') === 'closed') document.documentElement.setAttribute('data-rail', 'closed');
+  var rail = localStorage.getItem('probex-rail');
+  if (rail === 'open' || rail === 'closed') document.documentElement.setAttribute('data-rail', rail);
 } catch (e) {}
 try {
   var p = localStorage.getItem('${THEME_STORAGE_KEY}');

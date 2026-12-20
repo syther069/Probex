@@ -53,7 +53,7 @@ export function AppTopBarView({
         Skip to content
       </a>
       <div className="mx-auto flex h-14 max-w-page items-center gap-4 px-4 sm:px-6 lg:px-8">
-        <Link href={variant === 'marketing' ? '/' : '/markets'} aria-label="Probex home" className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta">
+        <Link href="/" aria-label="Probex home" className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta">
           <Logo size={26} wordmark />
         </Link>
         <nav aria-label="Primary" className="ml-2 hidden h-full items-stretch gap-1 md:flex">

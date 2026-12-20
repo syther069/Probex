@@ -54,7 +54,7 @@ function AppHeader({ pathname, onOpenDrawer, drawerOpen }: { pathname: string; o
         <button type="button" aria-label="Open menu" aria-expanded={drawerOpen} onClick={onOpenDrawer} className={cx(iconButton, '-ml-2 lg:hidden')}>
           <Menu aria-hidden strokeWidth={1.7} className="h-5 w-5" />
         </button>
-        <Link href="/markets" aria-label="Probex, to the markets" className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta lg:hidden">
+        <Link href="/" aria-label="Probex home" className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta lg:hidden">
           <Logo size={24} />
         </Link>
         <button
@@ -63,7 +63,7 @@ function AppHeader({ pathname, onOpenDrawer, drawerOpen }: { pathname: string; o
           title={rail.open ? 'Close sidebar' : 'Open sidebar'}
           aria-expanded={rail.open}
           onClick={rail.toggle}
-          className={cx(iconButton, '-ml-2 hidden xl:inline-flex')}
+          className={cx(iconButton, '-ml-2 hidden lg:inline-flex')}
         >
           {rail.open ? <SidebarCollapse aria-hidden strokeWidth={1.7} className="h-5 w-5" /> : <SidebarExpand aria-hidden strokeWidth={1.7} className="h-5 w-5" />}
         </button>

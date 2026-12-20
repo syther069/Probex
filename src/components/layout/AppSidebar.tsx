@@ -49,16 +49,36 @@ export function breadcrumbFor(pathname: string): string[] {
   return [];
 }
 
+/** From 1280px the rail starts open; from 1024px to 1279px it starts as icons so the trade panel keeps its room. */
+export const RAIL_WIDE_QUERY = '(min-width: 1280px)';
+
+export type RailAttr = 'open' | 'closed';
+
+/** A stored choice, or null for "follow the screen width". */
+export function railAttrFromStorage(value: string | null): RailAttr | null {
+  return value === 'open' || value === 'closed' ? value : null;
+}
+
+/** Whether the rail shows labels: an explicit choice wins at every desktop width, otherwise the width decides. */
+export function railOpen(attr: RailAttr | null, wide: boolean): boolean {
+  return attr === null ? wide : attr === 'open';
+}
+
 /** Rail open or closed, kept per device. data-rail on <html> drives the widths in CSS, so there is no jump. */
 export function useRail() {
   const [open, setOpen] = useState(true);
-  useEffect(() => { setOpen(document.documentElement.getAttribute('data-rail') !== 'closed'); }, []);
+  useEffect(() => {
+    const media = window.matchMedia(RAIL_WIDE_QUERY);
+    const sync = () => setOpen(railOpen(railAttrFromStorage(document.documentElement.getAttribute('data-rail')), media.matches));
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    if (next) document.documentElement.removeAttribute('data-rail');
-    else document.documentElement.setAttribute('data-rail', 'closed');
-    try { localStorage.setItem(RAIL_KEY, next ? 'open' : 'closed'); } catch { /* storage blocked */ }
+    const next: RailAttr = open ? 'closed' : 'open';
+    setOpen(next === 'open');
+    document.documentElement.setAttribute('data-rail', next);
+    try { localStorage.setItem(RAIL_KEY, next); } catch { /* storage blocked */ }
   };
   return { open, toggle };
 }
@@ -138,7 +158,7 @@ export function AppSidebar({ pathname, badges }: { pathname: string; badges?: Re
       aria-label="Sidebar"
       className="app-rail fixed inset-y-0 left-0 z-40 hidden w-[var(--rail-w)] flex-col overflow-hidden border-r border-rule bg-page transition-[width] duration-300 ease-out-expo lg:flex"
     >
-      <Link href="/markets" aria-label="Probex, to the markets" className="flex h-16 shrink-0 items-center gap-3 overflow-hidden border-b border-rule px-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cta">
+      <Link href="/" aria-label="Probex home" className="flex h-16 shrink-0 items-center gap-3 overflow-hidden border-b border-rule px-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cta">
         <Logo size={26} />
         <span className="rail-label text-[18px] font-semibold tracking-[-0.03em] text-ink">Probex</span>
       </Link>
@@ -163,7 +183,7 @@ export function SidebarDrawer({ open, onClose, pathname, badges }: { open: boole
       <button type="button" aria-label="Close menu" tabIndex={-1} onClick={onClose} className="anim-fade absolute inset-0 bg-[rgb(0_0_0/0.4)] backdrop-blur-[2px]" />
       <div className="anim-drawer absolute inset-y-0 left-0 flex w-[272px] max-w-[85vw] flex-col border-r border-rule bg-page shadow-pop">
         <div className="flex h-16 items-center justify-between border-b border-rule px-5">
-          <span className="flex items-center gap-2.5 text-[18px] font-semibold tracking-[-0.03em] text-ink"><Logo size={26} /> Probex</span>
+          <Link href="/" aria-label="Probex home" onClick={onClose} className="flex items-center gap-2.5 rounded-md text-[18px] font-semibold tracking-[-0.03em] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"><Logo size={26} /> Probex</Link>
           <button type="button" aria-label="Close menu" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta">
             <X aria-hidden className="h-5 w-5" />
           </button>
