@@ -55,7 +55,7 @@ export function buildMarketAnalytics(snapshot: MarketSnapshot, totals?: IndexedT
         ...market,
         resolutionDate: new Date(market.resolutionTime * 1000).toLocaleDateString(
           'en-US',
-          { month: 'short', day: 'numeric' },
+          { month: 'short', day: 'numeric', timeZone: 'UTC' },
         ),
         cryptoAccuracy: runningCryptoTotal > 0
           ? Math.round((runningCryptoCorrect / runningCryptoTotal) * 100)

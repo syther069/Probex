@@ -24,6 +24,7 @@ import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import { cx } from '@/components/ui/cx';
 import { formatCents, formatUsd, formatUsdc } from '@/components/ui/format';
 import { orderPositions } from './orderPositions';
+import { formatDateTime } from '@/lib/format-time';
 
 type ApiResponse = {
   enabled?: boolean;
@@ -42,7 +43,7 @@ function stageText(position: PortfolioPosition, nowSec: number): string {
     case 'closed': return 'Closed, waiting for the result';
     case 'proposed': {
       if (position.disputeDeadline === null) return 'Result proposed, under dispute';
-      const when = new Date(position.disputeDeadline * 1000).toLocaleString();
+      const when = formatDateTime(position.disputeDeadline * 1000);
       return position.disputeDeadline > nowSec ? `Result proposed, dispute window ends ${when}` : 'Result proposed, dispute window over, waiting to settle';
     }
     case 'resolved': return position.outcome === 'YES' || position.outcome === 'NO' ? `Resolved: ${position.outcome}` : 'Resolved';

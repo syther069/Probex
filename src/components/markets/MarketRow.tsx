@@ -17,6 +17,7 @@ import { MarketScale } from './MarketScale';
 import { MARKET_ROW_GRID } from './marketRowGrid';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { usdcUnit } from '@/components/ui/format';
+import { formatNumber } from '@/lib/format-time';
 
 export interface MarketRowProps {
   market: SerializableMarket;
@@ -32,7 +33,7 @@ export interface MarketRowProps {
 }
 
 function formatUsdc(value: bigint) {
-  return Number(formatUnits(value, 6)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatNumber(Number(formatUnits(value, 6)), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 // SerializableMarket pools are raw 6-decimal USDC strings (serializeMarket uses bigint.toString()).

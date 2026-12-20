@@ -1,5 +1,6 @@
 import { Gavel } from 'lucide-react';
 import { summarizeResolution } from '@/lib/market-insight';
+import { formatDateTime } from '@/lib/format-time';
 
 type Props = {
   isV2: boolean;
@@ -22,7 +23,7 @@ export function ResolutionCard(props: Props) {
   const s = summarizeResolution(props);
   const rows: Array<[string, string]> = [
     ['The question', props.question],
-    ['Closes', new Date(props.closesAt * 1000).toLocaleString()],
+    ['Closes', formatDateTime(props.closesAt * 1000)],
     ['Who decides', s.who],
     ['Where the answer comes from', s.source],
     ['Delay before final', s.disputeWindow],

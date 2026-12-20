@@ -13,6 +13,7 @@ import { fieldClasses } from '@/components/ui/Input';
 import { formatUsdc } from '@/components/ui/format';
 import { cx } from '@/components/ui/cx';
 import { activeArcNetworkId } from '@/lib/arc-network';
+import { formatNumber } from '@/lib/format-time';
 
 const testnet = activeArcNetworkId === 'testnet';
 
@@ -167,7 +168,7 @@ export default function LeaderboardClient({
                     <Td numeric>{entry.winRate}%</Td>
                     <Td numeric className={cx('hidden sm:table-cell', entry.netPnl >= 0 ? 'text-success' : 'text-danger')}>{signed(entry.netPnl, 2)}</Td>
                     <Td numeric className={cx('hidden md:table-cell', entry.roi >= 0 ? 'text-success' : 'text-danger')}>{signed(entry.roi, 1)}%</Td>
-                    <Td numeric className="hidden lg:table-cell">{(Number(entry.totalStaked) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 })}</Td>
+                    <Td numeric className="hidden lg:table-cell">{formatNumber(Number(entry.totalStaked) / 1e6, { maximumFractionDigits: 2 })}</Td>
                     <Td numeric className="hidden md:table-cell">{entry.correctPredictions} / {entry.totalPredictions}</Td>
                     <Td className="hidden lg:table-cell">
                       {entry.totalPredictions >= 5 ? <Chip tone="success">Established</Chip> : entry.totalPredictions > 0 ? <Chip tone="warning">Provisional</Chip> : <Chip>No results</Chip>}

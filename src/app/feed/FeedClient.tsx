@@ -12,6 +12,7 @@ import { formatUsd } from '@/components/ui/format';
 import type { Market, Stake } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import { aiSummary, stakeToken } from '@/lib/market-display';
+import { formatTime } from '@/lib/format-time';
 
 type FeedFilter = 'ALL' | 'FOOTBALL' | 'CRYPTO' | 'YES' | 'NO';
 
@@ -101,7 +102,7 @@ export default function FeedClient({ initialStakes, historyUnavailable = false }
                     </Td>
                     <Td numeric>{formatUsd(stake.amountUsdc)}</Td>
                     <Td numeric className="hidden sm:table-cell text-ink-2">
-                      {new Date(stake.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {formatTime(stake.createdAt)}
                     </Td>
                   </Tr>
                 );

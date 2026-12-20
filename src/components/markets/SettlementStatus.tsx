@@ -15,6 +15,7 @@ import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { disputeCalls } from '@/lib/account/calls';
 import { describeSendResult } from '@/lib/account/quote';
+import { formatTime } from '@/lib/format-time';
 
 const ZERO_KEY = `0x${'0'.repeat(64)}`;
 
@@ -28,7 +29,7 @@ export function SettlementPanel({ view, bond, now, busy, onDispute, onFinalize }
     <h2 id="settlement-title" className="mt-1 text-lg font-semibold">{view.headline}</h2>
     <p className="mt-1 text-ink-2">{view.detail}</p>
     {view.stage === 'proposed' && until ? <p className="mt-2 text-sm">
-      {view.canDispute ? <>Can be disputed until <strong>{until.toLocaleTimeString()}</strong> ({timeLeft(view.disputeUntil!, now)} left).</> : null}
+      {view.canDispute ? <>Can be disputed until <strong>{formatTime(until)}</strong> ({timeLeft(view.disputeUntil!, now)} left).</> : null}
     </p> : null}
     {view.canDispute && onDispute ? <div className="mt-3 rounded-xl border border-warning/30 bg-warning/5 p-3">
       <p className="text-xs text-warning">

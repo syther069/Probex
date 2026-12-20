@@ -2,12 +2,13 @@ import Link from 'next/link';
 import SignalLayout from '@/components/signals/SignalLayout';
 import { getSignalCoverage } from '@/lib/signal-intelligence/repository';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
+import { formatDateTime } from '@/lib/format-time';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Signal Coverage | Probex', robots: { index: false, follow: false } };
 
 const percent = (value: number | null) => value === null ? '—' : `${(value * 100).toFixed(1)}%`;
-const time = (value: string | null) => value ? new Date(value).toLocaleString() : '—';
+const time = (value: string | null) => formatDateTime(value);
 function statusText(record: SignalCoverageRecord) {
   if (record.pendingReconciliation) return `${record.pendingReconciliation} awaiting score`;
   if (record.generationStatus === 'complete') return 'Complete';

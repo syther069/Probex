@@ -7,6 +7,7 @@ import { aiMarketGap, summarizeTrackRecord, type TrackRecordEntry } from '@/lib/
 import { leafFor, verifyProof } from '@/lib/signal-intelligence/merkle';
 import type { SignalAnchorRecord } from '@/lib/signal-intelligence/anchors';
 import { pulseAgeLabel, summarizePulse, type XPulse } from '@/lib/x-pulse-shared';
+import { formatNumber } from '@/lib/format-time';
 
 const MOOD_LABEL: Record<XPulse['mood'], string> = { YES: 'Leaning YES', NO: 'Leaning NO', SPLIT: 'Split', QUIET: 'Quiet' };
 const VOLUME_LABEL: Record<XPulse['volume'], string> = { quiet: 'Few posts', active: 'Active', surging: 'Surging' };
@@ -45,7 +46,7 @@ function AnchorLine({ signal, anchor }: { signal: AISignal; anchor?: SignalAncho
   if (!anchor) return <p className="mt-2 text-ink-2">On-chain timestamp: waiting to be anchored on Arc (usually within a few minutes).</p>;
   if (!anchorVerifies(signal, anchor)) return <p className="mt-2 text-danger">On-chain anchor does not match this record. Treat it as unverified.</p>;
   return <p className="mt-2 text-success">
-    Anchored on Arc at block {anchor.blockNumber.toLocaleString()} ({timestamp(anchor.anchoredAt)}), proof checked in your browser.{' '}
+    Anchored on Arc at block {formatNumber(anchor.blockNumber)} ({timestamp(anchor.anchoredAt)}), proof checked in your browser.{' '}
     <Link href={`/transaction/${anchor.txHash}`} className="text-ink underline">View transaction</Link>
   </p>;
 }

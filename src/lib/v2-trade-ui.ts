@@ -1,4 +1,5 @@
 import { formatUnits, parseUnits } from 'viem';
+import { formatNumber } from '@/lib/format-time';
 
 /** Shared by the V2 buy and sell modals. */
 export const SLIPPAGE_BPS = 250n;
@@ -19,7 +20,7 @@ export function parseUsdc(value: string): bigint | null {
 export function formatUsdc(value: bigint | number | undefined, unit = 'USDC'): string {
   if (value === undefined) return '—';
   const n = typeof value === 'bigint' ? Number(formatUnits(value, 6)) : value;
-  return `${n.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit}`;
+  return `${formatNumber(n, { maximumFractionDigits: 2 })} ${unit}`;
 }
 
 export function friendlyError(error: unknown): string {

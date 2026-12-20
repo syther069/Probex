@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import type { Buzz, MarketDraft } from '@/lib/trend-drafts-shared';
+import { formatDateTime } from '@/lib/format-time';
 
 type Draft = MarketDraft & { expired: boolean };
 
@@ -93,7 +94,7 @@ export default function DraftReview() {
           Price when drafted ${d.referencePrice.toLocaleString('en-US', { maximumFractionDigits: 4 })}
           {prices[d.symbol] ? ` · now $${prices[d.symbol].toLocaleString('en-US', { maximumFractionDigits: 4 })}` : ''}
           {drift !== null ? <span className={Math.abs(drift) > 3 ? ' text-danger' : ''}> ({drift > 0 ? '+' : ''}{drift}%{Math.abs(drift) > 3 ? ', moved a lot since drafting' : ''})</span> : null}
-          {' '}· Settles on CoinGecko · {new Date(d.createdAt).toLocaleString()}
+          {' '}· Settles on CoinGecko · {formatDateTime(d.createdAt)}
         </p>
         {d.citations.length ? <p className="mt-1 flex flex-wrap gap-3 text-xs">{d.citations.map((c, i) => <a key={c.url} href={c.url} target="_blank" rel="noreferrer nofollow" className="text-ink underline">Post {i + 1}</a>)}</p> : null}
         {d.lastError ? <p className="mt-1 text-xs text-danger">{d.lastError}</p> : null}

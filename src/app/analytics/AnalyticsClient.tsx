@@ -15,6 +15,7 @@ import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import { formatUsd, formatUsdc } from '@/components/ui/format';
 import { arcChain } from '@/lib/contracts';
 import { activeArcNetworkId } from '@/lib/arc-network';
+import { formatDateTime, formatShortDate } from '@/lib/format-time';
 
 const testnet = activeArcNetworkId === 'testnet';
 
@@ -217,7 +218,7 @@ export default function AnalyticsClient({
                         : <Chip tone="warning">Cancelled</Chip>}
                     </Td>
                     <Td numeric className="hidden md:table-cell text-ink-2">
-                      {Number.isFinite(m.resolutionTime) ? new Date(m.resolutionTime * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'}
+                      {Number.isFinite(m.resolutionTime) ? formatShortDate(m.resolutionTime * 1000) : '—'}
                     </Td>
                   </Tr>
                 ))}
@@ -226,7 +227,7 @@ export default function AnalyticsClient({
           </div>
         )}
         <p className="text-xs text-ink-3">
-          Source: {stats.dataSource ?? 'on-chain index'}{stats.dataAsOf ? `. Updated ${new Date(stats.dataAsOf).toLocaleString()}` : ''}. {arcChain.name}, chain {arcChain.id}.
+          Source: {stats.dataSource ?? 'on-chain index'}{stats.dataAsOf ? `. Updated ${formatDateTime(stats.dataAsOf)}` : ''}. {arcChain.name}, chain {arcChain.id}.
         </p>
       </section>
     </PageContainer>

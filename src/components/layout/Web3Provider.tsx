@@ -1,12 +1,11 @@
 'use client';
 
-import dynamic from 'next/dynamic';
+import { Web3ProviderClient } from './Web3ProviderClient';
 
-const Web3ProviderClient = dynamic(
-  () => import('./Web3ProviderClient').then((mod) => mod.Web3ProviderClient),
-  { ssr: false },
-);
-
+/**
+ * Wallet and query providers around the whole app. Rendered on the server too, so every page ships real HTML and
+ * notFound() or redirect() can still set the HTTP status. (A client-only wrapper here made every page stream first.)
+ */
 export function Web3Provider({
   children,
 }: Readonly<{

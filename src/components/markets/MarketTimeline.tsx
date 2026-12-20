@@ -13,6 +13,7 @@ import {
   Scale,
   LucideIcon,
 } from 'lucide-react';
+import { formatDateTime } from '@/lib/format-time';
 
 interface MarketTimelineProps {
   resolutionTime: number;
@@ -35,8 +36,7 @@ const ICONS: Record<StepIcon, LucideIcon> = {
   void: AlertOctagon,
 };
 
-const formatTime = (ts: number) =>
-  new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const formatTime = (ts: number) => formatDateTime(ts * 1000);
 
 export function MarketTimeline({
   resolutionTime,

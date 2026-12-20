@@ -9,6 +9,7 @@ import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 import Link from 'next/link';
 import PageContainer from '@/components/layout/PageContainer';
 import { StakeModal } from '@/components/markets/StakeModal';
+import { formatDateTime } from '@/lib/format-time';
 
 const ExternalV2PositionModal = dynamic(
   () => import('@/components/markets/ExternalV2PositionModal').then((mod) => mod.ExternalV2PositionModal),
@@ -763,7 +764,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <Clock aria-hidden size={15} className="text-ink-3" />
                       {resolved ? 'Settled' : isPending ? 'Awaiting the recorded result' : closesInLabel(market.resolutionTime - now)}
                       <span aria-hidden className="text-ink-3">·</span>
-                      <span className="text-ink-3">{new Date(market.resolutionTime * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                      <span className="text-ink-3">{formatDateTime(market.resolutionTime * 1000)}</span>
                     </span>
                   }
                   actions={
@@ -951,8 +952,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                           <div><dt className="text-ink-2">AI prediction</dt><dd className="mt-1 text-ink">{resolutionEvidence.prediction || 'Not recorded'}</dd></div>
                           <div><dt className="text-ink-2">Question result</dt><dd className="mt-1 text-ink">{resolutionEvidence.questionResult || 'Not recorded'}</dd></div>
                           <div className="sm:col-span-2"><dt className="text-ink-2">Resolution decision</dt><dd className="mt-1 break-words text-ink">{resolutionEvidence.decisionReason || 'Authoritative on-chain settlement.'}</dd></div>
-                          <div><dt className="text-ink-2">Observed at</dt><dd className="mt-1 text-ink">{resolutionEvidence.observedAt ? new Date(resolutionEvidence.observedAt).toLocaleString() : 'Not recorded'}</dd></div>
-                          <div><dt className="text-ink-2">Recorded at</dt><dd className="mt-1 text-ink">{new Date(resolutionEvidence.recordedAt).toLocaleString()}</dd></div>
+                          <div><dt className="text-ink-2">Observed at</dt><dd className="mt-1 text-ink">{resolutionEvidence.observedAt ? formatDateTime(resolutionEvidence.observedAt) : 'Not recorded'}</dd></div>
+                          <div><dt className="text-ink-2">Recorded at</dt><dd className="mt-1 text-ink">{formatDateTime(resolutionEvidence.recordedAt)}</dd></div>
                           {resolutionEvidence.transactionHash && (
                             <div className="sm:col-span-2">
                               <InkLink href={`/transaction/${resolutionEvidence.transactionHash}`}>Verify the resolution transaction</InkLink>
@@ -1027,7 +1028,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                             <div><dt className="text-ink-2">External status</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.status}</dd></div>
                             <div className="sm:col-span-2"><dt className="text-ink-2">Source URL</dt><dd className="mt-1 break-all"><InkLink href={market.proof.externalSettlement.sourceUrl} external>{market.proof.externalSettlement.sourceUrl}</InkLink></dd></div>
                             <div><dt className="text-ink-2">Source result</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.sourceOutcome ?? 'Pending or not reported'}</dd></div>
-                            <div><dt className="text-ink-2">Source checked</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.sourceOutcomeObservedAt ? new Date(market.proof.externalSettlement.sourceOutcomeObservedAt).toLocaleString() : 'Pending'}</dd></div>
+                            <div><dt className="text-ink-2">Source checked</dt><dd className="mt-1 text-ink">{market.proof.externalSettlement.sourceOutcomeObservedAt ? formatDateTime(market.proof.externalSettlement.sourceOutcomeObservedAt) : 'Pending'}</dd></div>
                           </>
                         )}
                         <div className="sm:col-span-2"><dt className="text-ink-2">Market ID</dt><dd className="mt-1 break-all font-mono text-ink">{market.marketId}</dd></div>

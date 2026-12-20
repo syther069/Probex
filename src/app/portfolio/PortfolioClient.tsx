@@ -27,6 +27,7 @@ import { StatCard } from '@/components/ui/StatCard';
 import { cx } from '@/components/ui/cx';
 import { formatUsdc } from '@/components/ui/format';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
+import { formatDateTime } from '@/lib/format-time';
 
 const testnet = activeArcNetworkId === 'testnet';
 
@@ -552,7 +553,7 @@ const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, 
   ];
   const note = pos.isCancelled
     ? (pos.refundable ? 'This market was cancelled. Claiming returns all of your stakes in it.' : pos.claimed ? 'This market was cancelled and your refund was claimed.' : 'This deployment does not support refunds for cancelled markets.')
-    : pos.isResolved ? null : `Result due ${new Date(pos.market.resolutionTime * 1000).toLocaleString()}`;
+    : pos.isResolved ? null : `Result due ${formatDateTime(pos.market.resolutionTime * 1000)}`;
 
   const fmt = (n: number) => formatUsdc(n, { test: testnet });
   const result = pos.isCancelled

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowUpRight, BarChart3, LineChart, ShieldAlert } from 'lucide-react';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 import { externalMarketSnapshot, modalSideForToken } from '@/lib/markets/external-snapshot';
+import { formatDate, formatNumber } from '@/lib/format-time';
 
 type ExternalPositionSide = 'FOLLOW' | 'FADE';
 
@@ -15,14 +16,14 @@ function percent(value: number | undefined) {
 
 function money(value: number | undefined) {
   if (value === undefined || !Number.isFinite(value)) return '—';
-  return value.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  return formatNumber(value, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 }
 
 function dateLabel(value?: string) {
   if (!value) return 'Not reported';
   const time = Date.parse(value);
   if (!Number.isFinite(time)) return 'Not reported';
-  return new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatDate(time);
 }
 
 function sourceLabel(source: ArcSignalLiveMarket['source']) {
