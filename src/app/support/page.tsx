@@ -1,4 +1,10 @@
 import React from 'react';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Support | Probex',
+  description: 'Get help with Probex: common questions and how to reach us.',
+};
 
 export default function SupportPage() {
   return (

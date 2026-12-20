@@ -3,6 +3,12 @@ import DataUnavailable from '@/components/DataUnavailable';
 import { getPublicMarkets } from '@/lib/public-market-source';
 import { getSignalCoverage } from '@/lib/signal-intelligence/repository';
 import { getPlatformStats } from '@/lib/platform-stats';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Markets | Probex',
+  description: 'Open prediction markets on Arc, with the market price and the AI forecast side by side.',
+};
 
 export const dynamic = 'force-dynamic';
 

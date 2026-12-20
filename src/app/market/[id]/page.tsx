@@ -1,3 +1,5 @@
+import { cache } from 'react';
+import type { Metadata } from 'next';
 import MarketDetailClient from './MarketDetailClient';
 import { getSingleMarketFromChain, serializeMarket } from '@/lib/markets';
 import { getIndexedMarketById } from '@/lib/indexed-markets';
@@ -13,15 +15,12 @@ import { liveOddsVenues, withTimeout } from '@/lib/markets/promotion';
 import type { ArcSignalLiveMarket, LiveMarketSource } from '@/lib/markets/liveMarketTypes';
 import { parseXIntentDisplay } from '@/lib/x-intent-display';
 import { archivedMarketNote } from '@/lib/public-markets';
+import { absoluteUrl } from '@/lib/site-url';
 
 export const dynamic = 'force-dynamic';
 
-export default async function MarketDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
+/** One lookup per request, shared by generateMetadata and the page. Null when the market does not exist. */
+const loadMarket = cache(async (id: string) => {
   const v2Record = v2Availability().enabled && validMarketId(id)
     ? await getV2Market(id).catch((error) => {
       console.warn('V2 market index unavailable; falling back to V1 lookup:', error);
@@ -38,14 +37,42 @@ export default async function MarketDetailPage({
     rawMarket = await getSingleMarketFromChain(id);
   }
 
-  if (!rawMarket && !v2Record) {
-    notFound();
-  }
+  if (!rawMarket && !v2Record) return null;
 
   const serialized = v2Record
     ? (await toSerializableV2Markets([v2Record]))[0]
     : serializeMarket(rawMarket!);
-  const market = toUiMarket(serialized);
+  return { serialized, market: toUiMarket(serialized) };
+});
+
+/** The market question as the page title, so a link shared on X previews the question itself. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const loaded = await loadMarket(id);
+  if (!loaded) return { title: 'Market not found | Probex', robots: { index: false } };
+  const { market } = loaded;
+  const description = (market.description && market.description !== market.title)
+    ? market.description.slice(0, 200)
+    : 'See the AI forecast next to the live price, then trade YES or NO on Probex.';
+  const url = absoluteUrl(`/market/${encodeURIComponent(id)}`);
+  return {
+    title: `${market.title} | Probex`,
+    description,
+    alternates: { canonical: url },
+    openGraph: { type: 'website', siteName: 'Probex', title: market.title, description, url },
+    twitter: { card: 'summary', title: market.title, description },
+  };
+}
+
+export default async function MarketDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const loaded = await loadMarket(id);
+  if (!loaded) notFound();
+  const { serialized, market } = loaded;
   const [resolutionEvidence, initialSignals, signalCoverage] = await Promise.all([
     market.resolved ? getResolutionEvidence(id) : Promise.resolve(null),
     getSignals(id).catch(() => undefined),

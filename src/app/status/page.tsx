@@ -12,6 +12,12 @@ import {
   ARCSIGNAL_V2_ENABLED,
   ARCSIGNAL_V2_FACTORY_ADDRESS,
 } from '@/lib/contracts-v2';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Status | Probex',
+  description: 'Whether the Probex contracts, data and AI services are working right now.',
+};
 
 export const dynamic = 'force-dynamic';
 

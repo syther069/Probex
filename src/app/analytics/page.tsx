@@ -5,6 +5,12 @@ import { buildMarketAnalytics } from '@/lib/market-analytics';
 import { getMarketSnapshot } from '@/lib/market-source';
 import { getIndexedTotals } from '@/lib/indexed-markets';
 import { arcChain } from '@/lib/contracts';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Analytics | Probex',
+  description: 'Volume, markets and AI forecast accuracy on Probex, read from the on-chain index.',
+};
 
 const AnalyticsClient = nextDynamic(() => import('./AnalyticsClient'), {
   loading: () => <AnalyticsLoading />,

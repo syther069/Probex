@@ -3,6 +3,14 @@ import { getPublicMarkets } from '@/lib/public-market-source';
 import { toUiMarket } from '@/lib/ui-market';
 import { fetchUpcomingFixtures, fetchLiveMatches } from '@/lib/apifootball';
 import WorldCupClient from './WorldCupClient';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'World Cup | Probex',
+  description: 'Football markets on Probex.',
+  // Not linked from the site yet, so kept out of search results.
+  robots: { index: false, follow: false },
+};
 
 export const dynamic = 'force-dynamic';
 

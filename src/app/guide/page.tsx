@@ -1,5 +1,11 @@
 import PageContainer from '@/components/layout/PageContainer';
 import { BookOpen, Droplets, TrendingUp, ShieldCheck, Coins } from 'lucide-react';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'First trade guide | Probex',
+  description: 'How to make a first trade on Probex, step by step.',
+};
 
 export default function GuidePage() {
   return (

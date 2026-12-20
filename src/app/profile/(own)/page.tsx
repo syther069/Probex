@@ -1,4 +1,4 @@
-import ProfileClient from './ProfileClient';
+import ProfileClient from '../ProfileClient';
 
 export const metadata = {
   title: 'Profile | Probex',

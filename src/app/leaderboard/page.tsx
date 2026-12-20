@@ -5,7 +5,7 @@ import { getIndexedLeaderboard } from '@/lib/indexed-leaderboard';
 import { getMarketSnapshot } from '@/lib/market-source';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { robots: { index: false, follow: false } };
+export const metadata = { title: 'Leaderboard | Probex', robots: { index: false, follow: false } };
 
 export default async function LeaderboardPage() {
   const [leaderboardResult, marketResult] = await Promise.allSettled([

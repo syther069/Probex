@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import PageContainer from '@/components/layout/PageContainer';
 import Chip from '@/components/ui/Chip';
 import { buttonClasses } from '@/components/ui/Button';
@@ -12,10 +13,8 @@ export default async function TransactionPage({
   params: Promise<{ hash: string }>;
 }) {
   const { hash } = await params;
-  const validHash = /^0x[a-fA-F0-9]{64}$/.test(hash);
-  const receipt = validHash
-    ? await publicClient.getTransactionReceipt({ hash: hash as `0x${string}` }).catch(() => null)
-    : null;
+  if (!/^0x[a-fA-F0-9]{64}$/.test(hash)) notFound();
+  const receipt = await publicClient.getTransactionReceipt({ hash: hash as `0x${string}` }).catch(() => null);
   const isArcSignal = receipt?.to?.toLowerCase() === ARCSIGNAL_ADDRESS.toLowerCase();
   const successful = receipt?.status === 'success';
 
@@ -24,9 +23,7 @@ export default async function TransactionPage({
       <h1 className="text-[28px] font-semibold tracking-tight text-ink">Transaction receipt</h1>
       <p className="mt-1 text-sm text-ink-2">Read directly from the {arcChain.name} RPC.</p>
 
-      {!validHash ? (
-        <p role="alert" className="mt-6 rounded-xl border border-danger/40 bg-panel p-4 text-sm text-danger">This is not a valid transaction hash.</p>
-      ) : !receipt ? (
+      {!receipt ? (
         <p role="status" className="mt-6 rounded-xl border border-warning/40 bg-panel p-4 text-sm text-ink-2">
           The receipt is not available yet. Wait a few seconds and refresh.
         </p>

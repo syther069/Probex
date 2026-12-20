@@ -49,6 +49,10 @@ const securityHeaders = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Old address kept working; answered before any page renders, so it is a real 308.
+  async redirects() {
+    return [{ source: '/dashboard', destination: '/markets', permanent: true }];
+  },
   async headers() {
     return [
       {
