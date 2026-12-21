@@ -39,3 +39,17 @@ describe('network pill', () => {
     expect(html).toContain('aria-checked="true"');
   });
 });
+
+describe('the switch is reachable on every screen size', () => {
+  it('appears in the mobile drawer', async () => {
+    const { SidebarDrawer } = await import('@/components/layout/AppSidebar');
+    const html = renderToStaticMarkup(<SidebarDrawer open onClose={() => {}} pathname="/markets" />);
+    expect(html).toContain('Change network');
+  });
+
+  it('shows in the app header from 1024px, where the drawer stops', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/components/layout/AppFrame.tsx', 'utf8');
+    expect(src).toContain('<NetworkPill className="hidden lg:inline-flex" />');
+  });
+});

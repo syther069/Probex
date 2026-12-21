@@ -73,7 +73,7 @@ function AppHeader({ pathname, onOpenDrawer, drawerOpen }: { pathname: string; o
           <div className="hidden min-w-0 flex-1 justify-end md:flex">
             <MarketSearch className="w-full max-w-[340px]" />
           </div>
-          <NetworkPill className="hidden xl:inline-flex" />
+          <NetworkPill className="hidden lg:inline-flex" />
           <ThemeIconButton />
           <TopBarActions />
         </div>
