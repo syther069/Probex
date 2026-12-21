@@ -1,0 +1,191 @@
+/**
+ * Probex network registry: one config per Arc network (mainnet plan 5.1, docs/plans/2026-12-20-probex-mainnet-plan.md).
+ *
+ * Rules:
+ * - Env names carry a network suffix (`_TESTNET` / `_MAINNET`).
+ * - Mainnet never falls back to an unsuffixed name.
+ * - Testnet falls back to today's unsuffixed names only while testnet is the build's active network
+ *   (`NEXT_PUBLIC_ARC_NETWORK`), so the current testnet deployment keeps working before the suffixed names are set.
+ * - Mainnet status is fixed to `prelaunch` in code. Opening mainnet is a code change, not an env change.
+ *
+ * This module is safe for the browser: it reads only `NEXT_PUBLIC_*` names, each written literally so Next.js can
+ * inline it (node_modules/next/dist/docs/app/guides/environment-variables.md: dynamic lookups are not inlined).
+ * Server-only values (database URLs, keys) are read with `networkEnv` in networks-server.ts.
+ *
+ * Nothing reads this registry yet; the old exports in arc-network.ts and contracts.ts are unchanged.
+ */
+import { defineChain, type Chain } from 'viem';
+import { arc as viemArc, arcTestnet as viemArcTestnet } from 'viem/chains';
+import { ARC_NETWORKS, resolveArcNetworkId, type ArcNetworkId } from './arc-network';
+import { CHAINLINK_ARC_MAINNET_FEEDS } from './price-cross-check';
+
+export type NetworkId = ArcNetworkId;
+export const NETWORK_IDS = ['testnet', 'mainnet'] as const satisfies readonly NetworkId[];
+
+export function isNetworkId(value: unknown): value is NetworkId {
+  return value === 'testnet' || value === 'mainnet';
+}
+
+/** `live`: trading and jobs may run. `prelaunch`: read-only "launching after audit" mode. */
+export type NetworkStatus = 'live' | 'prelaunch';
+
+/**
+ * The factory address of the old Arc mainnet V2 deployment. The testnet V2.1 factory has the same address, so a
+ * testnet value copied into a mainnet name would point at the unused V2 contract. It is never a valid mainnet
+ * market factory (plan finding C8).
+ */
+export const OLD_MAINNET_V2_FACTORY = '0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2' as const;
+
+export type MarketContracts = {
+  /** Contract generation: testnet runs V2.1 today; mainnet gets a fresh V3 set (plan 6.5). */
+  version: 'v2_1' | 'v3';
+  factory: `0x${string}` | null;
+  router: `0x${string}` | null;
+  deploymentBlock: bigint | null;
+};
+
+export type NetworkConfig = {
+  id: NetworkId;
+  chainId: number;
+  name: string;
+  chain: Chain;
+  /** Browser RPC. Server code may use a private RPC from networks-server.ts. */
+  rpcUrl: string;
+  explorer: string;
+  usdc: `0x${string}`;
+  cctpTokenMessenger: `0x${string}`;
+  markets: MarketContracts;
+  /** Path segment of the Circle Modular Wallets client URL; null where it is not verified yet. */
+  circleClientPath: string | null;
+  /** Chainlink price feeds on this chain, by symbol. */
+  chainlinkFeeds: Readonly<Record<string, `0x${string}`>>;
+  status: NetworkStatus;
+  testnet: boolean;
+};
+
+/** The raw `NEXT_PUBLIC_*` values the registry is built from. */
+export type PublicNetworkEnv = {
+  activeNetwork: NetworkId;
+  rpcUrlTestnet?: string;
+  rpcUrlMainnet?: string;
+  marketFactoryTestnet?: string;
+  marketFactoryMainnet?: string;
+  marketRouterTestnet?: string;
+  marketRouterMainnet?: string;
+  marketDeploymentBlockTestnet?: string;
+  marketDeploymentBlockMainnet?: string;
+  /** Today's unsuffixed names, used for testnet only and only while testnet is active. */
+  legacyRpcUrl?: string;
+  legacyV2_1Factory?: string;
+  legacyV2_1Router?: string;
+  legacyV2_1DeploymentBlock?: string;
+};
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+function present(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function address(value: string | undefined): `0x${string}` | null {
+  const v = present(value);
+  return v && ADDRESS.test(v) ? v as `0x${string}` : null;
+}
+
+function block(value: string | undefined): bigint | null {
+  const v = present(value);
+  return v && /^\d+$/.test(v) ? BigInt(v) : null;
+}
+
+function arcChain(base: Chain, id: NetworkId, rpcUrl: string): Chain {
+  const facts = ARC_NETWORKS[id];
+  return defineChain({
+    ...base,
+    id: facts.chainId,
+    name: facts.name,
+    rpcUrls: { default: { http: [rpcUrl] }, public: { http: [rpcUrl] } },
+    blockExplorers: { default: { name: 'Arc Explorer', url: facts.explorer } },
+    contracts: { multicall3: { address: '0xca11bde05977b3631167028862be2a173976ca11' } },
+    testnet: facts.testnet,
+  });
+}
+
+export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, NetworkConfig> {
+  const testnetActive = env.activeNetwork === 'testnet';
+  const legacy = (value: string | undefined) => (testnetActive ? value : undefined);
+
+  const testnetRpc = present(env.rpcUrlTestnet) ?? present(legacy(env.legacyRpcUrl)) ?? ARC_NETWORKS.testnet.rpcUrl;
+  const mainnetRpc = present(env.rpcUrlMainnet) ?? ARC_NETWORKS.mainnet.rpcUrl;
+
+  const mainnetFactory = address(env.marketFactoryMainnet);
+
+  return {
+    testnet: {
+      id: 'testnet',
+      chainId: ARC_NETWORKS.testnet.chainId,
+      name: ARC_NETWORKS.testnet.name,
+      chain: arcChain(viemArcTestnet, 'testnet', testnetRpc),
+      rpcUrl: testnetRpc,
+      explorer: ARC_NETWORKS.testnet.explorer,
+      usdc: ARC_NETWORKS.testnet.usdc,
+      cctpTokenMessenger: ARC_NETWORKS.testnet.cctpTokenMessenger,
+      markets: {
+        version: 'v2_1',
+        factory: address(present(env.marketFactoryTestnet) ?? legacy(env.legacyV2_1Factory)),
+        router: address(present(env.marketRouterTestnet) ?? legacy(env.legacyV2_1Router)),
+        deploymentBlock: block(present(env.marketDeploymentBlockTestnet) ?? legacy(env.legacyV2_1DeploymentBlock)),
+      },
+      circleClientPath: 'arcTestnet',
+      chainlinkFeeds: {},
+      status: 'live',
+      testnet: true,
+    },
+    mainnet: {
+      id: 'mainnet',
+      chainId: ARC_NETWORKS.mainnet.chainId,
+      name: ARC_NETWORKS.mainnet.name,
+      chain: arcChain(viemArc, 'mainnet', mainnetRpc),
+      rpcUrl: mainnetRpc,
+      explorer: ARC_NETWORKS.mainnet.explorer,
+      usdc: ARC_NETWORKS.mainnet.usdc,
+      cctpTokenMessenger: ARC_NETWORKS.mainnet.cctpTokenMessenger,
+      markets: {
+        version: 'v3',
+        factory: mainnetFactory?.toLowerCase() === OLD_MAINNET_V2_FACTORY.toLowerCase() ? null : mainnetFactory,
+        router: address(env.marketRouterMainnet),
+        deploymentBlock: block(env.marketDeploymentBlockMainnet),
+      },
+      // Circle lists Modular Wallets for Arc mainnet, but the client path is not verified yet (plan 5.5).
+      circleClientPath: null,
+      chainlinkFeeds: CHAINLINK_ARC_MAINNET_FEEDS,
+      status: 'prelaunch',
+      testnet: false,
+    },
+  };
+}
+
+/** Every value written literally so Next.js inlines it into the browser bundle. */
+function readPublicNetworkEnv(): PublicNetworkEnv {
+  return {
+    activeNetwork: resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK ?? 'mainnet'),
+    rpcUrlTestnet: process.env.NEXT_PUBLIC_ARC_RPC_URL_TESTNET,
+    rpcUrlMainnet: process.env.NEXT_PUBLIC_ARC_RPC_URL_MAINNET,
+    marketFactoryTestnet: process.env.NEXT_PUBLIC_MARKET_FACTORY_ADDRESS_TESTNET,
+    marketFactoryMainnet: process.env.NEXT_PUBLIC_MARKET_FACTORY_ADDRESS_MAINNET,
+    marketRouterTestnet: process.env.NEXT_PUBLIC_MARKET_ROUTER_ADDRESS_TESTNET,
+    marketRouterMainnet: process.env.NEXT_PUBLIC_MARKET_ROUTER_ADDRESS_MAINNET,
+    marketDeploymentBlockTestnet: process.env.NEXT_PUBLIC_MARKET_DEPLOYMENT_BLOCK_TESTNET,
+    marketDeploymentBlockMainnet: process.env.NEXT_PUBLIC_MARKET_DEPLOYMENT_BLOCK_MAINNET,
+    legacyRpcUrl: process.env.NEXT_PUBLIC_ARC_RPC_URL ?? process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL,
+    legacyV2_1Factory: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_FACTORY_ADDRESS,
+    legacyV2_1Router: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_ROUTER_ADDRESS,
+    legacyV2_1DeploymentBlock: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_DEPLOYMENT_BLOCK,
+  };
+}
+
+export const NETWORKS: Readonly<Record<NetworkId, NetworkConfig>> = buildNetworkRegistry(readPublicNetworkEnv());
+
+export function getNetwork(id: NetworkId): NetworkConfig {
+  return NETWORKS[id];
+}
