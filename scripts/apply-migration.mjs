@@ -1,5 +1,10 @@
 /**
- * Apply ONE reviewed migration file to the live Neon database (HANDOFF rule 4: never re-run all migrations).
+ * Apply ONE reviewed migration file to one Neon database (HANDOFF rule 4: never re-run all migrations).
+ *
+ * Target (mainnet plan 5.3, see scripts/migration-target.mjs):
+ *   (default) or --network testnet   the testnet database: DATABASE_URL_TESTNET, else the live DATABASE_URL
+ *   --network mainnet                DATABASE_URL_MAINNET only
+ *   --accounts                       DATABASE_URL_ACCOUNTS only
  *
  *   node scripts/apply-migration.mjs db/migrations/010_markets_index_chain.sql
  *       Dry run (default): runs every statement inside one transaction, then forces a rollback.
@@ -13,6 +18,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { neon } from '@neondatabase/serverless';
+import { migrationTarget } from './migration-target.mjs';
 
 for (const file of ['.env.local', '.env']) if (existsSync(file)) process.loadEnvFile(file);
 
@@ -34,12 +40,17 @@ const statements = readFileSync(fullPath, 'utf8')
 if (statements.length === 0) fail('no statements found');
 
 const apply = process.argv.includes('--apply');
-if (apply && !process.argv.includes('--yes')) fail('--apply writes to the live database; add --yes once the owner has approved');
+if (apply && !process.argv.includes('--yes')) fail('--apply writes to the target database; add --yes once the owner has approved');
 
-const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-if (!url) fail('DATABASE_URL is not set');
-const sql = neon(url);
+let target;
+try {
+  target = migrationTarget(process.argv.slice(3), process.env);
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
+const sql = neon(target.url);
 
+console.log(`Target: ${target.label} database (${target.envName})`);
 console.log(`${file}: ${statements.length} statement(s)`);
 for (const [i, s] of statements.entries()) console.log(`  ${i + 1}. ${s.split('\n')[0].slice(0, 140)}`);
 
@@ -59,8 +70,9 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   if (!apply && message.includes(DRY_RUN_MARKER)) {
-    console.log('DRY RUN PASSED: every statement ran against the live schema and was rolled back. Nothing changed.');
-    console.log(`To apply (owner OK only): node scripts/apply-migration.mjs ${file} --apply --yes`);
+    console.log('DRY RUN PASSED: every statement ran against the target schema and was rolled back. Nothing changed.');
+    const flags = process.argv.slice(3).filter((a) => a !== '--apply' && a !== '--yes').join(' ');
+    console.log(`To apply (owner OK only): node scripts/apply-migration.mjs ${file} ${flags ? `${flags} ` : ''}--apply --yes`);
   } else {
     fail(`migration failed, nothing committed: ${message}`);
   }
