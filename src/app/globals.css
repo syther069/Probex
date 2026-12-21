@@ -212,6 +212,7 @@ html.dark[data-network='mainnet'] {
   --c-cta: 150 190 230;
   --c-mark: 150 190 230;
 }
-html[data-network='mainnet'] [data-network-gated] {
+html[data-network='mainnet'] [data-only-network='testnet'],
+html:not([data-network='mainnet']) [data-only-network='mainnet'] {
   display: none;
 }

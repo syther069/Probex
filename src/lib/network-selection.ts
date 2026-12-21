@@ -35,6 +35,14 @@ export function networkCookie(id: NetworkId): string {
   return `${NETWORK_COOKIE}=${id}; Path=/; Max-Age=${ONE_YEAR_SECONDS}; SameSite=Lax`;
 }
 
+const GATED_PREFIXES = ['/markets', '/market', '/portfolio', '/leaderboard', '/ai-leaderboard', '/feed', '/analytics',
+  '/world-cup', '/transaction', '/profile'];
+
+/** App pages that show the prelaunch panel instead of their content while mainnet is in prelaunch. */
+export function isPrelaunchGatedPath(pathname: string): boolean {
+  return GATED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
 /** The network named by a `document.cookie` string, or the default. */
 export function readNetworkCookie(cookieString: string): NetworkId {
   const match = cookieString.match(new RegExp(`(?:^|;\\s*)${NETWORK_COOKIE}=([^;]*)`));
