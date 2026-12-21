@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { getNetwork, type NetworkConfig, type NetworkId } from '@/lib/networks';
 import { defaultNetwork, networkCookie, readNetworkCookie } from '@/lib/network-selection';
@@ -29,24 +29,26 @@ const NetworkContext = createContext<NetworkContextValue>({
   ready: false,
 });
 
+const CHANGE_EVENT = 'probex:network-change';
+const subscribe = (notify: () => void) => {
+  window.addEventListener(CHANGE_EVENT, notify);
+  return () => window.removeEventListener(CHANGE_EVENT, notify);
+};
+const noSubscribe = () => () => {};
+
 /**
- * The network the page shows (mainnet plan 5.2). Server render and first client render use the default so hydration
- * matches; the cookie is read after mount, and again on every navigation (a `?network=` link sets it in the proxy).
- * The init script has already set `<html data-network>` before paint, so nothing flashes.
+ * The network the page shows (mainnet plan 5.2). Server render and hydration use the default so they match; after
+ * that the cookie is read on every render (a `?network=` link sets it in the proxy, and navigation re-renders this
+ * provider through usePathname). The init script has already set `<html data-network>` before paint.
  */
 export function NetworkProvider({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  const [network, setState] = useState<NetworkId>(initial);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    setState(readNetworkCookie(document.cookie));
-    setReady(true);
-  }, [pathname]);
+  usePathname();
+  const network = useSyncExternalStore(subscribe, () => readNetworkCookie(document.cookie), () => initial);
+  const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
 
   const setNetwork = useCallback((id: NetworkId) => {
     applyNetwork(id, document);
-    setState(id);
+    window.dispatchEvent(new Event(CHANGE_EVENT));
   }, []);
 
   const value = useMemo(() => ({ network, config: getNetwork(network), setNetwork, ready }), [network, setNetwork, ready]);
