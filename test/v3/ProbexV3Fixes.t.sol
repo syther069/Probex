@@ -188,6 +188,21 @@ contract ProbexV3FixesTest is SettlementFixtureV3 {
         assertEq(factory.maxMarketCollateral(), 1_000e6, "caps unchanged");
     }
 
+    function testAdminCancelsAScheduledRaise() public {
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+        vm.expectRevert(ProbexFactoryV3.CapRaiseNotReady.selector);
+        factory.cancelCapRaise(); // nothing scheduled
+        factory.scheduleCapRaise(5_000e6, 8_000e6, 500e6);
+        vm.prank(alice);
+        vm.expectRevert();
+        factory.cancelCapRaise();
+        factory.cancelCapRaise();
+        vm.warp(block.timestamp + 2 days);
+        vm.expectRevert(ProbexFactoryV3.CapRaiseNotReady.selector);
+        factory.applyCapRaise();
+        assertEq(factory.maxMarketCollateral(), 1_000e6);
+    }
+
     // ---- C5. A held dispute bond goes back to the disputer if the arbiter has not ruled in 30 days -------
 
     function _heldBond(string memory name) private returns (bytes32 key) {
