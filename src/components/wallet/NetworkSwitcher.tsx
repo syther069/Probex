@@ -6,13 +6,16 @@ import { usePathname } from 'next/navigation';
 import { useWallet } from '@/hooks/useWallet';
 import { arcChain } from '@/lib/contracts';
 import Button from '@/components/ui/Button';
+import { useNetwork } from '@/components/network/NetworkProvider';
 
 export default function NetworkSwitcher() {
   const pathname = usePathname();
   const { mounted, isWrongNetwork, switchChain } = useWallet();
   const [dismissed, setDismissed] = useState(false);
+  const { config } = useNetwork();
 
-  if (pathname.startsWith('/docs') || !mounted || !isWrongNetwork || dismissed) {
+  // Nothing can be signed on a network in prelaunch, so a wallet on another chain does not matter there.
+  if (pathname.startsWith('/docs') || config.status !== 'live' || !mounted || !isWrongNetwork || dismissed) {
     return null;
   }
 

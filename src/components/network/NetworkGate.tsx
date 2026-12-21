@@ -5,6 +5,7 @@ import { NETWORKS, type NetworkId } from '@/lib/networks';
 import { isPrelaunchGatedPath } from '@/lib/network-selection';
 import MainnetPrelaunch from './MainnetPrelaunch';
 import { useNetwork } from './NetworkProvider';
+import { useNetworkSwitch } from './NetworkSwitchHost';
 
 /**
  * While mainnet is in prelaunch, gated app pages show the prelaunch panel on mainnet.
@@ -33,9 +34,10 @@ export default function NetworkGate({ pathname, children, onSwitch }: {
   children: ReactNode;
   onSwitch?: (id: NetworkId) => void;
 }) {
-  const { network, ready, setNetwork } = useNetwork();
+  const { network, ready } = useNetwork();
+  const switchTo = useNetworkSwitch();
   return (
-    <NetworkGateView network={network} ready={ready} pathname={pathname} onSwitch={onSwitch ?? setNetwork}>
+    <NetworkGateView network={network} ready={ready} pathname={pathname} onSwitch={onSwitch ?? switchTo}>
       {children}
     </NetworkGateView>
   );

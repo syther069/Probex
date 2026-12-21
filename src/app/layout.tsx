@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import { THEME_INIT_SCRIPT } from '@/lib/design/theme';
 import { NETWORK_INIT_SCRIPT } from '@/lib/network-selection';
 import { NetworkProvider } from '@/components/network/NetworkProvider';
+import { NetworkSwitchHost } from '@/components/network/NetworkSwitchHost';
 import AppFrame from '@/components/layout/AppFrame';
 import MobileBottomNav from '@/components/layout/MobileBottomNav';
 import { Web3Provider } from '@/components/layout/Web3Provider';
@@ -57,9 +58,11 @@ export default function RootLayout({
       <body>
         <NetworkProvider>
           <Web3Provider>
-            <NetworkSwitcher />
-            <AppFrame>{children}</AppFrame>
-            <MobileBottomNav />
+            <NetworkSwitchHost>
+              <NetworkSwitcher />
+              <AppFrame>{children}</AppFrame>
+              <MobileBottomNav />
+            </NetworkSwitchHost>
           </Web3Provider>
         </NetworkProvider>
         <Toaster
