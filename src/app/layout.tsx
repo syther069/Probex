@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import dynamic from 'next/dynamic';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { THEME_INIT_SCRIPT } from '@/lib/design/theme';
+import { NETWORK_INIT_SCRIPT } from '@/lib/network-selection';
+import { NetworkProvider } from '@/components/network/NetworkProvider';
 import AppFrame from '@/components/layout/AppFrame';
 import MobileBottomNav from '@/components/layout/MobileBottomNav';
 import { Web3Provider } from '@/components/layout/Web3Provider';
@@ -50,13 +52,16 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: NETWORK_INIT_SCRIPT }} />
       </head>
       <body>
-        <Web3Provider>
-          <NetworkSwitcher />
-          <AppFrame>{children}</AppFrame>
-          <MobileBottomNav />
-        </Web3Provider>
+        <NetworkProvider>
+          <Web3Provider>
+            <NetworkSwitcher />
+            <AppFrame>{children}</AppFrame>
+            <MobileBottomNav />
+          </Web3Provider>
+        </NetworkProvider>
         <Toaster
           position="bottom-right"
           containerClassName="!bottom-20 md:!bottom-4"

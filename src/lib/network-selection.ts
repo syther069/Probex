@@ -34,3 +34,21 @@ export function withNetwork(href: string, id: NetworkId): string {
 export function networkCookie(id: NetworkId): string {
   return `${NETWORK_COOKIE}=${id}; Path=/; Max-Age=${ONE_YEAR_SECONDS}; SameSite=Lax`;
 }
+
+/** The network named by a `document.cookie` string, or the default. */
+export function readNetworkCookie(cookieString: string): NetworkId {
+  const match = cookieString.match(new RegExp(`(?:^|;\\s*)${NETWORK_COOKIE}=([^;]*)`));
+  return parseNetwork(match?.[1]) ?? defaultNetwork();
+}
+
+/**
+ * Runs in <head> before paint: sets `<html data-network>` from the cookie, so the mainnet colours and the hiding of
+ * network-gated content apply on the first frame. Kept dependency-free; mirrors readNetworkCookie.
+ */
+export const NETWORK_INIT_SCRIPT = `try {
+  var m = document.cookie.match(/(?:^|;\\s*)${NETWORK_COOKIE}=([^;]*)/);
+  var v = m ? m[1].trim().toLowerCase() : '';
+  document.documentElement.setAttribute('data-network', v === 'mainnet' || v === 'testnet' ? v : '${defaultNetwork()}');
+} catch (e) {
+  document.documentElement.setAttribute('data-network', '${defaultNetwork()}');
+}`;
