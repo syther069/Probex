@@ -4,6 +4,7 @@ pragma solidity ^0.8.35;
 import {MarketState} from "../../src/contracts/v3/ProbexTypesV3.sol";
 import {ProbexFactoryV3} from "../../src/contracts/v3/ProbexFactoryV3.sol";
 import {ProbexMarketV3} from "../../src/contracts/v3/ProbexMarketV3.sol";
+import {ProbexSettlementOracleV3} from "../../src/contracts/v3/ProbexSettlementOracleV3.sol";
 import {SettlementFixtureV3} from "./ProbexSettlementOracleV3.t.sol";
 
 /// The V3 fixes on top of V2.1 (mainnet plan 6.5). One section per fix.
@@ -155,5 +156,56 @@ contract ProbexV3FixesTest is SettlementFixtureV3 {
         vm.expectRevert(ProbexFactoryV3.CapRaiseNotReady.selector);
         factory.applyCapRaise();
         assertEq(factory.maxMarketCollateral(), 500e6);
+    }
+
+    // ---- C5. A held dispute bond goes back to the disputer if the arbiter has not ruled in 30 days -------
+
+    function _heldBond(string memory name) private returns (bytes32 key) {
+        ProbexMarketV3 market;
+        (market, key) = _closedAndRequested(name);
+        vm.prank(proposer);
+        oracle.proposeOutcome(key, YES);
+        vm.prank(disputer);
+        oracle.disputeOutcome(key);
+        vm.warp(market.voidAfter());
+        market.voidExpiredMarket();
+        oracle.closeVoided(key);
+    }
+
+    function testHeldBondReturnsToTheDisputerAfterThirtyDays() public {
+        uint256 before = usdc.balanceOf(disputer);
+        bytes32 key = _heldBond("timeout");
+        assertEq(oracle.heldBondSince(key), block.timestamp);
+
+        vm.warp(block.timestamp + 30 days - 1);
+        vm.expectRevert(ProbexSettlementOracleV3.HeldBondNotExpired.selector);
+        oracle.reclaimHeldBond(key);
+
+        vm.warp(block.timestamp + 1);
+        vm.prank(alice); // anyone may trigger it; the bond only ever goes to the disputer
+        oracle.reclaimHeldBond(key);
+        assertEq(usdc.balanceOf(disputer), before, "disputer got the bond back");
+        assertEq(oracle.heldBond(key), 0);
+
+        vm.expectRevert(ProbexSettlementOracleV3.InvalidState.selector);
+        oracle.reclaimHeldBond(key);
+    }
+
+    function testArbiterRulingBeforeTheTimeoutStillWins() public {
+        bytes32 key = _heldBond("ruled");
+        uint256 before = usdc.balanceOf(treasury);
+        vm.prank(arbiter);
+        oracle.releaseHeldBond(key, false);
+        assertEq(usdc.balanceOf(treasury) - before, BOND);
+        vm.warp(block.timestamp + 30 days);
+        vm.expectRevert(ProbexSettlementOracleV3.InvalidState.selector);
+        oracle.reclaimHeldBond(key);
+    }
+
+    function testNothingToReclaimWithoutAHeldBond() public {
+        (, bytes32 key) = _closedAndRequested("none");
+        vm.warp(block.timestamp + 60 days);
+        vm.expectRevert(ProbexSettlementOracleV3.InvalidState.selector);
+        oracle.reclaimHeldBond(key);
     }
 }

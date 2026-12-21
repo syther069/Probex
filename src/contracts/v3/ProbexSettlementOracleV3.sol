@@ -66,6 +66,9 @@ contract ProbexSettlementOracleV3 is IProbexOracleAdapterV3, ReentrancyGuard {
     uint64 public constant TREASURY_CHANGE_DELAY = 2 days;
     /// @dev V2.1: on a void, an unarbitrated dispute bond is held for the arbiter instead of refunded.
     mapping(bytes32 requestKey => uint256 amount) public heldBond;
+    /// @dev V3 (C5): when the bond was held. After HELD_BOND_TIMEOUT without a ruling, it goes back to the disputer.
+    mapping(bytes32 requestKey => uint64 heldAt) public heldBondSince;
+    uint64 public constant HELD_BOND_TIMEOUT = 30 days;
 
     uint256 public requestNonce;
     mapping(bytes32 requestKey => Request) private _requests;
@@ -85,6 +88,7 @@ contract ProbexSettlementOracleV3 is IProbexOracleAdapterV3, ReentrancyGuard {
     error InvalidLiveness();
     error TooLateToPropose();
     error UnregisteredMarket();
+    error HeldBondNotExpired();
 
     event OwnerUpdated(address indexed previousOwner, address indexed newOwner);
     event ProposerUpdated(address indexed previousProposer, address indexed newProposer);
@@ -314,6 +318,7 @@ contract ProbexSettlementOracleV3 is IProbexOracleAdapterV3, ReentrancyGuard {
         r.settledPrice = UNDETERMINED_PRICE;
         if (holdBond) {
             heldBond[requestKey] = r.bond;
+            heldBondSince[requestKey] = uint64(block.timestamp);
             emit DisputeBondHeld(requestKey, r.disputer, r.bond);
         }
         if (r.reward > 0) IERC20(r.rewardCurrency).safeTransfer(treasury, r.reward);
@@ -329,6 +334,18 @@ contract ProbexSettlementOracleV3 is IProbexOracleAdapterV3, ReentrancyGuard {
         address to = toDisputer ? _requests[requestKey].disputer : treasury;
         bondToken.safeTransfer(to, amount);
         emit HeldBondReleased(requestKey, to, amount, toDisputer);
+    }
+
+    /// @notice V3 (C5): if the arbiter has not ruled within HELD_BOND_TIMEOUT, anyone can send a held bond back to the
+    /// disputer, so a bond is never stuck. The arbiter can still rule at any time before this is called.
+    function reclaimHeldBond(bytes32 requestKey) external nonReentrant {
+        uint256 amount = heldBond[requestKey];
+        if (amount == 0) revert InvalidState();
+        if (block.timestamp < uint256(heldBondSince[requestKey]) + HELD_BOND_TIMEOUT) revert HeldBondNotExpired();
+        heldBond[requestKey] = 0;
+        address to = _requests[requestKey].disputer;
+        bondToken.safeTransfer(to, amount);
+        emit HeldBondReleased(requestKey, to, amount, true);
     }
 
     // ---------------------------------------------------------------- views
