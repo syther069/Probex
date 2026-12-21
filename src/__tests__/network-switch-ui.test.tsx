@@ -23,7 +23,7 @@ describe('switching overlay', () => {
 describe('network pill', () => {
   it('names the network and marks mainnet prelaunch', () => {
     const testnet = renderToStaticMarkup(<NetworkPillView network="testnet" open={false} onToggle={() => {}} onChoose={() => {}} />);
-    expect(testnet).toContain('Arc Testnet');
+    expect(testnet).toContain('aria-label="Network: Arc Testnet. Change network"');
     expect(testnet).not.toContain('Prelaunch');
     const mainnet = renderToStaticMarkup(<NetworkPillView network="mainnet" open={false} onToggle={() => {}} onChoose={() => {}} />);
     expect(mainnet).toContain('Arc');

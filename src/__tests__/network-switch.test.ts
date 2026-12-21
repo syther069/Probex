@@ -52,3 +52,11 @@ describe('network switch steps', () => {
     expect(steps).toEqual([0, 1, 2, 3]);
   });
 });
+
+describe('switchUrl', () => {
+  it('replaces a stale ?network= so the proxy does not set the old network back', async () => {
+    const { switchUrl } = await import('@/lib/network-switch-steps');
+    expect(switchUrl({ pathname: '/markets', search: '?network=testnet', hash: '' }, 'mainnet')).toBe('/markets?network=mainnet');
+    expect(switchUrl({ pathname: '/market/7', search: '?tab=chart', hash: '#trade' }, 'testnet')).toBe('/market/7?tab=chart&network=testnet#trade');
+  });
+});

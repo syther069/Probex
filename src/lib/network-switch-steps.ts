@@ -4,6 +4,15 @@
  * wrong chain afterwards.
  */
 import { getNetwork, type NetworkId } from './networks';
+import { withNetwork } from './network-selection';
+
+/**
+ * Where the switch navigates: the current page with `?network=<target>`. Reusing the current URL as is would resend a
+ * stale `?network=`, and the proxy would set the cookie back to the old network.
+ */
+export function switchUrl(loc: { pathname: string; search: string; hash: string }, target: NetworkId): string {
+  return withNetwork(`${loc.pathname}${loc.search}${loc.hash}`, target);
+}
 
 export type SwitchStep = { index: 0 | 1 | 2 | 3; label: string };
 

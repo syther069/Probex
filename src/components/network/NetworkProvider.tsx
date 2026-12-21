@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { getNetwork, type NetworkConfig, type NetworkId } from '@/lib/networks';
 import { defaultNetwork, networkCookie, readNetworkCookie } from '@/lib/network-selection';
@@ -45,6 +45,11 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
   usePathname();
   const network = useSyncExternalStore(subscribe, () => readNetworkCookie(document.cookie), () => initial);
   const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
+
+  // Keep <html data-network> (colours, gated content) in step with the cookie, which the proxy may also change.
+  useEffect(() => {
+    if (ready) document.documentElement.setAttribute('data-network', network);
+  }, [network, ready]);
 
   const setNetwork = useCallback((id: NetworkId) => {
     applyNetwork(id, document);

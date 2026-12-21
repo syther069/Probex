@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { useRouter } from 'next/navigation';
 import { useAccount, useSwitchChain } from 'wagmi';
 import { getNetwork, type NetworkId } from '@/lib/networks';
-import { runNetworkSwitch, type SwitchStep } from '@/lib/network-switch-steps';
+import { runNetworkSwitch, switchUrl, type SwitchStep } from '@/lib/network-switch-steps';
 import { useNetwork } from './NetworkProvider';
 import { SwitchingOverlayView } from './SwitchingOverlay';
 
@@ -40,10 +40,11 @@ export function NetworkSwitchHost({ children }: { children: ReactNode }) {
     }
   }, [isPending]);
 
-  const refresh = useCallback(() => new Promise<void>((resolve) => {
+  /** Re-renders server data for the target network (see switchUrl). */
+  const reload = useCallback((target: NetworkId) => new Promise<void>((resolve) => {
     const timer = setTimeout(() => { refreshDone.current = null; resolve(); }, REFRESH_TIMEOUT_MS);
     refreshDone.current = () => { clearTimeout(timer); resolve(); };
-    startTransition(() => router.refresh());
+    startTransition(() => router.replace(switchUrl(window.location, target), { scroll: false }));
   }), [router]);
 
   const switchTo = useCallback((target: NetworkId) => {
@@ -52,7 +53,7 @@ export function NetworkSwitchHost({ children }: { children: ReactNode }) {
     const safety = setTimeout(() => { running.current = false; setStep(null); }, SAFETY_CLOSE_MS);
     void runNetworkSwitch(target, {
       setNetwork,
-      refresh,
+      refresh: () => reload(target),
       walletConnected: isConnected && getNetwork(target).status === 'live',
       switchWalletChain: async (chainId) => { await switchChainAsync({ chainId }); },
     }, setStep).finally(() => {
@@ -62,7 +63,7 @@ export function NetworkSwitchHost({ children }: { children: ReactNode }) {
         setStep(null);
       }, READY_PAUSE_MS);
     });
-  }, [isConnected, network, refresh, setNetwork, switchChainAsync]);
+  }, [isConnected, network, reload, setNetwork, switchChainAsync]);
 
   return (
     <SwitchContext.Provider value={switchTo}>

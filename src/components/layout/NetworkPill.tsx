@@ -26,6 +26,7 @@ export function NetworkPillView({ network, open, onToggle, onChoose, className }
       <button
         type="button"
         aria-haspopup="menu"
+        aria-label={`Network: ${getNetwork(network).name}${label ? ` (${label})` : ''}. Change network`}
         aria-expanded={open}
         onClick={onToggle}
         title={testnet ? 'Test USDC only. It has no real value.' : undefined}
