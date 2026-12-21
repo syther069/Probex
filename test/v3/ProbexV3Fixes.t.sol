@@ -63,4 +63,97 @@ contract ProbexV3FixesTest is SettlementFixtureV3 {
         vm.expectRevert(ProbexFactoryV3.InvalidBatch.selector);
         factory.batchCloseEarly(_one(address(market)), new bytes32[](0));
     }
+
+    // ---- C4. Caps: the pauser lowers them at once; raising waits 2 days and never passes the hard limits ----
+
+    function _pauser() private returns (address pauser) {
+        pauser = makeAddr("pauser");
+        factory.grantRole(factory.PAUSER_ROLE(), pauser);
+    }
+
+    function testCapsStartAtTheHardLimits() public view {
+        assertEq(factory.maxMarketCollateral(), 100_000e6);
+        assertEq(factory.maxProtocolCollateral(), 150_000e6);
+        assertEq(factory.maxInitialLiquidity(), 10_000e6);
+        assertEq(factory.hardMaxMarketCollateral(), 100_000e6);
+        assertEq(factory.hardMaxProtocolCollateral(), 150_000e6);
+        assertEq(factory.hardMaxInitialLiquidity(), 10_000e6);
+    }
+
+    function testPauserLowersCapsAtOnceAndNewMarketsFollowThem() public {
+        address pauser = _pauser();
+        vm.prank(pauser);
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+        assertEq(factory.maxMarketCollateral(), 1_000e6);
+        assertEq(factory.maxProtocolCollateral(), 2_000e6);
+        assertEq(factory.maxInitialLiquidity(), 50e6);
+        vm.expectRevert(ProbexFactoryV3.ExposureLimitExceeded.selector);
+        _create("seeded with 100 USDC");
+    }
+
+    function testLowerCapsRefusesAnIncreaseAndOutsiders() public {
+        address pauser = _pauser();
+        vm.prank(pauser);
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        factory.lowerCaps(100_000e6 + 1, 150_000e6, 10_000e6);
+        vm.prank(alice);
+        vm.expectRevert();
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+    }
+
+    function testCapsMustStayConsistent() public {
+        address pauser = _pauser();
+        vm.startPrank(pauser);
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        factory.lowerCaps(1_000e6, 999e6, 50e6); // protocol below one market
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        factory.lowerCaps(1_000e6, 2_000e6, 1_001e6); // seed above the market cap
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        factory.lowerCaps(0, 0, 0);
+        vm.stopPrank();
+    }
+
+    function testRaisingCapsWaitsTwoDays() public {
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+        factory.scheduleCapRaise(5_000e6, 8_000e6, 500e6);
+        assertEq(factory.maxMarketCollateral(), 1_000e6, "nothing changes yet");
+
+        vm.warp(block.timestamp + 2 days - 1);
+        vm.expectRevert(ProbexFactoryV3.CapRaiseNotReady.selector);
+        factory.applyCapRaise();
+
+        vm.warp(block.timestamp + 1);
+        factory.applyCapRaise();
+        assertEq(factory.maxMarketCollateral(), 5_000e6);
+        assertEq(factory.maxProtocolCollateral(), 8_000e6);
+        assertEq(factory.maxInitialLiquidity(), 500e6);
+
+        vm.expectRevert(ProbexFactoryV3.CapRaiseNotReady.selector);
+        factory.applyCapRaise(); // used up
+    }
+
+    function testRaiseCannotPassTheHardLimits() public {
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        factory.scheduleCapRaise(100_000e6 + 1, 150_000e6, 10_000e6);
+    }
+
+    function testOnlyTheAdminRaisesCaps() public {
+        address pauser = _pauser();
+        vm.prank(pauser);
+        vm.expectRevert();
+        factory.scheduleCapRaise(5_000e6, 8_000e6, 500e6);
+    }
+
+    function testLoweringCancelsAPendingRaise() public {
+        address pauser = _pauser();
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+        factory.scheduleCapRaise(5_000e6, 8_000e6, 500e6);
+        vm.prank(pauser);
+        factory.lowerCaps(500e6, 1_000e6, 20e6);
+        vm.warp(block.timestamp + 2 days);
+        vm.expectRevert(ProbexFactoryV3.CapRaiseNotReady.selector);
+        factory.applyCapRaise();
+        assertEq(factory.maxMarketCollateral(), 500e6);
+    }
 }

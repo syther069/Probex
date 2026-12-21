@@ -38,9 +38,26 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
     uint64 public constant ARBITRATION_WINDOW = 48 hours;
 
     // All values use Arc USDC's 6 decimal places.
-    uint256 public immutable maxMarketCollateral;
-    uint256 public immutable maxProtocolCollateral;
-    uint256 public immutable maxInitialLiquidity;
+    /// @notice V3 (C4): the caps set at deploy are hard limits. The live caps below start there; the pauser can lower
+    /// them at once, and the admin can raise them back, never above these, after CAP_RAISE_DELAY.
+    uint256 public immutable hardMaxMarketCollateral;
+    uint256 public immutable hardMaxProtocolCollateral;
+    uint256 public immutable hardMaxInitialLiquidity;
+    uint256 public constant CAP_RAISE_DELAY = 2 days;
+
+    uint256 public maxMarketCollateral;
+    uint256 public maxProtocolCollateral;
+    uint256 public maxInitialLiquidity;
+
+    struct PendingCaps {
+        uint256 marketCollateral;
+        uint256 protocolCollateral;
+        uint256 initialLiquidity;
+        uint64 readyAt;
+    }
+
+    /// @notice A scheduled raise; readyAt is 0 when none is pending.
+    PendingCaps public pendingCaps;
     uint256 public totalOutstandingCollateral;
     mapping(address market => uint256 collateral) public marketOutstandingCollateral;
 
@@ -64,7 +81,11 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
     error FundingMismatch();
     error ExposurePaused();
     error ExposureLimitExceeded();
+    error CapRaiseNotReady();
 
+    event CapsUpdated(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity);
+    event CapRaiseScheduled(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity, uint64 readyAt);
+    event CapRaiseCancelled();
     event MarketCreatedV3(
         bytes32 indexed marketId,
         address indexed market,
@@ -105,10 +126,7 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
                 || oraclePolicyRegistry_ == address(0) || feeController_ == address(0) || marketDeployer_ == address(0)
                 || ammDeployer_ == address(0)
         ) revert InvalidConfiguration();
-        if (
-            maxMarketCollateral_ == 0 || maxProtocolCollateral_ < maxMarketCollateral_
-                || maxInitialLiquidity_ > maxMarketCollateral_
-        ) revert InvalidConfiguration();
+        if (!_validCaps(maxMarketCollateral_, maxProtocolCollateral_, maxInitialLiquidity_)) revert InvalidConfiguration();
         if (
             collateral_.code.length == 0 || categoryRegistry_.code.length == 0 || oraclePolicyRegistry_.code.length == 0
                 || feeController_.code.length == 0 || marketDeployer_.code.length == 0 || ammDeployer_.code.length == 0
@@ -119,6 +137,9 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
         feeController = ProbexProtocolFeeControllerV3(feeController_);
         marketDeployer = ProbexMarketDeployerV3(marketDeployer_);
         ammDeployer = ProbexPredictionMarketAMMDeployerV3(ammDeployer_);
+        hardMaxMarketCollateral = maxMarketCollateral_;
+        hardMaxProtocolCollateral = maxProtocolCollateral_;
+        hardMaxInitialLiquidity = maxInitialLiquidity_;
         maxMarketCollateral = maxMarketCollateral_;
         maxProtocolCollateral = maxProtocolCollateral_;
         maxInitialLiquidity = maxInitialLiquidity_;
@@ -151,6 +172,51 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
         for (uint256 i; i < length; ++i) {
             (markets[i], amms[i]) = _createMarket(params[i], msg.sender);
         }
+    }
+
+    /// @notice V3 (C4): lower the caps at once, for example while an incident is looked into. Each cap may only go down
+    /// or stay. Cancels any scheduled raise. Existing positions are untouched; only new exposure is checked.
+    function lowerCaps(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity)
+        external
+        onlyRole(PAUSER_ROLE)
+    {
+        if (
+            marketCollateral > maxMarketCollateral || protocolCollateral > maxProtocolCollateral
+                || initialLiquidity > maxInitialLiquidity || !_validCaps(marketCollateral, protocolCollateral, initialLiquidity)
+        ) revert InvalidConfiguration();
+        if (pendingCaps.readyAt != 0) {
+            delete pendingCaps;
+            emit CapRaiseCancelled();
+        }
+        _setCaps(marketCollateral, protocolCollateral, initialLiquidity);
+    }
+
+    /// @notice V3 (C4): schedule new caps, applied by applyCapRaise after CAP_RAISE_DELAY. Never above the hard limits.
+    /// Replaces any earlier schedule.
+    function scheduleCapRaise(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity)
+        external
+        onlyRole(DEFAULT_ADMIN_ROLE)
+    {
+        if (
+            marketCollateral > hardMaxMarketCollateral || protocolCollateral > hardMaxProtocolCollateral
+                || initialLiquidity > hardMaxInitialLiquidity || !_validCaps(marketCollateral, protocolCollateral, initialLiquidity)
+        ) revert InvalidConfiguration();
+        uint64 readyAt = uint64(block.timestamp + CAP_RAISE_DELAY);
+        pendingCaps = PendingCaps(marketCollateral, protocolCollateral, initialLiquidity, readyAt);
+        emit CapRaiseScheduled(marketCollateral, protocolCollateral, initialLiquidity, readyAt);
+    }
+
+    function applyCapRaise() external onlyRole(DEFAULT_ADMIN_ROLE) {
+        PendingCaps memory pending = pendingCaps;
+        if (pending.readyAt == 0 || block.timestamp < pending.readyAt) revert CapRaiseNotReady();
+        delete pendingCaps;
+        _setCaps(pending.marketCollateral, pending.protocolCollateral, pending.initialLiquidity);
+    }
+
+    function cancelCapRaise() external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (pendingCaps.readyAt == 0) revert CapRaiseNotReady();
+        delete pendingCaps;
+        emit CapRaiseCancelled();
     }
 
     function setGlobalExposurePaused(bool paused) external onlyRole(PAUSER_ROLE) {
@@ -300,6 +366,21 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
         }
 
         _emitMarketCreated(params, creator, marketAddress, ammAddress, feeVersion);
+    }
+
+    function _validCaps(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity)
+        private
+        pure
+        returns (bool)
+    {
+        return marketCollateral != 0 && protocolCollateral >= marketCollateral && initialLiquidity <= marketCollateral;
+    }
+
+    function _setCaps(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity) private {
+        maxMarketCollateral = marketCollateral;
+        maxProtocolCollateral = protocolCollateral;
+        maxInitialLiquidity = initialLiquidity;
+        emit CapsUpdated(marketCollateral, protocolCollateral, initialLiquidity);
     }
 
     function _runBatch(address[] calldata markets, bytes4 selector) private {
