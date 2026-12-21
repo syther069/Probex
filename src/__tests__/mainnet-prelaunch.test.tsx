@@ -8,7 +8,7 @@ import { showTestnetBanner } from '@/components/layout/TestnetBanner';
 
 const page = <p>TESTNET MARKETS</p>;
 const gate = (network: 'testnet' | 'mainnet', ready: boolean, pathname: string) =>
-  renderToStaticMarkup(<NetworkGateView network={network} ready={ready} pathname={pathname}>{page}</NetworkGateView>);
+  renderToStaticMarkup(<NetworkGateView enabled network={network} ready={ready} pathname={pathname}>{page}</NetworkGateView>);
 
 describe('prelaunch gating', () => {
   it('gates app pages, not docs, legal or ops pages', () => {
@@ -26,19 +26,26 @@ describe('prelaunch gating', () => {
     const html = gate('mainnet', true, '/markets');
     expect(html).toContain('Probex on Arc mainnet is launching after audit');
     expect(html).toContain('Go to testnet');
-    expect(html).not.toContain('TESTNET MARKETS');
+    expect(html).toMatch(/<div data-only-network="testnet" hidden="">/);
   });
 
-  it('before mount renders both, each marked for the CSS to pick from <html data-network>', () => {
-    const html = gate('testnet', false, '/markets');
-    expect(html).toMatch(/data-only-network="testnet"[^>]*>\s*<p>TESTNET MARKETS/);
-    expect(html).toMatch(/data-only-network="mainnet"/);
+  it('keeps the page in the same wrapper before and after mount, so hydration never remounts it', () => {
+    const wrapper = /^<div data-only-network="testnet"(?: hidden="")?><p>TESTNET MARKETS<\/p><\/div>/;
+    for (const [network, ready] of [['testnet', false], ['testnet', true], ['mainnet', false], ['mainnet', true]] as const) {
+      expect(gate(network, ready, '/markets'), `${network} ready=${ready}`).toMatch(wrapper);
+    }
+    expect(gate('testnet', true, '/markets')).not.toContain('launching after audit');
+    expect(gate('testnet', false, '/markets')).toMatch(/data-only-network="mainnet"/);
   });
 
-  it('renders the page as is on testnet and on ungated pages', () => {
-    expect(gate('testnet', true, '/markets')).toBe('<p>TESTNET MARKETS</p>');
+  it('renders ungated pages as is', () => {
     expect(gate('mainnet', true, '/terms')).toBe('<p>TESTNET MARKETS</p>');
     expect(gate('mainnet', false, '/docs')).toBe('<p>TESTNET MARKETS</p>');
+  });
+
+  it('renders every page as is when the network switch is off', () => {
+    const html = renderToStaticMarkup(<NetworkGateView enabled={false} network="mainnet" ready pathname="/markets">{page}</NetworkGateView>);
+    expect(html).toBe('<p>TESTNET MARKETS</p>');
   });
 
   it('hides testnet-only content and shows mainnet-only content from the first frame', () => {

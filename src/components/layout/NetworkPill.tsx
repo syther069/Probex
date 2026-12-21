@@ -5,6 +5,7 @@ import { cx } from '@/components/ui/cx';
 import { useNetwork } from '@/components/network/NetworkProvider';
 import { useNetworkSwitch } from '@/components/network/NetworkSwitchHost';
 import { getNetwork, NETWORK_IDS, type NetworkId } from '@/lib/networks';
+import { buildNetwork, networkSwitchOn } from '@/lib/network-selection';
 
 function badge(id: NetworkId): string | null {
   if (id === 'testnet') return null;
@@ -57,7 +58,26 @@ export function NetworkPillView({ network, open, onToggle, onChoose, className }
   );
 }
 
+/** Switch off: a plain label of the build network, as before the switch existed. */
+function NetworkLabel({ network, className }: { network: NetworkId; className?: string }) {
+  const testnet = network === 'testnet';
+  return (
+    <span
+      className={cx('inline-flex h-8 items-center gap-2 rounded-full border border-rule px-3 text-[13px] text-ink-2', className)}
+      title={testnet ? 'Test USDC only. It has no real value.' : undefined}
+    >
+      <span aria-hidden className={cx('h-1.5 w-1.5 rounded-full', testnet ? 'bg-warning' : 'bg-success')} />
+      {getNetwork(network).name}
+    </span>
+  );
+}
+
 export default function NetworkPill({ className }: { className?: string }) {
+  if (!networkSwitchOn()) return <NetworkLabel network={buildNetwork()} className={className} />;
+  return <NetworkMenu className={className} />;
+}
+
+function NetworkMenu({ className }: { className?: string }) {
   const { network } = useNetwork();
   const switchTo = useNetworkSwitch();
   const [open, setOpen] = useState(false);

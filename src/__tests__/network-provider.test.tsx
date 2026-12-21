@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NETWORK_INIT_SCRIPT, readNetworkCookie } from '@/lib/network-selection';
 import { applyNetwork, NetworkProvider, useNetwork } from '@/components/network/NetworkProvider';
+
+// These cover the network switch itself, so they run with it on (a testnet build with NEXT_PUBLIC_NETWORK_SWITCH=true).
+beforeEach(() => {
+  vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
+  vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'true');
+});
+afterEach(() => vi.unstubAllEnvs());
 
 function runInitScript(cookie: string) {
   const attrs: Record<string, string> = {};

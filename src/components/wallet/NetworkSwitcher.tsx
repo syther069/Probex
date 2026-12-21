@@ -7,6 +7,7 @@ import { useWallet } from '@/hooks/useWallet';
 import { arcChain } from '@/lib/contracts';
 import Button from '@/components/ui/Button';
 import { useNetwork } from '@/components/network/NetworkProvider';
+import { networkSwitchOn } from '@/lib/network-selection';
 
 export default function NetworkSwitcher() {
   const pathname = usePathname();
@@ -15,7 +16,7 @@ export default function NetworkSwitcher() {
   const { config } = useNetwork();
 
   // Nothing can be signed on a network in prelaunch, so a wallet on another chain does not matter there.
-  if (pathname.startsWith('/docs') || config.status !== 'live' || !mounted || !isWrongNetwork || dismissed) {
+  if (pathname.startsWith('/docs') || (networkSwitchOn() && config.status !== 'live') || !mounted || !isWrongNetwork || dismissed) {
     return null;
   }
 

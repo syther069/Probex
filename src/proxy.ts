@@ -1,16 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { MAINTENANCE_HTML, isMaintenancePath, maintenanceEnabled } from '@/lib/maintenance';
-import { NETWORK_COOKIE, NETWORK_HEADER, parseNetwork } from '@/lib/network-selection';
+import { NETWORK_COOKIE, NETWORK_HEADER, networkSwitchOn, parseNetwork } from '@/lib/network-selection';
 
 /**
  * 1. Maintenance mode (on by default in production): pages get the notice, with 503 so search engines keep the old
  *    index.
  * 2. `?network=testnet|mainnet` (mainnet plan 5.2): remembered in the `probex-network` cookie and forwarded to server
- *    code as the `x-probex-network` request header, so this request already renders the chosen network.
+ *    code as the `x-probex-network` request header, so this request already renders the chosen network. Only while
+ *    the network switch is on (networkSwitchOn).
  */
 export function proxy(request: NextRequest) {
   if (!maintenanceEnabled() || !isMaintenancePath(request.nextUrl.pathname)) {
-    const network = parseNetwork(request.nextUrl.searchParams.get('network'));
+    const network = networkSwitchOn() ? parseNetwork(request.nextUrl.searchParams.get('network')) : null;
     if (!network) return NextResponse.next();
     const headers = new Headers(request.headers);
     headers.set(NETWORK_HEADER, network);

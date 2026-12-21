@@ -5,9 +5,10 @@
  */
 import { cookies, headers } from 'next/headers';
 import type { NetworkId } from './networks';
-import { NETWORK_COOKIE, NETWORK_HEADER, selectNetwork } from './network-selection';
+import { buildNetwork, NETWORK_COOKIE, NETWORK_HEADER, networkSwitchOn, selectNetwork } from './network-selection';
 
 export async function getRequestNetwork(): Promise<NetworkId> {
+  if (!networkSwitchOn()) return buildNetwork();
   const [h, c] = await Promise.all([headers(), cookies()]);
   return selectNetwork({ param: h.get(NETWORK_HEADER), cookie: c.get(NETWORK_COOKIE)?.value });
 }

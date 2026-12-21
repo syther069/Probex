@@ -2,7 +2,23 @@
  * Which network a request or page shows (mainnet plan 5.2). Order: `?network=` in the URL, then the
  * `probex-network` cookie, then the default. Safe for both server and browser code.
  */
+import { resolveArcNetworkId } from './arc-network';
 import { isNetworkId, NETWORKS, type NetworkId } from './networks';
+
+/**
+ * The switch between networks (header pill, `?network=`, prelaunch panel) ships off. It turns on only with
+ * NEXT_PUBLIC_NETWORK_SWITCH=true on a testnet build: wallet, contracts and data still come from the build network
+ * until PR 5, so a mainnet build must never show the testnet label or banner. Off, everything shows the build network.
+ * Literal env reads, so the browser bundle inlines them.
+ */
+export function networkSwitchOn(): boolean {
+  return process.env.NEXT_PUBLIC_NETWORK_SWITCH?.trim() === 'true' && buildNetwork() === 'testnet';
+}
+
+/** The network this build's wallet config, contracts and data use (NEXT_PUBLIC_ARC_NETWORK). */
+export function buildNetwork(): NetworkId {
+  return resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK ?? 'mainnet');
+}
 
 export const NETWORK_COOKIE = 'probex-network';
 /** Set by src/proxy.ts on the forwarded request when the URL carries a valid `?network=`. */

@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { proxy } from '@/proxy';
 
+// These cover the network switch itself, so they run with it on (a testnet build with NEXT_PUBLIC_NETWORK_SWITCH=true).
+beforeEach(() => {
+  vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
+  vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'true');
+});
 afterEach(() => vi.unstubAllEnvs());
 
 function run(url: string) {
