@@ -3,11 +3,13 @@
 import toast from 'react-hot-toast';
 import { Link2, Share2 } from 'lucide-react';
 import Menu from '@/components/ui/Menu';
-import { buildShareText, shareUrl } from './ShareOnX';
+import { useNetwork } from '@/components/network/NetworkProvider';
+import { buildShareText, marketShareUrl, shareUrl } from './ShareOnX';
 
 /** Share dropdown for a market: post on X (X's own compose window; nothing is posted for you) or copy the link. */
 export default function ShareMenu(props: { marketId: string; question: string; aiPick: string | null; aiConfidence: number | null; marketYes: number | null }) {
-  const pageUrl = () => `${window.location.origin}/market/${encodeURIComponent(props.marketId)}`;
+  const { network } = useNetwork();
+  const pageUrl = () => marketShareUrl(window.location.origin, props.marketId, network);
   return (
     <Menu
       label="Share this market"
