@@ -4,9 +4,9 @@ import { getSigner, SignerRefused } from '../lib/signer';
 import { NETWORKS } from '../lib/networks';
 
 // Synthetic test keys, never real wallets.
-const KEY_A = `0x${'11'.repeat(32)}`;
-const KEY_B = `0x${'22'.repeat(32)}`;
-const KEY_C = `0x${'33'.repeat(32)}`;
+const KEY_A = `0x${'11'.repeat(32)}` as const;
+const KEY_B = `0x${'22'.repeat(32)}` as const;
+const KEY_C = `0x${'33'.repeat(32)}` as const;
 
 const testnetClient = { getChainId: async () => NETWORKS.testnet.chainId };
 const mainnetClient = { getChainId: async () => NETWORKS.mainnet.chainId };
