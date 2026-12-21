@@ -66,4 +66,6 @@ struct MarketCreationParams {
     uint128 initialLiquidity;
     /// @dev V2.1: trading (mint, swap, add liquidity) stops this many seconds before closeTime.
     uint64 tradingCutoff;
+    /// @dev V3 (C3): only a market created with this set may be closed before closeTime.
+    bool allowsEarlyClose;
 }

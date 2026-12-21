@@ -91,8 +91,10 @@ contract RouterCutoffHandlerV3 is Test {
         if (seed % 64 != 0) return; // rare, so most runs reach the cutoff window first
         address[] memory list = new address[](1);
         list[0] = address(market);
+        bytes32[] memory reasons = new bytes32[](1);
+        reasons[0] = keccak256("closed early");
         vm.prank(operator);
-        factory.batchCloseEarly(list);
+        factory.batchCloseEarly(list, reasons);
     }
 }
 
@@ -103,7 +105,7 @@ contract RouterCutoffInvariantV3Test is SettlementFixtureV3 {
 
     function setUp() public {
         _deploy();
-        market = _create("invariant");
+        market = _createEarlyClose("invariant");
         router = new ProbexRouterV3(address(usdc), address(factory));
         handler = new RouterCutoffHandlerV3(usdc, factory, market, router, address(this));
         usdc.mint(address(handler), 100_000e6);

@@ -47,6 +47,8 @@ contract ProbexMarketV3 is ReentrancyGuard, IProbexOracleConsumerV3 {
     bytes32 public immutable resolutionSourceHash;
     bytes32 public immutable ancillaryDataHash;
     bool public immutable thesisPredictsYes;
+    /// @notice V3 (C3): set at creation. Only these markets may be closed before closeTime.
+    bool public immutable allowsEarlyClose;
     address public immutable factory;
     IERC20 public immutable collateral;
     IProbexOracleAdapterV3 public immutable oracleAdapter;
@@ -66,6 +68,8 @@ contract ProbexMarketV3 is ReentrancyGuard, IProbexOracleConsumerV3 {
     uint64 public resolvedAt;
     /// @dev V2.1: set when the operator closes the market early (its venue settled before closeTime).
     uint64 public closedEarlyAt;
+    /// @notice V3 (C3): hash of the published reason for an early close, for example the venue's settlement notice.
+    bytes32 public closeReasonHash;
 
     error InvalidConfiguration();
     error InvalidState();
@@ -75,6 +79,7 @@ contract ProbexMarketV3 is ReentrancyGuard, IProbexOracleConsumerV3 {
     error ResolutionNotReady();
     error Insolvent();
     error TradingClosed();
+    error EarlyCloseNotAllowed();
 
     event MarketInitialized(
         bytes32 indexed marketId,
@@ -105,7 +110,7 @@ contract ProbexMarketV3 is ReentrancyGuard, IProbexOracleConsumerV3 {
     event PositionsMinted(bytes32 indexed marketId, address indexed payer, address indexed recipient, uint256 amount);
     event PairsRedeemed(bytes32 indexed marketId, address indexed account, uint256 amount);
     event MarketClosed(bytes32 indexed marketId, uint64 closedAt);
-    event MarketClosedEarly(bytes32 indexed marketId, uint64 closedAt, uint64 scheduledCloseTime);
+    event MarketClosedEarly(bytes32 indexed marketId, uint64 closedAt, uint64 scheduledCloseTime, bytes32 reasonHash);
     event ResolutionRequested(bytes32 indexed marketId, bytes32 indexed requestKey, uint64 requestedAt);
     event ResolutionProposed(bytes32 indexed marketId, bytes32 indexed requestKey);
     event ResolutionDisputed(bytes32 indexed marketId, bytes32 indexed requestKey);
@@ -161,6 +166,7 @@ contract ProbexMarketV3 is ReentrancyGuard, IProbexOracleConsumerV3 {
         resolutionSourceHash = params.resolutionSourceHash;
         ancillaryDataHash = keccak256(params.ancillaryData);
         thesisPredictsYes = params.thesisPredictsYes;
+        allowsEarlyClose = params.allowsEarlyClose;
         metadataURI = params.metadataURI;
         ancillaryData = params.ancillaryData;
         collateral = IERC20(collateral_);
@@ -218,15 +224,19 @@ contract ProbexMarketV3 is ReentrancyGuard, IProbexOracleConsumerV3 {
         return marketState() == MarketState.OPEN && block.timestamp + tradingCutoff < closeTime && !exposurePaused();
     }
 
-    /// @notice V2.1: the factory (resolution operator) closes the market before closeTime, for example when the venue a
+    /// @notice The factory (resolution operator) closes the market before closeTime, for example when the venue a
     /// mirrored market follows has already settled. Resolution can then be requested at once; voidAfter is unchanged.
-    function closeEarly() external {
+    /// V3 (C3): only for markets created with allowsEarlyClose, and with the hash of a published reason.
+    function closeEarly(bytes32 reasonHash) external {
         if (msg.sender != factory) revert Unauthorized();
+        if (!allowsEarlyClose) revert EarlyCloseNotAllowed();
+        if (reasonHash == bytes32(0)) revert InvalidConfiguration();
         _syncClosed();
         if (_marketState != MarketState.OPEN) revert InvalidState();
         _marketState = MarketState.CLOSED;
         closedEarlyAt = uint64(block.timestamp);
-        emit MarketClosedEarly(marketId, closedEarlyAt, closeTime);
+        closeReasonHash = reasonHash;
+        emit MarketClosedEarly(marketId, closedEarlyAt, closeTime, reasonHash);
         emit MarketClosed(marketId, closedEarlyAt);
     }
 

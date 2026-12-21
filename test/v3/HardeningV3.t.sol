@@ -20,6 +20,11 @@ contract HardeningV3Test is SettlementFixtureV3 {
         list[0] = market;
     }
 
+    function _reasons(uint256 n) private pure returns (bytes32[] memory list) {
+        list = new bytes32[](n);
+        for (uint256 i; i < n; ++i) list[i] = keccak256("closed early");
+    }
+
     // ---- 1. Trading cutoff -------------------------------------------------------------------------
 
     function testTradingStopsAtCutoffButPairsCanStillMerge() public {
@@ -79,14 +84,14 @@ contract HardeningV3Test is SettlementFixtureV3 {
     // ---- 2. Early close ---------------------------------------------------------------------------
 
     function testOperatorClosesEarlyThenMarketSettlesBeforeCloseTime() public {
-        ProbexMarketV3 market = _create("early");
+        ProbexMarketV3 market = _createEarlyClose("early");
         vm.startPrank(alice);
         usdc.approve(address(market), type(uint256).max);
         market.mintPositions(50e6, alice);
         vm.stopPrank();
 
         vm.warp(block.timestamp + 1 hours);
-        factory.batchCloseEarly(_one(address(market)));
+        factory.batchCloseEarly(_one(address(market)), _reasons(1));
         assertEq(uint256(market.marketState()), uint256(MarketState.CLOSED));
         assertEq(market.closedEarlyAt(), block.timestamp);
         assertLt(block.timestamp, market.closeTime(), "closed before the scheduled close");
@@ -106,21 +111,21 @@ contract HardeningV3Test is SettlementFixtureV3 {
     }
 
     function testCloseEarlyIsOperatorOnly() public {
-        ProbexMarketV3 market = _create("auth");
+        ProbexMarketV3 market = _createEarlyClose("auth");
         address[] memory list = _one(address(market));
         vm.prank(alice);
         vm.expectRevert();
-        factory.batchCloseEarly(list);
+        factory.batchCloseEarly(list, _reasons(1));
         vm.prank(alice);
         vm.expectRevert(ProbexMarketV3.Unauthorized.selector);
-        market.closeEarly();
+        market.closeEarly(keccak256("closed early"));
         assertEq(market.closedEarlyAt(), 0);
     }
 
     function testCloseEarlyOnlyWhileOpen() public {
-        ProbexMarketV3 market = _create("late");
+        ProbexMarketV3 market = _createEarlyClose("late");
         vm.warp(market.closeTime());
-        factory.batchCloseEarly(_one(address(market)));
+        factory.batchCloseEarly(_one(address(market)), _reasons(1));
         assertEq(market.closedEarlyAt(), 0, "an already-closed market is not closed early");
     }
 

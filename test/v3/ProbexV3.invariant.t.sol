@@ -138,7 +138,8 @@ contract ProbexV3InvariantTest is StdInvariant, Test {
                 metadataURI: "ipfs://market",
                 thesisPredictsYes: true,
                 initialLiquidity: 0,
-                tradingCutoff: 15 minutes
+                tradingCutoff: 15 minutes,
+                allowsEarlyClose: false
             })
         );
         market = ProbexMarketV3(marketAddress);

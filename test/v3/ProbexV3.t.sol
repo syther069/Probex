@@ -353,7 +353,8 @@ contract ProbexV3Test is Test {
             metadataURI: string.concat("ipfs://market/", name),
             thesisPredictsYes: true,
             initialLiquidity: initialLiquidity,
-                tradingCutoff: 15 minutes
+                tradingCutoff: 15 minutes,
+                allowsEarlyClose: false
         });
     }
 }

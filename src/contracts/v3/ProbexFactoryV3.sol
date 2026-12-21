@@ -202,9 +202,24 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
         _runBatch(markets, ProbexMarketV3.syncState.selector);
     }
 
-    /// @notice V2.1: close markets before their scheduled close (their venue settled early). Operator only.
-    function batchCloseEarly(address[] calldata markets) external onlyRole(RESOLUTION_OPERATOR_ROLE) {
-        _runBatch(markets, ProbexMarketV3.closeEarly.selector);
+    /// @notice Close markets before their scheduled close (their venue settled early). Operator only.
+    /// V3 (C3): one reason hash per market; markets created without allowsEarlyClose refuse and are reported as failed.
+    function batchCloseEarly(address[] calldata markets, bytes32[] calldata reasonHashes)
+        external
+        onlyRole(RESOLUTION_OPERATOR_ROLE)
+    {
+        uint256 length = markets.length;
+        if (length == 0 || length > MAX_MAINTENANCE_BATCH || reasonHashes.length != length) revert InvalidBatch();
+        bytes4 selector = ProbexMarketV3.closeEarly.selector;
+        for (uint256 i; i < length; ++i) {
+            address market = markets[i];
+            if (!isRegisteredMarket[market]) {
+                emit BatchResolutionAction(market, selector, false, bytes("UNREGISTERED_MARKET"));
+                continue;
+            }
+            (bool success, bytes memory result) = market.call(abi.encodeCall(ProbexMarketV3.closeEarly, (reasonHashes[i])));
+            emit BatchResolutionAction(market, selector, success, result);
+        }
     }
 
     function batchVoidExpired(address[] calldata markets) external onlyRole(RESOLUTION_OPERATOR_ROLE) {

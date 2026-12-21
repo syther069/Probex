@@ -166,12 +166,21 @@ abstract contract SettlementFixtureV3 is Test {
                 metadataURI: string.concat("ipfs://market/", name),
                 thesisPredictsYes: true,
                 initialLiquidity: 100e6,
-                tradingCutoff: 15 minutes
+                tradingCutoff: 15 minutes,
+                allowsEarlyClose: false
             });
     }
 
     function _create(string memory name) internal returns (ProbexMarketV3 market) {
         (address m,) = factory.createMarket(_params(name));
+        market = ProbexMarketV3(m);
+    }
+
+    /// V3: a market created with allowsEarlyClose, so the operator may close it before closeTime.
+    function _createEarlyClose(string memory name) internal returns (ProbexMarketV3 market) {
+        MarketCreationParams memory p = _params(name);
+        p.allowsEarlyClose = true;
+        (address m,) = factory.createMarket(p);
         market = ProbexMarketV3(m);
     }
 
