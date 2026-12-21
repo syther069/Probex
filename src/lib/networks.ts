@@ -36,6 +36,16 @@ export type NetworkStatus = 'live' | 'prelaunch';
  */
 export const OLD_MAINNET_V2_FACTORY = '0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2' as const;
 
+/**
+ * Market addresses that are never valid on mainnet: the testnet V2.1 factory and router
+ * (deployments/arc-5042002-v2_1.json). The same deployer made the old mainnet V2 set at the same nonces, so these
+ * addresses exist, or can exist, on mainnet too.
+ */
+const REFUSED_MAINNET_MARKET_ADDRESSES = new Set([
+  OLD_MAINNET_V2_FACTORY.toLowerCase(),
+  '0xbb8422502be9160c77afd72a865c4790a0c1eb44',
+]);
+
 export type MarketContracts = {
   /** Contract generation: testnet runs V2.1 today; mainnet gets a fresh V3 set (plan 6.5). */
   version: 'v2_1' | 'v3';
@@ -88,9 +98,23 @@ function present(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+/** The first value that is set and not blank. */
+export function firstPresent(...values: (string | undefined)[]): string | undefined {
+  for (const value of values) {
+    const v = present(value);
+    if (v) return v;
+  }
+  return undefined;
+}
+
 function address(value: string | undefined): `0x${string}` | null {
   const v = present(value);
   return v && ADDRESS.test(v) ? v as `0x${string}` : null;
+}
+
+function mainnetMarketAddress(value: string | undefined): `0x${string}` | null {
+  const a = address(value);
+  return a && REFUSED_MAINNET_MARKET_ADDRESSES.has(a.toLowerCase()) ? null : a;
 }
 
 function block(value: string | undefined): bigint | null {
@@ -117,8 +141,6 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
 
   const testnetRpc = present(env.rpcUrlTestnet) ?? present(legacy(env.legacyRpcUrl)) ?? ARC_NETWORKS.testnet.rpcUrl;
   const mainnetRpc = present(env.rpcUrlMainnet) ?? ARC_NETWORKS.mainnet.rpcUrl;
-
-  const mainnetFactory = address(env.marketFactoryMainnet);
 
   return {
     testnet: {
@@ -152,8 +174,8 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
       cctpTokenMessenger: ARC_NETWORKS.mainnet.cctpTokenMessenger,
       markets: {
         version: 'v3',
-        factory: mainnetFactory?.toLowerCase() === OLD_MAINNET_V2_FACTORY.toLowerCase() ? null : mainnetFactory,
-        router: address(env.marketRouterMainnet),
+        factory: mainnetMarketAddress(env.marketFactoryMainnet),
+        router: mainnetMarketAddress(env.marketRouterMainnet),
         deploymentBlock: block(env.marketDeploymentBlockMainnet),
       },
       // Circle lists Modular Wallets for Arc mainnet, but the client path is not verified yet (plan 5.5).
@@ -177,7 +199,7 @@ function readPublicNetworkEnv(): PublicNetworkEnv {
     marketRouterMainnet: process.env.NEXT_PUBLIC_MARKET_ROUTER_ADDRESS_MAINNET,
     marketDeploymentBlockTestnet: process.env.NEXT_PUBLIC_MARKET_DEPLOYMENT_BLOCK_TESTNET,
     marketDeploymentBlockMainnet: process.env.NEXT_PUBLIC_MARKET_DEPLOYMENT_BLOCK_MAINNET,
-    legacyRpcUrl: process.env.NEXT_PUBLIC_ARC_RPC_URL ?? process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL,
+    legacyRpcUrl: firstPresent(process.env.NEXT_PUBLIC_ARC_RPC_URL, process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL),
     legacyV2_1Factory: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_FACTORY_ADDRESS,
     legacyV2_1Router: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_ROUTER_ADDRESS,
     legacyV2_1DeploymentBlock: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_DEPLOYMENT_BLOCK,

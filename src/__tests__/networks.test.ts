@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildNetworkRegistry,
+  firstPresent,
   isNetworkId,
   NETWORK_IDS,
   OLD_MAINNET_V2_FACTORY,
@@ -112,6 +115,22 @@ describe('network registry', () => {
     expect(OLD_MAINNET_V2_FACTORY.toLowerCase()).toBe('0x46f34037823ff79a7dca49e0c219eb95a4d9a6b2');
     const r = buildNetworkRegistry(env({ marketFactoryMainnet: OLD_MAINNET_V2_FACTORY.toUpperCase().replace('0X', '0x') }));
     expect(r.mainnet.markets.factory).toBeNull();
+  });
+
+  it('refuses every testnet V2.1 market address in the mainnet fields', () => {
+    const manifest = JSON.parse(readFileSync(join(process.cwd(), 'deployments/arc-5042002-v2_1.json'), 'utf8'));
+    for (const addr of [manifest.contracts.factory, manifest.contracts.router] as string[]) {
+      const r = buildNetworkRegistry(env({ marketFactoryMainnet: addr, marketRouterMainnet: addr.toLowerCase() }));
+      expect(r.mainnet.markets.factory).toBeNull();
+      expect(r.mainnet.markets.router).toBeNull();
+    }
+  });
+
+  it('skips a blank first legacy RPC name', () => {
+    const r = buildNetworkRegistry(env({ legacyRpcUrl: '  ' }));
+    expect(r.testnet.rpcUrl).toBe('https://rpc.testnet.arc.io');
+    expect(firstPresent('', '  ', 'https://b.invalid')).toBe('https://b.invalid');
+    expect(firstPresent('', undefined)).toBeUndefined();
   });
 
   it('ignores malformed addresses and blocks', () => {
