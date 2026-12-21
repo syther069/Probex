@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, http, type Address, type Hash } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import {
@@ -62,15 +61,13 @@ async function maintainV2(request: Request) {
   if (process.env.ENABLE_V2_MAINTENANCE !== 'true') {
     return NextResponse.json({ maintained: false, skipped: true, reason: 'ENABLE_V2_MAINTENANCE is not true' });
   }
-  const privateKey = process.env.RESOLVER_PRIVATE_KEY;
-  if (!privateKey || !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'V2 resolution operator wallet is not configured' }, { status: 503 });
-  }
+  const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
+  const publicClient = createPublicClient({ chain: arcChain, transport });
+  const signer = await cronSigner(authorization.network, 'resolver', publicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
 
   try {
-    const account = privateKeyToAccount(privateKey as Hash);
-    const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-    const publicClient = createPublicClient({ chain: arcChain, transport });
     const walletClient = createWalletClient({ chain: arcChain, transport, account });
     for (const factory of targets) {
       const role = await publicClient.readContract({ address: factory.address, abi: factory.abi, functionName: 'RESOLUTION_OPERATOR_ROLE' });

@@ -3,6 +3,9 @@ name: Production operations (signing)
 # Cron jobs that can sign transactions or move funds. They use CRON_SIGNING_SECRET, which the routes require to be
 # set and different from CRON_SECRET (src/lib/cron-auth.ts), so a leaked read-only secret cannot trigger them.
 # Every route also stays off until its own ENABLE_* flag is true. One job per endpoint (fail-fast off).
+# Every cron call names its network (mainnet plan PR 6): ?network= comes from the repo variable PROBEX_NETWORK (default
+# testnet) and the site from PROBEX_BASE_URL (default https://arc-signal.xyz). A deployment runs jobs only for its own
+# build network, and signing jobs refuse while that network is in prelaunch, so mainnet is not called until launch.
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -34,7 +37,7 @@ jobs:
       - name: POST /api/cron/${{ matrix.endpoint }}
         env:
           CRON_SIGNING_SECRET: ${{ secrets.CRON_SIGNING_SECRET }}
-          URL: https://arc-signal.xyz/api/cron/${{ matrix.endpoint }}
+          URL: ${{ vars.PROBEX_BASE_URL || 'https://arc-signal.xyz' }}/api/cron/${{ matrix.endpoint }}?network=${{ vars.PROBEX_NETWORK || 'testnet' }}
         run: |
           test -n "$CRON_SIGNING_SECRET"
           curl --silent --show-error --fail-with-body --retry ${{ matrix.retry }} --connect-timeout 10 --max-time ${{ matrix.max-time }} \
@@ -53,7 +56,7 @@ jobs:
       - name: POST /api/cron/x-intents-publish
         env:
           CRON_SIGNING_SECRET: ${{ secrets.CRON_SIGNING_SECRET }}
-          URL: https://arc-signal.xyz/api/cron/x-intents-publish
+          URL: ${{ vars.PROBEX_BASE_URL || 'https://arc-signal.xyz' }}/api/cron/x-intents-publish?network=${{ vars.PROBEX_NETWORK || 'testnet' }}
         run: |
           test -n "$CRON_SIGNING_SECRET"
           curl --silent --show-error --fail-with-body --retry 0 --connect-timeout 10 --max-time 75             --request POST --header "Authorization: Bearer $CRON_SIGNING_SECRET" "$URL"

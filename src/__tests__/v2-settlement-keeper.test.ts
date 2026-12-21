@@ -55,7 +55,7 @@ vi.mock('@/lib/coingecko', () => ({ fetchFreshCryptoPrices: vi.fn().mockResolved
 vi.mock('@/lib/apifootball', () => ({ fetchFixtureById: vi.fn() }));
 vi.mock('viem', async (orig) => ({
   ...(await orig<typeof import('viem')>()),
-  createPublicClient: () => ({ readContract: m.readContract, simulateContract: m.simulate, waitForTransactionReceipt: m.wait }),
+  createPublicClient: () => ({ getChainId: async () => 5042002, readContract: m.readContract, simulateContract: m.simulate, waitForTransactionReceipt: m.wait }),
   createWalletClient: () => ({ writeContract: m.write }),
 }));
 
@@ -68,7 +68,7 @@ const market = { marketId: 'm1', marketAddress: '0x' + 'a'.repeat(40), closeTime
 
 async function run() {
   const { POST } = await import('@/app/api/cron/settle-v2/route');
-  return (await POST(new Request('http://localhost/x', { method: 'POST', headers: { authorization: 'Bearer s' } }))).json();
+  return (await POST(new Request('http://localhost/x?network=testnet', { method: 'POST', headers: { authorization: 'Bearer s' } }))).json();
 }
 
 function chain(requestState: number, proposer = PROPOSER) {
@@ -90,6 +90,7 @@ describe('settle-v2 job', () => {
     vi.stubEnv('CRON_SIGNING_SECRET', 's'); vi.stubEnv('CRON_SECRET', 'read-only-secret');
     vi.stubEnv('ENABLE_V2_SETTLEMENT', 'true');
     vi.stubEnv('RESOLVER_PRIVATE_KEY', KEY);
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
     m.markets.mockResolvedValue([market]);
     m.simulate.mockResolvedValue({ request: {} });
     m.write.mockResolvedValue('0xtx');

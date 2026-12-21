@@ -20,10 +20,13 @@ vi.mock('@/lib/contracts-v2', async (orig) => ({
 }));
 vi.mock('viem', async (orig) => ({ ...(await orig<object>()), ...chain }));
 
+const TESTNET_CHAIN = async () => 5042002; // Arc Testnet: getSigner checks the RPC chain
 const READ = 'read-only-secret-123';
 const SIGN = 'signing-secret-456';
 const OPS = 'ops-admin-secret-0123456789';
-const req = (url: string, secret?: string, body?: unknown) => new Request(`http://localhost${url}`, {
+// Cron routes need ?network= (mainnet plan PR 6); the live site is a testnet build. Extra params are ignored by /ops routes.
+const withNetwork = (url: string) => `${url}${url.includes('?') ? '&' : '?'}network=testnet`;
+const req = (url: string, secret?: string, body?: unknown) => new Request(`http://localhost${withNetwork(url)}`, {
   method: 'POST',
   headers: { ...(secret ? { authorization: `Bearer ${secret}` } : {}), 'content-type': 'application/json' },
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -34,6 +37,7 @@ beforeEach(() => {
   vi.stubEnv('CRON_SIGNING_SECRET', SIGN);
   vi.stubEnv('ENABLE_LIVE_MARKET_PROMOTION', 'true');
   vi.stubEnv('RESOLVER_PRIVATE_KEY', `0x${'1'.repeat(64)}`);
+  vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
   vi.stubEnv('OPS_ADMIN_SECRET', OPS);
   for (const f of [...Object.values(q), ...Object.values(chain), ...Object.values(live), ...Object.values(settle), ...Object.values(index)]) f.mockReset();
 });
@@ -137,7 +141,7 @@ describe('publishing safety (final review C1, I2)', () => {
   it('a run that loses the claim never sends a transaction or marks anything', async () => {
     q.approvedToPublish.mockResolvedValue([candidate]);
     q.claimForPublish.mockResolvedValue(null);
-    chain.createPublicClient.mockReturnValue({ readContract: reads([]) });
+    chain.createPublicClient.mockReturnValue({ getChainId: TESTNET_CHAIN, readContract: reads([]) });
     chain.createWalletClient.mockReturnValue(wallet);
     const { POST } = await import('@/app/api/cron/promote-live-markets/route');
     const body = await (await POST(req('/api/cron/promote-live-markets', SIGN))).json();
@@ -153,6 +157,7 @@ describe('publishing safety (final review C1, I2)', () => {
     live.fetchVenueMarket.mockResolvedValue(venueMarket);
     const ZERO = '0x0000000000000000000000000000000000000000';
     chain.createPublicClient.mockReturnValue({
+      getChainId: TESTNET_CHAIN,
       readContract: reads([ZERO, MARKET]),
       simulateContract: vi.fn().mockRejectedValue(new Error('DuplicateMarket')),
     });
@@ -171,7 +176,7 @@ describe('publishing safety (final review C1, I2)', () => {
     q.approvedToPublish.mockResolvedValue([candidate]);
     q.claimForPublish.mockResolvedValue({ ...candidate, status: 'publishing' });
     live.fetchVenueMarket.mockRejectedValue(new Error('502 Bad Gateway'));
-    chain.createPublicClient.mockReturnValue({ readContract: reads([]) });
+    chain.createPublicClient.mockReturnValue({ getChainId: TESTNET_CHAIN, readContract: reads([]) });
     chain.createWalletClient.mockReturnValue(wallet);
     const { POST } = await import('@/app/api/cron/promote-live-markets/route');
     await POST(req('/api/cron/promote-live-markets', SIGN));

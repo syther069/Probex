@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const ADDR = '0x00000000000000000000000000000000000000f1';
 const reads = vi.hoisted(() => ({ values: {} as Record<string, unknown> }));
 const publicClient = vi.hoisted(() => ({
+  getChainId: vi.fn(async () => 5042002), // Arc Testnet, matching the mocked cron network
   readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
     if (!(functionName in reads.values)) throw new Error(`unexpected read ${functionName}`);
     const v = reads.values[functionName];
@@ -19,7 +20,10 @@ vi.mock('viem', async (importOriginal) => ({
 }));
 vi.mock('viem/accounts', () => ({ privateKeyToAccount: () => ({ address: '0x00000000000000000000000000000000000000aa' }) }));
 vi.mock('@/lib/contracts', async (importOriginal) => ({ ...(await importOriginal<object>()), publicClient }));
-vi.mock('@/lib/cron-auth', () => ({ authorizeCronRequest: () => ({ ok: true, secret: 's' }) }));
+vi.mock('@/lib/cron-auth', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  authorizeCronRequest: () => ({ ok: true, secret: 's', network: 'testnet' }),
+}));
 vi.mock('@/lib/v2-creation-target', async () => {
   const { ARCSIGNAL_FACTORY_V2_1_ABI } = await import('@/lib/contracts-v2_1');
   return {
@@ -62,7 +66,7 @@ function setReads(over: Partial<Record<string, unknown>> = {}) {
 
 beforeEach(() => {
   vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void) => { fn(); return 0; }) as never);
-  Object.assign(process.env, { ENABLE_MARKET_AUTOMATION: 'true', RESOLVER_PRIVATE_KEY: '0x' + 'ab'.repeat(32) });
+  Object.assign(process.env, { ENABLE_MARKET_AUTOMATION: 'true', RESOLVER_PRIVATE_KEY_TESTNET: '0x' + 'ab'.repeat(32) });
   delete process.env.ARCSIGNAL_V2_CRYPTO_INITIAL_LIQUIDITY_USDC;
   delete process.env.ARCSIGNAL_CRYPTO_LAUNCH_SET;
   setReads();

@@ -27,7 +27,7 @@ import {
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 
 const DDL = /\b(create\s+(table|index)|alter\s+table|drop\s+(table|index))\b/i;
-const authorized = () => new Request('http://localhost/api/cron/migrate-index', {
+const authorized = () => new Request('http://localhost/api/cron/migrate-index?network=mainnet', {
   method: 'POST',
   headers: { authorization: 'Bearer test-secret' },
 });
@@ -47,7 +47,7 @@ describe('migrate-index route (schema changes only from reviewed migration files
   });
 
   it('still rejects unauthenticated calls first', async () => {
-    const response = await migrateIndex(new Request('http://localhost/api/cron/migrate-index', { method: 'POST' }));
+    const response = await migrateIndex(new Request('http://localhost/api/cron/migrate-index?network=mainnet', { method: 'POST' }));
     expect(response.status).toBe(401);
   });
 });

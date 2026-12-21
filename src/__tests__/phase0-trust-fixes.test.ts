@@ -112,7 +112,7 @@ describe('status page labels', () => {
 describe('external market crons are off by default', () => {
   // settle-external is read-only (CRON_SECRET); seed-external signs, so it takes CRON_SIGNING_SECRET.
   const secretFor = (name: string) => (name === 'seed-external-liquidity' ? 'test-signing-secret' : 'test-secret');
-  const authorized = (name: string) => new Request('http://localhost/api/cron/x', { headers: { authorization: `Bearer ${secretFor(name)}` } });
+  const authorized = (name: string) => new Request('http://localhost/api/cron/x?network=testnet', { headers: { authorization: `Bearer ${secretFor(name)}` } });
 
   it.each([
     ['settle-external-markets', settleExternal, 'ENABLE_EXTERNAL_SETTLEMENT_SYNC'],
@@ -121,6 +121,7 @@ describe('external market crons are off by default', () => {
     vi.stubEnv('CRON_SECRET', 'test-secret');
     vi.stubEnv('CRON_SIGNING_SECRET', 'test-signing-secret');
     vi.stubEnv(flag, 'false');
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
     const response = await handler(authorized(name));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ skipped: true });

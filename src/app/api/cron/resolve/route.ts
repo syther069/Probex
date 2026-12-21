@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createWalletClient, decodeEventLog, http, createPublicClient } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
 import { fetchFixtureById } from '@/lib/apifootball';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { isMarketAutomationEnabled, isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
 import { getSql } from '@/lib/db';
 import {
@@ -131,12 +130,9 @@ export async function POST(req: Request) {
     }, { status: 400 });
   }
 
-  const privateKey = process.env.RESOLVER_PRIVATE_KEY;
-  if (!privateKey || !/^0x[a-fA-F0-9]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'Resolver wallet is not configured' }, { status: 503 });
-  }
-
-  const account = privateKeyToAccount(privateKey as `0x${string}`);
+  const signer = await cronSigner(authorization.network, 'resolver', resolvePublicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
   const contractOwner = await resolvePublicClient.readContract({
     address: CONTRACT_ADDRESS,
     abi: ARCSIGNAL_ABI,

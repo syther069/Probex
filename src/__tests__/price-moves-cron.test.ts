@@ -12,7 +12,7 @@ vi.mock('viem', async (orig) => ({ ...(await orig<typeof import('viem')>()), cre
 
 const run = async () => {
   const { POST } = await import('@/app/api/cron/price-moves/route');
-  return (await POST(new Request('http://localhost/x', { method: 'POST', headers: { authorization: 'Bearer s' } }))).json();
+  return (await POST(new Request('http://localhost/x?network=mainnet', { method: 'POST', headers: { authorization: 'Bearer s' } }))).json();
 };
 const AMM = `0x${'a'.repeat(40)}`;
 

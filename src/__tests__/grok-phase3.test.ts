@@ -91,7 +91,7 @@ describe('draft review and drafting jobs', () => {
     vi.stubEnv('CRON_SECRET', 's'); vi.stubEnv('ENABLE_TREND_DRAFTS', 'true'); vi.stubEnv('XAI_API_KEY', 'k');
     m.draftedWithin.mockResolvedValue(true);
     const { POST } = await import('@/app/api/cron/trend-drafts/route');
-    const body = await (await POST(new Request('http://localhost/x', { method: 'POST', headers: { authorization: 'Bearer s' } }))).json();
+    const body = await (await POST(new Request('http://localhost/x?network=mainnet', { method: 'POST', headers: { authorization: 'Bearer s' } }))).json();
     expect(body.skipped).toBe(true);
     expect(m.generateDrafts).not.toHaveBeenCalled();
   });
