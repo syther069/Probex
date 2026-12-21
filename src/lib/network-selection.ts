@@ -1,0 +1,36 @@
+/**
+ * Which network a request or page shows (mainnet plan 5.2). Order: `?network=` in the URL, then the
+ * `probex-network` cookie, then the default. Safe for both server and browser code.
+ */
+import { isNetworkId, NETWORKS, type NetworkId } from './networks';
+
+export const NETWORK_COOKIE = 'probex-network';
+/** Set by src/proxy.ts on the forwarded request when the URL carries a valid `?network=`. */
+export const NETWORK_HEADER = 'x-probex-network';
+const ONE_YEAR_SECONDS = 31_536_000;
+
+export function parseNetwork(value: string | null | undefined): NetworkId | null {
+  const v = value?.trim().toLowerCase();
+  return isNetworkId(v) ? v : null;
+}
+
+/** Testnet while mainnet is in prelaunch. */
+export function defaultNetwork(): NetworkId {
+  return NETWORKS.mainnet.status === 'live' ? 'mainnet' : 'testnet';
+}
+
+export function selectNetwork(input: { param?: string | null; cookie?: string | null }): NetworkId {
+  return parseNetwork(input.param) ?? parseNetwork(input.cookie) ?? defaultNetwork();
+}
+
+/** The same link with `network=<id>` set. Relative links stay relative. */
+export function withNetwork(href: string, id: NetworkId): string {
+  const absolute = /^[a-z][a-z0-9+.-]*:/i.test(href);
+  const url = new URL(href, 'http://relative.invalid');
+  url.searchParams.set('network', id);
+  return absolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
+}
+
+export function networkCookie(id: NetworkId): string {
+  return `${NETWORK_COOKIE}=${id}; Path=/; Max-Age=${ONE_YEAR_SECONDS}; SameSite=Lax`;
+}
