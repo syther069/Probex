@@ -158,6 +158,36 @@ contract ProbexV3FixesTest is SettlementFixtureV3 {
         assertEq(factory.maxMarketCollateral(), 500e6);
     }
 
+    function testHoldersCanStillExitAfterCapsDropBelowWhatTheyHold() public {
+        ProbexMarketV3 market = _create("exit");
+        vm.startPrank(alice);
+        usdc.approve(address(market), type(uint256).max);
+        market.mintPositions(50e6, alice);
+        vm.stopPrank();
+        factory.lowerCaps(1e6, 1e6, 0);
+        assertGt(factory.marketOutstandingCollateral(address(market)), factory.maxMarketCollateral());
+
+        vm.prank(alice);
+        vm.expectRevert(ProbexFactoryV3.ExposureLimitExceeded.selector);
+        market.mintPositions(1e6, alice);
+
+        uint256 before = usdc.balanceOf(alice);
+        vm.prank(alice);
+        market.redeemPairs(50e6, alice);
+        assertEq(usdc.balanceOf(alice) - before, 50e6, "pairs still redeem in full");
+    }
+
+    function testPauserCancelsARaiseByKeepingTheCurrentCaps() public {
+        address pauser = _pauser();
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+        factory.scheduleCapRaise(5_000e6, 8_000e6, 500e6);
+        vm.prank(pauser);
+        factory.lowerCaps(1_000e6, 2_000e6, 50e6);
+        (,,, uint64 readyAt) = factory.pendingCaps();
+        assertEq(readyAt, 0, "raise cancelled");
+        assertEq(factory.maxMarketCollateral(), 1_000e6, "caps unchanged");
+    }
+
     // ---- C5. A held dispute bond goes back to the disputer if the arbiter has not ruled in 30 days -------
 
     function _heldBond(string memory name) private returns (bytes32 key) {
