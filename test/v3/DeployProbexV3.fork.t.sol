@@ -27,6 +27,7 @@ interface ISafe141 {
         address payable paymentReceiver
     ) external;
     function getThreshold() external view returns (uint256);
+    function enableModule(address module) external;
 }
 
 /// Mainnet fork rehearsal of DeployProbexV3 (mainnet plan PR 11). Runs only when ARC_MAINNET_RPC_URL is set, so CI
@@ -110,6 +111,7 @@ contract DeployProbexV3ForkTest is Test {
         address adminSafe = _safe("probex-admin");
         address arbiterSafe = _safe("probex-arbiter");
         assertEq(ISafe141(adminSafe).getThreshold(), 2);
+        assertEq(adminSafe.codehash, script.SAFE_PROXY_141_CODEHASH(), "real Safe proxy code hash");
 
         DeployProbexV3.Deployed memory d = script.deploy(_config(adminSafe, arbiterSafe));
         ProbexFactoryV3 factory = ProbexFactoryV3(d.factory);
@@ -126,6 +128,17 @@ contract DeployProbexV3ForkTest is Test {
         c.treasury = _safe("probex-treasury");
         c.pauseGuardian = c.treasury;
         vm.expectRevert(bytes("mainnet admin must be a Safe"));
+        script.deploy(c);
+    }
+
+    /// A real Safe with a module enabled (through its own authorized call) is refused.
+    function testRehearsalRefusesASafeWithAModule() public {
+        if (!_fork()) return;
+        address arbiterSafe = _safe("probex-arbiter");
+        vm.prank(arbiterSafe);
+        ISafe141(arbiterSafe).enableModule(makeAddr("module"));
+        DeployProbexV3.DeploymentConfig memory c = _config(_safe("probex-admin"), arbiterSafe);
+        vm.expectRevert(bytes("mainnet arbiter Safe must have no modules"));
         script.deploy(c);
     }
 

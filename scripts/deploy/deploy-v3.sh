@@ -37,8 +37,14 @@ if [ "${2:-}" = "--broadcast" ]; then
     [ "${GIT_COMMIT:-}" = "$(git rev-parse HEAD)" ] || { echo "STOP: GIT_COMMIT must be the checked-out audited commit" >&2; exit 1; }
     git diff --quiet HEAD -- src/contracts/v3 script foundry.toml lib || { echo "STOP: local contract changes" >&2; exit 1; }
   fi
-  forge script script/DeployProbexV3.s.sol --rpc-url "$RPC" --account "${PROBEX_KEYSTORE:-probex-deployer}" \
-    --sender "$DEPLOYER_ADDRESS" --broadcast
+  # The script writes the manifest during its simulation, before the transactions are sent.
+  if ! forge script script/DeployProbexV3.s.sol --rpc-url "$RPC" --account "${PROBEX_KEYSTORE:-probex-deployer}" \
+    --sender "$DEPLOYER_ADDRESS" --broadcast; then
+    echo "STOP: broadcast failed. deployments/arc-$EXPECTED_CHAIN_ID-v3.json may list contracts that were never" >&2
+    echo "deployed: compare it with broadcast/DeployProbexV3.s.sol/$EXPECTED_CHAIN_ID/run-latest.json, then delete it" >&2
+    echo "before trying again. Do not commit it." >&2
+    exit 1
+  fi
 else
   forge script script/DeployProbexV3.s.sol --rpc-url "$RPC" --sender "$DEPLOYER_ADDRESS"
 fi

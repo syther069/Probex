@@ -17,6 +17,10 @@ import {OraclePolicyVersionData} from "../src/contracts/v3/ProbexTypesV3.sol";
 interface ISafeSigners {
     function getThreshold() external view returns (uint256);
     function getOwners() external view returns (address[] memory);
+    function getModulesPaginated(address start, uint256 pageSize)
+        external
+        view
+        returns (address[] memory array, address next);
 }
 
 /// Deploys a fresh Probex V3 stack on Arc mainnet (5042) or Arc testnet (5042002): settlement oracle, registries, fee
@@ -47,6 +51,12 @@ contract DeployProbexV3 is Script {
     /// Safe v1.4.1 singletons, deployed on Arc mainnet at the canonical addresses (checked 2026-12-22).
     address internal constant SAFE_141 = 0x41675C099F32341bf84BFc5382aF534df5C7461a;
     address internal constant SAFE_L2_141 = 0x29fcB43b46531BcA003ddC8FCB67FFE91900C762;
+    /// Runtime code hash of a Safe v1.4.1 proxy made by the canonical SafeProxyFactory (read from Arc mainnet on
+    /// 2026-12-22; the fork rehearsal checks it). A look-alike that stores a Safe singleton in slot 0 has other code.
+    bytes32 public constant SAFE_PROXY_141_CODEHASH =
+        0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c;
+    /// Start of the Safe module list.
+    address internal constant SAFE_SENTINEL = address(0x1);
     uint64 internal constant MAINNET_MIN_LIVENESS = 2 hours;
     /// Event markets: oracle policy 2 v1, 24 h minimum liveness, 50 USDC minimum bond.
     uint32 internal constant EVENT_POLICY_ID = 2;
@@ -228,12 +238,13 @@ contract DeployProbexV3 is Script {
         _requireSafe(c.treasury, "mainnet treasury", c);
     }
 
-    /// A Safe 1.4.1 proxy (not just any contract) with a threshold of at least 2, whose signers are none of the hot
-    /// wallets, the compromised wallets or the testnet wallets.
+    /// A Safe 1.4.1 proxy (its exact code, not just any contract) with a threshold of at least 2 and no modules (a module executes
+    /// transactions without signatures), whose signers are none of the hot wallets, the compromised wallets or the
+    /// testnet wallets.
     function _requireSafe(address safe, string memory label, DeploymentConfig memory c) internal view {
         address singleton = address(uint160(uint256(vm.load(safe, bytes32(0)))));
         require(
-            safe.code.length > 0 && (singleton == SAFE_141 || singleton == SAFE_L2_141),
+            safe.codehash == SAFE_PROXY_141_CODEHASH && (singleton == SAFE_141 || singleton == SAFE_L2_141),
             string.concat(label, " must be a Safe")
         );
         uint256 threshold = ISafeSigners(safe).getThreshold();
@@ -241,12 +252,17 @@ contract DeployProbexV3 is Script {
         require(
             threshold >= 2 && owners.length >= threshold, string.concat(label, " Safe needs at least 2 of its signers")
         );
+        (address[] memory modules,) = ISafeSigners(safe).getModulesPaginated(SAFE_SENTINEL, 1);
+        require(modules.length == 0, string.concat(label, " Safe must have no modules"));
+        // A pauser that is a contract (normally the admin Safe) may sign for another Safe; a hot pauser key may not.
+        address hotPauser = c.pauseGuardian.code.length == 0 ? c.pauseGuardian : address(0);
         for (uint256 i; i < owners.length; ++i) {
             address o = owners[i];
             require(!_isCompromised(o), "compromised wallet in a role");
             require(!_isTestnetWallet(o), "mainnet refuses wallets used on testnet");
             require(
-                o != c.deployer && o != c.marketCreator && o != c.resolutionOperator && o != c.settlementProposer,
+                o != c.deployer && o != c.marketCreator && o != c.resolutionOperator && o != c.settlementProposer
+                    && o != hotPauser,
                 string.concat(label, " Safe signer must be a separate key")
             );
         }

@@ -33,13 +33,15 @@ contract DeployMockUSDCV3 is ERC20 {
 }
 
 /// Same storage layout as a Safe proxy for what the deploy script reads: the singleton in slot 0.
+/// Stands in for the Safe v1.4.1 singleton: deployed at the SafeL2 address and reached through the real Safe proxy
+/// runtime, so a test Safe has the same code hash as one on Arc. Slot 0 is the singleton slot, as in Safe.
 contract MockSafeV3 {
     address internal singleton;
     address[] internal owners;
     uint256 internal threshold;
+    address internal module;
 
-    constructor(address singleton_, address[] memory owners_, uint256 threshold_) {
-        singleton = singleton_;
+    function setup(address[] memory owners_, uint256 threshold_) external {
         owners = owners_;
         threshold = threshold_;
     }
@@ -50,6 +52,26 @@ contract MockSafeV3 {
 
     function getThreshold() external view returns (uint256) {
         return threshold;
+    }
+
+    function enableModule(address module_) external {
+        module = module_;
+    }
+
+    /// Safe 1.4.1 shape: the modules after `start` (the sentinel 0x1 for the first page) and the next cursor.
+    function getModulesPaginated(address, uint256) external view returns (address[] memory array, address next) {
+        array = new address[](module == address(0) ? 0 : 1);
+        if (module != address(0)) array[0] = module;
+        next = address(0x1);
+    }
+}
+
+/// Not a Safe proxy, but it stores a Safe singleton address in slot 0 and answers like a Safe (address poisoning).
+contract LookalikeSafeV3 is MockSafeV3 {
+    constructor(address singleton_, address[] memory owners_, uint256 threshold_) {
+        singleton = singleton_;
+        owners = owners_;
+        threshold = threshold_;
     }
 }
 
@@ -115,8 +137,23 @@ contract DeployProbexV3Test is Test {
         owners[2] = c3;
     }
 
+    /// Runtime code of a Safe v1.4.1 proxy made by the canonical SafeProxyFactory, read from Arc mainnet (2026-12-22).
+    bytes internal constant SAFE_PROXY_141_RUNTIME =
+        hex"608060405273ffffffffffffffffffffffffffffffffffffffff600054167fa619486e0000000000000000000000000000000000000000000000000000000060003514156050578060005260206000f35b3660008037600080366000845af43d6000803e60008114156070573d6000fd5b3d6000f3fea264697066735822122003d1488ee65e08fa41e58e888a9865554c535f2c77126a82cb4c0f917f31441364736f6c63430007060033";
+    uint256 internal safeCount;
+
     function _safe(address[] memory owners, uint256 threshold) internal returns (address) {
-        return address(new MockSafeV3(SAFE_L2_141, owners, threshold));
+        return _proxy(SAFE_L2_141, owners, threshold);
+    }
+
+    /// A Safe proxy with the real runtime code whose singleton slot points at `singleton`.
+    function _proxy(address singleton, address[] memory owners, uint256 threshold) internal returns (address safe) {
+        if (SAFE_L2_141.code.length == 0) deployCodeTo("DeployProbexV3.t.sol:MockSafeV3", SAFE_L2_141);
+        safe = address(uint160(uint256(keccak256(abi.encode("probex-test-safe", ++safeCount)))));
+        vm.etch(safe, SAFE_PROXY_141_RUNTIME);
+        vm.store(safe, bytes32(0), bytes32(uint256(uint160(SAFE_L2_141))));
+        MockSafeV3(safe).setup(owners, threshold);
+        vm.store(safe, bytes32(0), bytes32(uint256(uint160(singleton))));
     }
 
     /// A mainnet config whose admin, arbiter and treasury are 2-of-3 Safes with separate signers, on chain 5042
@@ -433,11 +470,23 @@ contract DeployProbexV3Test is Test {
         script.deploy(c);
 
         c = _mainnetConfig();
-        c.protocolAdmin =
-            address(new MockSafeV3(makeAddr("other"), _owners(makeAddr("a"), makeAddr("b"), makeAddr("c")), 2));
+        c.protocolAdmin = _proxy(makeAddr("other"), _owners(makeAddr("a"), makeAddr("b"), makeAddr("c")), 2);
         c.treasury = c.protocolAdmin;
         c.pauseGuardian = c.protocolAdmin;
         vm.expectRevert(bytes("mainnet admin must be a Safe"));
+        script.deploy(c);
+    }
+
+    /// A look-alike at a poisoned address: it stores the SafeL2 singleton in slot 0 but is not a Safe proxy.
+    function testTestSafesUseTheRealProxyCode() public view {
+        assertEq(keccak256(SAFE_PROXY_141_RUNTIME), script.SAFE_PROXY_141_CODEHASH());
+    }
+
+    function testMainnetRefusesALookalikeThatStoresTheSafeSingleton() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        c.settlementArbiter =
+            address(new LookalikeSafeV3(SAFE_L2_141, _owners(makeAddr("a"), makeAddr("b"), makeAddr("c")), 2));
+        vm.expectRevert(bytes("mainnet arbiter must be a Safe"));
         script.deploy(c);
     }
 
@@ -464,6 +513,27 @@ contract DeployProbexV3Test is Test {
         c.treasury = c.protocolAdmin;
         c.pauseGuardian = c.protocolAdmin;
         vm.expectRevert(bytes("compromised wallet in a role"));
+        script.deploy(c);
+    }
+
+    /// A Safe module executes transactions with no signatures, so it would undo the threshold check.
+    function testMainnetSafesMayHaveNoModules() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        MockSafeV3(c.settlementArbiter).enableModule(makeAddr("module"));
+        vm.expectRevert(bytes("mainnet arbiter Safe must have no modules"));
+        script.deploy(c);
+    }
+
+    /// A hot pauser wallet must not also sign for a Safe; a Safe as pauser (the admin Safe) may sign for another.
+    function testMainnetHotPauserIsNotASafeSigner() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        c.pauseGuardian = makeAddr("pause-hot");
+        c.settlementArbiter = _safe(_owners(makeAddr("x"), c.pauseGuardian, makeAddr("z")), 2);
+        vm.expectRevert(bytes("mainnet arbiter Safe signer must be a separate key"));
+        script.deploy(c);
+
+        c = _mainnetConfig();
+        c.settlementArbiter = _safe(_owners(c.protocolAdmin, makeAddr("y"), makeAddr("z")), 2);
         script.deploy(c);
     }
 
