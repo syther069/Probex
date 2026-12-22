@@ -3,14 +3,17 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { gzipSync } from 'node:zlib';
 
-// Baseline includes the current patched wagmi 3 / viem client runtime. Keep
-// enough headroom for source-map-independent build variation while still
-// failing material route growth.
+// Re-baselined 2026-12-22 to the measured sizes plus about 5% headroom, so material route growth still fails.
+// The old numbers predate two changes. The landing redesign took / to about 174 KB gzip. Then commit 1ac12c8 moved
+// the wallet providers (wagmi, viem and the connectors, about 240 KB gzip) from a dynamic ssr:false import into the
+// root layout so pages ship real HTML. Every page downloaded that chunk before as well, right after hydration; this
+// script did not count it because a lazy chunk is not in the route's client manifest. Shrinking the wallet stack
+// is separate work; lower these numbers when it lands.
 const budgets = {
-  page: { label: '/', maximum: 140_000 },
-  'analytics/page': { label: '/analytics', maximum: 255_000 },
-  'leaderboard/page': { label: '/leaderboard', maximum: 150_000 },
-  'markets/page': { label: '/markets', maximum: 160_000 },
+  page: { label: '/', maximum: 440_000 },
+  'analytics/page': { label: '/analytics', maximum: 450_000 },
+  'leaderboard/page': { label: '/leaderboard', maximum: 450_000 },
+  'markets/page': { label: '/markets', maximum: 460_000 },
 };
 
 const manifestPath = path.join('.next', 'app-build-manifest.json');
