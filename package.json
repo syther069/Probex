@@ -30,6 +30,7 @@
     "@circle-fin/bridge-kit": "^1.15.3",
     "@circle-fin/modular-wallets-core": "1.0.16",
     "@neondatabase/serverless": "^1.1.0",
+    "@simplewebauthn/server": "14.2.1",
     "@tailwindcss/typography": "^0.5.20",
     "@tanstack/react-query": "^5.41.0",
     "@walletconnect/ethereum-provider": "^2.26.0",
