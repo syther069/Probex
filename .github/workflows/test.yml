@@ -60,8 +60,12 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
+      # Pinned: forge fmt output changes between releases, so an unpinned "stable" fails the fmt check on code that
+      # is formatted correctly for the version it was written with. Bump this together with a forge fmt pass.
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09
+        with:
+          version: v1.7.1
 
       - name: Show Forge version
         run: forge --version
