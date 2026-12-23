@@ -295,7 +295,7 @@ describe('intent approval: what the passkey signs', () => {
   it('names the market, its terms hash and the seed liquidity', async () => {
     const res = await decide({ decision: 'approved' });
     expect(res.payload).toMatchObject({ id: ID, unit: ID, seedUnits: expect.stringMatching(/^\d+$/), markets: [{ intentId: ID, termsHash: expect.stringMatching(/^0x[0-9a-f]{64}$/) }] });
-    expect(Object.fromEntries(res.summary!)).toMatchObject({ Question: 'Will OPM report offices closed?', 'Seed liquidity': 'None. Nobody can trade until you add seed on the market page' });
+    expect(Object.fromEntries(res.summary!)).toMatchObject({ Question: 'Will OPM report offices closed?', 'Seed liquidity': 'None. Nobody can trade until seed is added' });
   });
 
   it('refuses at run time when the wording or the seed setting changed after the confirmation', async () => {

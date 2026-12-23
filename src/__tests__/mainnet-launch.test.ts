@@ -312,7 +312,7 @@ describe('approval creates the market', () => {
     chain.values.balanceOf = USDC / 2n;
     const { payload, summary } = await approve.prepare('mainnet', { id: EVENT_ID });
     expect(payload).toMatchObject({ seedUnits: '0' });
-    expect(Object.fromEntries(summary)['Seed liquidity']).toBe('None. Nobody can trade until you add seed on the market page');
+    expect(Object.fromEntries(summary)['Seed liquidity']).toBe('None. Nobody can trade until seed is added');
     await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'done' });
     expect(chain.wallet.writeContract).toHaveBeenCalledTimes(1);
     expect(creates()[0][0].args[0][0]).toMatchObject({ initialLiquidity: 0n });
