@@ -63,5 +63,11 @@
   },
   "engines": {
     "node": "24.x"
+  },
+  "overrides": {
+    "es-toolkit": "^1.53.1",
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.6"
+    }
   }
 }
