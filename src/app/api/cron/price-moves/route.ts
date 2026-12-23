@@ -4,7 +4,7 @@ import { authorizeCronRequest } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
-import { v2YesProbability } from '@/lib/market-insight';
+import { v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 import { xaiConfigured } from '@/lib/xai';
 import { detectMove } from '@/lib/price-moves-shared';
 import { explainMove, getOpenV2Markets, getRecentPoints, hasRecentNote, prunePricePoints, recordPricePoint, storeMoveNote } from '@/lib/price-moves';
@@ -37,7 +37,7 @@ async function run(request: Request) {
     for (const market of markets) {
       try {
         const [yes, no] = await publicClient.readContract({ address: market.ammAddress as Address, abi: PREDICTION_MARKET_AMM_V2_ABI, functionName: 'reserves' });
-        const pYes = v2YesProbability(yes, no);
+        const pYes = v2PoolUnfunded(yes, no) ? null : v2YesProbability(yes, no);
         const row: (typeof results)[number] = { marketId: market.marketId, pYes };
         if (pYes !== null) {
           await recordPricePoint(market.marketId, pYes);

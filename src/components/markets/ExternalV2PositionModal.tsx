@@ -11,7 +11,7 @@ import { arcChain } from '@/lib/contracts';
 import { USDC_ABI, USDC_ADDRESS } from '@/lib/usdc';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { quoteV2ExactInput } from '@/lib/v2-market-math';
-import { positionPreview, sideBuysYes } from '@/lib/market-insight';
+import { positionPreview, sideBuysYes, v2PoolUnfunded } from '@/lib/market-insight';
 import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
@@ -145,7 +145,7 @@ export function ExternalV2PositionModal({
     ? positionPreview(Number(formatUnits(amountRaw, 6)), Number(formatUnits(finalExposure, 6)))
     : null;
   const minOut = quote * (BPS - SLIPPAGE_BPS) / BPS;
-  const hasLiquidity = Boolean(reserves && reserves.yes > 0n && reserves.no > 0n);
+  const hasLiquidity = Boolean(reserves && !v2PoolUnfunded(reserves.yes, reserves.no));
   const needsFunding = amountRaw > 0n && erc20Raw !== null && amountRaw > balance;
   const overCap = amountCap !== undefined && amountRaw > parseUnits(String(amountCap), 6);
   const validation = invalidAmount
@@ -157,7 +157,7 @@ export function ExternalV2PositionModal({
       : needsFunding
         ? 'Insufficient ERC-20 USDC balance.'
         : !hasLiquidity
-          ? 'Calculating live market pricing...'
+          ? (reserves ? 'This market has no USDC in its pool yet, so it cannot be traded.' : 'Calculating live market pricing...')
           : null;
   const v21Blocked = v21 !== null && (!v21.tradingOpen || !ARCSIGNAL_V2_1_ROUTER_ADDRESS);
   const canSubmit = Boolean(walletClient && address && publicClient && tokenAddresses && amountRaw >= MIN_POSITION && !validation && !isWrongNetwork && step === 'idle' && !v21Blocked);
