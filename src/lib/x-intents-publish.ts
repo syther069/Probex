@@ -51,7 +51,14 @@ const MAX_INITIAL_LIQUIDITY_UNITS = 1_000_000_000n;
 const GAS_RESERVE_UNITS = 50_000n;
 const MAX_ANCILLARY_BYTES = 4096;
 
-export type PublishTarget = Pick<CreationTarget, 'generation' | 'timing'>;
+export type PublishTarget = { generation: CreationTarget['generation'] | 'v3'; timing: CreationTarget['timing'] };
+
+/** What each generation writes on chain for good: the V2.1 strings are pinned, V3 (mainnet) carries the Probex name (C7). */
+const GENERATION = {
+  'v2.1': { idPrefix: 'arcsignal:v2:', protocol: 'ArcSignal V2', uri: 'arcsignal://v2/markets/' },
+  v3: { idPrefix: 'probex:v3:', protocol: 'Probex V3', uri: 'probex://v3/markets/' },
+} as const;
+type Generation = keyof typeof GENERATION;
 
 export type IntentMarket = {
   intentId: string;
@@ -78,6 +85,8 @@ export type IntentMarket = {
   thesisPredictsYes: boolean;
   /** USDC (6 decimals) the operator seeds into the AMM when the market is created; 0n means none. */
   initialLiquidity: bigint;
+  /** V3 only (C3): whether the operator may close trading before closeTime. Event markets only. */
+  allowsEarlyClose?: boolean;
 };
 
 export type BuildResult = { ok: true; market: IntentMarket } | { ok: false; error: string };
@@ -108,11 +117,11 @@ export function intentInitialLiquidity(
  * Whether the operator can fund a unit's liquidity: the factory pulls amount x markets from the operator with
  * transferFrom, and gas comes out of the same USDC balance. Short balance (below total + gas reserve) skips the unit (not the intent's fault); short allowance needs an approve first.
  */
-export function intentFundingPlan(input: { amount: bigint; marketCount: number; balance: bigint; allowance: bigint }):
+export function intentFundingPlan(input: { amount: bigint; marketCount: number; balance: bigint; allowance: bigint; gasReserve?: bigint }):
   { ok: true; total: bigint; needsApprove: boolean } | { ok: false; reason: string } {
   const total = input.amount * BigInt(input.marketCount);
   if (total === 0n) return { ok: true, total, needsApprove: false };
-  if (input.balance < total + GAS_RESERVE_UNITS) return { ok: false, reason: 'operator USDC below liquidity for this unit' };
+  if (input.balance < total + (input.gasReserve ?? GAS_RESERVE_UNITS)) return { ok: false, reason: 'operator USDC below liquidity for this unit' };
   return { ok: true, total, needsApprove: input.allowance < total };
 }
 
@@ -127,9 +136,9 @@ function stableJson(value: unknown): string {
   }
   return JSON.stringify(value);
 }
-const v2MarketId = (legacyMarketId: string): Hash => keccak256(toBytes(`arcsignal:v2:${legacyMarketId}`));
-/** The V2.1 market id of an intent: fixed by its id alone, so a retry can ask the factory before building anything. */
-export const intentMarketId = (intentId: string): Hash => v2MarketId(`${X_INTENT_MARKET_PREFIX}-${intentId}`);
+/** The market id of an intent: fixed by its id alone, so a retry can ask the factory before building anything. */
+export const intentMarketId = (intentId: string, generation: Generation = 'v2.1'): Hash =>
+  keccak256(toBytes(`${GENERATION[generation].idPrefix}${X_INTENT_MARKET_PREFIX}-${intentId}`));
 const commitmentHash = (value: unknown): Hash => keccak256(toBytes(stableJson(value)));
 
 /**
@@ -152,11 +161,12 @@ export function intentCloseTime(intent: Pick<XIntent, 'kind' | 'deadline' | 'dea
 const closesAtRelease = (intent: Pick<XIntent, 'kind' | 'deadline' | 'deadlineTime'>) =>
   intent.kind !== 'price' && intentCloseTime(intent) !== Date.parse(`${intent.deadline}T23:59:59Z`) / 1000;
 
-function resolutionCriteria(intent: XIntent): string {
+function resolutionCriteria(intent: XIntent, allowsEarlyClose = false): string {
   const release = closesAtRelease(intent)
     ? ' Trading closes at the scheduled release time; the result is read from the source after the release.'
     : '';
-  return `${intent.rule} If unclear: ${intent.ifUnclear}${release} Source: ${intent.sourceName} (${intent.sourceUrl}).`;
+  const early = allowsEarlyClose ? ' Trading can be closed early if the result is published before the close time.' : '';
+  return `${intent.rule} If unclear: ${intent.ifUnclear}${release}${early} Source: ${intent.sourceName} (${intent.sourceUrl}).`;
 }
 
 /** The lean when it came from an adequate sample; null when unknown, thin, unavailable or stale. */
@@ -206,7 +216,9 @@ export function buildIntentMarket(
 ): BuildResult {
   try {
     const target = options.target;
-    if (!target || target.generation !== 'v2.1') return { ok: false, error: 'X Intents publish only on V2.1' };
+    if (!target || target.generation === 'v2') return { ok: false, error: 'X Intents publish only on V2.1 or V3' };
+    const v3 = target.generation === 'v3';
+    const labels = GENERATION[target.generation];
     let initialLiquidity = options.initialLiquidity;
     if (initialLiquidity === undefined) {
       const configured = intentInitialLiquidity();
@@ -247,17 +259,19 @@ export function buildIntentMarket(
     }
 
     const disputeBond = options.disputeBond ?? v2DisputeBond();
+    // V3 registers the same policy ids as V2.1, both at version 1 (script/DeployProbexV3.s.sol _registerPolicies).
     const policy = isPrice
-      ? { id: V2_1_ORACLE_POLICY.crypto.id, version: options.cryptoPolicyVersion ?? v2OraclePolicyVersion() }
+      ? { id: V2_1_ORACLE_POLICY.crypto.id, version: v3 ? V2_1_ORACLE_POLICY.crypto.version : options.cryptoPolicyVersion ?? v2OraclePolicyVersion() }
       : { id: V2_1_ORACLE_POLICY.event.id, version: V2_1_ORACLE_POLICY.event.version };
     const proposerBond = isPrice || disputeBond >= V2_1_ORACLE_POLICY.event.minBond ? disputeBond : V2_1_ORACLE_POLICY.event.minBond;
 
     const legacyMarketId = `${X_INTENT_MARKET_PREFIX}-${intent.id}`;
-    const marketId = v2MarketId(legacyMarketId);
-    const criteria = resolutionCriteria(intent);
+    const marketId = intentMarketId(intent.id, target.generation);
+    const allowsEarlyClose = v3 && !isPrice;
+    const criteria = resolutionCriteria(intent, allowsEarlyClose);
     const termsHash = commitmentHash({
       marketId, question: intent.question, category: intent.category, resolutionCriteria: criteria,
-      resolutionTime: close, protocol: 'ArcSignal V2',
+      resolutionTime: close, protocol: labels.protocol,
     });
     const resolutionSourceHash = commitmentHash({ category: intent.category, resolutionCriteria: criteria, oracle: analysis.oracle ?? null });
     const ancillaryJson = stableJson({
@@ -273,10 +287,11 @@ export function buildIntentMarket(
         categoryVersion: CATEGORY_VERSION, oraclePolicyId: policy.id, oraclePolicyVersion: policy.version, closeTime,
         liveness: timing.liveness, voidAfter: timing.voidAfter, tradingCutoff, proposerBond, resolutionCriteria: criteria,
         analysis, analysisJson, termsHash, resolutionSourceHash, ancillaryData: stringToHex(ancillaryJson),
-        metadataURI: `arcsignal://v2/markets/${legacyMarketId}`,
+        metadataURI: `${labels.uri}${legacyMarketId}`,
         // No AI thesis for X Intents: the flag records which way X leaned when it was published (no trusted lean: false).
         thesisPredictsYes: (trustedLean(intent) ?? 0) > 0.5,
         initialLiquidity,
+        ...(v3 ? { allowsEarlyClose } : {}),
       },
     };
   } catch (error) {
@@ -294,6 +309,11 @@ export function creationParams(m: IntentMarket) {
     ancillaryData: m.ancillaryData, metadataURI: m.metadataURI, thesisPredictsYes: m.thesisPredictsYes,
     initialLiquidity: m.initialLiquidity, tradingCutoff: m.tradingCutoff,
   };
+}
+
+/** The V3 tuple: V2.1 plus allowsEarlyClose, set per market at creation (C3). */
+export function creationParamsV3(m: IntentMarket) {
+  return { ...creationParams(m), allowsEarlyClose: m.allowsEarlyClose === true };
 }
 
 /**
@@ -440,7 +460,7 @@ export type CreatedBatch = { hash: Hash; blockNumber: bigint; addresses: Map<str
 
 /** Thrown by createMarkets when the transaction was sent but its outcome is unknown (receipt wait failed). */
 export class PublishPendingError extends Error {
-  constructor(public readonly hash: Hash, message: string) {
+  constructor(public readonly hash: Hash | undefined, message: string) {
     super(message);
     this.name = 'PublishPendingError';
   }
@@ -481,6 +501,8 @@ export function shouldStartUnit(startedAtMs: number, nowMs: number, maxDurationS
 }
 
 export type PublishDeps = {
+  /** The deterministic market id of an intent. Default: the V2.1 id. */
+  marketId?: (intentId: string) => Hash;
   /**
    * Builds the createMarket params. `now` is a fresh clock read right before sending; null means the market is already on
    * chain and is only being reconciled (no time or wording checks).
@@ -517,6 +539,8 @@ export type PublishDeps = {
 export type OnChainTerms = {
   marketId: Hash; factory: Address; closeTime: bigint; termsHash: Hash; resolutionSourceHash: Hash; ancillaryDataHash: Hash;
   categoryId: number; oraclePolicyId: number;
+  /** V3 only. */
+  allowsEarlyClose?: boolean;
 };
 
 /**
@@ -535,6 +559,7 @@ export function termsMismatches(expected: IntentMarket, actual: OnChainTerms, fa
   if (!same(actual.ancillaryDataHash, keccak256(expected.ancillaryData))) out.push('ancillary data');
   if (actual.categoryId !== expected.categoryId) out.push('category');
   if (actual.oraclePolicyId !== expected.oraclePolicyId) out.push('oracle policy');
+  if (expected.allowsEarlyClose !== undefined && actual.allowsEarlyClose !== expected.allowsEarlyClose) out.push('early close');
   return out;
 }
 
@@ -559,7 +584,7 @@ const shortError = (error: unknown) => (error instanceof Error ? error.message :
  */
 export async function publishUnit(unit: PublishUnit, deps: PublishDeps): Promise<UnitResult> {
   const intentIds = unit.intents.map((i) => i.id);
-  const marketIds = unit.intents.map((i) => intentMarketId(i.id));
+  const marketIds = unit.intents.map((i) => (deps.marketId ?? intentMarketId)(i.id));
   const warnings: string[] = [];
   const fail = async (error: string): Promise<UnitResult> => {
     await deps.markFailed(intentIds, error).catch((e) => { warnings.push(`not marked failed: ${shortError(e)}`); return 0; });

@@ -2,24 +2,28 @@ import { activeArcNetwork } from '@/lib/arc-network';
 import { arcChain } from '@/lib/contracts';
 import { getLiveMarketIntelligence } from '@/lib/markets/liveMarketAggregator';
 import { decideCandidate, expireStale, getCandidate, queueCandidates, retryFailed, type PromotionCandidate } from '@/lib/markets/promotion-queue';
+import { launchProblems, MAINNET_CONSOLE_ONLY, mainnetSeed, V3_TARGET } from '@/lib/mainnet-launch';
 import type { NetworkId } from '@/lib/networks';
 import { decideDraft, generateDrafts, getDraft, rejectExpiredDrafts } from '@/lib/trend-drafts';
 import { creationTarget } from '@/lib/v2-creation-target';
 import { applyEdits, editRefusal, isIntentId, parseDecideBody, type IntentEditInput } from '@/lib/x-intents-decide';
-import { buildIntentMarket, intentCloseTime, intentInitialLiquidity } from '@/lib/x-intents-publish';
+import { buildIntentMarket, intentCloseTime, intentInitialLiquidity, priceTwinsToFail } from '@/lib/x-intents-publish';
 import { validateWording } from '@/lib/x-intents-rules';
 import { settlementReview } from '@/lib/x-intents-settlement-review';
 import { priceTermsConflicts } from '@/lib/x-intents-source-terms';
-import { decideIntent, getIntent, ladderSteps } from '@/lib/x-intents-store';
+import { decideIntent, getIntent, ladderSteps, livePriceIntents } from '@/lib/x-intents-store';
 import type { XIntent } from '@/lib/x-intents-types';
 import { outcomeWindowProblem } from '@/lib/x-intents-window';
 import { xaiConfigured } from '@/lib/xai';
 import { ActionRefused, type ActionHandler, type Payload } from './action-types';
+import { assertCanCreate, createSigned } from './mainnet-creation';
 import { canonicalJson } from './webauthn';
 
 /**
- * Creation queue actions: X Intents, price drafts and venue promotions. None of them sends a transaction. An approval
- * only marks the row, exactly as the old operator pages did, and the existing publish jobs create the market.
+ * Creation queue actions: X Intents, price drafts and venue promotions. On testnet none of them sends a transaction: an
+ * approval only marks the row, exactly as the old operator pages did, and the existing publish jobs create the market.
+ * On mainnet no job creates markets. Approving an X Intent creates its market right after the 10 minute wait, with the
+ * seed and the terms the passkey signed, and nothing else can be created there.
  */
 const NOT_WAITING = 'Intent not found, already decided, or older than 12 hours';
 const done = (message: string) => ({ status: 'done' as const, message });
@@ -58,7 +62,6 @@ async function checkedApproval(network: NetworkId, input: Payload): Promise<{ in
   const parsed = parseDecideBody({ decision: 'approved', edits: input.edits, acknowledgeConflict: input.acknowledged });
   if (!parsed.ok) throw new ActionRefused(parsed.error, 400);
   const intent = await intentRow(idOf(input, 'intent'));
-  if (network === 'mainnet' && intent.kind === 'word_watch') throw new ActionRefused('Word-watch markets are not offered on mainnet at launch', 400);
   const edited = applyEdits(intent, parsed.edits);
   const close = intentCloseTime(edited);
   const issue = outcomeWindowProblem(close === null ? Number.NaN : close * 1000, Date.now());
@@ -89,33 +92,82 @@ async function checkedApproval(network: NetworkId, input: Payload): Promise<{ in
   if (warnings.length && parsed.acknowledgeConflict !== true) {
     throw new ActionRefused('This draft has settlement warnings. Review them and confirm before approving.', 409, { reasons: warnings, needsAcknowledgement: true });
   }
+  if (network === 'mainnet') await requireLaunchable(steps.map((s) => (s.id === intent.id ? edited : s)));
   return { intent, steps, edits: parsed.edits, acknowledged: warnings.length > 0 };
+}
+
+/** Mainnet only: every step is a kind of market the launch allows, and no price market is a second copy of a live one. */
+async function requireLaunchable(steps: XIntent[]): Promise<void> {
+  const problems = steps.flatMap((s) => launchProblems(s).map((p) => (s.ladderStep ? `step ${s.ladderStep}: ${p}` : p)));
+  if (problems.length) throw new ActionRefused('This market is not allowed on mainnet at launch.', 409, { reasons: problems, blocking: true });
+  if (!steps.some((s) => s.kind === 'price')) return;
+  const own = new Set(steps.map((s) => s.id));
+  const live = (await livePriceIntents(arcChain.id)).filter((p) => p.status !== 'draft' && !own.has(p.id));
+  const twins = [...priceTwinsToFail(steps, live).values()];
+  if (twins.length) throw new ActionRefused('The same price market already exists.', 409, { reasons: twins, blocking: true });
+}
+
+type SignedMarket = { intentId: string; marketId: string; termsHash: string; question: string; closeTime: number; allowsEarlyClose?: boolean };
+
+/** The exact markets an approval would create, as they are signed. */
+function builtMarkets(steps: XIntent[], target: Parameters<typeof buildIntentMarket>[2] & object, now: Date): SignedMarket[] {
+  return steps.map((s) => {
+    const built = buildIntentMarket(s, now, target);
+    if (!built.ok) throw new ActionRefused(`This draft could not be published: ${built.error}`);
+    const m = built.market;
+    return {
+      intentId: s.id, marketId: m.marketId, termsHash: m.termsHash, question: m.question, closeTime: Number(m.closeTime),
+      ...(m.allowsEarlyClose === undefined ? {} : { allowsEarlyClose: m.allowsEarlyClose }),
+    };
+  });
+}
+
+/** What the owner reads before signing. */
+const marketSummary = (markets: SignedMarket[], seed: string): [string, string][] => [
+  ...markets.flatMap((m): [string, string][] => [
+    ['Question', m.question], ['Closes', new Date(m.closeTime * 1000).toISOString()], ['Terms hash', m.termsHash],
+    ...(m.allowsEarlyClose === undefined ? [] : [['Can be closed early', m.allowsEarlyClose ? 'Yes' : 'No'] as [string, string]]),
+  ]),
+  ['Seed liquidity', seed === '0' ? 'None. Nobody can trade until seed is added' : `${usdc(seed)} per market`],
+];
+
+function mainnetSeedUnits(): string {
+  const seed = mainnetSeed();
+  if (!seed.ok) throw new ActionRefused(seed.error, 503);
+  return seed.amount.toString();
+}
+
+/** Refuses an action that has no mainnet version: those queues are published by testnet jobs. */
+function testnetOnly(handler: ActionHandler): ActionHandler {
+  const check = (network: NetworkId) => { if (network === 'mainnet') throw new ActionRefused(MAINNET_CONSOLE_ONLY, 400); };
+  return {
+    ...handler,
+    prepare: async (network, input) => { check(network); return handler.prepare(network, input); },
+    run: async (network, payload, sent) => { check(network); return handler.run(network, payload, sent); },
+  };
 }
 
 const approveIntent: ActionHandler = {
   waits: true,
   async prepare(network, input) {
     const { intent, steps, edits, acknowledged } = await checkedApproval(network, input);
-    const seed = seedUnits();
-    const target = creationTarget();
-    const markets = steps.map((s) => {
-      const built = buildIntentMarket(s.id === intent.id ? applyEdits(s, edits) : s, new Date(), { target, initialLiquidity: BigInt(seed) });
-      if (!built.ok) throw new ActionRefused(`This draft could not be published: ${built.error}`);
-      return { intentId: s.id, marketId: built.market.marketId, termsHash: built.market.termsHash, question: built.market.question, closeTime: Number(built.market.closeTime) };
-    });
+    const mainnet = network === 'mainnet';
+    const seed = mainnet ? mainnetSeedUnits() : seedUnits();
+    const worded = steps.map((s) => (s.id === intent.id ? applyEdits(s, edits) : s));
+    const markets = builtMarkets(worded, { target: mainnet ? V3_TARGET : creationTarget(), initialLiquidity: BigInt(seed) }, new Date());
+    const creator = mainnet ? (await assertCanCreate(worded, BigInt(seed))).creator : null;
     return {
       payload: { id: intent.id, unit: intent.ladderId ?? intent.id, edits: { ...edits }, acknowledged, seedUnits: seed, markets },
       summary: [
-        ...markets.flatMap((m): [string, string][] => [
-          ['Question', m.question], ['Closes', new Date(m.closeTime * 1000).toISOString()], ['Terms hash', m.termsHash],
-        ]),
-        ['Seed liquidity', `${usdc(seed)} per market`],
+        ...marketSummary(markets, seed),
+        ...(creator ? [['Paid by', creator], ['Creates', 'Real markets on Arc mainnet with real USDC']] as [string, string][] : []),
         ...(acknowledged ? [['Settlement warnings', 'Reviewed and accepted'] as [string, string]] : []),
       ],
     };
   },
   target: (p) => `intent:${String(p.unit)}`,
-  async run(network, payload) {
+  async run(network, payload, sent) {
+    const started = Date.now();
     assertUnchanged(payload, (await approveIntent.prepare(network, payload)).payload, 'The draft or its seed setting');
     let changed: number;
     try {
@@ -127,7 +179,42 @@ const approveIntent: ActionHandler = {
       throw new ActionRefused('The decision could not be saved. Try again.', 503);
     }
     if (!changed) throw new ActionRefused(NOT_WAITING);
+    if (network === 'mainnet') return createSigned((await approvedRows(payload.id)).steps, payload, sent, started);
     return done(`Approved ${changed} intent${changed === 1 ? '' : 's'}. The hourly publish job creates the market.`);
+  },
+};
+
+async function approvedRows(id: unknown): Promise<{ intent: XIntent; steps: XIntent[] }> {
+  if (typeof id !== 'string' || !isIntentId(id)) throw new ActionRefused('Invalid intent id', 400);
+  const intent = await getIntent(arcChain.id, id);
+  const steps = intent?.ladderId ? await ladderSteps(arcChain.id, intent.ladderId) : intent ? [intent] : [];
+  if (!intent || !steps.length || steps.some((s) => s.status !== 'approved')) throw new ActionRefused('Not approved, or already created');
+  return { intent, steps };
+}
+
+/**
+ * Mainnet only: creates the market of an intent that was approved but whose creation did not finish. The market id comes
+ * from the intent, so this records a market that did get created and can never create a second one.
+ */
+const publishIntent: ActionHandler = {
+  waits: true,
+  async prepare(network, input) {
+    if (network !== 'mainnet') throw new ActionRefused('On testnet the hourly publish job creates approved markets', 400);
+    const { intent, steps } = await approvedRows(input.id);
+    const seed = mainnetSeedUnits();
+    const { creator, onChain } = await assertCanCreate(steps, BigInt(seed));
+    if (!onChain) await requireLaunchable(steps);
+    const markets = builtMarkets(steps, { target: V3_TARGET, initialLiquidity: BigInt(seed), reconcile: onChain }, new Date());
+    return {
+      payload: { id: intent.id, unit: intent.ladderId ?? intent.id, seedUnits: seed, markets },
+      summary: [...marketSummary(markets, seed), ['Paid by', creator], ['Creates', onChain ? 'Nothing: already on chain, only recorded' : 'Real markets on Arc mainnet with real USDC']],
+    };
+  },
+  target: (p) => `intent:${String(p.unit)}`,
+  async run(network, payload, sent) {
+    const started = Date.now();
+    assertUnchanged(payload, (await publishIntent.prepare(network, payload)).payload, 'The intent or its seed setting');
+    return createSigned((await approvedRows(payload.id)).steps, payload, sent, started);
   },
 };
 
@@ -301,13 +388,14 @@ const refreshPromotions: ActionHandler = {
 
 export const QUEUE_HANDLERS: Record<string, ActionHandler> = {
   'intent.approve': approveIntent,
+  'intent.publish': publishIntent,
   'intent.reject': rejectIntent,
-  'draft.approve': approveDraft,
+  'draft.approve': testnetOnly(approveDraft),
   'draft.reject': rejectDraft,
   'draft.reject-expired': rejectExpired,
-  'draft.generate': generate,
-  'promotion.approve': approvePromotion,
+  'draft.generate': testnetOnly(generate),
+  'promotion.approve': testnetOnly(approvePromotion),
   'promotion.reject': rejectPromotion,
-  'promotion.retry': retryPromotion,
+  'promotion.retry': testnetOnly(retryPromotion),
   'promotion.refresh': refreshPromotions,
 };

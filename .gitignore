@@ -19,3 +19,6 @@ scripts/.tmp-*
 scratch/
 broadcast/
 artifacts/
+
+# DeployProbexV3 dry runs (simulated addresses, never a live deployment)
+deployments/dry-run/

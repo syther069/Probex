@@ -16,7 +16,10 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 
 const Unavailable = ({ migrations }: { migrations: string }) => <p role="status" className="text-sm text-ink-2">This queue could not be read. Are migrations {migrations} applied?</p>;
 
-/** Drafts waiting for the owner: X Intents, price drafts and venue promotions. Approving sends nothing by itself. */
+/**
+ * Drafts waiting for the owner: X Intents, price drafts and venue promotions. On testnet approving sends nothing by
+ * itself. On mainnet approving an X Intent creates its market after the 10 minute wait, and only X Intents are offered.
+ */
 export default async function ConsoleCreation({ searchParams }: Props) {
   const { config } = await requireAdminSession();
   const network = consoleNetwork(await searchParams, buildNetwork());
@@ -31,15 +34,19 @@ export default async function ConsoleCreation({ searchParams }: Props) {
     readOrNull('live prices', livePriceMap), readOrNull('promotions', () => listCandidates()),
   ]);
   const refusal = actionsRefusal(network);
+  const mainnet = network === 'mainnet';
   return <ConsoleShell {...shell}>
     {title}
     {refusal ? <Notice>{refusal}</Notice> : null}
-    <p className="text-sm text-ink-2">Nothing goes on chain until you approve it. The publish jobs then create the market with the configured seed liquidity.</p>
+    <p className="text-sm text-ink-2">{mainnet
+      ? 'Nothing goes on chain until you approve it. The market is then created on Arc mainnet after a 10 minute wait, during which you can cancel. The review shows how much seed it gets, if any.'
+      : 'Nothing goes on chain until you approve it. The publish jobs then create the market with the configured seed liquidity.'}</p>
     <ActionList base={base} network={network} actions={actions} />
     <section className="space-y-4">
       <h2 className="text-xl font-semibold">X Intents</h2>
       {intents ? <IntentReview base={base} network={network} intents={intents} /> : <Unavailable migrations="014 and 016" />}
     </section>
+    {mainnet ? <p className="text-sm text-ink-2">Price drafts and venue promotions are not offered on mainnet at launch.</p> : <>
     <section className="space-y-4">
       <h2 className="text-xl font-semibold">Price drafts</h2>
       {drafts ? <DraftReview base={base} network={network} drafts={drafts} prices={prices ?? {}} /> : <Unavailable migrations="007 and 008" />}
@@ -48,5 +55,6 @@ export default async function ConsoleCreation({ searchParams }: Props) {
       <h2 className="text-xl font-semibold">Venue promotions</h2>
       {candidates ? <PromotionReview base={base} network={network} candidates={candidates} /> : <Unavailable migrations="012" />}
     </section>
+    </>}
   </ConsoleShell>;
 }

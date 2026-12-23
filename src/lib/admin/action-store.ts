@@ -57,6 +57,16 @@ export async function actionTablesReady(network: NetworkId): Promise<boolean> {
   return Boolean(rows[0]?.ok);
 }
 
+/**
+ * The signed payloads of market creations that started in the last 24 hours and may have sent something: running, done or
+ * unknown. A failed one sent nothing or reverted. The mainnet daily limits count from these.
+ */
+export async function creationPayloads(network: NetworkId): Promise<Record<string, unknown>[]> {
+  const rows = await getSql(network)`select payload from admin_actions where chain_id = ${getNetwork(network).chainId}
+    and kind in ('intent.approve', 'intent.publish') and status in ('running', 'done', 'unknown') and started_at > now() - interval '24 hours'`;
+  return rows.map((r) => (r.payload ?? {}) as Record<string, unknown>);
+}
+
 export function sqlActionStore(network: NetworkId): ActionStore {
   const sql = getSql(network);
   const chain = getNetwork(network).chainId;

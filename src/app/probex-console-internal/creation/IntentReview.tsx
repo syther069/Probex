@@ -113,8 +113,11 @@ export default function IntentReview({ base, network, intents }: { base: string;
         {proposals.length} published market{proposals.length === 1 ? ' is' : 's are'} past the deadline and settle{proposals.length === 1 ? 's' : ''} by hand.{' '}
         <a className="underline" href={`${base}/settlement?net=${network}`}>Open the settlement queue</a>
       </p> : null}
-      <Section title="Approved" note="Queued for the publish job.">
-        {view.approved.length ? view.approved.map((g) => renderGroup(g, false)) : <p className="text-sm text-ink-2">None.</p>}
+      <Section title="Approved" note={mainnet ? 'Approved, but the market is not recorded as created. Create market checks the chain first.' : 'Queued for the publish job.'}>
+        {view.approved.length ? view.approved.map((g) => <React.Fragment key={g.key}>
+          {renderGroup(g, false)}
+          {mainnet ? <ActionButton base={base} network={network} kind="intent.publish" label="Create market" tone="primary" input={{ id: g.steps[0].id }} /> : null}
+        </React.Fragment>) : <p className="text-sm text-ink-2">None.</p>}
       </Section>
       <Section title="Published">
         {view.published.length ? view.published.map((g) => renderGroup(g, false)) : <p className="text-sm text-ink-2">None.</p>}

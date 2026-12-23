@@ -295,7 +295,7 @@ describe('intent approval: what the passkey signs', () => {
   it('names the market, its terms hash and the seed liquidity', async () => {
     const res = await decide({ decision: 'approved' });
     expect(res.payload).toMatchObject({ id: ID, unit: ID, seedUnits: expect.stringMatching(/^\d+$/), markets: [{ intentId: ID, termsHash: expect.stringMatching(/^0x[0-9a-f]{64}$/) }] });
-    expect(Object.fromEntries(res.summary!)).toMatchObject({ Question: 'Will OPM report offices closed?', 'Seed liquidity': expect.stringContaining('USDC') });
+    expect(Object.fromEntries(res.summary!)).toMatchObject({ Question: 'Will OPM report offices closed?', 'Seed liquidity': 'None. Nobody can trade until seed is added' });
   });
 
   it('refuses at run time when the wording or the seed setting changed after the confirmation', async () => {
@@ -307,22 +307,23 @@ describe('intent approval: what the passkey signs', () => {
     expect(store.decideIntent).not.toHaveBeenCalled();
   });
 
-  it('what was signed still matches after the 10 minute wait', async () => {
-    const { payload } = await QUEUE_HANDLERS['intent.approve'].prepare('mainnet', { id: ID });
+  // The mainnet wait, with its own rules and a real creation, is covered in mainnet-launch.test.ts.
+  it('what was signed still matches after a 10 minute wait', async () => {
+    const { payload } = await QUEUE_HANDLERS['intent.approve'].prepare('testnet', { id: ID });
     vi.setSystemTime(new Date(Date.now() + 11 * 60_000));
     // What the scan and research jobs may write to a waiting draft in the meantime. None of it is part of the terms.
     store.getIntent.mockResolvedValue(stored({
       heat: 91, peakHeat: 91, heatFlags: ['coordinated'], activityState: 'stale', counterCase: 'It may stay open.',
       evidence: { research: { state: 'claimed', claims: 1 } },
     }));
-    await expect(QUEUE_HANDLERS['intent.approve'].run('mainnet', payload, async () => {})).resolves.toMatchObject({ status: 'done' });
+    await expect(QUEUE_HANDLERS['intent.approve'].run('testnet', payload, async () => {})).resolves.toMatchObject({ status: 'done' });
   });
 
   it('on mainnet a warning cannot be acknowledged, and word-watch markets are refused', async () => {
     store.getIntent.mockResolvedValue(stored({ evidence: { shadow: { sourceCheck: { status: 'done', value: { verdict: 'not_found', reasons: ['no page'] } } } } }));
     expect(await decide({ decision: 'approved', acknowledged: true }, ID, 'mainnet')).toMatchObject({ status: 409, body: { blocking: true } });
     store.getIntent.mockResolvedValue(stored({ kind: 'word_watch', watchWord: 'closed' }));
-    expect((await decide({ decision: 'approved' }, ID, 'mainnet')).status).toBe(400);
+    expect(await decide({ decision: 'approved' }, ID, 'mainnet')).toMatchObject({ status: 409, body: { reasons: expect.arrayContaining([expect.stringMatching(/word-watch/)]) } });
     expect(store.decideIntent).not.toHaveBeenCalled();
   });
 

@@ -121,6 +121,9 @@ export async function runNow(network: NetworkId, id: string, actor: string, over
   return runAction(network, id, over);
 }
 
+/** The job starts no new action after this, so one that starts last still has 90 s of the 120 s function (see mainnet-creation.ts). */
+export const RUN_BUDGET_MS = 30_000;
+
 /** The cron's work: close runs that died, then run what is due. Stops starting new ones after `budgetMs`. */
 export async function runDueActions(
   network: NetworkId, options: { limit?: number; budgetMs?: number } = {}, over: Partial<ActionDeps> = {},
@@ -134,7 +137,7 @@ export async function runDueActions(
   }
   const ran: RunReport[] = [];
   for (const id of await d.store.due(options.limit ?? 10)) {
-    if (d.now().getTime() - started > (options.budgetMs ?? 50_000)) break;
+    if (d.now().getTime() - started > (options.budgetMs ?? RUN_BUDGET_MS)) break;
     const report = await runAction(network, id, over);
     if (report) ran.push(report);
   }
