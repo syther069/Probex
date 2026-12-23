@@ -1,0 +1,325 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import type { Hash } from 'viem';
+
+/**
+ * Mainnet market creation (plan 6.1, PR 12) with a fake Arc mainnet: the rules, the limits, and the whole path from the
+ * owner's approval to createMarkets. No network, no real key, no database.
+ */
+const chain = vi.hoisted(() => ({
+  values: {} as Record<string, unknown>, chainId: 5042, balance: 0n,
+  client: { getChainId: vi.fn(), readContract: vi.fn(), getBalance: vi.fn(), simulateContract: vi.fn(), waitForTransactionReceipt: vi.fn() },
+  wallet: { writeContract: vi.fn(), chain: { id: 5042 } },
+}));
+const store = vi.hoisted(() => ({ decideIntent: vi.fn(), getIntent: vi.fn(), ladderSteps: vi.fn(), livePriceIntents: vi.fn(), markIntentsPublished: vi.fn(), markIntentsFailed: vi.fn() }));
+const queue = vi.hoisted(() => ({ creationPayloads: vi.fn() }));
+const index = vi.hoisted(() => ({ upsertGeneratedMarketIndex: vi.fn() }));
+const ready = vi.hoisted(() => ({ check: vi.fn() }));
+const FACTORY = '0x00000000000000000000000000000000000000F3';
+
+vi.mock('viem', async (original) => ({ ...(await original<object>()), createPublicClient: () => chain.client, createWalletClient: () => chain.wallet, http: () => ({}) }));
+vi.mock('@/lib/db', () => ({ getSql: () => { throw new Error('database must not be reached directly'); } }));
+vi.mock('@/lib/x-intents-store', () => store);
+vi.mock('@/lib/indexed-markets', () => index);
+vi.mock('@/lib/admin/action-store', () => queue);
+vi.mock('@/lib/v2-settlement-readiness', async (original) => ({ ...(await original<object>()), checkV2SettlementReady: ready.check }));
+vi.mock('@/lib/networks', async (original) => {
+  const real = await original<typeof import('@/lib/networks')>();
+  return { ...real, getNetwork: (id: 'testnet' | 'mainnet') => (id === 'mainnet'
+    ? { ...real.getNetwork(id), markets: { version: 'v3', factory: chain.values.noFactory ? null : FACTORY, router: null, deploymentBlock: null } } : real.getNetwork(id)) };
+});
+
+import { encodeAbiParameters, encodeEventTopics } from 'viem';
+import { PROBEX_FACTORY_V3_ABI } from '@/lib/contracts-v3-abis';
+import { ActionRefused, type Payload } from '@/lib/admin/action-types';
+import { QUEUE_HANDLERS } from '@/lib/admin/queue-actions';
+import { dailyLimitProblem, launchProblems, MAINNET_LIMITS, mainnetSeed, marketsStarted, V3_TARGET } from '@/lib/mainnet-launch';
+import { buildIntentMarket, creationParams, creationParamsV3, intentMarketId } from '@/lib/x-intents-publish';
+import type { XIntent } from '@/lib/x-intents-types';
+
+const USDC = 1_000_000n;
+const ZERO = `0x${'0'.repeat(40)}`;
+const MARKET = '0x00000000000000000000000000000000000000A1';
+const EVENT_ID = '11111111-1111-4111-8111-111111111111';
+const PRICE_ID = '22222222-2222-4222-8222-222222222222';
+const evidence = { level: 'exact_outcome', scheduled: true, officialSource: true, historicalPublication: true, upcomingSchedule: true, exactOutcome: true, institution: null, indicator: null, referencePeriod: null };
+const checked = (value: object = {}, ev: object = {}) => ({ shadow: { sourceCheck: { status: 'done', value: { verdict: 'confirmed', reasons: [], evidence: { ...evidence, ...ev }, ...value } } } });
+const event = (over: object = {}) => ({
+  id: EVENT_ID, chainId: 5042, status: 'draft', grp: 'world', kind: 'event', category: 'POLITICS', symbol: null, threshold: null, watchWord: null,
+  ladderId: null, ladderStep: null, topic: 'Shutdown', question: 'Will OPM report offices closed?', rule: 'YES if the OPM page says closed. NO otherwise.', ifUnclear: 'NO',
+  sourceName: 'OPM', sourceUrl: 'https://www.opm.gov/status', deadline: '2026-12-28', deadlineTime: '2026-12-28T15:00:00.000Z', evidence: checked(), ...over,
+}) as unknown as XIntent;
+const price = (over: object = {}) => event({
+  id: PRICE_ID, kind: 'price', category: 'CRYPTO', symbol: 'BTC', threshold: 150000, topic: 'BTC', evidence: null,
+  question: 'Will BTC be at or above $150,000 on 2026-12-28 at 15:00 UTC?', rule: 'YES if CoinGecko shows BTC at or above $150,000 at 15:00 UTC on 2026-12-28. NO otherwise.',
+  sourceName: 'CoinGecko', sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', ...over,
+});
+
+let row: XIntent;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-24T00:00:00Z'));
+  vi.stubEnv('ENABLE_MAINNET_MARKET_CREATION', 'true');
+  vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '50');
+  for (const k of ['RESOLVER', 'SETTLEMENT_PROPOSER', 'ANCHOR', 'PAUSE_GUARDIAN']) vi.stubEnv(`${k}_PRIVATE_KEY_MAINNET`, '');
+  vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_TESTNET', '');
+  vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', `0x${'22'.repeat(32)}`); // synthetic, never a real wallet
+  for (const group of [chain.client, chain.wallet, store, queue, index, ready]) for (const f of Object.values(group)) if (vi.isMockFunction(f)) f.mockReset();
+  chain.values = {
+    MARKET_CREATOR_ROLE: `0x${'11'.repeat(32)}`, hasRole: true, globalExposurePaused: false, maxMarketCollateral: 1_000n * USDC, maxProtocolCollateral: 10_000n * USDC,
+    maxInitialLiquidity: 100n * USDC, MIN_INITIAL_LIQUIDITY: 1_000n, totalOutstandingCollateral: 0n, balanceOf: 1_000n * USDC, allowance: 1_000n * USDC, marketById: ZERO,
+  };
+  chain.client.getChainId.mockImplementation(async () => chain.chainId);
+  chain.client.getBalance.mockImplementation(async () => (chain.values.balanceOf as bigint) * 1_000_000_000_000n);
+  chain.client.readContract.mockImplementation(async ({ functionName }: { functionName: string }) => {
+    if (!(functionName in chain.values)) throw new Error(`unexpected read ${functionName}`);
+    return chain.values[functionName];
+  });
+  chain.client.simulateContract.mockImplementation(async (call: object) => ({ request: call }));
+  chain.wallet.writeContract.mockResolvedValue('0xhash');
+  chain.client.waitForTransactionReceipt.mockImplementation(async () => ({ status: 'success', blockNumber: 7n, logs: [createdLog(row.id)] }));
+  ready.check.mockResolvedValue({ ready: true });
+  index.upsertGeneratedMarketIndex.mockResolvedValue(undefined);
+  queue.creationPayloads.mockResolvedValue([]);
+  row = event();
+  store.getIntent.mockImplementation(async () => row);
+  store.ladderSteps.mockResolvedValue([]);
+  store.livePriceIntents.mockResolvedValue([]);
+  store.decideIntent.mockImplementation(async () => { row = { ...row, status: 'approved' }; return 1; });
+  store.markIntentsPublished.mockImplementation(async (_: number, e: unknown[]) => e.length);
+  store.markIntentsFailed.mockImplementation(async (_: number, e: unknown[]) => e.length);
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); chain.chainId = 5042; });
+
+function createdLog(intentId: string) {
+  const inputs = PROBEX_FACTORY_V3_ABI.find((x) => x.type === 'event' && x.name === 'MarketCreatedV3')!.inputs as readonly { name: string; type: string; indexed: boolean }[];
+  const args: Record<string, unknown> = { marketId: intentMarketId(intentId, 'v3'), market: MARKET, creator: MARKET, amm: MARKET };
+  return {
+    topics: encodeEventTopics({ abi: PROBEX_FACTORY_V3_ABI, eventName: 'MarketCreatedV3', args } as never),
+    data: encodeAbiParameters(inputs.filter((i) => !i.indexed), inputs.filter((i) => !i.indexed).map((i) => args[i.name] ?? 1n) as never),
+  };
+}
+
+const approve = QUEUE_HANDLERS['intent.approve'];
+const publish = QUEUE_HANDLERS['intent.publish'];
+const refusal = async (work: Promise<unknown>) => {
+  const error = await work.then(() => null, (e) => e);
+  expect(error).toBeInstanceOf(ActionRefused);
+  return [(error as ActionRefused).message, ...((error as ActionRefused).extra?.reasons as string[] ?? [])].join(' | ');
+};
+const copy = (p: Payload) => JSON.parse(JSON.stringify(p)) as Payload;
+const sent = vi.fn(async () => {});
+const creates = () => chain.wallet.writeContract.mock.calls.filter(([c]) => c.functionName === 'createMarkets');
+
+describe('what may become a mainnet market', () => {
+  it('accepts a confirmed scheduled publication and a price market on an asset with an Arc feed', () => {
+    expect(launchProblems(event())).toEqual([]);
+    for (const symbol of ['BTC', 'ETH', 'SOL', 'XRP']) expect(launchProblems(price({ symbol }))).toEqual([]);
+  });
+  it.each([
+    ['no source check at all', event({ evidence: null }), /no source check has confirmed/],
+    ['a check that failed', event({ evidence: { shadow: { sourceCheck: { status: 'failed', error: 'x' } } } }), /no source check has confirmed/],
+    ['a check that is only partial', event({ evidence: checked({ verdict: 'partial' }) }), /no source check has confirmed/],
+    ['an unofficial page', event({ evidence: checked({}, { officialSource: false }) }), /no source check has confirmed/],
+    ['a result that is not exact', event({ evidence: checked({}, { exactOutcome: false }) }), /no source check has confirmed/],
+    ['an unscheduled event', event({ evidence: checked({}, { scheduled: false }) }), /no confirmed publication schedule/],
+    ['a schedule nobody verified', event({ evidence: checked({}, { upcomingSchedule: false }) }), /no confirmed publication schedule/],
+    ['trading open to the end of the day', event({ deadlineTime: null }), /trading must close at/],
+    ['a source off the list', event({ sourceUrl: 'https://blog.example.com/x' }), /official-source list/],
+    ['a word-watch market', event({ kind: 'word_watch', watchWord: 'closed' }), /word-watch/],
+    ['a coin without a feed', price({ symbol: 'DOGE' }), /only offered on BTC, ETH, SOL, XRP/],
+    ['a settlement contradiction', event({ evidence: checked({ verdict: 'before_close', reasons: ['early'] }) }), /exposed while trading is open/],
+  ])('refuses %s', (_, intent, why) => expect(launchProblems(intent).join('; ')).toMatch(why));
+  it('extra source hosts set for testnet do not count', () => {
+    vi.stubEnv('X_INTENTS_EXTRA_SOURCE_HOSTS', 'blog.example.com');
+    expect(launchProblems(event({ sourceUrl: 'https://blog.example.com/x' })).join()).toMatch(/official-source list/);
+  });
+});
+
+describe('limits', () => {
+  it('are the numbers the owner approved, and the env template matches them', () => {
+    expect(MAINNET_LIMITS).toMatchObject({ minSeed: 25n * USDC, maxSeed: 100n * USDC, marketCap: 1_000n * USDC, protocolCap: 10_000n * USDC });
+    const env = readFileSync('.env.mainnet.example', 'utf8');
+    for (const line of [`MAX_MARKET_COLLATERAL=${MAINNET_LIMITS.marketCap}`, `MAX_PROTOCOL_COLLATERAL=${MAINNET_LIMITS.protocolCap}`, `MAX_INITIAL_LIQUIDITY=${MAINNET_LIMITS.maxSeed}`, 'ENABLE_MAINNET_MARKET_CREATION=false']) {
+      expect(env.split(/\r?\n/)).toContain(line);
+    }
+  });
+  it('the seed must be set, from 25 to 100 USDC, under its mainnet name', () => {
+    const seed = (v?: string) => mainnetSeed({ X_INTENTS_INITIAL_LIQUIDITY_USDC: '50', X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET: v } as unknown as NodeJS.ProcessEnv);
+    for (const bad of [undefined, '', '0', '24.99', '100.01', '1000', 'x']) expect(seed(bad).ok).toBe(false);
+    for (const good of ['25', '100']) expect(seed(good)).toEqual({ ok: true, amount: BigInt(good) * USDC });
+  });
+  it('counts markets and seed per day, and never the same market twice', () => {
+    const started = marketsStarted([{ seedUnits: String(50n * USDC), markets: [{ marketId: '0xA' }, { marketId: '0xb' }] }, { seedUnits: String(50n * USDC), markets: [{ marketId: '0xa' }] }, {}]);
+    expect([...started.keys()]).toEqual(['0xa', '0xb']);
+    expect(dailyLimitProblem(started, ['0x1', '0x2', '0x3'], 50n * USDC)).toBeNull();
+    expect(dailyLimitProblem(started, ['0x1', '0x2', '0x3', '0x4'], 25n * USDC)).toMatch(/2 of 5/);
+    expect(dailyLimitProblem(started, ['0xA', '0x2', '0x3', '0x4'], 25n * USDC)).toBeNull();
+    expect(dailyLimitProblem(started, ['0x1', '0x2'], 100n * USDC)).toBeNull();
+    expect(dailyLimitProblem(started, ['0x1', '0x2'], 100n * USDC + 1n)).toMatch(/of 300 USDC/);
+  });
+});
+
+describe('the V3 market', () => {
+  const build = (intent: XIntent) => {
+    const built = buildIntentMarket(intent, new Date(), { target: V3_TARGET, initialLiquidity: 50n * USDC });
+    if (!built.ok) throw new Error(built.error);
+    return built.market;
+  };
+  it('has Probex names and ids, and only an event market may close early', () => {
+    const e = build(event());
+    expect(e).toMatchObject({ allowsEarlyClose: true, metadataURI: `probex://v3/markets/XINTENT-${EVENT_ID}`, marketId: intentMarketId(EVENT_ID, 'v3') });
+    expect(e.resolutionCriteria).toContain('Trading can be closed early');
+    expect(e.marketId).not.toBe(intentMarketId(EVENT_ID));
+    const p = build(price());
+    expect(p.allowsEarlyClose).toBe(false);
+    expect(p.resolutionCriteria).not.toContain('closed early');
+    expect(creationParamsV3(e).allowsEarlyClose).toBe(true);
+    expect(creationParamsV3(p).allowsEarlyClose).toBe(false);
+    expect(creationParams(e)).not.toHaveProperty('allowsEarlyClose');
+  });
+  it('sends exactly the fields of the contract tuple, in the Solidity order', () => {
+    const abi = PROBEX_FACTORY_V3_ABI.find((x) => x.type === 'function' && x.name === 'createMarkets')!.inputs[0] as unknown as { components: { name: string }[] };
+    const names = abi.components.map((c) => c.name);
+    expect(Object.keys(creationParamsV3(build(event()))).sort()).toEqual([...names].sort());
+    const body = /struct MarketCreationParams \{([\s\S]*?)\}/.exec(readFileSync('src/contracts/v3/ProbexTypesV3.sol', 'utf8'))![1];
+    expect([...body.replace(/\/\/.*$/gm, '').matchAll(/(\w+);/g)].map((m) => m[1])).toEqual(names);
+  });
+});
+
+describe('approval creates the market', () => {
+  it('signs the seed, the terms and the early close setting, then sends exactly that once', async () => {
+    const { payload, summary } = await approve.prepare('mainnet', { id: EVENT_ID });
+    expect(payload).toMatchObject({ seedUnits: '50000000', markets: [{ marketId: intentMarketId(EVENT_ID, 'v3'), allowsEarlyClose: true }] });
+    expect(Object.fromEntries(summary)).toMatchObject({ 'Can be closed early': 'Yes', 'Seed liquidity': '50 USDC per market', Creates: expect.stringContaining('Arc mainnet') });
+    expect(chain.wallet.writeContract).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date(Date.now() + 11 * 60_000));
+    // What the scan and research jobs may write to a waiting draft in the meantime. None of it is part of the terms.
+    row = { ...row, heat: 91, peakHeat: 91, heatFlags: ['coordinated'], activityState: 'stale', counterCase: 'It may stay open.' } as unknown as XIntent;
+    sent.mockClear();
+    await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'done' });
+    expect(creates()).toHaveLength(1);
+    const [market] = creates()[0][0].args[0];
+    expect(market).toMatchObject({ initialLiquidity: 50n * USDC, allowsEarlyClose: true, termsHash: (payload.markets as { termsHash: Hash }[])[0].termsHash });
+    expect(sent).toHaveBeenCalledWith('0xhash');
+    expect(store.markIntentsPublished).toHaveBeenCalledWith(5042, [{ intentId: EVENT_ID, marketId: intentMarketId(EVENT_ID, 'v3') }]);
+    expect(index.upsertGeneratedMarketIndex).toHaveBeenCalledWith(expect.objectContaining({ contractAddress: MARKET, protocolVersion: 2 }));
+  });
+
+  it.each<[string, () => void, RegExp]>([
+    ['the flag is off', () => vi.stubEnv('ENABLE_MAINNET_MARKET_CREATION', ''), /ENABLE_MAINNET_MARKET_CREATION/],
+    ['the seed is not set', () => vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', ''), /25 to 100 USDC/],
+    ['there is no creator key', () => vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', ''), /MARKET_CREATOR_PRIVATE_KEY_MAINNET/],
+    ['the RPC is another chain', () => { chain.chainId = 5042002; }, /5042002/],
+    ['no factory is configured', () => { chain.values.noFactory = true; }, /not configured/],
+    ['the wallet has no creator role', () => { chain.values.hasRole = false; }, /creator role/],
+    ['the factory is paused', () => { chain.values.globalExposurePaused = true; }, /paused/],
+    ['the market cap is above the approved limit', () => { chain.values.maxMarketCollateral = 1_000n * USDC + 1n; }, /above the approved launch limits/],
+    ['the protocol cap is above the approved limit', () => { chain.values.maxProtocolCollateral = 10_000n * USDC + 1n; }, /above the approved launch limits/],
+    ['the factory allows less seed', () => { chain.values.maxInitialLiquidity = 49n * USDC; }, /maxInitialLiquidity/],
+    ['the protocol cap is nearly used', () => { chain.values.totalOutstandingCollateral = 9_951n * USDC; }, /only 49 USDC left/],
+    ['the wallet cannot pay the seed and the gas', () => { chain.values.balanceOf = 50n * USDC; }, /needs 50.5 USDC/],
+    ['settlement is not ready', () => ready.check.mockResolvedValue({ ready: false, reason: 'no oracle' }), /no oracle/],
+    ['five markets were started today', () => queue.creationPayloads.mockResolvedValue([{ seedUnits: '25000000', markets: [1, 2, 3, 4, 5].map((n) => ({ marketId: `0x${n}` })) }]), /Daily limit/],
+    ['the source check is missing', () => { row = event({ evidence: null }); }, /no source check/],
+  ])('refuses at signing and at the run when %s, and leaves the draft', async (_, breakIt, why) => {
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    breakIt();
+    expect(await refusal(approve.prepare('mainnet', { id: EVENT_ID }))).toMatch(why);
+    expect(await refusal(approve.run('mainnet', copy(payload), sent))).toMatch(why);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+    expect(chain.wallet.writeContract).not.toHaveBeenCalled();
+  });
+
+  it('refuses an edited event: its source check read the old wording', async () => {
+    expect(await refusal(approve.prepare('mainnet', { id: EVENT_ID, edits: { question: 'Will OPM report that its offices are closed?' } }))).toMatch(/edited after the source check|does not pass/);
+  });
+
+  it('refuses a changed seed, and a second copy of a live price market', async () => {
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '100');
+    expect(await refusal(approve.run('mainnet', copy(payload), sent))).toMatch(/changed since you confirmed/);
+    row = price();
+    store.livePriceIntents.mockResolvedValue([price({ id: '33333333-3333-4333-8333-333333333333', status: 'published' })]);
+    expect(await refusal(approve.prepare('mainnet', { id: PRICE_ID }))).toMatch(/already exists/);
+  });
+
+  it('a limit reached between the approval and the send stops the send, and the row stays approved', async () => {
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    store.decideIntent.mockImplementation(async () => { row = { ...row, status: 'approved' }; chain.values.globalExposurePaused = true; return 1; });
+    await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'failed', message: expect.stringMatching(/not created: Trading is paused/) });
+    expect(chain.wallet.writeContract).not.toHaveBeenCalled();
+    expect(store.markIntentsFailed).not.toHaveBeenCalled();
+  });
+
+  it('terms that changed after the approval are never sent', async () => {
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    store.decideIntent.mockImplementation(async () => { row = { ...row, status: 'approved', rule: 'YES if any page says closed. NO otherwise.' }; return 1; });
+    await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'failed', message: expect.stringContaining('not the ones you confirmed') });
+    expect(creates()).toHaveLength(0);
+  });
+
+  it('approves only the exact seed when the allowance is short', async () => {
+    chain.values.allowance = 0n;
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    await approve.run('mainnet', copy(payload), sent);
+    const [first] = chain.wallet.writeContract.mock.calls[0];
+    expect(first).toMatchObject({ functionName: 'approve', args: [FACTORY, 50n * USDC] });
+  });
+});
+
+describe('a creation that did not finish', () => {
+  const approved = () => { row = { ...row, status: 'approved' }; };
+
+  it('a send that threw is unknown, never failed: it may have reached the network', async () => {
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    chain.wallet.writeContract.mockRejectedValue(new Error('socket closed'));
+    await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'unknown' });
+    expect(store.markIntentsFailed).not.toHaveBeenCalled();
+  });
+
+  it('Create market records a market that is already on chain without a second transaction, even when limits are used up', async () => {
+    const built = buildIntentMarket(event(), new Date(), { target: V3_TARGET, initialLiquidity: 50n * USDC });
+    if (!built.ok) throw new Error(built.error);
+    const { keccak256 } = await import('viem');
+    approved();
+    Object.assign(chain.values, {
+      marketById: MARKET, globalExposurePaused: true, marketId: built.market.marketId, factory: FACTORY, closeTime: built.market.closeTime, termsHash: built.market.termsHash,
+      resolutionSourceHash: built.market.resolutionSourceHash, ancillaryDataHash: keccak256(built.market.ancillaryData), categoryId: built.market.categoryId,
+      oraclePolicyId: built.market.oraclePolicyId, allowsEarlyClose: true,
+    });
+    const { payload, summary } = await publish.prepare('mainnet', { id: EVENT_ID });
+    expect(Object.fromEntries(summary).Creates).toMatch(/already on chain/);
+    await expect(publish.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'done' });
+    expect(chain.wallet.writeContract).not.toHaveBeenCalled();
+    expect(store.markIntentsPublished).toHaveBeenCalled();
+    // The same market with another early close setting is not the one that was signed.
+    store.markIntentsPublished.mockClear();
+    chain.values.allowsEarlyClose = false;
+    await expect(publish.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'failed', message: expect.stringContaining('early close') });
+    expect(store.markIntentsPublished).not.toHaveBeenCalled();
+  });
+
+  it('Create market keeps every check when the market is not on chain, and exists only on mainnet for approved rows', async () => {
+    expect(await refusal(publish.prepare('mainnet', { id: EVENT_ID }))).toMatch(/Not approved/);
+    approved();
+    expect(await refusal(publish.prepare('testnet', { id: EVENT_ID }))).toMatch(/hourly publish job/);
+    chain.values.globalExposurePaused = true;
+    expect(await refusal(publish.prepare('mainnet', { id: EVENT_ID }))).toMatch(/paused/);
+    chain.values.globalExposurePaused = false;
+    row = { ...event({ evidence: null }), status: 'approved' };
+    expect(await refusal(publish.prepare('mainnet', { id: EVENT_ID }))).toMatch(/no source check/);
+    expect(publish.target({ unit: 'u' })).toBe(approve.target({ unit: 'u' }));
+  });
+});
+
+describe('nothing else creates mainnet markets', () => {
+  it.each(['draft.approve', 'draft.generate', 'promotion.approve', 'promotion.retry'])('%s is refused', async (kind) => {
+    expect(await refusal(QUEUE_HANDLERS[kind].prepare('mainnet', { id: EVENT_ID }))).toMatch(/only from the owner console/);
+    expect(await refusal(QUEUE_HANDLERS[kind].run('mainnet', { id: EVENT_ID }, sent))).toMatch(/only from the owner console/);
+  });
+  it.each(['generate', 'promote-live-markets'])('the %s job stops right after its sign-in check', (job) => {
+    expect(readFileSync(`src/app/api/cron/${job}/route.ts`, 'utf8').replace(/\r/g, ''))
+      .toMatch(/if \(!authorization\.ok\) return authorization\.response;\n {2}if \(authorization\.network === 'mainnet'\) return NextResponse\.json\(\{ skipped: true, reason: MAINNET_CONSOLE_ONLY \}\);/);
+  });
+});

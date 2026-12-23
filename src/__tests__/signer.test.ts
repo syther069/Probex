@@ -11,7 +11,7 @@ const KEY_C = `0x${'33'.repeat(32)}` as const;
 const testnetClient = { getChainId: async () => NETWORKS.testnet.chainId };
 const mainnetClient = { getChainId: async () => NETWORKS.mainnet.chainId };
 
-const KEY_NAMES = ['RESOLVER_PRIVATE_KEY', 'SETTLEMENT_PROPOSER_PRIVATE_KEY', 'ANCHOR_PRIVATE_KEY', 'PAUSE_GUARDIAN_PRIVATE_KEY'];
+const KEY_NAMES = ['RESOLVER_PRIVATE_KEY', 'SETTLEMENT_PROPOSER_PRIVATE_KEY', 'ANCHOR_PRIVATE_KEY', 'PAUSE_GUARDIAN_PRIVATE_KEY', 'MARKET_CREATOR_PRIVATE_KEY'];
 
 beforeEach(() => {
   for (const base of KEY_NAMES) {
@@ -43,6 +43,20 @@ describe('getSigner', () => {
     await expect(getSigner('testnet', 'guardian', testnetClient)).rejects.toThrow('PAUSE_GUARDIAN_PRIVATE_KEY');
     vi.stubEnv('PAUSE_GUARDIAN_PRIVATE_KEY', KEY_B);
     expect((await getSigner('testnet', 'guardian', testnetClient)).address).toBe(privateKeyToAccount(KEY_B).address);
+  });
+
+  it('mainnet market creation has its own key: no fallback, and never a key another role uses (M3)', async () => {
+    vi.stubEnv('RESOLVER_PRIVATE_KEY_MAINNET', KEY_A);
+    await expect(getSigner('mainnet', 'creator', mainnetClient)).rejects.toThrow('MARKET_CREATOR_PRIVATE_KEY_MAINNET');
+    for (const base of KEY_NAMES.slice(0, 4)) {
+      vi.stubEnv('RESOLVER_PRIVATE_KEY_MAINNET', '');
+      vi.stubEnv(`${base}_MAINNET`, KEY_C);
+      vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', KEY_C.toUpperCase().replace('0X', '0x'));
+      await expect(getSigner('mainnet', 'creator', mainnetClient)).rejects.toThrow(/uses the same key as/);
+      vi.stubEnv(`${base}_MAINNET`, '');
+    }
+    vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', KEY_B);
+    expect((await getSigner('mainnet', 'creator', mainnetClient)).address).toBe(privateKeyToAccount(KEY_B).address);
   });
 
   it('refuses when the key is unset or malformed, without echoing it', async () => {

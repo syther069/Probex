@@ -12,7 +12,7 @@ import { getNetwork, type NetworkId } from './networks';
 import { networkEnv } from './networks-server';
 import { isCompromisedWallet } from './status-labels';
 
-export type SignerRole = 'resolver' | 'proposer' | 'anchor' | 'guardian';
+export type SignerRole = 'resolver' | 'proposer' | 'anchor' | 'guardian' | 'creator';
 
 /** Env names tried in order. Proposals fall back to the resolver key, as settle-v2 does today. */
 const KEY_ENV: Record<SignerRole, readonly string[]> = {
@@ -21,6 +21,8 @@ const KEY_ENV: Record<SignerRole, readonly string[]> = {
   anchor: ['ANCHOR_PRIVATE_KEY'],
   // Pauses trading from the owner console. No fallback: only the pause guardian holds PAUSER_ROLE.
   guardian: ['PAUSE_GUARDIAN_PRIVATE_KEY'],
+  // Creates mainnet markets and holds only the seed float (M3). No fallback, and it may not be another role's key.
+  creator: ['MARKET_CREATOR_PRIVATE_KEY'],
 };
 
 const PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/;
@@ -52,6 +54,11 @@ export async function getSigner(
   const other = keyFor(network === 'mainnet' ? 'testnet' : 'mainnet', role).value;
   if (other && other.toLowerCase() === value.toLowerCase()) {
     throw new SignerRefused(`${role} uses the same key on both networks; give each network its own key`);
+  }
+
+  if (role === 'creator') {
+    const shared = (Object.keys(KEY_ENV) as SignerRole[]).find((r) => r !== 'creator' && networkEnv(KEY_ENV[r][0], network)?.toLowerCase() === value.toLowerCase());
+    if (shared) throw new SignerRefused(`creator uses the same key as ${shared}; give market creation its own key`);
   }
 
   const account = privateKeyToAccount(value as `0x${string}`);

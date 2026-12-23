@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, decodeEventLog, http, parseAbi, type Address, type Hash } from 'viem';
 import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
+import { MAINNET_CONSOLE_ONLY } from '@/lib/mainnet-launch';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import {
@@ -71,6 +72,7 @@ async function fetchCandidates(candidates: PromotionCandidate[]) {
 async function promoteLiveMarkets(request: Request) {
   const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
+  if (authorization.network === 'mainnet') return NextResponse.json({ skipped: true, reason: MAINNET_CONSOLE_ONLY });
   // V2 or V2.1 (NEXT_PUBLIC_ENABLE_V2_1): V2.1 mirrored markets stop trading 60 minutes before close.
   const target = creationTarget();
   if (!target) {

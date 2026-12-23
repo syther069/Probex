@@ -91,14 +91,14 @@ describe('owner console promotion actions', () => {
     const { prepare, run } = QUEUE_HANDLERS['promotion.approve'];
     q.getCandidate.mockResolvedValue(row);
     q.decideCandidate.mockResolvedValue(true);
-    const { payload } = await prepare('mainnet', { id: 'c1', seenUpdatedAt: row.updatedAt });
+    const { payload } = await prepare('testnet', { id: 'c1', seenUpdatedAt: row.updatedAt });
     const refreshed = { ...row, updatedAt: '2026-12-20T10:05:00.000Z', venuePrice: 0.6 };
     q.getCandidate.mockResolvedValue(refreshed);
-    await expect(run('mainnet', payload, async () => {})).resolves.toMatchObject({ status: 'done' });
+    await expect(run('testnet', payload, async () => {})).resolves.toMatchObject({ status: 'done' });
     expect(q.decideCandidate).toHaveBeenLastCalledWith('c1', 'approved', { confirmMatch: false, seenUpdatedAt: refreshed.updatedAt });
     for (const change of [{ question: 'Will Y happen?' }, { closeTime: '2027-02-01T00:00:00.000Z' }, { otherVenues: [{ source: 'polymarket', price: 0.4, url: 'https://polymarket.com/x', liveMarketId: 'polymarket:1' }] }]) {
       q.getCandidate.mockResolvedValue({ ...refreshed, ...change });
-      await expect(run('mainnet', payload, async () => {})).rejects.toThrow(/changed since you confirmed/);
+      await expect(run('testnet', payload, async () => {})).rejects.toThrow(/changed since you confirmed/);
     }
     expect(q.decideCandidate).toHaveBeenCalledTimes(1);
   });

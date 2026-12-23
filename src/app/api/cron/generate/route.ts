@@ -12,6 +12,7 @@ import {
 import { fetchUpcomingFixtures } from '@/lib/apifootball';
 import { generateCryptoAnalysis, generateFootballAnalysis } from '@/lib/gemini';
 import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
+import { MAINNET_CONSOLE_ONLY } from '@/lib/mainnet-launch';
 import { isMarketAutomationEnabled, isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
 import type { Hash } from 'viem';
 import {
@@ -112,6 +113,7 @@ export async function POST(req: Request) {
   const startedAt = Date.now();
   const authorization = authorizeCronRequest(req, { signing: true });
   if (!authorization.ok) return authorization.response;
+  if (authorization.network === 'mainnet') return NextResponse.json({ skipped: true, reason: MAINNET_CONSOLE_ONLY });
 
   if (!isMarketAutomationEnabled(process.env.ENABLE_MARKET_AUTOMATION)) {
     return NextResponse.json({ error: 'Market automation is disabled' }, { status: 503 });
