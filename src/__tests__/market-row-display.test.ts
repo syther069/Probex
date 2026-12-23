@@ -13,7 +13,7 @@ const base = {
 const market = (over: Record<string, unknown>) => ({ ...base, ...over }) as unknown as SerializableMarket;
 const html = (m: SerializableMarket) => renderToStaticMarkup(createElement(MarketRow, { market: m, onFollow: () => {}, onFade: () => {} }))
   .replace(/<!-- -->/g, '');
-const render = (props: { market: SerializableMarket; v2YesPrice?: number | null; expanded?: boolean }) =>
+const render = (props: { market: SerializableMarket; v2YesPrice?: number | null; unfunded?: boolean; expanded?: boolean }) =>
   renderToStaticMarkup(createElement(MarketRow, { onFollow: () => {}, onFade: () => {}, onToggle: () => {}, ...props })).replace(/<!-- -->/g, '');
 
 describe('MarketRow: YES/NO first, numbers labeled by kind', () => {
@@ -173,5 +173,16 @@ describe('market sort labels', () => {
       closingSoon: 'Closing soon', liquidity: 'Liquidity', active: 'Most active', newest: 'New',
       confidence: 'AI confidence', disagreement: 'Biggest AI gap', imbalance: 'Imbalance',
     });
+  });
+});
+
+describe('MarketRow: a V2 market with no seed', () => {
+  it('says it is not open and hides the buy buttons, and shows them again once funded', () => {
+    const v2 = market({ protocolVersion: 2, followPool: '0', fadePool: '0', analysis: null });
+    const out = render({ market: v2, v2YesPrice: null, unfunded: true, expanded: true });
+    expect(out).toContain('Not open for trading yet');
+    expect(out).toContain('No price yet');
+    expect(out).toMatch(/class="hidden"><button[^>]*>Buy YES/);
+    expect(render({ market: v2, v2YesPrice: 0.5, unfunded: false, expanded: true })).not.toMatch(/Not open for trading yet|class="hidden"/);
   });
 });

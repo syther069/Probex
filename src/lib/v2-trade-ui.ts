@@ -36,6 +36,7 @@ export function friendlyError(error: unknown): string {
   if (lower.includes('slippage')) return 'The AMM price moved or liquidity is too thin. Try a smaller amount.';
   if (lower.includes('insufficient') || lower.includes('exceeds the balance')) return 'Insufficient balance for this transaction.';
   if (lower.includes('allowance')) return 'Allowance is too low. Please approve again.';
+  if (lower.includes('exposurelimitexceeded')) return 'This is above the money limit for this market or for all markets together. Try a smaller amount.';
   if (lower.includes('exposurepaused')) return 'Trading on this market is paused right now.';
   if (lower.includes('expired')) return 'The trade expired before it was confirmed. Please try again.';
   if (lower.includes('tradingclosed')) return 'Trading on this market has closed (it stops shortly before the market closes).';

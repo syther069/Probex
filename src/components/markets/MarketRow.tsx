@@ -27,6 +27,8 @@ export interface MarketRowProps {
   signalCoverage?: SignalCoverageRecord;
   /** V2 only: the YES price (0–1) from the live AMM reserves, read by the list. Absent until the read returns. */
   v2YesPrice?: number | null;
+  /** V2 only: the pool was read and holds nothing, so nobody can trade yet. */
+  unfunded?: boolean;
   /** Whether the inline trade panel is open. The list keeps one open at a time. */
   expanded?: boolean;
   onToggle?: () => void;
@@ -61,7 +63,7 @@ export function MarketRowHeader() {
   );
 }
 
-export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFade, v2YesPrice, expanded = false, onToggle }: MarketRowProps) {
+export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFade, v2YesPrice, unfunded = false, expanded = false, onToggle }: MarketRowProps) {
   const isV2 = market.protocolVersion === 2;
 
   const followPool = asRawUsdc(market.followPool);
@@ -146,7 +148,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
 
         {/* Market price, AI forecast and X lean on one scale */}
         <div data-cell="price" className="min-w-0">
-          <span className="sr-only">{priceLabel} {priceText ? priceText.text : isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
+          <span className="sr-only">{priceLabel} {priceText ? priceText.text : unfunded ? 'No price yet' : isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
           {forecastDisplay && <span className="sr-only">{forecastDisplay.label} {forecastDisplay.text}</span>}
           <MarketScale price={yesNumber} priceKind={isV2 ? 'price' : 'pool'} ai={forecast} xLean={xIntent?.xLean ?? null} />
         </div>
@@ -175,7 +177,8 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
       {isOpen && (
         <div id={panelId} hidden={!expanded} className="border-t border-dashed border-rule px-4 pb-4 pt-3">
           {xIntent?.rule && <p className="mb-3 max-w-reading text-sm text-ink-2">{xIntent.rule}</p>}
-          <div className="flex gap-2 sm:max-w-md">
+          {unfunded && <p className="text-sm text-ink-2">Not open for trading yet. This market&apos;s pool has no USDC in it.</p>}
+          <div className={unfunded ? 'hidden' : 'flex gap-2 sm:max-w-md'}>
             <button
               type="button"
               onClick={onBuy('YES')}

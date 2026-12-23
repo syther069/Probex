@@ -30,7 +30,7 @@ describe('planSell', () => {
     expect(planSell({ amount: 1n, reserveHeld: 1000n * U, reserveOther: 1000n * U, ...pool })).toBeNull();
   });
 });
-import { DEFAULT_QUICK_BET, aiMarketGap, aiPicksYes, questionOutcome, normalizeQuickBet, payoutMultiple, sideBuysYes, positionPreview, summarizeResolution, summarizeTrackRecord, v2YesProbability } from '@/lib/market-insight';
+import { DEFAULT_QUICK_BET, aiMarketGap, aiPicksYes, questionOutcome, normalizeQuickBet, payoutMultiple, sideBuysYes, positionPreview, summarizeResolution, summarizeTrackRecord, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 
 describe('v2YesProbability', () => {
   it('prices the scarcer token higher', () => {
@@ -41,6 +41,18 @@ describe('v2YesProbability', () => {
   it('is 50% for a balanced pool and null for an empty one', () => {
     expect(v2YesProbability(5n, 5n)).toBeCloseTo(0.5);
     expect(v2YesProbability(0n, 5n)).toBeNull();
+  });
+});
+
+describe('v2PoolUnfunded', () => {
+  it('is true for an empty pool and for the dust left when all seed is taken back', () => {
+    expect(v2PoolUnfunded(0n, 0n)).toBe(true);
+    expect(v2PoolUnfunded(1_000n, 1_000n)).toBe(true);
+    expect(v2PoolUnfunded(1_100n, 99_000n)).toBe(true);
+  });
+  it('is false for the smallest seed, also after traders have moved the price to 99 cents', () => {
+    expect(v2PoolUnfunded(1_000_000n, 1_000_000n)).toBe(false);
+    expect(v2PoolUnfunded(100_000n, 10_000_000n)).toBe(false);
   });
 });
 
