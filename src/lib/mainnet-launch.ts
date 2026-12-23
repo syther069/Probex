@@ -1,7 +1,7 @@
 /**
  * What may be created on Arc mainnet at launch, and how much of it (mainnet plan 6.1, PR 12). Pure. These numbers are
  * code, not settings, so raising one is a reviewed change. The owner approved the caps and the seed range on
- * 2026-12-23. The two daily limits are our own conservative choice until the owner sets them.
+ * 2026-12-23. The limits per approval and per day are our own conservative choice until the owner sets them.
  */
 import { v2_1Timing, V2_1_EVENT_LIVENESS_SECONDS } from '@/lib/contracts-v2_1';
 import { getNetwork } from '@/lib/networks';
@@ -18,6 +18,8 @@ export const MAINNET_LIMITS = {
   /** The factory's live caps may be lower than these, never higher. */
   marketCap: 1_000n * USDC,
   protocolCap: 10_000n * USDC,
+  /** One approval is one transaction: a single market, or a ladder of at most 3 steps. */
+  marketsPerAction: 3,
   /** Rolling 24 hours. */
   marketsPerDay: 5,
   seedPerDay: 300n * USDC,

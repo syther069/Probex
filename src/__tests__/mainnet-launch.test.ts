@@ -18,7 +18,8 @@ const ready = vi.hoisted(() => ({ check: vi.fn() }));
 const FACTORY = '0x00000000000000000000000000000000000000F3';
 
 vi.mock('viem', async (original) => ({ ...(await original<object>()), createPublicClient: () => chain.client, createWalletClient: () => chain.wallet, http: () => ({}) }));
-vi.mock('@/lib/db', () => ({ getSql: () => { throw new Error('database must not be reached directly'); } }));
+const db = vi.hoisted(() => ({ sql: null as unknown }));
+vi.mock('@/lib/db', () => ({ getSql: () => { if (!db.sql) throw new Error('database must not be reached directly'); return db.sql; } }));
 vi.mock('@/lib/x-intents-store', () => store);
 vi.mock('@/lib/indexed-markets', () => index);
 vi.mock('@/lib/admin/action-store', async (original) => ({ ...(await original<object>()), ...queue }));
@@ -26,10 +27,11 @@ vi.mock('@/lib/v2-settlement-readiness', async (original) => ({ ...(await origin
 vi.mock('@/lib/networks', async (original) => {
   const real = await original<typeof import('@/lib/networks')>();
   return { ...real, getNetwork: (id: 'testnet' | 'mainnet') => (id === 'mainnet'
-    ? { ...real.getNetwork(id), markets: { version: 'v3', factory: chain.values.noFactory ? null : FACTORY, router: null, deploymentBlock: null } } : real.getNetwork(id)) };
+    ? { ...real.getNetwork(id), status: chain.values.prelaunch ? 'prelaunch' : 'live', markets: { version: 'v3', factory: chain.values.noFactory ? null : FACTORY, router: null, deploymentBlock: null } } : real.getNetwork(id)) };
 });
 
 import { encodeAbiParameters, encodeEventTopics } from 'viem';
+import { ORACLE_POLICY_REGISTRY_V2_ABI } from '@/lib/contracts-v2';
 import { PROBEX_FACTORY_V3_ABI } from '@/lib/contracts-v3-abis';
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
 import { maxDuration } from '@/app/api/cron/console-actions/route';
@@ -92,7 +94,7 @@ beforeEach(() => {
   store.markIntentsPublished.mockImplementation(async (_: number, e: unknown[]) => e.length);
   store.markIntentsFailed.mockImplementation(async (_: number, e: unknown[]) => e.length);
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); chain.chainId = 5042; });
+afterEach(() => { db.sql = null; vi.unstubAllEnvs(); vi.useRealTimers(); chain.chainId = 5042; });
 
 function createdLog(intentId: string) {
   const inputs = PROBEX_FACTORY_V3_ABI.find((x) => x.type === 'event' && x.name === 'MarketCreatedV3')!.inputs as readonly { name: string; type: string; indexed: boolean }[];
@@ -163,6 +165,27 @@ describe('limits', () => {
   });
 });
 
+describe('what the checks read', () => {
+  it('daily limits count every creation that may have sent something: running, done and unknown, on this chain, in 24 hours', async () => {
+    const { creationPayloads } = await vi.importActual<typeof import('@/lib/admin/action-store')>('@/lib/admin/action-store');
+    const calls: { text: string; values: unknown[] }[] = [];
+    db.sql = (parts: TemplateStringsArray, ...values: unknown[]) => { calls.push({ text: parts.join('?').replace(/\s+/g, ' '), values }); return Promise.resolve([{ payload: { seedUnits: '1' } }, { payload: null }]); };
+    expect(await creationPayloads('mainnet')).toEqual([{ seedUnits: '1' }, {}]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].values).toEqual([5042]);
+    expect(calls[0].text).toContain("kind in ('intent.approve', 'intent.publish') and status in ('running', 'done', 'unknown') and started_at > now() - interval '24 hours'");
+  });
+  it('the settlement check decodes the V3 policy registry: same functions, same struct', () => {
+    const getVersion = ORACLE_POLICY_REGISTRY_V2_ABI.find((x) => x.type === 'function' && x.name === 'getVersion') as unknown as { outputs: { components: { name: string; type: string }[] }[] };
+    const body = /struct OraclePolicyVersionData \{([\s\S]*?)\}/.exec(readFileSync('src/contracts/v3/ProbexTypesV3.sol', 'utf8'))![1];
+    expect([...body.matchAll(/(\w+) (\w+);/g)].map((m) => ({ type: m[1], name: m[2] }))).toEqual(getVersion.outputs[0].components.map(({ type, name }) => ({ type, name })));
+    const registry = readFileSync('src/contracts/v3/ProbexOraclePolicyRegistryV3.sol', 'utf8');
+    for (const name of ['isActive', 'getVersion']) expect(registry).toContain(`function ${name}(uint32 policyId, uint32 version) external view returns`);
+    expect(PROBEX_FACTORY_V3_ABI.some((x) => x.type === 'function' && x.name === 'oraclePolicyRegistry' && x.inputs.length === 0)).toBe(true);
+    expect(readFileSync('src/contracts/v3/ProbexSettlementOracleV3.sol', 'utf8')).toContain('address public factory;');
+  });
+});
+
 describe('the V3 market', () => {
   const build = (intent: XIntent) => {
     const built = buildIntentMarket(intent, new Date(), { target: V3_TARGET, initialLiquidity: 50n * USDC });
@@ -211,6 +234,7 @@ describe('approval creates the market', () => {
 
   it.each<[string, () => void, RegExp]>([
     ['the flag is off', () => vi.stubEnv('ENABLE_MAINNET_MARKET_CREATION', ''), /ENABLE_MAINNET_MARKET_CREATION/],
+    ['mainnet is in prelaunch', () => { chain.values.prelaunch = true; }, /prelaunch/],
     ['the seed is not set', () => vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', ''), /25 to 100 USDC/],
     ['there is no creator key', () => vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', ''), /MARKET_CREATOR_PRIVATE_KEY_MAINNET/],
     ['the RPC is another chain', () => { chain.chainId = 5042002; }, /5042002/],
@@ -235,7 +259,17 @@ describe('approval creates the market', () => {
   });
 
   it('refuses an edited event: its source check read the old wording', async () => {
-    expect(await refusal(approve.prepare('mainnet', { id: EVENT_ID, edits: { question: 'Will OPM report that its offices are closed?' } }))).toMatch(/edited after the source check|does not pass/);
+    expect(await refusal(approve.prepare('mainnet', { id: EVENT_ID, edits: { question: 'Will OPM report that its offices are closed?' } }))).toMatch(/edited after the source check/);
+  });
+
+  it('one approval creates at most three markets', async () => {
+    const ladder = (n: number) => Array.from({ length: n }, (_, i) => event({ id: `${i + 1}1111111-1111-4111-8111-111111111111`, ladderId: 'lad', ladderStep: i + 1 }));
+    row = ladder(1)[0];
+    vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '25');
+    store.ladderSteps.mockResolvedValue(ladder(3));
+    await expect(approve.prepare('mainnet', { id: row.id })).resolves.toMatchObject({ payload: { unit: 'lad' } });
+    store.ladderSteps.mockResolvedValue(ladder(4));
+    expect(await refusal(approve.prepare('mainnet', { id: row.id }))).toMatch(/at most 3 mainnet markets/);
   });
 
   it('refuses a changed seed, and a second copy of a live price market', async () => {

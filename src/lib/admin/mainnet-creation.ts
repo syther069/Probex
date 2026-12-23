@@ -28,7 +28,9 @@ export const RUN_SECONDS = 90;
 /** The mainnet factory with the separate market creator key (M3). Refuses before any network call when creation is off. */
 async function openMainnet(): Promise<PublisherChain> {
   if (process.env[MAINNET_CREATION_FLAG] !== 'true') throw new ActionRefused(`${MAINNET_CREATION_FLAG} is not true`, 503);
-  const { chain, rpcUrl, markets } = getNetwork('mainnet');
+  const { chain, rpcUrl, markets, status } = getNetwork('mainnet');
+  // The console and the jobs refuse in prelaunch too. This is the last check before the key is read.
+  if (status !== 'live') throw new ActionRefused('Arc mainnet is in prelaunch; no market can be created', 503);
   if (markets.version !== 'v3' || !markets.factory) throw new ActionRefused('The mainnet market factory is not configured', 503);
   const transport = http(rpcUrl, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
   const client = createPublicClient({ chain, transport }) as PublicClient;
@@ -48,6 +50,7 @@ const isMarket = (address: Address | null | undefined) => Boolean(address) && !/
 /** Why these markets may not be sent right now, or null. Every limit is read fresh: the factory, the wallet, the queue. */
 async function creationProblem(c: PublisherChain, intents: XIntent[], seed: bigint): Promise<string | null> {
   const read = (functionName: string, args: unknown[] = []) => c.client.readContract({ address: c.factory, abi: c.factoryAbi, functionName, args }) as Promise<unknown>;
+  if (intents.length > MAINNET_LIMITS.marketsPerAction) return `One approval creates at most ${MAINNET_LIMITS.marketsPerAction} mainnet markets`;
   const count = BigInt(intents.length);
   const [role, paused, marketCap, protocolCap, maxSeed, minSeed, outstanding, balance, payloads] = await Promise.all([
     read('MARKET_CREATOR_ROLE'), read('globalExposurePaused'), read('maxMarketCollateral') as Promise<bigint>, read('maxProtocolCollateral') as Promise<bigint>,
