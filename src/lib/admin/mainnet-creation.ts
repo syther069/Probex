@@ -22,8 +22,8 @@ import { ActionRefused, type Payload, type RunOutcome } from './action-types';
  */
 const usdc = (units: bigint) => `${Number(units) / 1e6} USDC`;
 const v3Id = (intentId: string) => intentMarketId(intentId, 'v3');
-/** What is left of the 120 s function when the job starts an action at the end of its 50 s budget (runDueActions). */
-const RUN_SECONDS = 70;
+/** What is left of the 120 s function when the job starts an action at the end of RUN_BUDGET_MS (actions.ts). */
+export const RUN_SECONDS = 90;
 
 /** The mainnet factory with the separate market creator key (M3). Refuses before any network call when creation is off. */
 async function openMainnet(): Promise<PublisherChain> {
@@ -88,9 +88,8 @@ export async function assertCanCreate(intents: XIntent[], seed: bigint): Promise
   return { creator: c.account.address, onChain };
 }
 
-/** Sends one createMarkets for these approved rows, exactly as signed, or says why not. */
-export async function createSigned(intents: XIntent[], payload: Payload, sent: (hash: string) => Promise<void>): Promise<RunOutcome> {
-  const started = Date.now();
+/** Sends one createMarkets for these approved rows, exactly as signed, or says why not. `started` is when the run began, checks included. */
+export async function createSigned(intents: XIntent[], payload: Payload, sent: (hash: string) => Promise<void>, started: number): Promise<RunOutcome> {
   const seed = BigInt(String(payload.seedUnits));
   const signed = new Map((payload.markets as { intentId: string; termsHash: string }[]).map((m) => [m.intentId, m.termsHash]));
   if (intents.length !== signed.size) throw new ActionRefused('The approved steps are not the ones you confirmed');

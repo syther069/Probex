@@ -21,7 +21,7 @@ vi.mock('viem', async (original) => ({ ...(await original<object>()), createPubl
 vi.mock('@/lib/db', () => ({ getSql: () => { throw new Error('database must not be reached directly'); } }));
 vi.mock('@/lib/x-intents-store', () => store);
 vi.mock('@/lib/indexed-markets', () => index);
-vi.mock('@/lib/admin/action-store', () => queue);
+vi.mock('@/lib/admin/action-store', async (original) => ({ ...(await original<object>()), ...queue }));
 vi.mock('@/lib/v2-settlement-readiness', async (original) => ({ ...(await original<object>()), checkV2SettlementReady: ready.check }));
 vi.mock('@/lib/networks', async (original) => {
   const real = await original<typeof import('@/lib/networks')>();
@@ -32,6 +32,9 @@ vi.mock('@/lib/networks', async (original) => {
 import { encodeAbiParameters, encodeEventTopics } from 'viem';
 import { PROBEX_FACTORY_V3_ABI } from '@/lib/contracts-v3-abis';
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
+import { maxDuration } from '@/app/api/cron/console-actions/route';
+import { RUN_BUDGET_MS } from '@/lib/admin/actions';
+import { RUN_SECONDS } from '@/lib/admin/mainnet-creation';
 import { QUEUE_HANDLERS } from '@/lib/admin/queue-actions';
 import { dailyLimitProblem, launchProblems, MAINNET_LIMITS, mainnetSeed, marketsStarted, V3_TARGET } from '@/lib/mainnet-launch';
 import { buildIntentMarket, creationParams, creationParamsV3, intentMarketId } from '@/lib/x-intents-publish';
@@ -257,6 +260,15 @@ describe('approval creates the market', () => {
     store.decideIntent.mockImplementation(async () => { row = { ...row, status: 'approved', rule: 'YES if any page says closed. NO otherwise.' }; return 1; });
     await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'failed', message: expect.stringContaining('not the ones you confirmed') });
     expect(creates()).toHaveLength(0);
+  });
+
+  it('the checks before the send use up its time: too late for approve and create means neither is sent', async () => {
+    expect(RUN_BUDGET_MS + RUN_SECONDS * 1000).toBeLessThanOrEqual(maxDuration * 1000);
+    chain.values.allowance = 0n;
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    store.decideIntent.mockImplementation(async () => { row = { ...row, status: 'approved' }; vi.setSystemTime(new Date(Date.now() + 31_000)); return 1; });
+    await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'failed', message: expect.stringContaining('time budget') });
+    expect(chain.wallet.writeContract).not.toHaveBeenCalled();
   });
 
   it('approves only the exact seed when the allowance is short', async () => {

@@ -167,6 +167,7 @@ const approveIntent: ActionHandler = {
   },
   target: (p) => `intent:${String(p.unit)}`,
   async run(network, payload, sent) {
+    const started = Date.now();
     assertUnchanged(payload, (await approveIntent.prepare(network, payload)).payload, 'The draft or its seed setting');
     let changed: number;
     try {
@@ -178,7 +179,7 @@ const approveIntent: ActionHandler = {
       throw new ActionRefused('The decision could not be saved. Try again.', 503);
     }
     if (!changed) throw new ActionRefused(NOT_WAITING);
-    if (network === 'mainnet') return createSigned((await approvedRows(payload.id)).steps, payload, sent);
+    if (network === 'mainnet') return createSigned((await approvedRows(payload.id)).steps, payload, sent, started);
     return done(`Approved ${changed} intent${changed === 1 ? '' : 's'}. The hourly publish job creates the market.`);
   },
 };
@@ -211,8 +212,9 @@ const publishIntent: ActionHandler = {
   },
   target: (p) => `intent:${String(p.unit)}`,
   async run(network, payload, sent) {
+    const started = Date.now();
     assertUnchanged(payload, (await publishIntent.prepare(network, payload)).payload, 'The intent or its seed setting');
-    return createSigned((await approvedRows(payload.id)).steps, payload, sent);
+    return createSigned((await approvedRows(payload.id)).steps, payload, sent, started);
   },
 };
 
