@@ -149,9 +149,10 @@ describe('limits', () => {
       expect(env.split(/\r?\n/)).toContain(line);
     }
   });
-  it('the seed must be set, from 25 to 100 USDC, under its mainnet name', () => {
+  it('the seed is 0 or 25 to 100 USDC, under its mainnet name, and nothing in between', () => {
     const seed = (v?: string) => mainnetSeed({ X_INTENTS_INITIAL_LIQUIDITY_USDC: '50', X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET: v } as unknown as NodeJS.ProcessEnv);
-    for (const bad of [undefined, '', '0', '24.99', '100.01', '1000', 'x']) expect(seed(bad).ok).toBe(false);
+    for (const none of [undefined, '', '0']) expect(seed(none)).toEqual({ ok: true, amount: 0n });
+    for (const bad of ['0.5', '24.99', '100.01', '1000', '-25', 'x']) expect(seed(bad).ok).toBe(false);
     for (const good of ['25', '100']) expect(seed(good)).toEqual({ ok: true, amount: BigInt(good) * USDC });
   });
   it('counts markets and seed per day, and never the same market twice', () => {
@@ -235,7 +236,7 @@ describe('approval creates the market', () => {
   it.each<[string, () => void, RegExp]>([
     ['the flag is off', () => vi.stubEnv('ENABLE_MAINNET_MARKET_CREATION', ''), /ENABLE_MAINNET_MARKET_CREATION/],
     ['mainnet is in prelaunch', () => { chain.values.prelaunch = true; }, /prelaunch/],
-    ['the seed is not set', () => vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', ''), /25 to 100 USDC/],
+    ['the seed is below the range', () => vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '10'), /25 to 100 USDC/],
     ['there is no creator key', () => vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', ''), /MARKET_CREATOR_PRIVATE_KEY_MAINNET/],
     ['the RPC is another chain', () => { chain.chainId = 5042002; }, /5042002/],
     ['no factory is configured', () => { chain.values.noFactory = true; }, /not configured/],
@@ -302,6 +303,25 @@ describe('approval creates the market', () => {
     const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
     store.decideIntent.mockImplementation(async () => { row = { ...row, status: 'approved' }; vi.setSystemTime(new Date(Date.now() + 31_000)); return 1; });
     await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'failed', message: expect.stringContaining('time budget') });
+    expect(chain.wallet.writeContract).not.toHaveBeenCalled();
+  });
+
+  it('creates a market with no seed: no USDC approval, and only gas in the wallet', async () => {
+    vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '');
+    chain.values.allowance = 0n;
+    chain.values.balanceOf = USDC / 2n;
+    const { payload, summary } = await approve.prepare('mainnet', { id: EVENT_ID });
+    expect(payload).toMatchObject({ seedUnits: '0' });
+    expect(Object.fromEntries(summary)['Seed liquidity']).toBe('None. Nobody can trade until you add seed on the market page');
+    await expect(approve.run('mainnet', copy(payload), sent)).resolves.toMatchObject({ status: 'done' });
+    expect(chain.wallet.writeContract).toHaveBeenCalledTimes(1);
+    expect(creates()[0][0].args[0][0]).toMatchObject({ initialLiquidity: 0n });
+  });
+  it('refuses when the seed setting changed from none to some after signing', async () => {
+    vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '0');
+    const { payload } = await approve.prepare('mainnet', { id: EVENT_ID });
+    vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '50');
+    expect(await refusal(approve.run('mainnet', copy(payload), sent))).toMatch(/seed setting/);
     expect(chain.wallet.writeContract).not.toHaveBeenCalled();
   });
 

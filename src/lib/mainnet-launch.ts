@@ -41,12 +41,12 @@ export const V3_TARGET: PublishTarget = {
   },
 };
 
-/** The seed per market: set, and inside the approved range. Never a default and never 0. */
+/** The seed per market: none when unset or 0 (the owner adds it later on the market page), else inside the approved range. */
 export function mainnetSeed(env: NodeJS.ProcessEnv = process.env): { ok: true; amount: bigint } | { ok: false; error: string } {
   const seed = intentInitialLiquidity(env, MAINNET_SEED_SETTING);
   if (!seed.ok) return seed;
-  if (seed.amount < MAINNET_LIMITS.minSeed || seed.amount > MAINNET_LIMITS.maxSeed) {
-    return { ok: false, error: `${MAINNET_SEED_SETTING} must be set, from 25 to 100 USDC` };
+  if (seed.amount !== 0n && (seed.amount < MAINNET_LIMITS.minSeed || seed.amount > MAINNET_LIMITS.maxSeed)) {
+    return { ok: false, error: `${MAINNET_SEED_SETTING} must be 0 for no seed, or from 25 to 100 USDC` };
   }
   return seed;
 }

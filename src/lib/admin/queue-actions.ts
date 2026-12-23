@@ -128,7 +128,7 @@ const marketSummary = (markets: SignedMarket[], seed: string): [string, string][
     ['Question', m.question], ['Closes', new Date(m.closeTime * 1000).toISOString()], ['Terms hash', m.termsHash],
     ...(m.allowsEarlyClose === undefined ? [] : [['Can be closed early', m.allowsEarlyClose ? 'Yes' : 'No'] as [string, string]]),
   ]),
-  ['Seed liquidity', `${usdc(seed)} per market`],
+  ['Seed liquidity', seed === '0' ? 'None. Nobody can trade until you add seed on the market page' : `${usdc(seed)} per market`],
 ];
 
 function mainnetSeedUnits(): string {
