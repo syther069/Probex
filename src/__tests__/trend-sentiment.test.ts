@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { draftScore, draftSymbols, isExpired, sameMarket, trendInfo, validateDraftIdea, validateSentiment } from '@/lib/trend-drafts-shared';
 import TrendingBadge, { TrendingChip } from '@/components/markets/TrendingBadge';
-import { priceDrift } from '@/app/ops/drafts/DraftReview';
+import { priceDrift } from '@/app/probex-console-internal/creation/DraftReview';
 
 afterEach(() => vi.unstubAllEnvs());
 

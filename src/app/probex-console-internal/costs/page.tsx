@@ -1,8 +1,11 @@
+import { queueMismatch } from '@/lib/admin/action-gate';
 import { requireAdminSession } from '@/lib/admin/guard';
 import { consoleNetwork, networkDatabaseReady } from '@/lib/admin/views';
+import { buildCostReport } from '@/lib/ai-cost-report';
 import { usageReport } from '@/lib/ai-usage-store';
 import { buildNetwork } from '@/lib/network-selection';
 import { ConsoleShell, NotConfigured, Section, Table, when } from '../ConsoleShell';
+import CostReport from './CostReport';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -13,10 +16,13 @@ export default async function ConsoleCosts({ searchParams }: Props) {
   const { config } = await requireAdminSession();
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
-  const report = networkDatabaseReady(network) ? await usageReport(25, network) : null;
+  const ready = networkDatabaseReady(network);
+  // Budgets, balance and prices are this deployment's settings, so the full report is for its own network only.
+  const full = ready && queueMismatch(network) === null ? await buildCostReport() : null;
+  const report = ready && !full ? await usageReport(25, network) : null;
   return <ConsoleShell base={base} network={network} view="/costs">
     <h1 className="text-2xl font-semibold">Costs</h1>
-    {report ? <>
+    {full ? <CostReport report={full} /> : report ? <>
       <Section title="This month by feature">
         <Table head={['Feature', 'Today', 'This month', 'Calls this month', 'Unknown cost', 'Held']} empty="No AI calls recorded this month."
           rows={report.features.map((f) => [f.feature, dollars(f.day.billedUsd + f.day.estimatedUsd), dollars(f.month.billedUsd + f.month.estimatedUsd),

@@ -6,7 +6,7 @@ import { TriangleAlert, X } from '@/components/ui/icons';
 import { usePathname } from 'next/navigation';
 import type { ArcNetworkId } from '@/lib/arc-network';
 import { useNetwork } from '@/components/network/NetworkProvider';
-import { TESTNET_BANNER_TEXT, shouldShowTestnetBanner } from '@/lib/testnet-banner';
+import { TESTNET_BANNER_TEXT } from '@/lib/testnet-banner';
 
 /** Only testnet shows the banner. Mainnet never does. */
 export function showTestnetBanner(networkId: ArcNetworkId): boolean {
@@ -72,7 +72,7 @@ export default function TestnetBanner({ pill = false }: { pill?: boolean }) {
   const pathname = usePathname() ?? '/';
   const dismissed = useSyncExternalStore(subscribeDismissed, readDismissed, () => false);
   const { network } = useNetwork();
-  const visible = !dismissed && showTestnetBanner(network) && shouldShowTestnetBanner(pathname);
+  const visible = !dismissed && showTestnetBanner(network);
   const dismiss = () => {
     try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* storage blocked */ }
     window.dispatchEvent(new Event(DISMISS_EVENT));

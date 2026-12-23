@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import ReportBody from '@/app/ops/intents/report/ReportBody';
+import ReportBody from '@/app/probex-console-internal/report/ReportBody';
 import { buildIntentReport, type ReportInput } from '@/lib/x-intents-report';
 
 const MKT = '0x8aEd6937c3902E7C50D3C87331EF42D0B4E73844';

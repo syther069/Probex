@@ -22,7 +22,7 @@ describe('maintenance mode', () => {
   });
 
   it('covers every page', () => {
-    for (const p of ['/', '/markets', '/market/0xabc', '/portfolio', '/ops/intents', '/docs/guide']) expect(isMaintenancePath(p)).toBe(true);
+    for (const p of ['/', '/markets', '/market/0xabc', '/portfolio', '/docs/guide']) expect(isMaintenancePath(p)).toBe(true);
   });
 
   it('leaves API routes, Next assets and public files alone', () => {

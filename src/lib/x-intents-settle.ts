@@ -2,7 +2,7 @@
  * X Intents manual settlement (docs/superpowers/specs/2026-12-08-public-launch-fixes-design.md, "event markets, close
  * early and propose"): event and word_watch markets settle by hand. The operator closes trading early when the named
  * source has reported, requests resolution, then proposes YES, NO or void. Pure logic only: gate, market phase,
- * eligibility of each action, request parsing. The route does the chain reads and sends nothing without these checks.
+ * eligibility of each action. The owner console (src/lib/admin/chain-actions.ts) does the chain reads and sends nothing without these checks.
  *
  * Contract facts (src/contracts/v2_1): closeEarly is factory-only (factory.batchCloseEarly); requestResolution needs a
  * closed market; proposeOutcome is proposer-only and moves NO funds from the proposer (the bond is posted by a
@@ -21,7 +21,6 @@ export const SETTLE_GAS_RESERVE_UNITS = 50_000n;
 /** ARBITRATION_WINDOW in ArcSignalSettlementOracleV2_1: a proposal must leave liveness plus this before voidAfter. */
 export const ARBITRATION_WINDOW_SECONDS = 172_800n;
 
-export type SettleAction = 'close' | 'request' | 'propose';
 export type ProposeChoice = 'YES' | 'NO' | 'VOID';
 export const CHOICE_PRICE: Record<ProposeChoice, bigint> = {
   YES: ORACLE_YES_PRICE, NO: ORACLE_NO_PRICE, VOID: ORACLE_UNDETERMINED_PRICE,
@@ -118,6 +117,15 @@ export function requestEligibility(s: MarketSnapshot): { ok: true } | Refusal {
   return { ok: true };
 }
 
+/** voidExpiredMarket: closed, past voidAfter, and no undisputed proposal (that one can still settle). */
+export function voidEligibility(s: MarketSnapshot): { ok: true } | Refusal {
+  if (s.marketState === 0) return refuse('The market is still open');
+  if (s.marketState !== 1) return refuse('The market is already resolved or voided');
+  if (s.nowSec < s.voidAfter) return refuse(`The market can be voided only after ${new Date(Number(s.voidAfter) * 1000).toISOString()}`);
+  if (s.oracleState === 2) return refuse('A result was proposed and not disputed, so it can still settle');
+  return { ok: true };
+}
+
 /** The last second a proposal is accepted: voidAfter - liveness - 48 h (TooLateToPropose in the oracle). */
 export const proposalDeadline = (voidAfter: bigint, requestLiveness: bigint): bigint =>
   voidAfter - requestLiveness - ARBITRATION_WINDOW_SECONDS;
@@ -148,34 +156,6 @@ export function proposeEligibility(input: {
     bondCovered: input.balance >= s.proposerBond + SETTLE_GAS_RESERVE_UNITS,
   };
 }
-
-/** Which actions the page may offer for this state (the route re-checks each one). */
-export function availableActions(s: MarketSnapshot): SettleAction[] {
-  const out: SettleAction[] = [];
-  if (closeEligibility(s).ok) out.push('close');
-  if (requestEligibility(s).ok) out.push('request');
-  if (s.marketState === 1 && s.requestState === 1) out.push('propose');
-  return out;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Request body
-
-export type SettleBody = { action: SettleAction; result: ProposeChoice | null; confirm: string };
-
-export function parseSettleBody(body: unknown): { ok: true; value: SettleBody } | { ok: false; error: string } {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Body must be a JSON object' };
-  const { action, result, confirm } = body as { action?: unknown; result?: unknown; confirm?: unknown };
-  if (action !== 'close' && action !== 'request' && action !== 'propose') return { ok: false, error: 'action must be "close", "request" or "propose"' };
-  if (typeof confirm !== 'string' || !confirm.trim()) return { ok: false, error: 'confirm is required: type the market address' };
-  if (action !== 'propose') return { ok: true, value: { action, result: null, confirm: confirm.trim() } };
-  if (result !== 'YES' && result !== 'NO' && result !== 'VOID') return { ok: false, error: 'result must be "YES", "NO" or "VOID"' };
-  return { ok: true, value: { action, result, confirm: confirm.trim() } };
-}
-
-/** The typed confirmation must be the market address, taken from the chain, not from the client. */
-export const confirmationMatches = (confirm: string, marketAddress: string): boolean =>
-  confirm.trim().toLowerCase() === marketAddress.toLowerCase();
 
 /**
  * Gas limit for a settle transaction: the estimate plus 50%. factory._runBatch catches each market's failure, so

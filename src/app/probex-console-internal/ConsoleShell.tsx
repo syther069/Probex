@@ -9,7 +9,12 @@ const VIEWS = [
   ['/users', 'Users'],
   ['/markets', 'Markets'],
   ['/trades', 'Trades'],
+  ['/creation', 'Creation queue'],
+  ['/settlement', 'Settlement queue'],
+  ['/controls', 'Controls'],
+  ['/report', 'X Intents report'],
   ['/costs', 'Costs'],
+  ['/audit', 'Audit log'],
 ] as const;
 
 /** Header with the network switch and the view links. Testnet uses the warning colour, as the site's testnet banner does, so the two networks are never confused. */
@@ -38,6 +43,10 @@ export function NotConfigured({ network }: { network: NetworkId }) {
   return <p role="status" className="rounded-2xl border border-rule bg-panel p-4 text-sm text-ink-2">
     The {getNetwork(network).name} database is not configured on this deployment, so there is nothing to show yet.
   </p>;
+}
+
+export function Notice({ children }: { children: ReactNode }) {
+  return <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">{children}</p>;
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {

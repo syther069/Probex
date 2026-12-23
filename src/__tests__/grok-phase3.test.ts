@@ -5,7 +5,6 @@ import { draftCriteria, draftQuestion, roundThreshold, validateDraftIdea } from 
 import { EVIDENCE_NOTE, evidencePrompt, parseEvidenceReply } from '@/lib/evidence-shared';
 import { EvidencePackCard } from '@/components/markets/EvidencePack';
 import { buildShareText, shareUrl } from '@/components/markets/ShareOnX';
-import { authorizeOpsRequest } from '@/lib/ops-auth';
 
 afterEach(() => vi.unstubAllEnvs());
 const prices = { BTC: 100_000, ETH: 3_000 };
@@ -58,34 +57,40 @@ describe('share to X', () => {
   });
 });
 
-describe('operator auth', () => {
-  const req = (auth?: string) => new Request('http://localhost/api/ops/drafts', { headers: auth ? { authorization: auth } : {} });
-  it('refuses everything when no secret is configured', () => {
-    vi.stubEnv('OPS_ADMIN_SECRET', '');
-    expect(authorizeOpsRequest(req('Bearer anything'))?.status).toBe(503);
-  });
-  it('accepts only the exact secret', () => {
-    vi.stubEnv('OPS_ADMIN_SECRET', 'a-very-long-test-secret');
-    expect(authorizeOpsRequest(req())?.status).toBe(401);
-    expect(authorizeOpsRequest(req('Bearer wrong'))?.status).toBe(401);
-    expect(authorizeOpsRequest(req('Bearer a-very-long-test-secret'))).toBeNull();
-  });
-});
-
-const m = vi.hoisted(() => ({ decideDraft: vi.fn(), generateDrafts: vi.fn(), draftedWithin: vi.fn() }));
-vi.mock('@/lib/trend-drafts', () => ({ decideDraft: m.decideDraft, generateDrafts: m.generateDrafts, draftedWithin: m.draftedWithin, listDrafts: vi.fn(), intervalHours: () => 2, rejectExpiredDrafts: async () => 0, livePriceMap: async () => ({}) }));
+const m = vi.hoisted(() => ({ getDraft: vi.fn(), decideDraft: vi.fn(), generateDrafts: vi.fn(), draftedWithin: vi.fn() }));
+vi.mock('@/lib/trend-drafts', () => ({ getDraft: m.getDraft, decideDraft: m.decideDraft, generateDrafts: m.generateDrafts, draftedWithin: m.draftedWithin, listDrafts: vi.fn(), intervalHours: () => 2, rejectExpiredDrafts: async () => 0, livePriceMap: async () => ({}) }));
 
 describe('draft review and drafting jobs', () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('OPS_ADMIN_SECRET', 'a-very-long-test-secret'); });
-  const decide = async (decision: unknown) => {
-    const { POST } = await import('@/app/api/ops/drafts/[id]/route');
-    return POST(new Request('http://localhost/x', { method: 'POST', headers: { authorization: 'Bearer a-very-long-test-secret' }, body: JSON.stringify({ decision }) }), { params: Promise.resolve({ id: 'd1' }) });
+  beforeEach(() => vi.clearAllMocks());
+  const draft = { id: 'd1', status: 'draft', expired: false, symbol: 'BTC', threshold: 100_000, horizonHours: 24 };
+  const approve = async () => {
+    const { QUEUE_HANDLERS } = await import('@/lib/admin/queue-actions');
+    const { payload } = await QUEUE_HANDLERS['draft.approve'].prepare('testnet', { id: 'd1' });
+    return QUEUE_HANDLERS['draft.approve'].run('testnet', payload, async () => {});
   };
-  it('only accepts approve or reject, and only once', async () => {
-    expect((await decide('publish-now')).status).toBe(400);
+  it('approves a waiting draft once, with the seed in what the owner signs', async () => {
+    const { QUEUE_HANDLERS } = await import('@/lib/admin/queue-actions');
+    m.getDraft.mockResolvedValue(draft);
+    expect((await QUEUE_HANDLERS['draft.approve'].prepare('testnet', { id: 'd1' })).payload).toMatchObject({ id: 'd1', symbol: 'BTC', threshold: 100_000, seedUnits: expect.stringMatching(/^\d+$/) });
     m.decideDraft.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    expect((await decide('approved')).status).toBe(200);
-    expect((await decide('approved')).status).toBe(409);
+    await expect(approve()).resolves.toMatchObject({ status: 'done' });
+    await expect(approve()).rejects.toThrow(/already decided/);
+  });
+  it('refuses an expired, decided or missing draft before any decision; an expired one can still be rejected', async () => {
+    const { QUEUE_HANDLERS } = await import('@/lib/admin/queue-actions');
+    for (const row of [{ ...draft, expired: true }, { ...draft, status: 'approved' }, null]) {
+      m.getDraft.mockResolvedValue(row);
+      await expect(approve()).rejects.toThrow();
+    }
+    expect(m.decideDraft).not.toHaveBeenCalled();
+    m.getDraft.mockResolvedValue({ ...draft, expired: true });
+    await expect(QUEUE_HANDLERS['draft.reject'].prepare('testnet', { id: 'd1' })).resolves.toMatchObject({ payload: { id: 'd1' } });
+  });
+  it('asking Grok needs the API key before anything is signed', async () => {
+    const { QUEUE_HANDLERS } = await import('@/lib/admin/queue-actions');
+    vi.stubEnv('XAI_API_KEY', ''); vi.stubEnv('XAI_API_KEY_BACKUP', '');
+    await expect(QUEUE_HANDLERS['draft.generate'].prepare('testnet', {})).rejects.toThrow(/XAI_API_KEY/);
+    expect(m.generateDrafts).not.toHaveBeenCalled();
   });
   it('the scheduled job asks Grok at most every 6 hours', async () => {
     vi.stubEnv('CRON_SECRET', 's'); vi.stubEnv('ENABLE_TREND_DRAFTS', 'true'); vi.stubEnv('XAI_API_KEY', 'k');

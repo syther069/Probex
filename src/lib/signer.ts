@@ -12,13 +12,15 @@ import { getNetwork, type NetworkId } from './networks';
 import { networkEnv } from './networks-server';
 import { isCompromisedWallet } from './status-labels';
 
-export type SignerRole = 'resolver' | 'proposer' | 'anchor';
+export type SignerRole = 'resolver' | 'proposer' | 'anchor' | 'guardian';
 
 /** Env names tried in order. Proposals fall back to the resolver key, as settle-v2 does today. */
 const KEY_ENV: Record<SignerRole, readonly string[]> = {
   resolver: ['RESOLVER_PRIVATE_KEY'],
   proposer: ['SETTLEMENT_PROPOSER_PRIVATE_KEY', 'RESOLVER_PRIVATE_KEY'],
   anchor: ['ANCHOR_PRIVATE_KEY'],
+  // Pauses trading from the owner console. No fallback: only the pause guardian holds PAUSER_ROLE.
+  guardian: ['PAUSE_GUARDIAN_PRIVATE_KEY'],
 };
 
 const PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/;

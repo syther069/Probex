@@ -7,7 +7,7 @@ import { promotionCloseTime, promotionQuality, type QualityReport } from './prom
 
 /**
  * Operator promotion queue (rebuild plan Phase 3), following the trend-drafts pattern. The promotion-queue cron adds
- * candidates; the operator approves or rejects each in /ops/promotions; promote-live-markets publishes approved rows
+ * candidates; the operator approves or rejects each in the owner console; promote-live-markets publishes approved rows
  * only. Every transition is a guarded update, so a decision can't be applied twice.
  */
 export type CandidateStatus = 'queued' | 'approved' | 'publishing' | 'rejected' | 'published' | 'failed' | 'expired';
@@ -174,7 +174,9 @@ export async function decideCandidate(
         where id = ${id} and chain_id = ${arcChain.id} and status = 'queued'
           and coalesce((quality->>'blocked')::boolean, true) = false
           and close_time > now() + interval '24 hours'
-          and (${opts.seenUpdatedAt ?? null}::timestamptz is null or updated_at = ${opts.seenUpdatedAt ?? null}::timestamptz)
+          -- To the second: the value read back through toCandidate has no fraction, so an exact match never holds.
+          and (${opts.seenUpdatedAt ?? null}::timestamptz is null
+            or date_trunc('second', updated_at) = date_trunc('second', ${opts.seenUpdatedAt ?? null}::timestamptz))
         returning id`
     : await sql`update promotion_candidates set status = 'rejected', decided_at = now(), updated_at = now()
         where id = ${id} and chain_id = ${arcChain.id} and status = 'queued' returning id`;

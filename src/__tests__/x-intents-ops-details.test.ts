@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import type { IntentEvidence, XIntent } from '@/lib/x-intents-types';
 import type { QualityResult } from '@/lib/x-intents-quality';
 import type { ShadowEvidence } from '@/lib/x-intents-shadow';
-import { costText, qualityView, researchView, shortlistComparison, stepText } from '@/app/ops/intents/intent-details';
+import { costText, qualityView, researchView, shortlistComparison, stepText } from '@/lib/x-intents-details';
 import { newResearch, MAX_CLAIMS } from '@/lib/x-intents-research';
-import { IntentDetails } from '@/app/ops/intents/IntentDetails';
+import { IntentDetails } from '@/app/probex-console-internal/creation/IntentDetails';
 
 const quality = (over: Partial<QualityResult> = {}): QualityResult => ({
   version: 'x-intents-quality-8', lower: 36, upper: 93, decision: 'incomplete', hardRejections: [], horizon: 'short',

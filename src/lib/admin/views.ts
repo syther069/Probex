@@ -215,6 +215,8 @@ export type MarketRow = {
   marketId: string;
   marketAddress: string;
   version: number;
+  /** V2 and V2.1 share protocol version 2; only V2.1 markets have a trading cutoff. */
+  isV2_1: boolean;
   question: string | null;
   state: string;
   oracleState: string;
@@ -249,6 +251,7 @@ export async function listMarkets(network: NetworkId, filter: MarketFilter = {})
         from t group by market)
       select m.market_id, m.market_address, m.protocol_version, m.market_state, m.oracle_state, m.outcome, m.close_time,
         m.void_after, m.collateral_liability::text as liability, i.question,
+        (to_jsonb(m.*) ->> 'trading_cutoff') is not null as is_v2_1,
         coalesce(p.trades, 0) as trades, coalesce(p.traders, 0) as traders, coalesce(p.volume, 0)::text as volume
       from markets_v2 m
       left join markets_index i on i.market_id = m.market_id and i.chain_id = ${chain}
@@ -260,6 +263,7 @@ export async function listMarkets(network: NetworkId, filter: MarketFilter = {})
     marketId: String(r.market_id),
     marketAddress: String(r.market_address),
     version: int(r.protocol_version),
+    isV2_1: r.is_v2_1 === true,
     question: textOrNull(r.question),
     state: String(r.market_state),
     oracleState: String(r.oracle_state),
@@ -325,4 +329,16 @@ export async function getUserDetail(network: NetworkId, address: string): Promis
     })),
     trades,
   };
+}
+
+export type AuditRow = { id: string; at: string | null; actor: string; action: string; payloadHash: string; payload: string; txHash: string | null };
+
+/** The append-only action log of one network (migration 018), newest first. */
+export async function listAudit(network: NetworkId, page = 1): Promise<AuditRow[]> {
+  const rows = await getSql(network)`select id::text as id, at, actor, action, payload_hash, payload::text as payload, tx_hash
+      from admin_audit order by id desc limit ${PAGE_SIZE} offset ${offsetOf(page)}`;
+  return (rows as Row[]).map((r) => ({
+    id: String(r.id), at: iso(r.at), actor: String(r.actor), action: String(r.action), payloadHash: String(r.payload_hash),
+    payload: String(r.payload), txHash: textOrNull(r.tx_hash),
+  }));
 }

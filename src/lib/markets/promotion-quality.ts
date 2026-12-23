@@ -3,7 +3,7 @@ import { PROMOTION_CATEGORIES } from './promotion';
 
 /**
  * Quality report for promoting an external venue market onto Arc (rebuild plan Phase 3). Shown to the operator in
- * /ops/promotions and re-run right before publishing. A `fail` blocks approval; a `warn` is shown but allowed.
+ * the owner console and re-run right before publishing. A `fail` blocks approval; a `warn` is shown but allowed.
  * Pure function: no I/O.
  */
 export type QualityLevel = 'pass' | 'warn' | 'fail';

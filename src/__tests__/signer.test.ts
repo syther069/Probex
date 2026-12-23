@@ -11,7 +11,7 @@ const KEY_C = `0x${'33'.repeat(32)}` as const;
 const testnetClient = { getChainId: async () => NETWORKS.testnet.chainId };
 const mainnetClient = { getChainId: async () => NETWORKS.mainnet.chainId };
 
-const KEY_NAMES = ['RESOLVER_PRIVATE_KEY', 'SETTLEMENT_PROPOSER_PRIVATE_KEY', 'ANCHOR_PRIVATE_KEY'];
+const KEY_NAMES = ['RESOLVER_PRIVATE_KEY', 'SETTLEMENT_PROPOSER_PRIVATE_KEY', 'ANCHOR_PRIVATE_KEY', 'PAUSE_GUARDIAN_PRIVATE_KEY'];
 
 beforeEach(() => {
   for (const base of KEY_NAMES) {
@@ -36,6 +36,13 @@ describe('getSigner', () => {
     expect((await getSigner('testnet', 'proposer', testnetClient)).address).toBe(privateKeyToAccount(KEY_A).address);
     vi.stubEnv('SETTLEMENT_PROPOSER_PRIVATE_KEY', KEY_B);
     expect((await getSigner('testnet', 'proposer', testnetClient)).address).toBe(privateKeyToAccount(KEY_B).address);
+  });
+
+  it('the pause guardian has its own key: no other key stands in for it', async () => {
+    for (const base of KEY_NAMES.slice(0, 3)) vi.stubEnv(base, KEY_A);
+    await expect(getSigner('testnet', 'guardian', testnetClient)).rejects.toThrow('PAUSE_GUARDIAN_PRIVATE_KEY');
+    vi.stubEnv('PAUSE_GUARDIAN_PRIVATE_KEY', KEY_B);
+    expect((await getSigner('testnet', 'guardian', testnetClient)).address).toBe(privateKeyToAccount(KEY_B).address);
   });
 
   it('refuses when the key is unset or malformed, without echoing it', async () => {

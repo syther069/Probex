@@ -3,7 +3,7 @@ import { absoluteUrl, resolveSiteUrl } from '@/lib/site-url';
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: { userAgent: '*', allow: '/', disallow: ['/api/', '/ops/', '/probex-console-internal/'] },
+    rules: { userAgent: '*', allow: '/', disallow: ['/api/', '/probex-console-internal/'] },
     sitemap: absoluteUrl('/sitemap.xml'),
     host: resolveSiteUrl(),
   };

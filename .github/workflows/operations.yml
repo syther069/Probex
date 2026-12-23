@@ -33,6 +33,8 @@ jobs:
           # No retry: a retry after a timeout would overlap a run that is still creating markets (it spends USDC).
           - { endpoint: promote-live-markets, retry: 0, max-time: 75 } # ENABLE_LIVE_MARKET_PROMOTION
           - { endpoint: anchor-signals, retry: 2, max-time: 55 }       # ENABLE_SIGNAL_ANCHORING
+          # Owner console actions whose 10-minute wait is over. No retry: a run may still be waiting for a receipt.
+          - { endpoint: console-actions, retry: 0, max-time: 125 }     # confirmed in the console
     steps:
       - name: POST /api/cron/${{ matrix.endpoint }}
         env:

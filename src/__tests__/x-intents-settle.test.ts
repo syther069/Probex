@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  availableActions, closeEligibility, confirmationMatches, marketPhase, parseSettleBody, proposalDeadline, proposeEligibility,
-  requestEligibility, settleGate, settleKindGate, type MarketSnapshot,
+  closeEligibility, marketPhase, proposalDeadline, proposeEligibility,
+  requestEligibility, settleGate, settleKindGate, voidEligibility, type MarketSnapshot,
 } from '@/lib/x-intents-settle';
 
 const KEY = `0x${'ab'.repeat(32)}` as const;
@@ -63,11 +63,14 @@ describe('closeEligibility and requestEligibility', () => {
     expect(requestEligibility(requested).ok).toBe(false);
     expect(requestEligibility({ ...closed, nowSec: base.voidAfter }).ok).toBe(false);
   });
-  it('offers the right actions per state', () => {
-    expect(availableActions(base)).toEqual(['close']);
-    expect(availableActions(closed)).toEqual(['request']);
-    expect(availableActions(requested)).toEqual(['propose']);
-    expect(availableActions({ ...requested, requestState: 2, oracleState: 2 })).toEqual([]);
+  it('voids only a closed market past voidAfter that has no undisputed proposal', () => {
+    const late = { ...closed, nowSec: base.voidAfter };
+    expect(voidEligibility(late).ok).toBe(true);
+    expect(voidEligibility({ ...late, nowSec: base.voidAfter - 1n }).ok).toBe(false);
+    expect(voidEligibility({ ...late, oracleState: 2 }).ok).toBe(false);
+    expect(voidEligibility({ ...late, oracleState: 3 }).ok).toBe(true);
+    expect(voidEligibility({ ...late, marketState: 0 }).ok).toBe(false);
+    expect(voidEligibility({ ...late, marketState: 2 }).ok).toBe(false);
   });
 });
 
@@ -110,21 +113,3 @@ describe('proposeEligibility', () => {
   });
 });
 
-describe('parseSettleBody and confirmation', () => {
-  it('parses each action', () => {
-    expect(parseSettleBody({ action: 'close', confirm: '0xabc' })).toEqual({ ok: true, value: { action: 'close', result: null, confirm: '0xabc' } });
-    expect(parseSettleBody({ action: 'propose', result: 'VOID', confirm: '0xabc' })).toMatchObject({ ok: true });
-  });
-  it('rejects a bad action, a missing confirmation, and a propose without a valid result', () => {
-    expect(parseSettleBody(null).ok).toBe(false);
-    expect(parseSettleBody({ action: 'settle', confirm: 'x' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'close' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'close', confirm: '  ' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'propose', confirm: 'x' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'propose', result: 'yes', confirm: 'x' }).ok).toBe(false);
-  });
-  it('matches the typed confirmation to the market address, ignoring case and spaces', () => {
-    expect(confirmationMatches(' 0xABCDEF ', '0xabcdef')).toBe(true);
-    expect(confirmationMatches('0xabcdee', '0xabcdef')).toBe(false);
-  });
-});

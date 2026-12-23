@@ -22,7 +22,7 @@ const endpoints = (wf: { text: string; doc: { jobs?: Record<string, Job> } | nul
 // settle-external-markets is read-only (no signer; ENABLE_EXTERNAL_SETTLEMENT_SYNC), so it stays on CRON_SECRET.
 // promotion-queue only writes candidates to the database (ENABLE_PROMOTION_QUEUE); publishing stays on the signing route.
 const READ_ONLY = ['evidence-packs', 'index', 'index-v2', 'index-v2_1', 'price-moves', 'promotion-queue', 'settle-external-markets', 'signals', 'trend-drafts', 'x-intents', 'x-pulse'];
-const SIGNING_MATRIX = ['anchor-signals', 'maintain-v2', 'promote-live-markets'];
+const SIGNING_MATRIX = ['anchor-signals', 'console-actions', 'maintain-v2', 'promote-live-markets'];
 // x-intents-publish runs hourly in its own job, not in the 5-minute matrix.
 const SIGNING = [...SIGNING_MATRIX, 'x-intents-publish'].sort();
 
@@ -94,6 +94,13 @@ describe('operations.yml (jobs that can sign transactions)', () => {
     expect(promote['max-time']).toBeGreaterThan(60);
     expect(text).toContain('--retry ${{ matrix.retry }}');
     expect(text).toContain('--max-time ${{ matrix.max-time }}');
+  });
+
+  it('never retries console-actions and waits past its 120s limit (a run can still be waiting for a receipt)', () => {
+    const actions = doc.jobs.cron.strategy.matrix.include.find((i: { endpoint: string }) => i.endpoint === 'console-actions');
+    expect(actions.retry).toBe(0);
+    expect(actions['max-time']).toBeGreaterThan(120);
+    expect(doc.jobs.cron['timeout-minutes'] * 60).toBeGreaterThan(actions['max-time']);
   });
 
   it('uses only CRON_SIGNING_SECRET', () => {

@@ -111,6 +111,13 @@ export async function listDrafts(limit = 50): Promise<(MarketDraft & { expired: 
   return rows.map(toDraft).map((d) => ({ ...d, expired: d.status === 'draft' && isExpired(d.createdAt) }));
 }
 
+export async function getDraft(id: string): Promise<(MarketDraft & { expired: boolean }) | null> {
+  const rows = await getSql()`select * from market_drafts where id = ${id} limit 1`;
+  if (!rows[0]) return null;
+  const d = toDraft(rows[0]);
+  return { ...d, expired: d.status === 'draft' && isExpired(d.createdAt) };
+}
+
 /** Only fresh drafts still waiting for review can be approved; expired ones can still be rejected. */
 export async function decideDraft(id: string, decision: 'approved' | 'rejected'): Promise<boolean> {
   const rows = decision === 'approved'

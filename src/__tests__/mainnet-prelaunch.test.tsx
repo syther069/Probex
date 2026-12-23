@@ -11,13 +11,13 @@ const gate = (network: 'testnet' | 'mainnet', ready: boolean, pathname: string) 
   renderToStaticMarkup(<NetworkGateView enabled network={network} ready={ready} pathname={pathname}>{page}</NetworkGateView>);
 
 describe('prelaunch gating', () => {
-  it('gates app pages, not docs, legal or ops pages', () => {
+  it('gates app pages, not docs or legal pages', () => {
     for (const p of ['/markets', '/market/42', '/portfolio', '/leaderboard', '/ai-leaderboard', '/feed', '/analytics',
       '/world-cup', '/transaction/0xabc', '/profile', '/profile/0xabc']) {
       expect(isPrelaunchGatedPath(p), p).toBe(true);
     }
     for (const p of ['/', '/docs', '/docs/contracts', '/guide', '/terms', '/privacy', '/support', '/status',
-      '/whitepaper', '/ops/intents', '/marketsx']) {
+      '/whitepaper', '/marketsx']) {
       expect(isPrelaunchGatedPath(p), p).toBe(false);
     }
   });
