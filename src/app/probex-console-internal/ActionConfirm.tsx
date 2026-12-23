@@ -1,12 +1,13 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { signWithPasskey } from '@/lib/admin/webauthn-browser';
 import type { NetworkId } from '@/lib/networks';
 
 type Prepared = { payload: unknown; summary: [string, string][]; waitSeconds: number; options: Parameters<typeof signWithPasskey>[0] };
-type Confirmed = { id: string; waitSeconds: number; report: { status: 'done' | 'failed' | 'unknown'; message: string; txHash: string | null } | null };
+type Report = { status: 'done' | 'failed' | 'unknown'; message: string; txHash: string | null };
+type Confirmed = { id: string; waitSeconds: number; report: Report | null };
 type Tone = 'primary' | 'plain' | 'danger';
 
 const TONE: Record<Tone, string> = {
@@ -22,6 +23,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 }
 
 const RESULT = { done: 'Done', failed: 'Not done', unknown: 'Unconfirmed' } as const;
+const resultText = (r: Report) => `${RESULT[r.status]}: ${r.message}${r.txHash ? ` ${r.txHash}` : ''}`;
 
 /**
  * One console action: the button asks the server for the exact action, the panel shows what will be signed, and the
@@ -48,8 +50,8 @@ export function ActionButton({ base, network, kind, input, label, tone = 'plain'
     const response = await signWithPasskey(p.options);
     const { report, waitSeconds } = await post<Confirmed>(`${base}/actions/confirm`, { network, kind, payload: p.payload, response });
     setPrepared(null);
-    setMessage(report ? `${RESULT[report.status]}: ${report.message}${report.txHash ? ` ${report.txHash}` : ''}` 
-      : waitSeconds ? `Confirmed. It runs after ${waitSeconds / 60} minutes; cancel it under Actions before then.` : 'Confirmed. Its result is under Actions.');
+    setMessage(report ? resultText(report) 
+      : waitSeconds ? `Confirmed. After ${waitSeconds / 60} minutes, press Run now under Actions, or the scheduled job runs it. You can cancel it there until it starts.` : 'Confirmed. Its result is under Actions.');
     router.refresh();
   });
 
@@ -58,7 +60,7 @@ export function ActionButton({ base, network, kind, input, label, tone = 'plain'
       <dl className="space-y-1">{prepared.summary.map(([name, value], i) => <div key={`${name}-${i}`} className="break-words">
         <dt className="inline text-ink-2">{name}: </dt><dd className="inline text-ink">{value}</dd>
       </div>)}</dl>
-      <p className="text-ink-2">{prepared.waitSeconds ? `Runs ${prepared.waitSeconds / 60} minutes after you confirm. You can cancel until then.` : 'Runs as soon as you confirm.'}</p>
+      <p className="text-ink-2">{prepared.waitSeconds ? `Can run ${prepared.waitSeconds / 60} minutes after you confirm. You can cancel until it starts.` : 'Runs as soon as you confirm.'}</p>
       <div className="flex gap-2">
         <button type="button" className={button('primary')} disabled={busy} onClick={() => void confirm(prepared)}>{busy ? 'Working' : 'Confirm with passkey'}</button>
         <button type="button" className={button('plain')} disabled={busy} onClick={() => setPrepared(null)}>Back</button>
@@ -68,21 +70,27 @@ export function ActionButton({ base, network, kind, input, label, tone = 'plain'
   </div>;
 }
 
-export function CancelButton({ base, network, id }: { base: string; network: NetworkId; id: string }) {
+/** Cancel, and Run now once the wait is over. `waitMs` is what was left when the server rendered the page, so the browser's clock does not matter. */
+export function WaitingButtons({ base, network, id, waitMs }: { base: string; network: NetworkId; id: string; waitMs: number }) {
   const router = useRouter();
+  const [due, setDue] = useState(waitMs <= 0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  async function cancel() {
+  useEffect(() => {
+    const timer = setTimeout(() => setDue(true), Math.max(0, waitMs));
+    return () => clearTimeout(timer);
+  }, [waitMs]);
+  async function send(work: () => Promise<string>) {
     setBusy(true);
-    try {
-      await post(`${base}/actions/cancel`, { network, id });
-      setMessage('Cancelled');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Failed'); }
+    try { setMessage(await work()); } catch (error) { setMessage(error instanceof Error ? error.message : 'Failed'); }
     setBusy(false);
     router.refresh();
   }
-  return <span className="flex items-center gap-2">
+  const run = () => send(async () => resultText((await post<{ report: Report }>(`${base}/actions/run`, { network, id })).report));
+  const cancel = () => send(async () => { await post(`${base}/actions/cancel`, { network, id }); return 'Cancelled'; });
+  return <span className="flex flex-wrap items-center gap-2">
+    {due ? <button type="button" className={button('primary')} disabled={busy} onClick={() => void run()}>{busy ? 'Working' : 'Run now'}</button> : null}
     <button type="button" className={button('danger')} disabled={busy} onClick={() => void cancel()}>Cancel</button>
-    {message ? <span role="status" className="text-xs">{message}</span> : null}
+    {message ? <span role="status" className="break-all text-xs">{message}</span> : null}
   </span>;
 }

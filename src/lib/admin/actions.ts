@@ -112,6 +112,15 @@ export async function runAction(network: NetworkId, id: string, over: Partial<Ac
   return { id, kind: action.kind, status, message, txHash };
 }
 
+/**
+ * The owner starts a waiting action whose wait is over, instead of waiting for the job (its scheduler can be hours late). The
+ * passkey already confirmed exactly this action; the database still decides whether it is due. Null when it is not.
+ */
+export async function runNow(network: NetworkId, id: string, actor: string, over: Partial<ActionDeps> = {}): Promise<RunReport | null> {
+  await deps(network, over).audit(network, actor, 'action_run_now', { id });
+  return runAction(network, id, over);
+}
+
 /** The cron's work: close runs that died, then run what is due. Stops starting new ones after `budgetMs`. */
 export async function runDueActions(
   network: NetworkId, options: { limit?: number; budgetMs?: number } = {}, over: Partial<ActionDeps> = {},

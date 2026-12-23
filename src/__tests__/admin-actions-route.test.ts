@@ -75,12 +75,12 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('who gets an answer', () => {
   it('is a 404 without a session, from another origin, for GET and for an unknown step', async () => {
-    for (const step of ['prepare', 'confirm', 'cancel']) {
+    for (const step of ['prepare', 'confirm', 'cancel', 'run']) {
       expect((await post(step, ask, { origin: ORIGIN })).status).toBe(404);
       expect((await post(step, ask, { origin: 'https://evil.test', cookie })).status).toBe(404);
     }
     expect(GET().status).toBe(404);
-    expect((await post('run', ask)).status).toBe(404);
+    expect((await post('other', ask)).status).toBe(404);
     expect(m.prepare).not.toHaveBeenCalled();
   });
 });
@@ -142,6 +142,40 @@ describe('cancel', () => {
     expect((await post('cancel', { network: 'testnet', id })).body).toEqual({ cancelled: true });
     expect((await post('cancel', { network: 'testnet', id })).status).toBe(409);
     expect((await post('cancel', { network: 'testnet', id: "x' or 1=1" })).status).toBe(400);
+  });
+});
+
+describe('run now', () => {
+  const id = '22222222-2222-4222-8222-222222222222';
+  const add = (waitSeconds: number) => queue.store.insert({ id, kind: 'publish', payload: { id: 'a', seed: '10' }, payloadHash: '', target: 't:a', actor: 'pk', waitSeconds });
+  const run = (over: object = {}) => post('run', { network: 'testnet', id, ...over });
+
+  it('runs a confirmed action once its wait is over, once, and records who started it', async () => {
+    await add(0);
+    expect(await run({ payload: { id: 'b' }, kind: 'close' })).toMatchObject({ status: 200, body: { report: { status: 'done', message: 'Market created' } } });
+    expect(m.run.mock.calls[0].slice(0, 2)).toEqual(['testnet', { id: 'a', seed: '10' }]);
+    expect(m.audit.mock.calls.map((c) => [c[1], c[2]])).toEqual([[key.id, 'action_run_now'], ['console-actions', 'action_done']]);
+    expect((await run()).status).toBe(409);
+    expect(m.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('never shortens the wait, and runs nothing cancelled, unknown, on the other network or unaudited', async () => {
+    await add(600);
+    expect(await run()).toMatchObject({ status: 409, body: { error: expect.stringMatching(/wait is not over/) } });
+    expect(queue.rows.get(id)!.status).toBe('scheduled');
+    await queue.store.cancel(id);
+    expect((await run()).status).toBe(409);
+    expect((await run({ id: '33333333-3333-4333-8333-333333333333' })).status).toBe(409);
+    expect((await run({ id: 'x' })).status).toBe(400);
+    queue.rows.clear();
+    await add(0);
+    expect((await run({ network: 'mainnet' })).status).toBe(503);
+    m.audit.mockRejectedValueOnce(new Error('audit down'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await run()).status).toBe(503);
+    log.mockRestore();
+    expect(m.run).not.toHaveBeenCalled();
+    expect(queue.rows.get(id)!.status).toBe('scheduled');
   });
 });
 

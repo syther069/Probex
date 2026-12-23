@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { actionTablesReady } from '@/lib/admin/action-store';
 import { actionsRefusal } from '@/lib/admin/action-gate';
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
-import { cancelAction, handlerFor, runAction, scheduleAction, waitSeconds } from '@/lib/admin/actions';
+import { cancelAction, handlerFor, runAction, runNow, scheduleAction, waitSeconds } from '@/lib/admin/actions';
 import { consoleRequestContext, notFoundResponse, refusalResponse } from '@/lib/admin/guard';
 import { ADMIN_COOKIE, readSession } from '@/lib/admin/session';
 import { beginActionConfirmation, ConsoleRefused, requireFreshPasskey } from '@/lib/admin/webauthn';
@@ -16,6 +16,7 @@ import { isNetworkId, type NetworkId } from '@/lib/networks';
  *   confirm  needs a fresh passkey answer for that payload. The digest was stored at prepare, so a payload the server
  *            did not build itself can never pass. Then the action is queued, and run at once when it has no wait.
  *   cancel   stops a waiting action. A session is enough: stopping must be quick, and it can move nothing.
+ *   run      starts a waiting action once its wait is over. A session is enough: the passkey confirmed it already.
  */
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -40,8 +41,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const network = body.network;
     if (typeof network !== 'string' || !isNetworkId(network)) throw new ActionRefused('Unknown network', 400);
-    if (step === 'cancel') {
+    if (step === 'cancel' || step === 'run') {
       if (typeof body.id !== 'string' || !UUID.test(body.id)) throw new ActionRefused('Invalid action id', 400);
+      if (step === 'run') {
+        await requireReady(network);
+        const report = await runNow(network, body.id, session.passkeyId);
+        if (!report) throw new ActionRefused('Not run: its wait is not over, or it already started, finished or was cancelled');
+        return json({ report });
+      }
       if (!await cancelAction(network, body.id, session.passkeyId)) throw new ActionRefused('Too late to cancel: it already started or finished');
       return json({ cancelled: true });
     }
@@ -63,7 +70,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (error instanceof ActionRefused) return json({ error: error.message, ...error.extra }, error.status);
     if (error instanceof ConsoleRefused) return refusalResponse(error);
     console.error(`Console action ${step} failed:`, error instanceof Error ? error.message : String(error));
-    return json({ error: step === 'confirm' ? 'The action could not be completed. Check the action list before trying again.' : 'The request could not be completed. Try again.' }, 503);
+    return json({ error: step === 'confirm' || step === 'run' ? 'The action could not be completed. Check the action list before trying again.' : 'The request could not be completed. Try again.' }, 503);
   }
 }
 
