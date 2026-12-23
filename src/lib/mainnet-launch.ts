@@ -1,7 +1,7 @@
 /**
  * What may be created on Arc mainnet at launch, and how much of it (mainnet plan 6.1, PR 12). Pure. These numbers are
  * code, not settings, so raising one is a reviewed change. The owner approved the caps and the seed range on
- * 2026-12-23. The limits per approval and per day are our own conservative choice until the owner sets them.
+ * 2026-12-23, and the limits per approval and per day after that.
  */
 import { v2_1Timing, V2_1_EVENT_LIVENESS_SECONDS } from '@/lib/contracts-v2_1';
 import { getNetwork } from '@/lib/networks';
