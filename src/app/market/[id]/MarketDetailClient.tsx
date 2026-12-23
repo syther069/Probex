@@ -143,6 +143,8 @@ interface MarketDetailClientProps {
   xIntent?: XIntentDisplay | null;
   /** Set for archived ArcSignal markets (V1 and old V2): a plain note shown above the market. */
   archivedNote?: string | null;
+  /** Unix seconds when the server rendered the page; the countdown starts from it. */
+  renderedAt: number;
 }
 
 function getTimeframe(marketId: string) {
@@ -153,7 +155,7 @@ function safeAddress(value: string | undefined): `0x${string}` | undefined {
   return value && /^0x[a-fA-F0-9]{40}$/.test(value) ? value as `0x${string}` : undefined;
 }
 
-export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [], xIntent = null, archivedNote = null }: MarketDetailClientProps) {
+export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [], xIntent = null, archivedNote = null, renderedAt }: MarketDetailClientProps) {
   const intentSource = xIntentOwnSource(xIntent);
   const [stakeModalSide, setStakeModalSide] = useState<StakeSide | null>(null);
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
@@ -338,7 +340,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const yesWon = isV2 ? outcome === 1 : (outcome === 1) === isFollowAi;
   const winningLabel = `${yesWon ? 'YES' : 'NO'} WON`;
 
-  const now = useGlobalTime();
+  const now = useGlobalTime(renderedAt);
   const isPending = !resolved && (market.status === 'PENDING_RESOLUTION' || market.resolutionTime <= now);
   const isClosed = !resolved && !isPending && market.status === 'CLOSED';
   const isOpen = !resolved && !isPending && !isClosed;
@@ -928,6 +930,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 }}
               >
                 <MarketTimeline
+                  now={now}
                   resolutionTime={market.resolutionTime}
                   resolved={resolved}
                   outcome={market.outcome}

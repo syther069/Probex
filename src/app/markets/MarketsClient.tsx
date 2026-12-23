@@ -46,6 +46,8 @@ interface MarketsClientProps {
   signalCoverage: Record<string, SignalCoverageRecord>;
   /** Settled-market AI record from getPlatformStats; null when unavailable. */
   aiRecord?: { accuracyPercent: number | null; sampleSize: number } | null;
+  /** Unix seconds when the server rendered the list; the countdowns start from it. */
+  renderedAt: number;
 }
 
 /** Where a market comes from. X Intents is the core feature and the default. */
@@ -66,8 +68,9 @@ interface EnrichedMarket extends SerializableMarket {
   topic: MarketCategoryKey;
 }
 
-function useMarketBoundaryTime(markets: SerializableMarket[]): number {
-  const [nowUnix, setNowUnix] = useState(() => Math.floor(Date.now() / 1000));
+/** Time for the list: refreshed every minute, and right when a market starts closing soon or closes. */
+function useMarketBoundaryTime(markets: SerializableMarket[], renderedAt: number): number {
+  const [nowUnix, setNowUnix] = useState(renderedAt);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -76,7 +79,7 @@ function useMarketBoundaryTime(markets: SerializableMarket[]): number {
       const now = Math.floor(Date.now() / 1000);
       setNowUnix((previous) => previous === now ? previous : now);
 
-      let nextBoundary = Number.POSITIVE_INFINITY;
+      let nextBoundary = now + 60;
       for (const market of markets) {
         if (market.resolved || market.status === 'RESOLVED') continue;
         const closingSoonAt = market.resolutionTime - 3600;
@@ -86,10 +89,7 @@ function useMarketBoundaryTime(markets: SerializableMarket[]): number {
         }
       }
 
-      if (Number.isFinite(nextBoundary)) {
-        const delayMs = Math.min((nextBoundary - now) * 1000 + 50, 2_147_000_000);
-        timer = setTimeout(scheduleNextBoundary, Math.max(delayMs, 50));
-      }
+      timer = setTimeout(scheduleNextBoundary, (nextBoundary - now) * 1000 + 50);
     };
 
     const handleVisibilityChange = () => {
@@ -136,7 +136,7 @@ function RailCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-export default function MarketsClient({ markets, signalCoverage, aiRecord = null }: MarketsClientProps) {
+export default function MarketsClient({ markets, signalCoverage, aiRecord = null, renderedAt }: MarketsClientProps) {
   const router = useRouter();
   const [selectedSource, setSelectedSource] = useState<MarketSource>('x-intents');
   const [selectedCategory, setSelectedCategory] = useState<MarketCategoryKey>('all');
@@ -152,7 +152,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
   const [v2Trade, setV2Trade] = useState<{ marketAddress: `0x${string}`; question: string; buyYes: boolean } | null>(null);
 
 
-  const nowUnix = useMarketBoundaryTime(markets);
+  const nowUnix = useMarketBoundaryTime(markets, renderedAt);
 
   const selectSource = useCallback((source: MarketSource) => {
     setSelectedSource(source);
@@ -462,6 +462,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                       <MarketRow
                         key={market.marketId}
                         market={market}
+                        now={nowUnix}
                         signalCoverage={signalCoverage[market.marketId]}
                         v2YesPrice={v2Prices[market.marketId]}
                         unfunded={v2Unfunded[market.marketId]}
