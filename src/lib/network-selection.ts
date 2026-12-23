@@ -56,8 +56,8 @@ export function apiNetwork(url: string): NetworkId {
   return asked ?? buildNetwork();
 }
 
-/** An API path for a network. Unchanged for the build network. */
-export function apiPath(path: string, id: NetworkId): string {
+/** A page or API path for a network. Unchanged for the build network. */
+export function networkPath(path: string, id: NetworkId): string {
   return id === buildNetwork() ? path : withNetwork(path, id);
 }
 

@@ -6,7 +6,7 @@ import { Search } from '@/components/ui/icons';
 import Dialog from '@/components/ui/Dialog';
 import { cx } from '@/components/ui/cx';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
-import { apiPath } from '@/lib/network-selection';
+import { networkPath } from '@/lib/network-selection';
 
 export interface SearchableMarket {
   marketId: string;
@@ -69,7 +69,7 @@ export default function MarketSearch({ className }: { className?: string }) {
   useEffect(() => {
     if (!open || markets || loading.current) return;
     loading.current = true;
-    fetch(apiPath('/api/markets?limit=300', network))
+    fetch(networkPath('/api/markets?limit=300', network))
       .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .then((data: { markets?: SearchableMarket[] }) => { setLoaded({ network, markets: data.markets ?? [] }); setFailed(false); })
       .catch(() => setFailed(true))

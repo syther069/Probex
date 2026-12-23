@@ -104,6 +104,8 @@ describe('a mainnet request reads only mainnet data', () => {
     db.rows = [[row], [display]];
     await MarketPage(params);
     onlyMainnet();
+    db.rows = [[row], [display]];
+    expect((await generateMetadata(params)).alternates?.canonical).toContain(`/market/${ID}?network=mainnet`);
     db.opened = [];
     await expect(MarketPage({ params: Promise.resolve({ id: `0x${'cd'.repeat(32)}` }) })).rejects.toThrow('NOT_FOUND');
     onlyMainnet();
@@ -117,8 +119,9 @@ describe('a mainnet request reads only mainnet data', () => {
 
   it('shows no market in prelaunch and opens no database', async () => {
     net.status = 'prelaunch';
-    await expect(MarketPage(params)).rejects.toThrow('NOT_FOUND');
-    expect(await generateMetadata(params)).toMatchObject({ title: 'Market not found | Probex' });
+    // Not a 404: the visitor may have opened a testnet link in mainnet mode, and gets the prelaunch panel.
+    expect(await MarketPage(params)).toBeNull();
+    expect(await generateMetadata(params)).toMatchObject({ title: 'Arc mainnet | Probex' });
     expect(await MarketsPage()).toBeNull();
     expect(db.opened).toEqual([]);
   });

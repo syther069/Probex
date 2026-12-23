@@ -11,7 +11,7 @@ import {
   type XIntentLive,
 } from '@/lib/x-intent-display';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
-import { apiPath } from '@/lib/network-selection';
+import { networkPath } from '@/lib/network-selection';
 
 type ViewProps = {
   intent: XIntentDisplay;
@@ -108,7 +108,7 @@ export function useXIntentLive(marketId: string): XIntentLive | null {
   const { data } = useQuery({
     queryKey: ['x-intent-live', network, marketId],
     queryFn: async () => {
-      const response = await fetch(apiPath(`/api/x-intents/by-market/${encodeURIComponent(marketId)}`, network));
+      const response = await fetch(networkPath(`/api/x-intents/by-market/${encodeURIComponent(marketId)}`, network));
       if (!response.ok) return null;
       return (await response.json() as { live: XIntentLive | null }).live;
     },

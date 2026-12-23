@@ -9,6 +9,7 @@ import { getResolutionEvidence } from '@/lib/oracle-evidence';
 import { getSignalCoverage, getSignals } from '@/lib/signal-intelligence/repository';
 import { validMarketId } from '@/lib/v2-api';
 import { marketScope } from '@/lib/market-scope';
+import { networkPath } from '@/lib/network-selection';
 import { getRequestNetwork } from '@/lib/request-network';
 import { MarketNetwork } from '@/components/network/TradeNetwork';
 import { getV2Market } from '@/lib/v2-repository';
@@ -22,13 +23,17 @@ import { absoluteUrl } from '@/lib/site-url';
 
 export const dynamic = 'force-dynamic';
 
-/** One lookup per request, shared by generateMetadata and the page. Null when the market does not exist. */
+/**
+ * One lookup per request, shared by generateMetadata and the page. Null when the market does not exist, 'prelaunch' when
+ * the network is not open: nothing is read then, and NetworkGate shows the prelaunch panel.
+ */
 const loadMarket = cache(async (id: string) => {
   const scope = marketScope(await getRequestNetwork());
   if (scope.version === 'v3') {
     // Only V3 markets exist here: no V1 contract and no other database is ever asked. A failed read throws, so the page
     // says it is unavailable instead of claiming the market does not exist.
-    const record = scope.enabled && scope.live && validMarketId(id) ? await getV2Market(scope, id) : null;
+    if (!scope.live) return 'prelaunch';
+    const record = scope.enabled && validMarketId(id) ? await getV2Market(scope, id) : null;
     if (!record) return null;
     const serialized = (await toSerializableV2Markets([record], scope))[0];
     return { scope, serialized, market: toUiMarket(serialized) };
@@ -62,11 +67,12 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const loaded = await loadMarket(id);
   if (!loaded) return { title: 'Market not found | Probex', robots: { index: false } };
-  const { market } = loaded;
+  if (loaded === 'prelaunch') return { title: 'Arc mainnet | Probex', robots: { index: false } };
+  const { market, scope } = loaded;
   const description = (market.description && market.description !== market.title)
     ? market.description.slice(0, 200)
     : 'See the AI forecast next to the live price, then trade YES or NO on Probex.';
-  const url = absoluteUrl(`/market/${encodeURIComponent(id)}`);
+  const url = absoluteUrl(networkPath(`/market/${encodeURIComponent(id)}`, scope.network));
   return {
     title: `${market.title} | Probex`,
     description,
@@ -84,6 +90,7 @@ export default async function MarketDetailPage({
   const { id } = await params;
   const loaded = await loadMarket(id);
   if (!loaded) notFound();
+  if (loaded === 'prelaunch') return null;
   const { scope, serialized, market } = loaded;
   const [resolutionEvidence, initialSignals, signalCoverage] = await Promise.all([
     market.resolved ? getResolutionEvidence(id, scope) : Promise.resolve(null),

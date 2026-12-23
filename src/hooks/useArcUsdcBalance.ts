@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useWalletNetwork } from '@/components/network/TradeNetwork';
-import { apiPath } from '@/lib/network-selection';
+import { networkPath } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
 
 export type ArcWalletUsdcSnapshot = {
@@ -14,7 +14,7 @@ export type ArcWalletUsdcSnapshot = {
 };
 
 async function fetchArcWalletUsdc(address: string, network: NetworkId): Promise<ArcWalletUsdcSnapshot> {
-  const response = await fetch(apiPath(`/api/wallet/balance?address=${encodeURIComponent(address)}`, network));
+  const response = await fetch(networkPath(`/api/wallet/balance?address=${encodeURIComponent(address)}`, network));
   const body = await response.json().catch(() => ({ error: 'USDC balance is temporarily unavailable' }));
   if (!response.ok) {
     throw new Error(typeof body.error === 'string' ? body.error : 'USDC balance is temporarily unavailable');

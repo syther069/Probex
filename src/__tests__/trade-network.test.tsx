@@ -58,9 +58,9 @@ describe('tradeNetwork', () => {
 
 describe('API paths and the wallet chains', () => {
   it('adds ?network= only for the network the build is not for, and the API ignores it when the switch is off', async () => {
-    const { apiNetwork, apiPath } = await import('@/lib/network-selection');
-    expect(apiPath('/api/markets?limit=300', 'testnet')).toBe('/api/markets?limit=300');
-    expect(apiPath('/api/markets?limit=300', 'mainnet')).toBe('/api/markets?limit=300&network=mainnet');
+    const { apiNetwork, networkPath } = await import('@/lib/network-selection');
+    expect(networkPath('/api/markets?limit=300', 'testnet')).toBe('/api/markets?limit=300');
+    expect(networkPath('/api/markets?limit=300', 'mainnet')).toBe('/api/markets?limit=300&network=mainnet');
     expect(apiNetwork('https://x.test/api/markets?network=mainnet')).toBe('mainnet');
     expect(apiNetwork('https://x.test/api/markets?network=nonsense')).toBe('testnet');
     vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'false');

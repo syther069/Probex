@@ -11,7 +11,7 @@ import Switch from '@/components/ui/Switch';
 import { cx } from '@/components/ui/cx';
 import { generationMessage, SignalCard, SIGNAL_DISCLAIMER, summarizeSignals, TrackRecordNote, XPulseCard } from './SignalIntelligence';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
-import { apiPath, buildNetwork } from '@/lib/network-selection';
+import { networkPath, buildNetwork } from '@/lib/network-selection';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const clamp = (v: number) => Math.min(100, Math.max(0, v * 100));
@@ -77,7 +77,7 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
 }) {
   const { id: network } = useTradeNetwork();
   const query = useQuery({ queryKey: ['market-signals', network, marketId], queryFn: async () => {
-    const response = await fetch(apiPath(`/api/markets/${encodeURIComponent(marketId)}/signals`, network));
+    const response = await fetch(networkPath(`/api/markets/${encodeURIComponent(marketId)}/signals`, network));
     if (!response.ok) throw new Error('Signal records unavailable');
     return await response.json() as { signals: AISignal[]; coverage: SignalCoverageRecord | null; anchors?: SignalAnchorRecord[]; pulse?: XPulse | null };
   }, initialData: initialSignals ? { signals: initialSignals, coverage: initialCoverage ?? null } : undefined,
