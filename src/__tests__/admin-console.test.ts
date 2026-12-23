@@ -123,7 +123,7 @@ describe('proxy', () => {
 describe('console pages (RF5)', () => {
   async function home() {
     const page = await import('@/app/probex-console-internal/page');
-    return page.default();
+    return page.default({ searchParams: Promise.resolve({}) });
   }
 
   it('is a 404 without a session', async () => {
