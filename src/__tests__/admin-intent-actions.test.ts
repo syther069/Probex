@@ -310,6 +310,11 @@ describe('intent approval: what the passkey signs', () => {
   it('what was signed still matches after the 10 minute wait', async () => {
     const { payload } = await QUEUE_HANDLERS['intent.approve'].prepare('mainnet', { id: ID });
     vi.setSystemTime(new Date(Date.now() + 11 * 60_000));
+    // What the scan and research jobs may write to a waiting draft in the meantime. None of it is part of the terms.
+    store.getIntent.mockResolvedValue(stored({
+      heat: 91, peakHeat: 91, heatFlags: ['coordinated'], activityState: 'stale', counterCase: 'It may stay open.',
+      evidence: { research: { state: 'claimed', claims: 1 } },
+    }));
     await expect(QUEUE_HANDLERS['intent.approve'].run('mainnet', payload, async () => {})).resolves.toMatchObject({ status: 'done' });
   });
 
