@@ -2,15 +2,15 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
-import type { Address, Hash, PublicClient, WalletClient } from 'viem';
+import type { Address, Hash } from 'viem';
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { arcChain } from '@/lib/contracts';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { ARCSIGNAL_MARKET_V2_1_ABI, OUTCOME_TOKEN_V2_1_ABI, PREDICTION_MARKET_AMM_V2_1_ABI } from '@/lib/contracts-v2_1';
 import { encodeCalls, MIN_SEED_USDC, mintFee, planSeed, planWithdraw, seedCalls, withdrawCalls, type ContractCall, type Held, type Pool } from '@/lib/pool-seed';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { v2YesProbability } from '@/lib/market-insight';
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { assertOwnPool, assertWritable, sendCall } from '@/lib/market-trade';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import type { CallResult } from '@/lib/account/circle';
 import { requestSignIn, tradeLocked } from '@/lib/account/quote';
@@ -19,6 +19,7 @@ import { SendOutcome } from '@/components/account/AccountTradeModal';
 import Sheet from '@/components/ui/Sheet';
 import { buttonClasses } from '@/components/ui/Button';
 import { showTxToast } from '@/components/ui/TxToast';
+import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useWallet } from '@/hooks/useWallet';
 
 const RESOLVED = 2;
@@ -27,19 +28,21 @@ type Chain = {
   shares: bigint; usdc: bigint; held: Held; pairs: bigint;
 };
 
-/** Add seed to a V2.1 market's pool, or take it back, from the connected wallet or the Probex account. */
+/** Add seed to a V2.1 or V3 market's pool, or take it back, from the connected wallet or the Probex account. */
 export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onClose }: {
   marketAddress: Address; ammAddress: Address; question: string;
   /** False when trading has closed or this wallet is not offered Add seed: only taking seed back is shown. */
   canAdd: boolean;
   onClose: () => void;
 }) {
-  const publicClient = usePublicClient({ chainId: arcChain.id });
+  const trade = useTradeNetwork();
+  const publicClient = usePublicClient({ chainId: trade.chain.id });
   const { address: walletAddress } = useAccount();
   const { data: walletClient } = useWalletClient();
   const { isWrongNetwork, switchChain } = useWallet();
+  const refreshWalletBalance = useRefreshUsdcBalance();
   const account = useProbexAccount();
-  const usingAccount = ACCOUNTS_ENABLED && account.address !== null;
+  const usingAccount = trade.accounts && account.address !== null;
   const address = usingAccount ? account.address ?? undefined : walletAddress;
   const [mode, setMode] = useState<'add' | 'withdraw'>(canAdd ? 'add' : 'withdraw');
   const [amount, setAmount] = useState('');
@@ -89,7 +92,7 @@ export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onC
 
   const run = async (build: (live: Chain) => ContractCall[] | null, title: string) => {
     if (usingAccount && account.status !== 'signed-in') { requestSignIn(); return; }
-    if (!usingAccount && isWrongNetwork) { switchChain?.({ chainId: arcChain.id }); return; }
+    if (!usingAccount && isWrongNetwork) { switchChain?.({ chainId: trade.chain.id }); return; }
     setError(null); setDone(null); setResult(null); setStep({ at: 0, of: 0 });
     try {
       // Built from a fresh read, so the amounts and the minimum match the pool as it is now.
@@ -102,20 +105,24 @@ export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onC
         if (sent !== 'cancelled' && sent.status === 'success') setAmount('');
       } else {
         if (!walletClient || !publicClient || !address) throw new Error('Connect your wallet first.');
+        const ctx = { trade, publicClient, walletClient, account: address };
+        await assertWritable(ctx);
+        if (trade.version === 'v3') await assertOwnPool({ trade, market: marketAddress, publicClient }, ammAddress);
         let hash: Hash | null = null;
         for (const [i, call] of calls.entries()) {
           setStep({ at: i + 1, of: calls.length });
-          hash = await sendCall(publicClient, walletClient, address, call);
+          hash = (await sendCall(ctx, call)).hash;
         }
         setDone(title);
         setAmount('');
-        showTxToast({ title, hash });
+        showTxToast({ title, hash, explorer: trade.explorer });
       }
     } catch (e) {
       setError(friendlyError(e));
     } finally {
       setStep(null);
       void account.refreshBalance();
+      void refreshWalletBalance();
       await load().catch(() => {});
     }
   };
@@ -192,13 +199,4 @@ export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onC
       </div>
     </Sheet>
   );
-}
-
-/** Simulates first, so a call that would fail never reaches the wallet, then waits until it is confirmed. */
-async function sendCall(publicClient: PublicClient, walletClient: WalletClient, account: Address, call: ContractCall): Promise<Hash> {
-  const { request } = await publicClient.simulateContract({ account, chain: arcChain, ...call } as Parameters<PublicClient['simulateContract']>[0]);
-  const hash = await walletClient.writeContract(request as Parameters<WalletClient['writeContract']>[0]);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== 'success') throw new Error('The transaction failed on Arc, so this step did not happen. Try again.');
-  return hash;
 }

@@ -2,8 +2,8 @@ import { formatUnits } from 'viem';
 import type { CallResult } from './circle';
 import { canAfford } from './reserve';
 import type { AccountStatus } from './state';
+import { MIN_TRADE_USDC } from '@/lib/trade-limits';
 
-export const MIN_TRADE_USDC = 1_000_000n;
 
 /** Event the sign-in UI listens for; dispatched when a trade button is pressed while signed out. */
 export const OPEN_SIGNIN_EVENT = 'probex:open-signin';

@@ -13,6 +13,7 @@ import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2
 import { quoteV2ExactInput } from '@/lib/v2-market-math';
 import { positionPreview, sideBuysYes, v2PoolUnfunded } from '@/lib/market-insight';
 import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { MIN_TRADE_TEXT, MIN_TRADE_USDC } from '@/lib/trade-limits';
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
@@ -27,7 +28,6 @@ type PositionSide = 'FOLLOW' | 'FADE';
 type Step = 'idle' | 'approving-usdc' | 'minting' | 'approving-outcome' | 'signing' | 'swapping' | 'success';
 
 const BPS = 10_000n;
-const MIN_POSITION = parseUnits('1', 6);
 
 function isAddress(value: string | undefined): value is Address {
   return Boolean(value && /^0x[a-fA-F0-9]{40}$/.test(value));
@@ -152,15 +152,15 @@ export function ExternalV2PositionModal({
     ? 'Enter a valid USDC amount with up to 6 decimals.'
     : overCap
       ? `This is above your ${amountCap} USDC quick-bet limit. Lower the amount, or open the regular trade box to bet more.`
-    : amountRaw > 0n && amountRaw < MIN_POSITION
-      ? 'Minimum position is 1.00 USDC.'
+    : amountRaw > 0n && amountRaw < MIN_TRADE_USDC
+      ? MIN_TRADE_TEXT
       : needsFunding
         ? 'Insufficient ERC-20 USDC balance.'
         : !hasLiquidity
           ? (reserves ? 'This market has no USDC in its pool yet, so it cannot be traded.' : 'Calculating live market pricing...')
           : null;
   const v21Blocked = v21 !== null && (!v21.tradingOpen || !ARCSIGNAL_V2_1_ROUTER_ADDRESS);
-  const canSubmit = Boolean(walletClient && address && publicClient && tokenAddresses && amountRaw >= MIN_POSITION && !validation && !isWrongNetwork && step === 'idle' && !v21Blocked);
+  const canSubmit = Boolean(walletClient && address && publicClient && tokenAddresses && amountRaw >= MIN_TRADE_USDC && !validation && !isWrongNetwork && step === 'idle' && !v21Blocked);
 
   const accent = side === 'FOLLOW'
     ? { text: 'text-yes', bg: 'bg-yes', soft: 'bg-yes-subtle', border: 'border-yes/40' }

@@ -2,7 +2,7 @@ import type { Address, Chain } from 'viem';
 import { ACCOUNTS_ENABLED } from './account/config';
 import { activeArcNetwork } from './arc-network';
 import { arcChain } from './contracts';
-import { ARCSIGNAL_V2_1_ROUTER_ADDRESS } from './contracts-v2_1';
+import { ARCSIGNAL_V2_1_FACTORY_ADDRESS, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from './contracts-v2_1';
 import { buildNetwork } from './network-selection';
 import { getNetwork, type MarketContracts, type NetworkId } from './networks';
 
@@ -15,6 +15,8 @@ export type TradeNetwork = {
   id: NetworkId;
   version: MarketContracts['version'];
   chain: Chain;
+  /** The factory that knows which markets are Probex markets. */
+  factory: Address | null;
   router: Address | null;
   explorer: string;
   testnet: boolean;
@@ -45,6 +47,7 @@ export function tradeNetwork(id: NetworkId): TradeNetwork {
   const isBuild = id === buildNetwork();
   const value: TradeNetwork = {
     id, version: markets.version, chain: isBuild ? arcChain : chain,
+    factory: markets.version === 'v3' ? markets.factory : ARCSIGNAL_V2_1_FACTORY_ADDRESS,
     router: markets.version === 'v3' ? markets.router : ARCSIGNAL_V2_1_ROUTER_ADDRESS,
     explorer: isBuild ? activeArcNetwork.explorer : explorer,
     testnet, live: status === 'live', accounts: ACCOUNTS_ENABLED && circleClientPath !== null,

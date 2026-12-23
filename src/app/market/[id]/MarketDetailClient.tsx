@@ -29,13 +29,21 @@ const AccountSellModal = dynamic(
   () => import('@/components/account/AccountSellModal').then((mod) => mod.AccountSellModal),
   { ssr: false }
 );
-import { useTradeNetwork } from '@/components/network/TradeNetwork';
-import { buildNetwork } from '@/lib/network-selection';
+const MarketTradeSheet = dynamic(
+  () => import('@/components/markets/MarketTradeSheet').then((mod) => mod.MarketTradeSheet),
+  { ssr: false },
+);
 const PoolSeedSheet = dynamic(
   () => import('@/components/markets/PoolSeedSheet').then((mod) => mod.PoolSeedSheet),
   { ssr: false }
 );
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { ARCSIGNAL_MARKET_V2_1_ABI } from '@/lib/contracts-v2_1';
+import { v3MarketState } from '@/lib/market-trade-ui';
+import { friendlyError } from '@/lib/v2-trade-ui';
+import { buildNetwork } from '@/lib/network-selection';
 import { isSeedWallet } from '@/lib/pool-seed';
+import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 
 type PositionSide = 'FOLLOW' | 'FADE';
@@ -71,7 +79,7 @@ import ShareMenu from '@/components/markets/ShareMenu';
 import { MarketTimeline } from '@/components/markets/MarketTimeline';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { Market, StakeSide } from '@/types';
-import { useReadContract, useAccount, usePublicClient, useWalletClient } from 'wagmi';
+import { useReadContract, useReadContracts, useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { decodeEventLog } from 'viem';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
@@ -161,6 +169,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
   const [quickBetLimit, setQuickBetLimit] = useState<number | null>(null);
   const [sellOpen, setSellOpen] = useState(false);
+  const refreshUsdcBalance = useRefreshUsdcBalance();
+  const [v3Trade, setV3Trade] = useState<{ mode: 'buy' | 'sell'; token: Token } | null>(null);
   const [seedOpen, setSeedOpen] = useState(false);
   const [isClaiming, setIsClaiming] = useState(false);
   const [tradeSheetOpen, setTradeSheetOpen] = useState(false);
@@ -267,6 +277,15 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     query: { enabled: isV2 && !!address && !!v2NoTokenAddress, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
+  // A V3 market's state comes from the chain: the index can be minutes behind, and a claim must not wait for it.
+  const { data: v3StateRaw, refetch: refetchV3State } = useReadContracts({
+    contracts: v2MarketAddress ? (['marketState', 'outcome', 'tradingOpen'] as const).map((functionName) => ({
+      address: v2MarketAddress, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName, chainId: trade.chain.id,
+    })) : [],
+    query: { enabled: isV3 && !!v2MarketAddress, staleTime: 10_000, refetchInterval: 12_000 },
+  });
+  const v3Chain = isV3 ? v3MarketState(v3StateRaw?.map((r) => r.result)) : null;
+
   const liveMarket = chainMarket as ChainMarket | undefined;
   const v2Reserves = v2ReservesRaw as readonly [bigint, bigint] | undefined;
   const followPoolRaw = isV2
@@ -329,20 +348,21 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const v2NoBalance = (v2NoBalanceRaw as bigint) || 0n;
   const v2ProtocolFeeBps = typeof v2ProtocolFeeBpsRaw === 'number' ? v2ProtocolFeeBpsRaw : Number(v2ProtocolFeeBpsRaw ?? 0);
   const v2LpFeeBps = typeof v2LpFeeBpsRaw === 'number' ? v2LpFeeBpsRaw : Number(v2LpFeeBpsRaw ?? 0);
+  const holdsPosition = isV2 ? v2YesBalance + v2NoBalance > 0n : followStakeRaw + fadeStakeRaw > 0n;
   const isClaimed = (claimedRaw as boolean) || false;
-  const resolved = liveMarket?.resolved ?? market.resolved;
+  const resolved = v3Chain?.settled ?? liveMarket?.resolved ?? market.resolved;
   // market.outcome is the product label (FOLLOW = AI's pick won). V2 claims need the
   // real question result (1 = YES, 2 = NO), so convert back using the AI's pick.
   const productOutcome = market.outcome === 'FOLLOW' ? 1 : market.outcome === 'FADE' ? 2 : 0;
   const v2QuestionOutcome = questionOutcome(productOutcome, isFollowAi);
-  const outcome = liveMarket?.outcome ?? (isV2 ? v2QuestionOutcome : productOutcome);
+  const outcome = v3Chain?.outcome ?? liveMarket?.outcome ?? (isV2 ? v2QuestionOutcome : productOutcome);
   // V2 outcome is the question result (1 = YES). V1 outcome 1 means the follow side (the AI's pick) won.
   const yesWon = isV2 ? outcome === 1 : (outcome === 1) === isFollowAi;
   const winningLabel = `${yesWon ? 'YES' : 'NO'} WON`;
 
   const now = useGlobalTime();
   const isPending = !resolved && (market.status === 'PENDING_RESOLUTION' || market.resolutionTime <= now);
-  const isClosed = !resolved && !isPending && market.status === 'CLOSED';
+  const isClosed = !resolved && !isPending && (v3Chain ? v3Chain.closed : market.status === 'CLOSED');
   const isOpen = !resolved && !isPending && !isClosed;
   const timeframe = getTimeframe(market.marketId);
   // V2.1 markets stop trading at their cutoff (or when closed early); V2 markets have no cutoff.
@@ -352,6 +372,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
       closedEarlyAt: market.proof.closedEarlyAt ?? null, nowSec: now,
     })
     : null;
+
+  const isPaused = isV3 && isOpen && v21Status?.open !== false && v3Chain?.trading === false;
 
   let userWon = false;
   let payout = 0;
@@ -395,6 +417,16 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     const toastId = toast.loading('Waiting for wallet confirmation…');
     try {
       setIsClaiming(true);
+      if (isV3) {
+        if (!v2MarketAddress) throw new Error('The market contract address is not indexed yet.');
+        const { sendMarketClaim } = await import('@/lib/market-trade');
+        const { hash } = await sendMarketClaim({ trade, market: v2MarketAddress, publicClient, walletClient, account: address },
+          (step) => { if (step === 'waiting') toast.loading('Waiting for Arc to confirm…', { id: toastId }); });
+        toast.dismiss(toastId);
+        showTxToast({ title: refundable ? 'Refund claimed' : 'Winnings claimed', hash, explorer: trade.explorer });
+        await Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV3State(), refreshUsdcBalance()]);
+        return;
+      }
       if (isV2) {
         if (!v2MarketAddress) throw new Error('V2 market contract address is not indexed yet.');
         const functionName = refundable ? 'redeemVoided' : 'redeemWinning';
@@ -454,8 +486,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
       await Promise.all([refetchMarket(), refetchFollow(), refetchFade(), refetchClaimed()]);
     } catch (err: unknown) {
       console.error('Claim failed:', err);
-      const errMsg = err instanceof Error ? err.message : 'Unknown error';
-      toast.error('Claim failed: ' + errMsg, { id: toastId });
+      const errMsg = isV3 ? friendlyError(err) : 'Claim failed: ' + (err instanceof Error ? err.message : 'Unknown error');
+      toast.error(errMsg, { id: toastId });
     } finally {
       setIsClaiming(false);
     }
@@ -495,9 +527,18 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     ? `${agreementLabel(market.agreement)}${familyLabel(market.agreement) ? ` · ${familyLabel(market.agreement)}` : ''}`
     : null;
   const canAddSeed = isOpen && Boolean(v21Status?.open) && isSeedWallet(address);
-  const seedAddresses = !isV3 && v21Status && address && v2MarketAddress && v2AmmAddress && (canAddSeed || (poolSharesRaw ?? 0n) > 0n)
+  const seedAddresses = v21Status && address && v2MarketAddress && v2AmmAddress && (canAddSeed || (poolSharesRaw ?? 0n) > 0n)
     ? { market: v2MarketAddress, amm: v2AmmAddress } : null;
-  const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || sellOpen || seedOpen;
+  const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || v3Trade !== null || sellOpen || seedOpen;
+  const openBuy = (token: Token) => {
+    if (isV3) { setV3Trade({ mode: 'buy', token }); return; }
+    setQuickBetLimit(null);
+    setV2TradeSide(v2SideFor(token));
+  };
+  const openSell = () => {
+    if (isV3) setV3Trade({ mode: 'sell', token: v2YesBalance >= v2NoBalance ? 'YES' : 'NO' });
+    else setSellOpen(true);
+  };
 
   const tradeControls = (
     <div className="space-y-5">
@@ -555,13 +596,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <p>Winners split the pool, so the payout is an estimate until the market closes.</p>
                     </div>
                   </div>
-                ) : isV3 && isOpen ? (
-                  <p className="rounded-2xl border border-rule bg-sunken/60 p-4 text-[12.5px] leading-relaxed text-ink-2">
-                    Buying and selling on Arc mainnet is not open on this site yet.
-                  </p>
-                ) : isOpen && isV2 && (!v21Status || v21Status.open) ? (
+                ) : isOpen && isV2 && (!v21Status || v21Status.open) && v3Chain?.trading !== false ? (
                   <div className="space-y-4 pt-1">
-                    {aiPick && !v2Unfunded && (
+                    {aiPick && !v2Unfunded && !isV3 && (
                       <QuickFollowAi
                         aiSideLabel={aiPick}
                         onQuickBet={(limit) => {
@@ -579,7 +616,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                     <div className={v2Unfunded ? 'hidden' : 'space-y-2.5'}>
                       <button
                         type="button"
-                        onClick={() => { setQuickBetLimit(null); setV2TradeSide(v2SideFor('YES')); }}
+                        onClick={() => openBuy('YES')}
                         className="w-full min-h-[50px] flex items-center justify-between py-3 px-5 rounded-full border border-yes/40 bg-yes-subtle hover:bg-yes text-yes hover:text-on-yes hover:shadow-press font-sans font-semibold text-[14px] tracking-[-0.01em] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yes focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                       >
                         <div className="flex items-center gap-2">
@@ -591,7 +628,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setQuickBetLimit(null); setV2TradeSide(v2SideFor('NO')); }}
+                        onClick={() => openBuy('NO')}
                         className="w-full min-h-[50px] flex items-center justify-between py-3 px-5 rounded-full border border-no/40 bg-no-subtle hover:bg-no text-no hover:text-on-no hover:shadow-press font-sans font-semibold text-[14px] tracking-[-0.01em] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-no focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
                       >
                         <div className="flex items-center gap-2">
@@ -604,7 +641,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       {address && v2YesBalance + v2NoBalance > 0n && v2MarketAddress && v2AmmAddress ? (
                         <button
                           type="button"
-                          onClick={() => setSellOpen(true)}
+                          onClick={openSell}
                           className="w-full min-h-[44px] rounded-full border border-rule bg-panel text-ink hover:border-rule-strong hover:bg-sunken font-sans font-semibold text-[13.5px] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
                         >
                           Sell your position for USDC
@@ -632,15 +669,17 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   <div className="p-5 rounded-2xl bg-sunken/60 border border-rule space-y-2 text-center">
                     <Clock size={24} className="mx-auto text-warning" />
                     <h4 className="font-mono text-xs font-bold text-ink">
-                      Trading closed
+                      {isPaused ? 'Trading is paused' : 'Trading closed'}
                     </h4>
                     <p className="text-xs text-ink-2 leading-relaxed">
-                      The result has not been recorded yet. If you hold a position, you can claim here once the market settles.
+                      {isPaused
+                        ? 'Nobody can buy or sell for now. You keep the tokens you hold, and this page shows when trading is open again.'
+                        : 'The result has not been recorded yet. If you hold a position, you can claim here once the market settles.'}
                     </p>
                     {isV2 && address && v2YesBalance > 0n && v2NoBalance > 0n && v2MarketAddress && v2AmmAddress ? (
                       <button
                         type="button"
-                        onClick={() => setSellOpen(true)}
+                        onClick={openSell}
                         className="w-full min-h-[44px] rounded-full border border-rule bg-panel text-ink hover:border-rule-strong hover:bg-sunken font-sans font-semibold text-[13.5px] transition-[background-color,color,border-color,box-shadow,transform] duration-200 ease-in-std hover:scale-[1.01] active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
                       >
                         Merge YES + NO back into USDC
@@ -662,7 +701,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </p>
                     </div>
 
-                    {(userWon || refundable) && !isClaimed && !isV3 && (
+                    {(userWon || refundable) && !isClaimed && (
                       <button
                         onClick={handleClaim}
                         disabled={isClaiming}
@@ -680,13 +719,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </div>
                     )}
 
-                    {!userWon && !refundable && (followStakeRaw > 0n || fadeStakeRaw > 0n) && (
+                    {!userWon && !refundable && holdsPosition && (
                       <div className="w-full min-h-[44px] py-3 rounded-full bg-no-subtle border border-no/40 text-no text-center font-semibold text-xs font-sans flex items-center justify-center">
                         Position Closed (No Winnings)
                       </div>
                     )}
 
-                    {followStakeRaw === 0n && fadeStakeRaw === 0n && (
+                    {!holdsPosition && (
                       <div className="w-full min-h-[44px] py-3 rounded-full bg-sunken border border-rule text-ink-2 text-center text-xs font-sans flex items-center justify-center">
                         No active wallet position in this pool
                       </div>
@@ -1136,6 +1175,18 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
             setV2TradeSide(null);
             setQuickBetLimit(null);
             void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()]);
+          }}
+        />
+      )}
+
+      {v3Trade && v2MarketAddress && (
+        <MarketTradeSheet
+          marketAddress={v2MarketAddress}
+          question={market.title}
+          initial={v3Trade}
+          onClose={() => {
+            setV3Trade(null);
+            void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves(), refetchV3State()]);
           }}
         />
       )}

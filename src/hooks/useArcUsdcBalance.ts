@@ -1,6 +1,7 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWalletNetwork } from '@/components/network/TradeNetwork';
 import { networkPath } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
@@ -20,6 +21,12 @@ async function fetchArcWalletUsdc(address: string, network: NetworkId): Promise<
     throw new Error(typeof body.error === 'string' ? body.error : 'USDC balance is temporarily unavailable');
   }
   return body as ArcWalletUsdcSnapshot;
+}
+
+/** Reads every shown wallet balance again. Call it after a trade, claim or seed, so the header matches the chain. */
+export function useRefreshUsdcBalance() {
+  const client = useQueryClient();
+  return useCallback(() => client.invalidateQueries({ queryKey: ['arc-usdc-balance'] }), [client]);
 }
 
 /** The wallet's USDC on the network it should be on (the market's own network inside a market page). */
