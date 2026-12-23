@@ -47,6 +47,20 @@ export function withNetwork(href: string, id: NetworkId): string {
   return absolute ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
 }
 
+/**
+ * The network an API call asks for. Only `?network=` counts, never the cookie: these responses are cached by URL, so a
+ * cookie would serve one network's markets to a visitor of the other.
+ */
+export function apiNetwork(url: string): NetworkId {
+  const asked = networkSwitchOn() ? parseNetwork(new URL(url).searchParams.get('network')) : null;
+  return asked ?? buildNetwork();
+}
+
+/** An API path for a network. Unchanged for the build network. */
+export function apiPath(path: string, id: NetworkId): string {
+  return id === buildNetwork() ? path : withNetwork(path, id);
+}
+
 export function networkCookie(id: NetworkId): string {
   return `${NETWORK_COOKIE}=${id}; Path=/; Max-Age=${ONE_YEAR_SECONDS}; SameSite=Lax`;
 }
@@ -57,6 +71,14 @@ const GATED_PREFIXES = ['/markets', '/market', '/portfolio', '/leaderboard', '/a
 /** App pages that show the prelaunch panel instead of their content while mainnet is in prelaunch. */
 export function isPrelaunchGatedPath(pathname: string): boolean {
   return GATED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+/** Pages that follow the chosen network once mainnet is live. The other gated pages still show the build network. */
+const NETWORK_AWARE_PREFIXES = ['/markets', '/market'];
+
+/** A page that would show testnet data in mainnet mode: gated, and not built for both networks yet. */
+export function isTestnetOnlyPath(pathname: string): boolean {
+  return isPrelaunchGatedPath(pathname) && !NETWORK_AWARE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 /** The network named by a `document.cookie` string, or the default. */

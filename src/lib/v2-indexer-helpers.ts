@@ -33,8 +33,8 @@ export function v2ChunkEnd(fromBlock: bigint, finalizedHead: bigint, chunkSize: 
 
 /**
  * Cursor ids in sync_state for the two indexers that share the V2 tables. The V2 ids are unchanged (testnet keeps
- * its historic 'arc-v2'); V2.1 gets its own (rebuild plan Phase 4).
+ * its historic 'arc-v2'); V2.1 gets its own (rebuild plan Phase 4), and so does V3 (mainnet plan PR 13).
  */
-export function v2IndexSyncIds(chainId: bigint): { v2: string; v2_1: string } {
-  return { v2: chainId === 5042002n ? 'arc-v2' : `arc-v2:${chainId}`, v2_1: `arc-v2.1:${chainId}` };
+export function v2IndexSyncIds(chainId: bigint): { v2: string; v2_1: string; v3: string } {
+  return { v2: chainId === 5042002n ? 'arc-v2' : `arc-v2:${chainId}`, v2_1: `arc-v2.1:${chainId}`, v3: `arc-v3:${chainId}` };
 }

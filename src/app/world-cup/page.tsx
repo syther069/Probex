@@ -1,4 +1,5 @@
 import { Market } from '@/types';
+import { buildScope } from '@/lib/market-scope';
 import { getPublicMarkets } from '@/lib/public-market-source';
 import { toUiMarket } from '@/lib/ui-market';
 import { fetchUpcomingFixtures, fetchLiveMatches } from '@/lib/apifootball';
@@ -20,7 +21,7 @@ export default async function WorldCupPage() {
   let footballMarkets: Market[] = [];
 
   const [marketsResult, fixturesResult, liveMatchesResult] = await Promise.allSettled([
-    getPublicMarkets(),
+    getPublicMarkets(buildScope()),
     process.env.API_FOOTBALL_KEY ? fetchUpcomingFixtures() : Promise.resolve([]),
     process.env.API_FOOTBALL_KEY ? fetchLiveMatches() : Promise.resolve([]),
   ]);

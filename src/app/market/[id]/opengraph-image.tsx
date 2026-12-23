@@ -3,7 +3,8 @@ import { ROLES } from '@/lib/design/tokens';
 import { getIndexedMarketById } from '@/lib/indexed-markets';
 import { getSignals } from '@/lib/signal-intelligence/repository';
 import { validMarketId } from '@/lib/v2-api';
-import { getV2Market, v2Availability } from '@/lib/v2-repository';
+import { buildScope } from '@/lib/market-scope';
+import { getV2Market } from '@/lib/v2-repository';
 import { toSerializableV2Markets } from '@/lib/v2-market-adapter';
 
 export const alt = 'Probex market: AI forecast';
@@ -14,9 +15,10 @@ export const revalidate = 300;
 
 async function loadQuestion(id: string): Promise<string | null> {
   try {
-    if (v2Availability().enabled && validMarketId(id)) {
-      const record = await getV2Market(id).catch(() => null);
-      if (record) return (await toSerializableV2Markets([record]))[0]?.question ?? null;
+    const scope = buildScope();
+    if (scope.enabled && validMarketId(id)) {
+      const record = await getV2Market(scope, id).catch(() => null);
+      if (record) return (await toSerializableV2Markets([record], scope))[0]?.question ?? null;
     }
     return (await getIndexedMarketById(id))?.question ?? null;
   } catch {

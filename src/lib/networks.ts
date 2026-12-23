@@ -12,7 +12,8 @@
  * inline it (node_modules/next/dist/docs/app/guides/environment-variables.md: dynamic lookups are not inlined).
  * Server-only values (database URLs, keys) are read with `networkEnv` in networks-server.ts.
  *
- * Nothing reads this registry yet; the old exports in arc-network.ts and contracts.ts are unchanged.
+ * Pages and trades read it through market-scope.ts (server) and trade-network.ts (browser). The old exports in
+ * arc-network.ts and contracts.ts still describe the build network.
  */
 import { defineChain, type Chain } from 'viem';
 import { arc as viemArc, arcTestnet as viemArcTestnet } from 'viem/chains';

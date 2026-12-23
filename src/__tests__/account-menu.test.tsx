@@ -17,6 +17,10 @@ vi.mock('@/lib/account/useProbexAccount', async (orig) => ({
   ...(await orig<typeof import('@/lib/account/useProbexAccount')>()),
   useProbexAccount: () => h.account,
 }));
+// Where accounts work is decided in trade-network.ts (trade-network.test.tsx).
+vi.mock('@/components/network/TradeNetwork', () => ({
+  useWalletNetwork: () => ({ id: 'testnet', testnet: true, accounts: h.enabled, chain: { id: 5042002, name: 'Arc Testnet' } }),
+}));
 vi.mock('@/components/wallet/WalletModal', () => ({ default: () => null }));
 vi.mock('@/hooks/useFundUSDCModalLoader', () => ({ useFundUSDCModalLoader: () => ({ FundUSDCModal: null, loadFundUSDCModal: async () => null }) }));
 vi.mock('@/hooks/useWallet', () => ({

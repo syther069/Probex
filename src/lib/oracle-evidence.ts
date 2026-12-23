@@ -1,4 +1,4 @@
-import { getSql } from './db';
+import { TODAY_SCOPE, type DataScope } from './market-scope';
 
 export interface ResolutionEvidence {
   provider: string | null;
@@ -12,9 +12,9 @@ export interface ResolutionEvidence {
   recordedAt: string;
 }
 
-export async function getResolutionEvidence(marketId: string): Promise<ResolutionEvidence | null> {
+export async function getResolutionEvidence(marketId: string, scope: DataScope = TODAY_SCOPE): Promise<ResolutionEvidence | null> {
   try {
-    const sql = getSql();
+    const sql = scope.sql();
     const rows = await sql`
       select provider, observed_value, observed_at, decision_reason,
              question_result, prediction, outcome, transaction_hash, attempted_at

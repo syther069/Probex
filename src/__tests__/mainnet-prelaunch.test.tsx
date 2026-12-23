@@ -1,14 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { isPrelaunchGatedPath } from '@/lib/network-selection';
-import { NetworkGateView } from '@/components/network/NetworkGate';
+import NetworkGate, { mainnetBuildClosed, NetworkGateView } from '@/components/network/NetworkGate';
 import { showTestnetBanner } from '@/components/layout/TestnetBanner';
 
 const page = <p>TESTNET MARKETS</p>;
 const gate = (network: 'testnet' | 'mainnet', ready: boolean, pathname: string) =>
-  renderToStaticMarkup(<NetworkGateView enabled network={network} ready={ready} pathname={pathname}>{page}</NetworkGateView>);
+  renderToStaticMarkup(<NetworkGateView enabled network={network} ready={ready} pathname={pathname} onSwitch={() => {}}>{page}</NetworkGateView>);
 
 describe('prelaunch gating', () => {
   it('gates app pages, not docs or legal pages', () => {
@@ -52,6 +52,31 @@ describe('prelaunch gating', () => {
     const css = readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8');
     expect(css).toContain("html[data-network='mainnet'] [data-only-network='testnet']");
     expect(css).toContain("html:not([data-network='mainnet']) [data-only-network='mainnet']");
+  });
+
+  it('once live, mainnet mode shows markets, and pages that read only testnet say so', () => {
+    const live = (pathname: string) => renderToStaticMarkup(
+      <NetworkGateView enabled network="mainnet" ready pathname={pathname} status="live" onSwitch={() => {}}>{page}</NetworkGateView>);
+    expect(live('/markets')).toBe('<p>TESTNET MARKETS</p>');
+    expect(live('/market/0xabc')).toBe('<p>TESTNET MARKETS</p>');
+    for (const path of ['/leaderboard', '/portfolio', '/feed', '/profile', '/transaction/0x1', '/analytics', '/world-cup']) {
+      expect(live(path), path).toContain('This page is not on mainnet yet');
+      expect(live(path), path).toMatch(/<div data-only-network="testnet" hidden="">/);
+    }
+  });
+
+  it('a mainnet build shows only the panel in prelaunch, with no way to a testnet it does not have', () => {
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'mainnet');
+    expect(mainnetBuildClosed('/markets')).toBe(true);
+    expect(mainnetBuildClosed('/terms')).toBe(false);
+    expect(mainnetBuildClosed('/markets', 'live')).toBe(false);
+    const html = renderToStaticMarkup(<NetworkGate pathname="/markets">{page}</NetworkGate>);
+    expect(html).toContain('launching after audit');
+    expect(html).not.toContain('TESTNET MARKETS');
+    expect(html).not.toContain('Go to testnet');
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
+    expect(mainnetBuildClosed('/markets')).toBe(false);
+    vi.unstubAllEnvs();
   });
 
   it('shows the testnet banner only on testnet', () => {

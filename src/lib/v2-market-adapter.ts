@@ -1,10 +1,9 @@
 import type { Market, MarketCategory, MarketOutcome, MarketStatus, SerializableMarket } from './types';
 import type { V2MarketRecord } from './v2-repository';
-import { getSql } from './db';
+import type { MarketScope } from './market-scope';
 import { aiPicksYes } from './market-insight';
 import { followSideOf, isMirroredVenueAnalysis, type AnalysisLike } from './market-display';
 import { getExternalSettlementsByArcMarketIds } from './markets/externalSettlement';
-import { arcChain } from '@/lib/contracts';
 import { eventForecastsEnabled } from '@/lib/signal-intelligence/flags';
 import { getEventForecastSummaries } from '@/lib/signal-intelligence/event-forecast-store';
 import type { ForecastSummary } from '@/lib/signal-intelligence/forecast-summary';
@@ -47,11 +46,11 @@ function parseAnalysis(value: unknown): Market['analysis'] {
   }
 }
 
-async function getV2DisplayRows(marketIds: string[]) {
+async function getV2DisplayRows(marketIds: string[], scope: MarketScope) {
   if (marketIds.length === 0) return new Map<string, { question?: string; analysis?: Market['analysis']; category?: string }>();
-  const rows = await getSql()`
+  const rows = await scope.sql()`
     select market_id, question, analysis_json, category from markets_index
-    where market_id = any(${marketIds}) and chain_id = ${arcChain.id}
+    where market_id = any(${marketIds}) and chain_id = ${scope.chainId}
   `;
   return new Map(rows.map((row) => [
     String(row.market_id),
@@ -77,12 +76,13 @@ export function withEventForecast(analysis: Market['analysis'], summary: Forecas
   };
 }
 
-export async function toSerializableV2Markets(records: V2MarketRecord[]): Promise<SerializableMarket[]> {
+export async function toSerializableV2Markets(records: V2MarketRecord[], scope: MarketScope): Promise<SerializableMarket[]> {
   const recordIds = records.map((record) => record.marketId);
   const [displayRows, externalSettlements, forecasts] = await Promise.all([
-    getV2DisplayRows(recordIds),
-    getExternalSettlementsByArcMarketIds(recordIds).catch(() => new Map()),
-    eventForecastsEnabled() ? getEventForecastSummaries(recordIds).catch(() => new Map<string, ForecastSummary>()) : Promise.resolve(new Map<string, ForecastSummary>()),
+    getV2DisplayRows(recordIds, scope),
+    // V3 has no mirrored venue markets, so there is nothing to look up there.
+    scope.version === 'v3' ? new Map() : getExternalSettlementsByArcMarketIds(recordIds).catch(() => new Map()),
+    eventForecastsEnabled() ? getEventForecastSummaries(recordIds, scope).catch(() => new Map<string, ForecastSummary>()) : Promise.resolve(new Map<string, ForecastSummary>()),
   ]);
   return records.map((record) => {
     const display = displayRows.get(record.marketId);
@@ -94,6 +94,7 @@ export async function toSerializableV2Markets(records: V2MarketRecord[]): Promis
 
     return {
       marketId: record.marketId,
+      network: scope.network,
       protocolVersion: 2,
       contractAddress: record.marketAddress,
       category,

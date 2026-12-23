@@ -2,6 +2,7 @@ import { arcChain } from './contracts';
 import { ARCSIGNAL_V2_ENABLED, ARCSIGNAL_V2_FACTORY_ADDRESS } from './contracts-v2';
 import { ARCSIGNAL_V2_1_ENABLED, ARCSIGNAL_V2_1_FACTORY_ADDRESS } from './contracts-v2_1';
 import { getSql } from './db';
+import type { MarketScope } from './market-scope';
 
 export type V2MarketRecord = {
   chainId: string;
@@ -118,12 +119,15 @@ export async function getV2Markets(limit: number, offset: number) {
   return uniqueRows.map(mapMarket);
 }
 
-/** V2.1 markets only (non-null trading cutoff), newest first. The public lists read this, never the V1 or old V2 rows. */
-export async function getV2_1Markets(limit: number, offset = 0) {
-  const sql = getSql();
+/**
+ * The network's current markets (V2.1, or V3 on a V3 network: a non-null trading cutoff), newest first. The public lists
+ * read this, never the V1 or old V2 rows. The scope has no default, so a caller always says which network it reads.
+ */
+export async function getV2_1Markets(scope: MarketScope, limit: number, offset = 0) {
+  const sql = scope.sql();
   const rows = await sql`
     select * from markets_v2
-    where chain_id = ${BigInt(arcChain.id)} and trading_cutoff is not null
+    where chain_id = ${BigInt(scope.chainId)} and trading_cutoff is not null
     order by created_block desc, market_id asc
     limit ${limit} offset ${offset}
   `;
@@ -139,11 +143,11 @@ export async function getV2_1Markets(limit: number, offset = 0) {
   return unique.map(mapMarket);
 }
 
-export async function getV2Market(marketId: string) {
-  const sql = getSql();
+export async function getV2Market(scope: MarketScope, marketId: string) {
+  const sql = scope.sql();
   const rows = await sql`
     select * from markets_v2
-    where chain_id = ${BigInt(arcChain.id)}
+    where chain_id = ${BigInt(scope.chainId)}
       and lower(market_id) = lower(${marketId})
     limit 1
   `;

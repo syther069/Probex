@@ -18,13 +18,12 @@ import { compareMarkets, marketYesShare, MARKET_SORT_LABELS, type SortableMarket
 import { followSideOf } from '@/lib/market-display';
 import { aiPicksYes, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 import { trackRecordText } from '@/lib/market-scale';
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { toUiMarket } from '@/lib/ui-market';
 import { useDebounce } from '@/hooks/useDebounce';
-import { arcChain } from '@/lib/contracts';
 import { PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { availableCategories, marketTopic, probexMarketCategory, type MarketCategoryKey } from '@/lib/market-categories';
 
@@ -138,6 +137,7 @@ function RailCard({ title, children }: { title: string; children: React.ReactNod
 
 export default function MarketsClient({ markets, signalCoverage, aiRecord = null }: MarketsClientProps) {
   const router = useRouter();
+  const trade = useTradeNetwork();
   const [selectedSource, setSelectedSource] = useState<MarketSource>('x-intents');
   const [selectedCategory, setSelectedCategory] = useState<MarketCategoryKey>('all');
   const [selectedTimeframe, setSelectedTimeframe] = useState<string | null>(null);
@@ -182,7 +182,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     if (market.protocolVersion === 2) {
       // Trade V2 inline from a Probex account; without one (or without an address) the market page is the way in.
       const raw = market.proof?.marketAddress ?? market.contractAddress;
-      if (ACCOUNTS_ENABLED && raw && /^0x[a-fA-F0-9]{40}$/.test(raw)) {
+      if (trade.accounts && raw && /^0x[a-fA-F0-9]{40}$/.test(raw)) {
         setV2Trade({
           marketAddress: raw as `0x${string}`,
           question: market.question || market.marketId,
@@ -194,7 +194,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
       return;
     }
     setStakeModal({ market: toUiMarket(market), side });
-  }, [router]);
+  }, [router, trade.accounts]);
 
   // Pre-calculate numeric liquidity and share metrics once to avoid BigInt churn in loops
   const enrichedMarkets: EnrichedMarket[] = useMemo(() => {
@@ -287,7 +287,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     .filter((m) => m.protocolVersion === 2 && !m.resolved && /^0x[a-fA-F0-9]{40}$/.test(m.proof?.ammAddress ?? ''))
     .map((m) => ({ marketId: m.marketId, amm: m.proof!.ammAddress as `0x${string}` })), [filteredMarkets]);
   const { data: v2Reserves } = useReadContracts({
-    contracts: v2Amms.map(({ amm }) => ({ address: amm, abi: PREDICTION_MARKET_AMM_V2_ABI, functionName: 'reserves', chainId: arcChain.id }) as const),
+    contracts: v2Amms.map(({ amm }) => ({ address: amm, abi: PREDICTION_MARKET_AMM_V2_ABI, functionName: 'reserves', chainId: trade.chain.id }) as const),
     query: { enabled: v2Amms.length > 0, staleTime: 15_000, refetchInterval: 30_000 },
   });
   const { v2Prices, v2Unfunded } = useMemo(() => {
@@ -328,7 +328,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               <div>
                 <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">Markets</h1>
                 <p className="mt-1 max-w-reading text-sm text-ink-2">
-                  Where the AI, X and the price disagree. Trades use test USDC on Arc Testnet.
+                  Where the AI, X and the price disagree. {trade.testnet ? 'Trades use test USDC on Arc Testnet.' : 'Trades use real USDC on Arc mainnet.'}
                 </p>
               </div>
               <Legend />
@@ -502,9 +502,10 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                 </Link>
               </RailCard>
             </div>
-            <div className="hidden xl:block">
+            {/* The activity feed reads the older contracts of the build network, so it is not shown for V3. */}
+            {trade.version !== 'v3' && <div className="hidden xl:block">
               <LiveActivity limit={6} />
-            </div>
+            </div>}
           </aside>
         </div>
       </PageContainer>

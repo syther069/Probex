@@ -1,18 +1,19 @@
 import { useState, useEffect } from 'react';
 import { useAccount, useConnect, useDisconnect, useSwitchChain, useBalance } from 'wagmi';
-import { arcChain } from '@/lib/contracts';
+import { useWalletNetwork } from '@/components/network/TradeNetwork';
 
 export function useWallet() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
+  const { chain: arc } = useWalletNetwork();
   const { address, isConnected, chain } = useAccount();
   const { connect, connectors, status: connectStatus } = useConnect();
   const { disconnect } = useDisconnect();
   const { switchChain } = useSwitchChain();
-  const { data: balance } = useBalance({ address, chainId: arcChain.id });
+  const { data: balance } = useBalance({ address, chainId: arc.id });
   
-  const isWrongNetwork = isConnected && chain?.id !== arcChain.id;
+  const isWrongNetwork = isConnected && chain?.id !== arc.id;
   const shortAddress = address 
     ? `${address.slice(0,6)}...${address.slice(-4)}` 
     : null;

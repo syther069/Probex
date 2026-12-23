@@ -29,7 +29,8 @@ const AccountSellModal = dynamic(
   () => import('@/components/account/AccountSellModal').then((mod) => mod.AccountSellModal),
   { ssr: false }
 );
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { buildNetwork } from '@/lib/network-selection';
 const PoolSeedSheet = dynamic(
   () => import('@/components/markets/PoolSeedSheet').then((mod) => mod.PoolSeedSheet),
   { ssr: false }
@@ -72,7 +73,7 @@ import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { Market, StakeSide } from '@/types';
 import { useReadContract, useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { decodeEventLog } from 'viem';
-import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
+import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
 import { aiPicksYes, sideBuysYes, questionOutcome, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
@@ -99,7 +100,6 @@ import SettlementSection from './sections/SettlementSection';
 import InkLink from '@/components/ui/InkLink';
 import CopyButton from '@/components/ui/CopyButton';
 import { closesInLabel } from '@/lib/market-scale';
-import { activeArcNetwork } from '@/lib/arc-network';
 import TradePanel from '@/components/markets/TradePanel';
 import MobileTradeBar from '@/components/markets/MobileTradeBar';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
@@ -154,6 +154,8 @@ function safeAddress(value: string | undefined): `0x${string}` | undefined {
 }
 
 export default function MarketDetailClient({ market, resolutionEvidence, initialSignals, signalCoverage, oddsVenues = [], xIntent = null, archivedNote = null }: MarketDetailClientProps) {
+  const trade = useTradeNetwork();
+  const isV3 = trade.version === 'v3';
   const intentSource = xIntentOwnSource(xIntent);
   const [stakeModalSide, setStakeModalSide] = useState<StakeSide | null>(null);
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
@@ -167,10 +169,10 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const { address: walletAddress } = useAccount();
   // With Probex accounts on, balances and positions belong to the signed-in account.
   const probexAccount = useProbexAccount();
-  const usingAccount = ACCOUNTS_ENABLED && probexAccount.address !== null;
+  const usingAccount = trade.accounts && probexAccount.address !== null;
   const address = usingAccount ? probexAccount.address ?? undefined : walletAddress;
   const { data: walletClient } = useWalletClient();
-  const publicClient = usePublicClient({ chainId: arcChain.id });
+  const publicClient = usePublicClient({ chainId: trade.chain.id });
   const v2MarketAddress = safeAddress(market.proof?.marketAddress ?? market.contractAddress);
   const v2AmmAddress = safeAddress(market.proof?.ammAddress);
   const v2YesTokenAddress = safeAddress(market.proof?.yesTokenAddress);
@@ -182,7 +184,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     abi: ARCSIGNAL_ABI,
     functionName: 'getMarket',
     args: [market.marketId],
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: !isV2, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
@@ -191,7 +193,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     abi: ARCSIGNAL_ABI,
     functionName: 'followStakes',
     args: address ? [market.marketId, address] : undefined,
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: !!address && !isV2, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
@@ -200,7 +202,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     abi: ARCSIGNAL_ABI,
     functionName: 'fadeStakes',
     args: address ? [market.marketId, address] : undefined,
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: !!address && !isV2, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
@@ -209,7 +211,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     abi: ARCSIGNAL_ABI,
     functionName: 'claimed',
     args: address ? [market.marketId, address] : undefined,
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: !!address && !isV2, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
@@ -217,7 +219,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     address: v2AmmAddress,
     abi: PREDICTION_MARKET_AMM_V2_ABI,
     functionName: 'reserves',
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: isV2 && !!v2AmmAddress, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
@@ -227,7 +229,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     abi: OUTCOME_TOKEN_V2_ABI, // the pool share is an ERC-20 too
     functionName: 'balanceOf',
     args: address ? [address] : undefined,
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: Boolean(market.proof?.tradingCutoff && address && v2AmmAddress), staleTime: 10_000 },
   });
 
@@ -235,7 +237,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     address: v2AmmAddress,
     abi: PREDICTION_MARKET_AMM_V2_ABI,
     functionName: 'protocolFeeBps',
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: isV2 && !!v2AmmAddress, staleTime: 60_000 },
   });
 
@@ -243,7 +245,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     address: v2AmmAddress,
     abi: PREDICTION_MARKET_AMM_V2_ABI,
     functionName: 'lpFeeBps',
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: isV2 && !!v2AmmAddress, staleTime: 60_000 },
   });
 
@@ -252,7 +254,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     abi: OUTCOME_TOKEN_V2_ABI,
     functionName: 'balanceOf',
     args: address ? [address] : undefined,
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: isV2 && !!address && !!v2YesTokenAddress, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
@@ -261,7 +263,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     abi: OUTCOME_TOKEN_V2_ABI,
     functionName: 'balanceOf',
     args: address ? [address] : undefined,
-    chainId: arcChain.id,
+    chainId: trade.chain.id,
     query: { enabled: isV2 && !!address && !!v2NoTokenAddress, staleTime: 10_000, refetchInterval: 12_000 },
   });
 
@@ -486,14 +488,14 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     statusAlertMessage = 'Market closed for trading — awaiting resolution.';
   }
 
-  const needsSignIn = ACCOUNTS_ENABLED && isOpen && probexAccount.status === 'signed-out';
+  const needsSignIn = trade.accounts && isOpen && probexAccount.status === 'signed-out';
   const panelTitle = resolved ? 'Settlement' : isOpen ? 'Trade' : 'Trading closed';
   const panelSubtitle = resolved ? 'The recorded outcome and your claim.' : isOpen ? 'Take a position on this question.' : 'Waiting for the result to be recorded.';
   const agreementText = aiPick && market.agreement
     ? `${agreementLabel(market.agreement)}${familyLabel(market.agreement) ? ` · ${familyLabel(market.agreement)}` : ''}`
     : null;
   const canAddSeed = isOpen && Boolean(v21Status?.open) && isSeedWallet(address);
-  const seedAddresses = v21Status && address && v2MarketAddress && v2AmmAddress && (canAddSeed || (poolSharesRaw ?? 0n) > 0n)
+  const seedAddresses = !isV3 && v21Status && address && v2MarketAddress && v2AmmAddress && (canAddSeed || (poolSharesRaw ?? 0n) > 0n)
     ? { market: v2MarketAddress, amm: v2AmmAddress } : null;
   const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || sellOpen || seedOpen;
 
@@ -553,6 +555,10 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       <p>Winners split the pool, so the payout is an estimate until the market closes.</p>
                     </div>
                   </div>
+                ) : isV3 && isOpen ? (
+                  <p className="rounded-2xl border border-rule bg-sunken/60 p-4 text-[12.5px] leading-relaxed text-ink-2">
+                    Buying and selling on Arc mainnet is not open on this site yet.
+                  </p>
                 ) : isOpen && isV2 && (!v21Status || v21Status.open) ? (
                   <div className="space-y-4 pt-1">
                     {aiPick && !v2Unfunded && (
@@ -656,7 +662,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </p>
                     </div>
 
-                    {(userWon || refundable) && !isClaimed && (
+                    {(userWon || refundable) && !isClaimed && !isV3 && (
                       <button
                         onClick={handleClaim}
                         disabled={isClaiming}
@@ -915,9 +921,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 question={market.title}
                 resolution={{
                   isV2,
-                  settlementLive: isV2 ? process.env.NEXT_PUBLIC_V2_SETTLEMENT_LIVE === 'true' : undefined,
-                  singleOperator: process.env.NEXT_PUBLIC_V2_SINGLE_OPERATOR === 'true',
-                  arbiterMultisig: process.env.NEXT_PUBLIC_V2_ARBITER_MULTISIG === 'true',
+                  settlementLive: isV2 ? trade.settlement.live : undefined,
+                  singleOperator: trade.settlement.singleOperator,
+                  arbiterMultisig: trade.settlement.arbiterMultisig,
                   category: market.category,
                   resolutionSource: market.resolution_source,
                   livenessSeconds: market.proof?.liveness,
@@ -936,7 +942,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   tradingCutoff={market.proof?.tradingCutoff ?? undefined}
                   livenessSeconds={market.proof?.liveness}
                 />
-                {isV2 && !isOpen && v2MarketAddress && process.env.NEXT_PUBLIC_V2_SETTLEMENT_LIVE === 'true' ? (
+                {isV2 && !isOpen && v2MarketAddress && trade.settlement.live ? (
                   <SettlementStatus
                     marketAddress={v2MarketAddress}
                     onChange={() => void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()])}
@@ -944,14 +950,14 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                 ) : null}
               </SettlementSection>
 
-              <MarketResearch askGrok={process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true'} isOpen={isOpen} marketId={market.marketId} yesPrice={v2YesProb} />
+              <MarketResearch askGrok={process.env.NEXT_PUBLIC_ENABLE_ASK_GROK === 'true' && trade.id === buildNetwork()} isOpen={isOpen} marketId={market.marketId} yesPrice={v2YesProb} />
 
               <details id="proof" className="group/proof scroll-mt-20 rounded-2xl border border-rule/80 bg-panel shadow-card dark:shadow-none" open={resolved || undefined}>
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta [&::-webkit-details-marker]:hidden">
                   <span className="flex min-w-0 items-center gap-2.5">
                     <ShieldCheck aria-hidden size={16} className="shrink-0 text-ink-2" />
                     <span className="font-medium text-ink">Proof and contracts</span>
-                    <Chip>{versionBadge(isV2, market.proof?.tradingCutoff)}</Chip>
+                    <Chip>{versionBadge(isV2, market.proof?.tradingCutoff, isV3)}</Chip>
                     <span className="hidden truncate text-sm text-ink-3 sm:inline">Resolution terms, on-chain commitments and addresses</span>
                   </span>
                   <ChevronDown aria-hidden size={16} className="shrink-0 text-ink-3 transition-transform duration-200 group-open/proof:rotate-180" />
@@ -964,7 +970,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         {isV2
                           ? market.proof?.externalSettlement
                             ? `This V2 market mirrors ${market.proof.externalSettlement.source} market ${market.proof.externalSettlement.externalMarketId}. The source URL and resolution-source commitment are recorded for proof-first review; YES/NO payouts still follow the final V2 oracle result.`
-                            : `This V2 market is governed by category policy ${market.proof?.categoryId}.${market.proof?.categoryVersion}, oracle policy ${market.proof?.oraclePolicyId}.${market.proof?.oraclePolicyVersion}, and the resolution-source commitment stored on-chain. YES/NO token settlement follows the final oracle result.`
+                            : `This ${isV3 ? 'V3' : 'V2'} market is governed by category policy ${market.proof?.categoryId}.${market.proof?.categoryVersion}, oracle policy ${market.proof?.oraclePolicyId}.${market.proof?.oraclePolicyVersion}, and the resolution-source commitment stored on-chain. YES/NO token settlement follows the final oracle result.`
                           : market.category === 'crypto'
                           ? `The owner resolver verifies the configured market-data observation after the cutoff time. The question result is YES when the stated threshold condition is met and NO otherwise. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`
                           : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
@@ -1017,7 +1023,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                           <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink" title={row.value}>{row.value}</code>
                           <CopyButton value={row.value} label={`${row.label} address`} />
                           {/^0x[a-fA-F0-9]{40}$/.test(row.value) && (
-                            <a href={`${activeArcNetwork.explorer}/address/${row.value}`} target="_blank" rel="noopener noreferrer" aria-label={`${row.label} on the Arc explorer`}
+                            <a href={`${trade.explorer}/address/${row.value}`} target="_blank" rel="noopener noreferrer" aria-label={`${row.label} on the Arc explorer`}
                               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-rule text-ink-2 transition-colors hover:border-rule-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta">
                               <ExternalLink aria-hidden size={14} />
                             </a>
@@ -1044,7 +1050,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
                   {isV2 && market.proof && (
                     <div className="space-y-2">
-                      <h3 className="font-medium text-ink">V2 proof commitments</h3>
+                      <h3 className="font-medium text-ink">{isV3 ? 'V3' : 'V2'} proof commitments</h3>
                       <dl className="grid gap-3 rounded-lg bg-sunken p-4 text-xs sm:grid-cols-2">
                         <div><dt className="text-ink-2">Category policy</dt><dd className="mt-1 font-mono text-ink">{market.proof.categoryId}.{market.proof.categoryVersion}</dd></div>
                         <div><dt className="text-ink-2">Oracle policy</dt><dd className="mt-1 font-mono text-ink">{market.proof.oraclePolicyId}.{market.proof.oraclePolicyVersion}</dd></div>
@@ -1107,7 +1113,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
       )}
 
       {/* V2 AMM Position Modal */}
-      {isV2 && v2TradeSide !== null && ACCOUNTS_ENABLED && v2MarketAddress && (
+      {isV2 && v2TradeSide !== null && trade.accounts && v2MarketAddress && (
         <AccountTradeModal
           marketAddress={v2MarketAddress}
           question={market.title}
@@ -1120,7 +1126,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
           }}
         />
       )}
-      {isV2 && v2TradeSide !== null && !ACCOUNTS_ENABLED && (
+      {isV2 && v2TradeSide !== null && !trade.accounts && (
         <ExternalV2PositionModal
           market={toLiveMarketFromV2(market, priceModel.kind === 'v2-price' ? priceModel.yesShare : null)}
           initialSide={v2TradeSide}
@@ -1147,7 +1153,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
         />
       )}
 
-      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && ACCOUNTS_ENABLED && (
+      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && trade.accounts && (
         <AccountSellModal
           marketAddress={v2MarketAddress}
           ammAddress={v2AmmAddress}
@@ -1158,7 +1164,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
           }}
         />
       )}
-      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && !ACCOUNTS_ENABLED && (
+      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && !trade.accounts && (
         <SellPositionModal
           marketAddress={v2MarketAddress}
           ammAddress={v2AmmAddress}

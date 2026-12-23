@@ -1,4 +1,5 @@
 import { getSql } from '@/lib/db';
+import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
 import type { Hex } from 'viem';
 
 export type AnchorCandidate = { id: string; analysisHash: string; kind?: 'signal' | 'note' };
@@ -57,8 +58,8 @@ export async function storeAnchorBatch(batch: {
 }
 
 /** Anchor records for every anchored signal of one market. */
-export async function getMarketAnchors(marketId: string): Promise<SignalAnchorRecord[]> {
-  const rows = await getSql()`
+export async function getMarketAnchors(marketId: string, scope: DataScope = TODAY_SCOPE): Promise<SignalAnchorRecord[]> {
+  const rows = await scope.sql()`
     select l.signal_id, s.analysis_hash, l.leaf_index, l.proof, b.merkle_root, b.tx_hash, b.block_number,
       b.chain_id, b.contract_address, b.anchored_at
     from signal_anchor_leaves l

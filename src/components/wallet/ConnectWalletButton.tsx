@@ -7,16 +7,16 @@ import Identicon from '@/components/ui/Identicon';
 import { buttonClasses } from '@/components/ui/Button';
 import { CHIP, MENU_SURFACE, WalletMenuPanel } from './WalletMenuPanel';
 import { useWallet } from '@/hooks/useWallet';
-import { arcChain } from '@/lib/contracts';
+import { useWalletNetwork } from '@/components/network/TradeNetwork';
+import { buildNetwork } from '@/lib/network-selection';
 import WalletModal from './WalletModal';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { formatUnits } from 'viem';
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { AccountMenu } from '@/components/account/AccountMenu';
 
-/** With Probex accounts on, the header shows the account control; otherwise the plain wallet button, unchanged. */
+/** Where Probex accounts work, the header shows the account control; otherwise the plain wallet button. */
 export default function ConnectWalletButton() {
-  return ACCOUNTS_ENABLED ? <AccountMenu /> : <WalletConnectButton />;
+  return useWalletNetwork().accounts ? <AccountMenu /> : <WalletConnectButton />;
 }
 
 function WalletConnectButton() {
@@ -32,6 +32,7 @@ function WalletConnectButton() {
     connectStatus
   } = useWallet();
 
+  const walletNet = useWalletNetwork();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isFundModalOpen, setIsFundModalOpen] = useState(false);
   const { FundUSDCModal, loadFundUSDCModal } = useFundUSDCModalLoader();
@@ -86,7 +87,7 @@ function WalletConnectButton() {
   if (isWrongNetwork) {
     return (
       <button 
-        onClick={() => switchChain({ chainId: arcChain.id })}
+        onClick={() => switchChain({ chainId: walletNet.chain.id })}
         className="flex min-h-[36px] items-center justify-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-1.5 text-sm font-semibold text-warning transition-all duration-[140ms] hover:bg-warning/20 hover:border-warning/60 shadow-card"
       >
         <TriangleAlert size={16} className="text-warning" />
@@ -119,11 +120,12 @@ function WalletConnectButton() {
           <div role="dialog" aria-label="Wallet" className={MENU_SURFACE}>
             <WalletMenuPanel
               address={address}
-              network={arcChain.name}
+              network={walletNet.chain.name}
               balance={balance ? `${Number(formatUnits(balance.value, balance.decimals)).toFixed(4)} ${balance.symbol}` : null}
               copied={showCopied}
               onCopy={handleCopyAddress}
-              onGetUsdc={() => {
+              // The bridge sends USDC to the build network's chain only.
+              onGetUsdc={walletNet.id !== buildNetwork() ? undefined : () => {
                 setIsDropdownOpen(false);
                 void loadFundUSDCModal().then(() => setIsFundModalOpen(true));
               }}

@@ -15,7 +15,7 @@ import Chip, { type ChipTone } from '@/components/ui/Chip';
 import { cx } from '@/components/ui/cx';
 import { MarketScale } from './MarketScale';
 import { MARKET_ROW_GRID } from './marketRowGrid';
-import { activeArcNetworkId } from '@/lib/arc-network';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { usdcUnit } from '@/components/ui/format';
 import { formatNumber } from '@/lib/format-time';
 
@@ -75,6 +75,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const yesPool = followBacksYes ? followPool : fadePool;
   const v1YesShare = totalPool > 0n ? Number((yesPool * 1000n) / totalPool) / 1000 : null;
   const yesNumber = isV2 ? (v2YesPrice ?? null) : v1YesShare;
+  const { testnet } = useTradeNetwork();
   const priceText = isV2
     ? (v2YesPrice != null ? priceDisplay({ kind: 'v2-price', yesProbability: v2YesPrice }) : null)
     : v1YesShare !== null ? priceDisplay({ kind: 'v1-pool', yesShare: v1YesShare }) : null;
@@ -142,7 +143,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
           <p className="text-xs text-ink-3">
             <span className="num" title={status?.note}>{closesText}</span>
             <span aria-hidden> · </span>
-            <span className="font-mono text-ink-2 num">{formatUsdc(totalPool)}</span> {usdcUnit(activeArcNetworkId === 'testnet')}
+            <span className="font-mono text-ink-2 num">{formatUsdc(totalPool)}</span> {usdcUnit(testnet)}
           </p>
         </div>
 

@@ -15,9 +15,11 @@ export default function MainnetPrelaunch({ onSwitch }: { onSwitch?: (id: Network
         Trading with real USDC opens once the new contracts pass an independent audit. Until then, every market runs
         on Arc Testnet with test USDC, which has no real value.
       </p>
-      <div className="mt-8 flex justify-center">
-        <Button onClick={() => onSwitch?.('testnet')}>Go to testnet</Button>
-      </div>
+      {onSwitch ? (
+        <div className="mt-8 flex justify-center">
+          <Button onClick={() => onSwitch('testnet')}>Go to testnet</Button>
+        </div>
+      ) : null}
     </section>
   );
 }

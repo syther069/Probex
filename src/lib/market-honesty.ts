@@ -17,8 +17,9 @@ export function marketLiquidityUsdc(...raw: Array<string | bigint | null | undef
   return Number(total) / 1e6;
 }
 
-/** V2.1 shares protocol version 2 on chain; a non-null trading cutoff tells it apart. */
-export function versionBadge(isV2: boolean, tradingCutoff: number | null | undefined): 'V2.1' | 'V2' | 'V1 Legacy' {
+/** V2.1 and V3 share protocol version 2 on chain; a non-null trading cutoff tells them apart from V2, and V3 has its own network. */
+export function versionBadge(isV2: boolean, tradingCutoff: number | null | undefined, v3 = false): 'V3' | 'V2.1' | 'V2' | 'V1 Legacy' {
+  if (v3) return 'V3';
   if (!isV2) return 'V1 Legacy';
   return tradingCutoff === null || tradingCutoff === undefined ? 'V2' : 'V2.1';
 }

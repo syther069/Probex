@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getSql } from '@/lib/db';
-import { arcChain } from '@/lib/contracts';
+import { marketScope } from '@/lib/market-scope';
+import { apiNetwork } from '@/lib/network-selection';
 import { validMarketId } from '@/lib/v2-api';
 import { knownActivityState, knownHeatFlags, type XIntentLive } from '@/lib/x-intent-display';
 
@@ -9,15 +9,16 @@ export const dynamic = 'force-dynamic';
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v));
 
 /** Public read for the market page: the live heat of the X Intent published as this market, scoped to this network. */
-export async function GET(_request: Request, { params }: { params: Promise<{ marketId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ marketId: string }> }) {
   const { marketId } = await params;
   if (!marketId || !validMarketId(marketId)) return NextResponse.json({ error: 'Invalid market ID' }, { status: 400 });
 
   let live: XIntentLive | null = null;
+  const scope = marketScope(apiNetwork(request.url));
   try {
-    const rows = await getSql()`
+    const rows = await scope.sql()`
       select * from x_intents
-      where chain_id = ${arcChain.id} and published_market_id = ${marketId}
+      where chain_id = ${scope.chainId} and published_market_id = ${marketId}
       limit 1`;
     const row = rows[0];
     if (row && Number.isFinite(num(row.heat)) && Number.isFinite(num(row.peak_heat))) {

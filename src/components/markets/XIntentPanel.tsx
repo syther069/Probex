@@ -10,6 +10,8 @@ import {
   type XIntentDisplay,
   type XIntentLive,
 } from '@/lib/x-intent-display';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { apiPath } from '@/lib/network-selection';
 
 type ViewProps = {
   intent: XIntentDisplay;
@@ -102,10 +104,11 @@ export function XIntentPanelView({ intent, marketYes, aiYes, live }: ViewProps) 
 
 /** The live heat read (Coordinated, Cooling) for an X Intent market; null until it loads or when there is none. */
 export function useXIntentLive(marketId: string): XIntentLive | null {
+  const { id: network } = useTradeNetwork();
   const { data } = useQuery({
-    queryKey: ['x-intent-live', marketId],
+    queryKey: ['x-intent-live', network, marketId],
     queryFn: async () => {
-      const response = await fetch(`/api/x-intents/by-market/${encodeURIComponent(marketId)}`);
+      const response = await fetch(apiPath(`/api/x-intents/by-market/${encodeURIComponent(marketId)}`, network));
       if (!response.ok) return null;
       return (await response.json() as { live: XIntentLive | null }).live;
     },

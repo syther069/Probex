@@ -4,6 +4,8 @@ export type StakeSide = 0 | 1;
 
 export interface Market {
   marketId: string;
+  /** The Arc network the market is on. Unset for V1 markets, which are on the build network. */
+  network?: import('@/lib/networks').NetworkId;
   protocolVersion?: 1 | 2;
   contractAddress?: string;
   proof?: {

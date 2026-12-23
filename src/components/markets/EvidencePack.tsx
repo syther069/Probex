@@ -2,6 +2,8 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { EVIDENCE_NOTE, type EvidencePack as Pack } from '@/lib/evidence-shared';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { apiPath } from '@/lib/network-selection';
 
 function safeUrl(value: string): string | undefined {
   try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' ? value : undefined; } catch { return undefined; }
@@ -23,10 +25,11 @@ export function EvidencePackCard({ pack }: { pack: Pack }) {
 }
 
 export default function EvidencePack({ marketId }: { marketId: string }) {
+  const { id: network } = useTradeNetwork();
   const { data } = useQuery({
-    queryKey: ['evidence-pack', marketId],
+    queryKey: ['evidence-pack', network, marketId],
     queryFn: async () => {
-      const response = await fetch(`/api/markets/${encodeURIComponent(marketId)}/evidence`);
+      const response = await fetch(apiPath(`/api/markets/${encodeURIComponent(marketId)}/evidence`, network));
       return response.ok ? (await response.json() as { evidence: Pack | null }).evidence : null;
     },
     staleTime: 60_000, retry: 0,

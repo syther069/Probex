@@ -7,7 +7,7 @@
  * build's active network (`NEXT_PUBLIC_ARC_NETWORK`). Blank values count as unset.
  */
 import { resolveArcNetworkId } from './arc-network';
-import type { NetworkId } from './networks';
+import { getNetwork, type NetworkId } from './networks';
 
 function present(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -19,4 +19,9 @@ export function networkEnv(base: string, network: NetworkId): string | undefined
   if (suffixed || network === 'mainnet') return suffixed;
   const active = resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK ?? 'mainnet');
   return active === 'testnet' ? present(process.env[base]) : undefined;
+}
+
+/** The RPC server code uses for a network: a private one (`ARC_RPC_URL_<NETWORK>`) when set, else the public one. */
+export function serverRpcUrl(network: NetworkId): string {
+  return networkEnv('ARC_RPC_URL', network) ?? getNetwork(network).rpcUrl;
 }

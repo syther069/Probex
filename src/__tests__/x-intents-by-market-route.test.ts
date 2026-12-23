@@ -15,7 +15,7 @@ import { GET } from '@/app/api/x-intents/by-market/[marketId]/route';
 const MARKET = `0x${'ab'.repeat(32)}`;
 const call = (marketId: string) => GET(new Request(`http://localhost/api/x-intents/by-market/${marketId}`), { params: Promise.resolve({ marketId }) });
 
-beforeEach(() => { calls.length = 0; nextResult = []; vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+beforeEach(() => { vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); calls.length = 0; nextResult = []; vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 
 describe('GET /api/x-intents/by-market/[marketId]', () => {
   it('rejects a market id that is not a bytes32 hex id, without touching the database', async () => {

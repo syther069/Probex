@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Search } from '@/components/ui/icons';
 import Dialog from '@/components/ui/Dialog';
 import { cx } from '@/components/ui/cx';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { apiPath } from '@/lib/network-selection';
 
 export interface SearchableMarket {
   marketId: string;
@@ -42,7 +44,9 @@ export default function MarketSearch({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const [markets, setMarkets] = useState<SearchableMarket[] | null>(null);
+  const { id: network } = useTradeNetwork();
+  const [loaded, setLoaded] = useState<{ network: string; markets: SearchableMarket[] } | null>(null);
+  const markets = loaded?.network === network ? loaded.markets : null;
   const [failed, setFailed] = useState(false);
   const loading = useRef(false);
 
@@ -65,12 +69,12 @@ export default function MarketSearch({ className }: { className?: string }) {
   useEffect(() => {
     if (!open || markets || loading.current) return;
     loading.current = true;
-    fetch('/api/markets?limit=300')
+    fetch(apiPath('/api/markets?limit=300', network))
       .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .then((data: { markets?: SearchableMarket[] }) => { setMarkets(data.markets ?? []); setFailed(false); })
+      .then((data: { markets?: SearchableMarket[] }) => { setLoaded({ network, markets: data.markets ?? [] }); setFailed(false); })
       .catch(() => setFailed(true))
       .finally(() => { loading.current = false; });
-  }, [open, markets]);
+  }, [open, markets, network]);
 
   const results = useMemo(() => filterMarkets(markets ?? [], query), [markets, query]);
 

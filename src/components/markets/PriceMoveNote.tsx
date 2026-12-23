@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { moveHeadline, type PriceMoveNote as Note } from '@/lib/price-moves-shared';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { apiPath } from '@/lib/network-selection';
 
 type NoteWithAnchor = Note & { anchor: { txHash: string; blockNumber: number } | null };
 
@@ -24,10 +26,11 @@ export function PriceMoveCard({ note }: { note: NoteWithAnchor }) {
 }
 
 export default function PriceMoveNote({ marketId }: { marketId: string }) {
+  const { id: network } = useTradeNetwork();
   const { data } = useQuery({
-    queryKey: ['price-move', marketId],
+    queryKey: ['price-move', network, marketId],
     queryFn: async () => {
-      const response = await fetch(`/api/markets/${encodeURIComponent(marketId)}/moves`);
+      const response = await fetch(apiPath(`/api/markets/${encodeURIComponent(marketId)}/moves`, network));
       if (!response.ok) return null;
       return (await response.json() as { note: NoteWithAnchor | null }).note;
     },
