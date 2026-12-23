@@ -6,7 +6,7 @@ vi.mock('@/lib/db', () => ({ getSql: () => { throw new Error('database must not 
 
 const READ = 'read-only-secret';
 const SIGN = 'signing-secret';
-const req = (secret?: string) => new Request('http://localhost/api/cron/x', {
+const req = (secret?: string) => new Request('http://localhost/api/cron/x?network=testnet', {
   method: 'POST',
   headers: secret ? { authorization: `Bearer ${secret}` } : {},
 });
@@ -14,6 +14,7 @@ const req = (secret?: string) => new Request('http://localhost/api/cron/x', {
 beforeEach(() => {
   vi.stubEnv('CRON_SECRET', READ);
   vi.stubEnv('CRON_SIGNING_SECRET', SIGN);
+  vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
 });
 afterEach(() => vi.unstubAllEnvs());
 

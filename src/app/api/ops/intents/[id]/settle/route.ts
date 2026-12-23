@@ -6,6 +6,7 @@ import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
 import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, SETTLEMENT_ORACLE_V2_1_ABI } from '@/lib/contracts-v2_1';
 import { creationTarget } from '@/lib/v2-creation-target';
+import { getSigner, SignerRefused } from '@/lib/signer';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { RECEIPT_TIMEOUT_MS } from '@/lib/x-intents-publish';
 import { getIntent } from '@/lib/x-intents-store';
@@ -143,9 +144,14 @@ export async function POST(request: Request, { params }: Ctx) {
     if (!body) return fail(400, 'Body is required');
     if (!confirmationMatches(body.confirm, market)) return fail(400, `Confirmation does not match: type the market address ${market}`);
 
-    const key = signerKey(body.action);
-    if (!key) return fail(503, 'The operator key is not configured');
-    const account = privateKeyToAccount(key);
+    // getSigner adds the mainnet plan RF4 refusals (compromised wallet, same key on both networks, wrong RPC chain).
+    let account;
+    try {
+      account = await getSigner(activeArcNetworkId, body.action === 'propose' ? 'proposer' : 'resolver', publicClient);
+    } catch (error) {
+      if (error instanceof SignerRefused) return fail(503, error.message);
+      throw error;
+    }
     const walletClient = createWalletClient({ chain: arcChain, transport, account });
     const { snapshot, oracle, proposer } = await readSnapshot(ctx);
     const phase = marketPhase(snapshot);

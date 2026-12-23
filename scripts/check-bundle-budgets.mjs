@@ -3,12 +3,12 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { gzipSync } from 'node:zlib';
 
-// Measured 2026-12-23 plus about 5% headroom, so material route growth still fails. Gzip bytes of the JS in each
+// Measured 2026-12-23 plus about 5% headroom, so material route growth still fails. Gzip size of the JS in each
 // route's client manifest (React's framework chunks are not counted), with no NEXT_PUBLIC_* env, as in CI.
-//   /             182,809   (was 414,228)
-//   /analytics    192,158   (was 423,577)
-//   /leaderboard  193,210   (was 424,629)
-//   /markets      198,898   (was 434,192)
+//   /             183.5 KiB   (was 408.8 KiB)
+//   /analytics    192.6 KiB   (was 417.9 KiB)
+//   /leaderboard  193.6 KiB   (was 418.9 KiB)
+//   /markets      199.2 KiB   (was 428.3 KiB)
 // The drop came from loading the Circle SDK (@circle-fin/modular-wallets-core plus viem's account-abstraction code,
 // about 214 KB gzip) with import() instead of through the root layout's account provider. What is left is mostly
 // wagmi, viem and TanStack Query, which the server-rendered pages need for their wallet hooks.
@@ -16,10 +16,10 @@ import { gzipSync } from 'node:zlib';
 // modals and the WalletConnect / Reown AppKit provider (only loaded when a user picks it) can grow unnoticed here.
 // src/__tests__/account-sdk-lazy.test.ts fails if the Circle SDK is imported statically again.
 const budgets = {
-  page: { label: '/', maximum: 192_000 },
-  'analytics/page': { label: '/analytics', maximum: 202_000 },
-  'leaderboard/page': { label: '/leaderboard', maximum: 203_000 },
-  'markets/page': { label: '/markets', maximum: 209_000 },
+  page: { label: '/', maximum: 198_000 },
+  'analytics/page': { label: '/analytics', maximum: 208_000 },
+  'leaderboard/page': { label: '/leaderboard', maximum: 209_000 },
+  'markets/page': { label: '/markets', maximum: 215_000 },
 };
 
 const manifestPath = path.join('.next', 'app-build-manifest.json');

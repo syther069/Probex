@@ -13,6 +13,7 @@ import AppTopBar, { TopBarActions } from './AppTopBar';
 import { topBarVariant } from './AppTopBarView';
 import { AppSidebar, SidebarDrawer, breadcrumbFor, useRail } from './AppSidebar';
 import MarketSearch from './MarketSearch';
+import NetworkGate from '@/components/network/NetworkGate';
 import NetworkPill from './NetworkPill';
 import TestnetBanner from './TestnetBanner';
 
@@ -72,7 +73,7 @@ function AppHeader({ pathname, onOpenDrawer, drawerOpen }: { pathname: string; o
           <div className="hidden min-w-0 flex-1 justify-end md:flex">
             <MarketSearch className="w-full max-w-[340px]" />
           </div>
-          <NetworkPill className="hidden xl:inline-flex" />
+          <NetworkPill className="hidden lg:inline-flex" />
           <ThemeIconButton />
           <TopBarActions />
         </div>
@@ -114,7 +115,7 @@ function AppShell({ pathname, children }: { pathname: string; children: ReactNod
         <AppHeader pathname={pathname} onOpenDrawer={() => setDrawer(true)} drawerOpen={drawer} />
         <TestnetBanner pill />
         {/* Keyed by section, not full path: moving between docs pages keeps the docs sidebar and search state. */}
-        <div key={sectionKey(pathname)} className="anim-page">{children}</div>
+        <div key={sectionKey(pathname)} className="anim-page"><NetworkGate pathname={pathname}>{children}</NetworkGate></div>
       </div>
     </>
   );

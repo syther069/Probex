@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, decodeEventLog, http, parseAbi, type Address, type Hash } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import {
@@ -80,11 +79,6 @@ async function promoteLiveMarkets(request: Request) {
   if (process.env.ENABLE_LIVE_MARKET_PROMOTION !== 'true') {
     return NextResponse.json({ promoted: false, skipped: true, reason: 'ENABLE_LIVE_MARKET_PROMOTION is not true' });
   }
-  const privateKey = process.env.RESOLVER_PRIVATE_KEY;
-  if (!privateKey || !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'RESOLVER_PRIVATE_KEY missing or invalid' }, { status: 503 });
-  }
-
   const url = new URL(request.url);
   const limit = parseLimit(url.searchParams.get('limit'));
   const dryRun = url.searchParams.get('dryRun') === 'true';
@@ -119,9 +113,11 @@ async function promoteLiveMarkets(request: Request) {
     });
   }
 
-  const account = privateKeyToAccount(privateKey as Hash);
   const transport = http(RPC_URL, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
   const publicClient = createPublicClient({ chain: arcChain, transport });
+  const signer = await cronSigner(authorization.network, 'resolver', publicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
   const walletClient = createWalletClient({ chain: arcChain, transport, account });
   const creatorRole = await publicClient.readContract({
     address: target.address,

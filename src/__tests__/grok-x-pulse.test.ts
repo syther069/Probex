@@ -84,7 +84,7 @@ const m = vi.hoisted(() => ({ getPulseCandidates: vi.fn(), generatePulse: vi.fn(
 vi.mock('@/lib/x-pulse', () => ({ getPulseCandidates: m.getPulseCandidates, generatePulse: m.generatePulse, storePulse: m.storePulse }));
 const call = async () => {
   const { POST } = await import('@/app/api/cron/x-pulse/route');
-  return POST(new Request('http://localhost/api/cron/x-pulse', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
+  return POST(new Request('http://localhost/api/cron/x-pulse?network=mainnet', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
 };
 
 describe('x-pulse cron', () => {

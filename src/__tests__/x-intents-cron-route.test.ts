@@ -4,7 +4,10 @@ vi.hoisted(() => { process.env.NEXT_PUBLIC_ARC_NETWORK = 'testnet'; });
 
 // The job is mocked: these tests read only what the route hands it. No Grok call, no database.
 const job = vi.hoisted(() => ({ runXIntents: vi.fn<(deps: XIntentsJobDeps) => Promise<unknown>>(async () => ({ ok: true })) }));
-vi.mock('@/lib/cron-auth', () => ({ authorizeCronRequest: () => ({ ok: true, secret: 's' }) }));
+vi.mock('@/lib/cron-auth', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  authorizeCronRequest: () => ({ ok: true, secret: 's', network: 'testnet' }),
+}));
 vi.mock('@/lib/xai', async (importOriginal) => ({ ...(await importOriginal<object>()), xaiConfigured: () => true }));
 vi.mock('@/lib/x-intents-job', async (importOriginal) => ({ ...(await importOriginal<object>()), runXIntents: job.runXIntents }));
 vi.mock('@/lib/x-intents-budget', () => ({ xIntentsBudget: () => undefined }));

@@ -4,6 +4,9 @@ name: Production indexer (read-only)
 # Jobs that can sign run in operations.yml with a separate secret (CRON_SIGNING_SECRET); settle-v2 has its own
 # workflow. Each endpoint is its own job (fail-fast off), so one failure or slow call never blocks the others.
 # Schema changes are NOT run from here: apply reviewed db/migrations files by hand (scripts/apply-migration.mjs).
+# Every cron call names its network (mainnet plan PR 6): ?network= comes from the repo variable PROBEX_NETWORK (default
+# testnet) and the site from PROBEX_BASE_URL (default https://arc-signal.xyz). A deployment runs jobs only for its own
+# build network, and signing jobs refuse while that network is in prelaunch, so mainnet is not called until launch.
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -41,7 +44,7 @@ jobs:
       - name: POST /api/cron/${{ matrix.endpoint }}
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          URL: https://arc-signal.xyz/api/cron/${{ matrix.endpoint }}
+          URL: ${{ vars.PROBEX_BASE_URL || 'https://arc-signal.xyz' }}/api/cron/${{ matrix.endpoint }}?network=${{ vars.PROBEX_NETWORK || 'testnet' }}
           MAX_TIME: ${{ matrix.max-time }}
           RETRY: ${{ matrix.retry }}
           RETRY_ALL: ${{ matrix.retry-all-errors }}

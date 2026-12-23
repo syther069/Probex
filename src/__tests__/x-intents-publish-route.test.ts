@@ -24,7 +24,10 @@ vi.mock('viem', async (importOriginal) => ({
   http: () => ({}),
 }));
 vi.mock('viem/accounts', () => ({ privateKeyToAccount: () => ({ address: '0x00000000000000000000000000000000000000aa' }) }));
-vi.mock('@/lib/cron-auth', () => ({ authorizeCronRequest: () => ({ ok: true, secret: 's' }) }));
+vi.mock('@/lib/cron-auth', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  authorizeCronRequest: () => ({ ok: true, secret: 's', network: 'testnet' }),
+}));
 vi.mock('@/lib/v2-creation-target', () => ({ creationTarget: () => ({ generation: 'v2.1', address: '0x00000000000000000000000000000000000000f1', timing: vi.fn() }) }));
 vi.mock('@/lib/v2-settlement-readiness', async (importOriginal) => ({
   ...(await importOriginal<object>()), checkV2SettlementReady: async () => ({ ready: true }),

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, decodeEventLog, erc20Abi, http, type Address, type Hash } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
 import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
@@ -55,13 +54,11 @@ async function run(request: Request) {
   if (!liquidity.ok) return NextResponse.json({ error: liquidity.error }, { status: 503 });
   const initialLiquidity = liquidity.amount;
 
-  const privateKey = process.env.RESOLVER_PRIVATE_KEY;
-  if (!privateKey || !/^0x[a-fA-F0-9]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'Market creator key is not configured' }, { status: 503 });
-  }
+  const signer = await cronSigner(authorization.network, 'resolver', publicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
 
   try {
-    const account = privateKeyToAccount(privateKey as Hash);
     const creatorRole = await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'MARKET_CREATOR_ROLE' });
     const canCreate = await publicClient.readContract({
       address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'hasRole', args: [creatorRole, account.address],

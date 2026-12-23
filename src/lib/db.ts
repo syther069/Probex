@@ -1,8 +1,28 @@
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import type { NetworkId } from './networks';
+import { networkEnv } from './networks-server';
 
-let cachedSql: NeonQueryFunction<false, false> | null = null;
+type Sql = NeonQueryFunction<false, false>;
 
-export function getSql(): NeonQueryFunction<false, false> {
+let cachedSql: Sql | null = null;
+const networkSql = new Map<NetworkId, Sql>();
+
+/**
+ * With no network: today's single database (DATABASE_URL or POSTGRES_URL).
+ * With a network: that network's own database (mainnet plan 5.3). Mainnet reads DATABASE_URL_MAINNET only; testnet
+ * reads DATABASE_URL_TESTNET, or the live DATABASE_URL while testnet is the build network (decision 7).
+ */
+export function getSql(network?: NetworkId): Sql {
+  if (network) {
+    const cached = networkSql.get(network);
+    if (cached) return cached;
+    const url = networkEnv('DATABASE_URL', network);
+    if (!url) throw new Error(`Database for ${network} is not configured`);
+    const sql = neon(url);
+    networkSql.set(network, sql);
+    return sql;
+  }
+
   if (cachedSql) return cachedSql;
 
   const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
@@ -12,4 +32,3 @@ export function getSql(): NeonQueryFunction<false, false> {
   cachedSql = neon(connectionString);
   return cachedSql;
 }
-

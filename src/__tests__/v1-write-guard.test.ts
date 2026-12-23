@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-const authorized = () => new Request('http://localhost/api/cron/generate', {
+const authorized = () => new Request('http://localhost/api/cron/generate?network=mainnet', {
   method: 'POST',
   headers: { authorization: 'Bearer test-secret' },
 });
@@ -56,16 +56,13 @@ describe('isV1WriteAllowed', () => {
 });
 
 describe('generate job on mainnet when V2 is not ready', () => {
-  it.each([[undefined], ['true']])('skips instead of falling back to V1 (ENABLE_V1_WRITES=%s)', async (flag) => {
+  // Mainnet plan PR 6: while mainnet is in prelaunch every signing job refuses first, so V1 can never be written.
+  it.each([[undefined], ['true']])('refuses before any V1 fallback while mainnet is in prelaunch (ENABLE_V1_WRITES=%s)', async (flag) => {
     if (flag !== undefined) vi.stubEnv('ENABLE_V1_WRITES', flag);
     const { POST } = await import('@/app/api/cron/generate/route');
     const response = await POST(authorized());
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      skipped: true,
-      reason: V1_WRITES_DISABLED_REASON,
-      v2: 'V2 creation skipped: operator has no gas',
-    });
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: 'Arc is in prelaunch; signing jobs are off' });
     expect(readContract).not.toHaveBeenCalled();
     expect(createWalletClient).not.toHaveBeenCalled();
   });
@@ -76,7 +73,7 @@ describe('V1 resolve job on testnet', () => {
     vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
     vi.resetModules();
     const { POST } = await import('@/app/api/cron/resolve/route');
-    const response = await POST(new Request('http://localhost/api/cron/resolve', {
+    const response = await POST(new Request('http://localhost/api/cron/resolve?network=testnet', {
       method: 'POST',
       headers: { authorization: 'Bearer test-secret' },
     }));

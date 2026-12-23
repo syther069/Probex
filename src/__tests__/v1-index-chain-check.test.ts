@@ -26,7 +26,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 const call = async () => {
   const { POST } = await import('@/app/api/cron/index/route');
-  return POST(new Request('http://localhost/api/cron/index', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
+  return POST(new Request('http://localhost/api/cron/index?network=mainnet', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
 };
 
 describe('V1 indexer refuses an RPC on a different chain (as index-v2 does)', () => {

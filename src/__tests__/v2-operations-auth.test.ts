@@ -22,7 +22,8 @@ describe('V2 operational route authorization and deployment gates', () => {
     ['maintenance', maintainV2, 'test-signing-secret'],
   ])('safely skips authorized %s calls before a verified V2 deployment is configured', async (_name, handler, secret) => {
     stubSecrets();
-    const response = await handler(new Request('http://localhost/api/cron/v2', {
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
+    const response = await handler(new Request('http://localhost/api/cron/v2?network=testnet', {
       method: 'POST',
       headers: { authorization: `Bearer ${secret}` },
     }));

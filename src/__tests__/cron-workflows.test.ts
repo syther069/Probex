@@ -15,7 +15,7 @@ const workflow = (name: string) => {
 type Job = { strategy?: { matrix?: { include?: { endpoint: string }[] } } };
 const endpoints = (wf: { text: string; doc: { jobs?: Record<string, Job> } | null }) => {
   const fromMatrix = Object.values(wf.doc?.jobs ?? {}).flatMap((job) => (job.strategy?.matrix?.include ?? []).map((i) => i.endpoint));
-  const literal = [...wf.text.matchAll(/arc-signal\.xyz\/api\/cron\/([a-z0-9-]+)/g)].map((m) => m[1]);
+  const literal = [...wf.text.matchAll(/\/api\/cron\/([a-z0-9-]+)/g)].map((m) => m[1]);
   return [...new Set([...fromMatrix, ...literal])].sort();
 };
 
@@ -26,13 +26,23 @@ const SIGNING_MATRIX = ['anchor-signals', 'maintain-v2', 'promote-live-markets']
 // x-intents-publish runs hourly in its own job, not in the 5-minute matrix.
 const SIGNING = [...SIGNING_MATRIX, 'x-intents-publish'].sort();
 
+describe('every cron call names its network (mainnet plan PR 6)', () => {
+  it.each(['indexer.yml', 'operations.yml', 'settle-v2.yml'])('%s puts ?network= on every cron URL', (name) => {
+    const { text } = workflow(name);
+    const urls = [...text.matchAll(/^\s+[A-Z_0-9]*URL: (.+)$/gm)].map((m) => m[1]);
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) expect(url).toContain("/api/cron/");
+    for (const url of urls) expect(url.endsWith("?network=${{ vars.PROBEX_NETWORK || 'testnet' }}")).toBe(true);
+  });
+});
+
 describe('indexer.yml (read-only jobs)', () => {
   const wf = workflow('indexer.yml');
   const { text, doc } = wf;
 
   it('calls exactly the read-only endpoints, through a URL built from the matrix', () => {
     expect(endpoints(wf)).toEqual(READ_ONLY);
-    expect(text).toContain('https://arc-signal.xyz/api/cron/${{ matrix.endpoint }}');
+    expect(text).toContain("${{ vars.PROBEX_BASE_URL || 'https://arc-signal.xyz' }}/api/cron/${{ matrix.endpoint }}?network=${{ vars.PROBEX_NETWORK || 'testnet' }}");
   });
 
   it('never calls migrate-index, maintain or any signing endpoint', () => {
@@ -72,7 +82,7 @@ describe('operations.yml (jobs that can sign transactions)', () => {
     const job = doc.jobs['x-intents-publish'];
     expect(job.if).toBe("github.event.schedule == '17 * * * *' || github.event_name == 'workflow_dispatch'");
     const run = job.steps[0].run as string;
-    expect(job.steps[0].env.URL).toBe('https://arc-signal.xyz/api/cron/x-intents-publish');
+    expect(job.steps[0].env.URL).toBe("${{ vars.PROBEX_BASE_URL || 'https://arc-signal.xyz' }}/api/cron/x-intents-publish?network=${{ vars.PROBEX_NETWORK || 'testnet' }}");
     expect(job.steps[0].env.CRON_SIGNING_SECRET).toBe('${{ secrets.CRON_SIGNING_SECRET }}');
     expect(run).toContain('--retry 0');
     expect(run).toContain('--max-time 75');

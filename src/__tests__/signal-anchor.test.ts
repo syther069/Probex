@@ -44,7 +44,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/lib/signal-intelligence/anchors', () => ({ getUnanchoredSignals: m.getUnanchoredSignals, getUnanchoredNotes: async () => [], storeAnchorBatch: m.storeAnchorBatch }));
 vi.mock('viem', async (orig) => ({
   ...(await orig<typeof import('viem')>()),
-  createPublicClient: () => ({ readContract: m.readContract, simulateContract: m.simulateContract, waitForTransactionReceipt: m.waitForTransactionReceipt, getContractEvents: m.getContractEvents }),
+  createPublicClient: () => ({ getChainId: async () => 5042002, readContract: m.readContract, simulateContract: m.simulateContract, waitForTransactionReceipt: m.waitForTransactionReceipt, getContractEvents: m.getContractEvents }),
   createWalletClient: () => ({ writeContract: m.writeContract }),
 }));
 
@@ -52,7 +52,7 @@ const KEY = `0x${'1'.repeat(64)}`;
 const ANCHORER = '0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A'; // address of KEY
 const call = async () => {
   const { POST } = await import('@/app/api/cron/anchor-signals/route');
-  return POST(new Request('http://localhost/api/cron/anchor-signals', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
+  return POST(new Request('http://localhost/api/cron/anchor-signals?network=testnet', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
 };
 
 describe('anchor-signals cron', () => {
@@ -62,6 +62,7 @@ describe('anchor-signals cron', () => {
     vi.stubEnv('ENABLE_SIGNAL_ANCHORING', 'true');
     vi.stubEnv('SIGNAL_ANCHOR_ADDRESS', `0x${'2'.repeat(40)}`);
     vi.stubEnv('ANCHOR_PRIVATE_KEY', KEY);
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
     m.readContract.mockImplementation(async ({ functionName }: { functionName: string }) => functionName === 'anchorer' ? ANCHORER : 0n);
     m.simulateContract.mockResolvedValue({ request: {} });
     m.writeContract.mockResolvedValue('0xabc');

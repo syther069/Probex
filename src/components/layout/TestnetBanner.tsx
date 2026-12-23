@@ -4,10 +4,11 @@ import React, { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { TriangleAlert, X } from '@/components/ui/icons';
 import { usePathname } from 'next/navigation';
-import { activeArcNetworkId, type ArcNetworkId } from '@/lib/arc-network';
+import type { ArcNetworkId } from '@/lib/arc-network';
+import { useNetwork } from '@/components/network/NetworkProvider';
 import { TESTNET_BANNER_TEXT, shouldShowTestnetBanner } from '@/lib/testnet-banner';
 
-/** Only testnet builds show the banner. Mainnet never does. */
+/** Only testnet shows the banner. Mainnet never does. */
 export function showTestnetBanner(networkId: ArcNetworkId): boolean {
   return networkId === 'testnet';
 }
@@ -70,11 +71,13 @@ export function TestnetBannerView({ onDismiss, compact, pill }: { onDismiss?: ()
 export default function TestnetBanner({ pill = false }: { pill?: boolean }) {
   const pathname = usePathname() ?? '/';
   const dismissed = useSyncExternalStore(subscribeDismissed, readDismissed, () => false);
-  const visible = !dismissed && showTestnetBanner(activeArcNetworkId) && shouldShowTestnetBanner(pathname);
+  const { network } = useNetwork();
+  const visible = !dismissed && showTestnetBanner(network) && shouldShowTestnetBanner(pathname);
   const dismiss = () => {
     try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* storage blocked */ }
     window.dispatchEvent(new Event(DISMISS_EVENT));
   };
   if (!visible) return null;
-  return <TestnetBannerView onDismiss={dismiss} compact={pathname === '/'} pill={pill} />;
+  // Hidden by CSS on the first frame when <html data-network> is mainnet, before the provider reads the cookie.
+  return <div data-only-network="testnet"><TestnetBannerView onDismiss={dismiss} compact={pathname === '/'} pill={pill} /></div>;
 }
