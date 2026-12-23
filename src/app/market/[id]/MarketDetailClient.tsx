@@ -30,6 +30,11 @@ const AccountSellModal = dynamic(
   { ssr: false }
 );
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+const PoolSeedSheet = dynamic(
+  () => import('@/components/markets/PoolSeedSheet').then((mod) => mod.PoolSeedSheet),
+  { ssr: false }
+);
+import { isSeedWallet } from '@/lib/pool-seed';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 
 type PositionSide = 'FOLLOW' | 'FADE';
@@ -70,7 +75,7 @@ import { decodeEventLog } from 'viem';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { calculateParimutuelPayoutRaw } from '@/lib/parimutuel-math';
-import { aiPicksYes, sideBuysYes, questionOutcome, v2YesProbability } from '@/lib/market-insight';
+import { aiPicksYes, sideBuysYes, questionOutcome, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 import { aiPickLabel, sideForToken, tradeButton, type Token, inlineHint } from '@/lib/market-display';
 import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
 import { detailPriceModel, PayoutCards, PriceBar, TradingWindowNote } from '@/components/markets/DetailTradeSummary';
@@ -154,6 +159,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
   const [quickBetLimit, setQuickBetLimit] = useState<number | null>(null);
   const [sellOpen, setSellOpen] = useState(false);
+  const [seedOpen, setSeedOpen] = useState(false);
   const [isClaiming, setIsClaiming] = useState(false);
   const [tradeSheetOpen, setTradeSheetOpen] = useState(false);
   const isV2 = market.protocolVersion === 2;
@@ -213,6 +219,16 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     functionName: 'reserves',
     chainId: arcChain.id,
     query: { enabled: isV2 && !!v2AmmAddress, staleTime: 10_000, refetchInterval: 12_000 },
+  });
+
+  // The wallet's share of the pool (V2.1): whoever put seed in can always take it back out.
+  const { data: poolSharesRaw, refetch: refetchPoolShares } = useReadContract({
+    address: v2AmmAddress,
+    abi: OUTCOME_TOKEN_V2_ABI, // the pool share is an ERC-20 too
+    functionName: 'balanceOf',
+    args: address ? [address] : undefined,
+    chainId: arcChain.id,
+    query: { enabled: Boolean(market.proof?.tradingCutoff && address && v2AmmAddress), staleTime: 10_000 },
   });
 
   const { data: v2ProtocolFeeBpsRaw } = useReadContract({
@@ -286,13 +302,15 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
   // V2 AMM: the scarcer token is the pricier one, so P(YES) = noReserve / total. Only from live reserves: the indexed
   // fallback holds liabilities, not prices, so before the reserves load the page shows a loading state.
-  const v2YesProb = isV2 && v2Reserves ? v2YesProbability(v2Reserves[0], v2Reserves[1]) : null;
+  const v2Unfunded = isV2 && v2Reserves !== undefined && v2PoolUnfunded(v2Reserves[0], v2Reserves[1]);
+  const v2YesProb = isV2 && v2Reserves && !v2Unfunded ? v2YesProbability(v2Reserves[0], v2Reserves[1]) : null;
   const priceModel = detailPriceModel({
     isV2,
     prediction: market.agentPick,
     followPoolRaw,
     fadePoolRaw,
     v2YesProbability: v2YesProb,
+    v2Unfunded,
   });
   const { followToken } = priceModel;
   const buyYes = tradeButton({ token: 'YES', aiPick });
@@ -474,7 +492,10 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const agreementText = aiPick && market.agreement
     ? `${agreementLabel(market.agreement)}${familyLabel(market.agreement) ? ` · ${familyLabel(market.agreement)}` : ''}`
     : null;
-  const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || sellOpen;
+  const canAddSeed = isOpen && Boolean(v21Status?.open) && isSeedWallet(address);
+  const seedAddresses = v21Status && address && v2MarketAddress && v2AmmAddress && (canAddSeed || (poolSharesRaw ?? 0n) > 0n)
+    ? { market: v2MarketAddress, amm: v2AmmAddress } : null;
+  const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || sellOpen || seedOpen;
 
   const tradeControls = (
     <div className="space-y-5">
@@ -534,7 +555,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   </div>
                 ) : isOpen && isV2 && (!v21Status || v21Status.open) ? (
                   <div className="space-y-4 pt-1">
-                    {aiPick && (
+                    {aiPick && !v2Unfunded && (
                       <QuickFollowAi
                         aiSideLabel={aiPick}
                         onQuickBet={(limit) => {
@@ -543,7 +564,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         }}
                       />
                     )}
-                    <div className="space-y-2.5">
+                    {v2Unfunded && (
+                      <div className="rounded-2xl border border-rule bg-sunken/60 p-4 text-[12.5px] leading-relaxed text-ink-2">
+                        <strong className="block text-[13.5px] text-ink">Not open for trading yet</strong>
+                        This market&apos;s pool has no USDC in it, so nobody can buy or sell. Trading starts as soon as seed is added.
+                      </div>
+                    )}
+                    <div className={v2Unfunded ? 'hidden' : 'space-y-2.5'}>
                       <button
                         type="button"
                         onClick={() => { setQuickBetLimit(null); setV2TradeSide(v2SideFor('YES')); }}
@@ -659,6 +686,12 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </div>
                     )}
                   </div>
+                )}
+
+                {seedAddresses && (
+                  <Button variant="secondary" size="lg" className="w-full" onClick={() => setSeedOpen(true)}>
+                    {canAddSeed ? 'Add or take back seed' : 'Take back your seed'}
+                  </Button>
                 )}
 
                 {/* User's Current Position */}
@@ -1097,6 +1130,19 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
             setV2TradeSide(null);
             setQuickBetLimit(null);
             void Promise.all([refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()]);
+          }}
+        />
+      )}
+
+      {seedOpen && seedAddresses && (
+        <PoolSeedSheet
+          marketAddress={seedAddresses.market}
+          ammAddress={seedAddresses.amm}
+          question={market.title}
+          canAdd={canAddSeed}
+          onClose={() => {
+            setSeedOpen(false);
+            void Promise.all([refetchPoolShares(), refetchV2YesBalance(), refetchV2NoBalance(), refetchV2Reserves()]);
           }}
         />
       )}

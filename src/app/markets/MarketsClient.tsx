@@ -16,7 +16,7 @@ import { cx } from '@/components/ui/cx';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
 import { compareMarkets, marketYesShare, MARKET_SORT_LABELS, type SortableMarket } from '@/lib/market-sort';
 import { followSideOf } from '@/lib/market-display';
-import { aiPicksYes, v2YesProbability } from '@/lib/market-insight';
+import { aiPicksYes, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 import { trackRecordText } from '@/lib/market-scale';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { Market, StakeSide } from '@/types';
@@ -290,14 +290,16 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     contracts: v2Amms.map(({ amm }) => ({ address: amm, abi: PREDICTION_MARKET_AMM_V2_ABI, functionName: 'reserves', chainId: arcChain.id }) as const),
     query: { enabled: v2Amms.length > 0, staleTime: 15_000, refetchInterval: 30_000 },
   });
-  const v2Prices = useMemo(() => {
+  const { v2Prices, v2Unfunded } = useMemo(() => {
     const prices: Record<string, number | null> = {};
+    const unfunded: Record<string, boolean> = {};
     v2Amms.forEach(({ marketId }, i) => {
       const result = v2Reserves?.[i];
       const r = result?.status === 'success' ? (result.result as readonly [bigint, bigint]) : null;
-      prices[marketId] = r ? v2YesProbability(r[0], r[1]) : null;
+      unfunded[marketId] = r !== null && v2PoolUnfunded(r[0], r[1]);
+      prices[marketId] = r && !unfunded[marketId] ? v2YesProbability(r[0], r[1]) : null;
     });
-    return prices;
+    return { v2Prices: prices, v2Unfunded: unfunded };
   }, [v2Amms, v2Reserves]);
 
   // Biggest AI gap uses the live V2 price; markets without one sort last, nearest close first.
@@ -462,6 +464,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                         market={market}
                         signalCoverage={signalCoverage[market.marketId]}
                         v2YesPrice={v2Prices[market.marketId]}
+                        unfunded={v2Unfunded[market.marketId]}
                         expanded={openRow === market.marketId}
                         onToggle={() => setOpenRow((id) => (id === market.marketId ? null : market.marketId))}
                         onFollow={() => handleOpenPosition(market, 0)}

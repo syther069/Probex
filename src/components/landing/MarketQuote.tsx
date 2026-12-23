@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useReadContract } from 'wagmi';
 import { arcChain } from '@/lib/contracts';
 import { PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
-import { v2YesProbability } from '@/lib/market-insight';
+import { v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 import type { LandingMarket } from './marketSummary';
 
 type Props = {
@@ -20,7 +20,7 @@ function Reserves({ address, children }: Pick<Props, 'children'> & { address: `0
     query: { staleTime: 20_000, refetchInterval: 30_000, retry: 1 },
   });
   const reserves = data as readonly [bigint, bigint] | undefined;
-  const yes = reserves && !isError ? v2YesProbability(reserves[0], reserves[1]) : null;
+  const yes = reserves && !isError && !v2PoolUnfunded(reserves[0], reserves[1]) ? v2YesProbability(reserves[0], reserves[1]) : null;
   return <>{children(yes, isPending)}</>;
 }
 

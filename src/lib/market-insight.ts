@@ -12,6 +12,14 @@ export function v2YesProbability(yesReserve: bigint, noReserve: bigint): number 
   return Number((noReserve * 1_000_000n) / total) / 1_000_000;
 }
 
+/**
+ * True when a V2 pool holds too little to trade: never seeded, or only the dust that stays locked after all seed is taken
+ * back. Trades keep yes * no from falling, so it measures the seed at any price; the line is 0.1 USDC.
+ */
+export function v2PoolUnfunded(yesReserve: bigint, noReserve: bigint): boolean {
+  return yesReserve * noReserve < 100_000n * 100_000n;
+}
+
 /** Gross payout per 1 USDC staked if the position wins (before fees). */
 export function payoutMultiple(probability: number): number | null {
   if (!Number.isFinite(probability) || probability <= 0 || probability >= 1) return null;

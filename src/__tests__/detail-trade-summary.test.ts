@@ -39,6 +39,13 @@ describe('detailPriceModel + PriceBar/PayoutCards (market detail trade box)', ()
     expect(out).not.toContain('2.00x');
   });
 
+  it('V2 with an empty pool: says there is no price, never a loading state or a fake 50%', () => {
+    const out = renderBoth({ ...v2AiNo, v2YesProbability: null, v2Unfunded: true });
+    expect(out).toContain('No price yet');
+    expect(out).not.toMatch(/Loading|50%|50¢|No stakes/);
+    expect(renderBoth({ ...v2AiNo, v2YesProbability: null })).toContain('Loading price');
+  });
+
   it('V2: shows the market price from reserves and the 1 USDC per share payout', () => {
     const out = renderBoth(v2AiNo);
     expect(out).toContain('Market price');

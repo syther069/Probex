@@ -32,6 +32,8 @@ export function detailPriceModel(input: {
   fadePoolRaw: bigint;
   /** V2 YES probability from live reserves (0–1), or null before they load. */
   v2YesProbability: number | null;
+  /** The V2 pool was read and holds nothing, so there is no price and nobody can trade. */
+  v2Unfunded?: boolean;
 }): DetailPriceModel {
   const followToken: Token = aiPicksYes(input.prediction) ? 'YES' : 'NO';
   const fadeToken: Token = followToken === 'YES' ? 'NO' : 'YES';
@@ -47,7 +49,7 @@ export function detailPriceModel(input: {
     };
     return {
       kind: 'v2-price',
-      status: ready ? 'ready' : 'loading',
+      status: ready ? 'ready' : input.v2Unfunded ? 'empty' : 'loading',
       yesShare: ready ? p : null,
       display: ready ? priceDisplay({ kind: 'v2-price', yesProbability: p! }) : null,
       followToken,
@@ -85,7 +87,7 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
       <div className="flex items-center justify-between gap-3 text-[13px]">
         <span className="font-medium text-ink-2">{label}</span>
         <span className="font-mono font-semibold text-ink tabular-nums tracking-tight">
-          {model.display ? model.display.text : model.status === 'loading' ? 'Loading price…' : 'No stakes yet'}
+          {model.display ? model.display.text : model.status === 'loading' ? 'Loading price…' : model.kind === 'v2-price' ? 'No price yet' : 'No stakes yet'}
         </span>
       </div>
       {yes !== null && (
@@ -99,7 +101,7 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
 }
 
 export function PayoutCards({ model }: { model: DetailPriceModel }) {
-  const empty = model.status === 'loading' ? 'Loading…' : 'No stakes yet';
+  const empty = model.status === 'loading' ? 'Loading…' : model.kind === 'v2-price' ? 'No price yet' : 'No stakes yet';
   const card = (token: Token, color: string, dot: string) => (
     <div className="rounded-2xl border border-rule bg-sunken/50 px-4 py-3">
       <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3">
