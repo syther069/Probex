@@ -613,12 +613,21 @@ contract DeployProbexV3Test is Test {
         vm.expectRevert(bytes("unexpected deployment chain"));
         script.run();
 
+        // The real manifest is committed once testnet V3 is deployed, so compare it before and after.
+        string memory real = "deployments/arc-5042002-v3.json";
+        bool realExisted = vm.exists(real);
+        bytes32 realBefore = realExisted ? keccak256(bytes(vm.readFile(real))) : bytes32(0);
+
         deployCodeTo("DeployProbexV3.t.sol:DeployMockUSDCV3", ARC_USDC);
         _setRunEnv(5042002);
         DeployProbexV3.Deployed memory d = script.run();
 
         string memory path = "deployments/dry-run/arc-5042002-v3.json";
-        assertFalse(vm.exists("deployments/arc-5042002-v3.json"), "a dry run never writes the real manifest");
+        if (realExisted) {
+            assertEq(keccak256(bytes(vm.readFile(real))), realBefore, "a dry run never changes the real manifest");
+        } else {
+            assertFalse(vm.exists(real), "a dry run never writes the real manifest");
+        }
         string memory json = vm.readFile(path);
         assertEq(vm.parseJsonUint(json, ".protocolVersion"), 3);
         assertEq(vm.parseJsonUint(json, ".chainId"), 5042002);
