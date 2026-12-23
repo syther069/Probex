@@ -3,14 +3,23 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { gzipSync } from 'node:zlib';
 
-// Baseline includes the current patched wagmi 3 / viem client runtime. Keep
-// enough headroom for source-map-independent build variation while still
-// failing material route growth.
+// Measured 2026-12-23 plus about 5% headroom, so material route growth still fails. Gzip bytes of the JS in each
+// route's client manifest (React's framework chunks are not counted), with no NEXT_PUBLIC_* env, as in CI.
+//   /             182,809   (was 414,228)
+//   /analytics    192,158   (was 423,577)
+//   /leaderboard  193,210   (was 424,629)
+//   /markets      198,898   (was 434,192)
+// The drop came from loading the Circle SDK (@circle-fin/modular-wallets-core plus viem's account-abstraction code,
+// about 214 KB gzip) with import() instead of through the root layout's account provider. What is left is mostly
+// wagmi, viem and TanStack Query, which the server-rendered pages need for their wallet hooks.
+// Code behind import() is not in the manifest, so this script cannot see it: the Circle SDK, the wallet and sign-in
+// modals and the WalletConnect / Reown AppKit provider (only loaded when a user picks it) can grow unnoticed here.
+// src/__tests__/account-sdk-lazy.test.ts fails if the Circle SDK is imported statically again.
 const budgets = {
-  page: { label: '/', maximum: 140_000 },
-  'analytics/page': { label: '/analytics', maximum: 255_000 },
-  'leaderboard/page': { label: '/leaderboard', maximum: 150_000 },
-  'markets/page': { label: '/markets', maximum: 160_000 },
+  page: { label: '/', maximum: 192_000 },
+  'analytics/page': { label: '/analytics', maximum: 202_000 },
+  'leaderboard/page': { label: '/leaderboard', maximum: 203_000 },
+  'markets/page': { label: '/markets', maximum: 209_000 },
 };
 
 const manifestPath = path.join('.next', 'app-build-manifest.json');

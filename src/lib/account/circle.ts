@@ -7,11 +7,16 @@ import {
 } from '@circle-fin/modular-wallets-core';
 import { CIRCLE_CLIENT_KEY, CIRCLE_CLIENT_URL } from './config';
 import type { AccountCall } from './calls';
+import type { PasskeyCredential } from './credential';
 
 /**
  * The only file that imports the Circle SDK. The SDK pins its own nested viem (2.55.11), so values that cross the
  * boundary are cast here and nowhere else. Bundler and passkey calls go through Circle's transport; balances and
  * quotes use the project RPC elsewhere (viem's built-in arcTestnet RPC does not answer).
+ *
+ * The SDK is about 210 KB gzip, so app code loads this file with `import()` when it is needed and imports only its
+ * types statically. A static value import puts the SDK back into every page's first download (`npm run check:bundles`
+ * and `account-sdk-lazy.test.ts` catch that).
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -29,11 +34,10 @@ export type CallResult = {
   /** Actual network fee in the 6-decimal USDC view. */
   feeUsdc: bigint | null;
 };
-/** Public WebAuthn data only (no secret); safe to keep in localStorage. */
-export type PasskeyCredential = { id: string; publicKey: Hex } & Record<string, unknown>;
+export type { PasskeyCredential };
+export { clearCredential, loadCredential, saveCredential } from './credential';
 
 const DEFAULT_WAIT_MS = 60_000;
-const CREDENTIAL_KEY = 'probex.passkey';
 
 const modularTransport = () => toModularTransport(`${CIRCLE_CLIENT_URL}/arcTestnet`, CIRCLE_CLIENT_KEY) as any;
 const circleClient = () => createPublicClient({ chain: arcTestnet, transport: modularTransport() }) as any;
@@ -51,20 +55,6 @@ async function passkey(mode: 'register' | 'login'): Promise<PasskeyCredential> {
 }
 export const registerPasskey = () => passkey('register');
 export const loginPasskey = () => passkey('login');
-
-export function saveCredential(c: PasskeyCredential): void {
-  try { localStorage.setItem(CREDENTIAL_KEY, JSON.stringify(c)); } catch { /* storage unavailable */ }
-}
-export function loadCredential(): PasskeyCredential | null {
-  try {
-    const raw = localStorage.getItem(CREDENTIAL_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed.id === 'string' && typeof parsed.publicKey === 'string' ? parsed : null;
-  } catch { return null; }
-}
-export function clearCredential(): void {
-  try { localStorage.removeItem(CREDENTIAL_KEY); } catch { /* storage unavailable */ }
-}
 
 export async function accountFromPasskey(c: PasskeyCredential): Promise<ProbexSmartAccount> {
   const handle = await toCircleSmartAccount({

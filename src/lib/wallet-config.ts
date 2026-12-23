@@ -5,6 +5,7 @@ import { injected } from 'wagmi/connectors/injected';
 import { walletConnect } from 'wagmi/connectors/walletConnect';
 import { arcChain } from './contracts';
 import { activeArcNetwork } from './arc-network';
+import { deferUntilUsed } from './wallet-connect-deferred';
 
 export { arcChain };
 
@@ -28,9 +29,10 @@ const walletConnectProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
 
 function getConnectors() {
   try {
-    // WalletConnect adds QR sign-in from any mobile wallet; only when a project id is set.
+    // WalletConnect adds QR sign-in from any mobile wallet; only when a project id is set. Its provider and QR modal
+    // load when the user picks it (or to restore a session it made last time), not with every page.
     return walletConnectProjectId
-      ? [injected(), walletConnect({
+      ? [injected(), deferUntilUsed(walletConnect({
         projectId: walletConnectProjectId,
         showQrModal: true,
         metadata: {
@@ -39,7 +41,7 @@ function getConnectors() {
           url: typeof window !== 'undefined' ? window.location.origin : '',
           icons: [],
         },
-      })]
+      }))]
       : [injected()];
   } catch {
     return [];

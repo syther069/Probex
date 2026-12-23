@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, startTransition } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Wallet, ChevronDown, TriangleAlert } from '@/components/ui/icons';
 import Identicon from '@/components/ui/Identicon';
@@ -8,7 +8,7 @@ import { buttonClasses } from '@/components/ui/Button';
 import { CHIP, MENU_SURFACE, WalletMenuPanel } from './WalletMenuPanel';
 import { useWallet } from '@/hooks/useWallet';
 import { arcChain } from '@/lib/contracts';
-import WalletModal from './WalletModal';
+import WalletModal, { preloadWalletModal } from './LazyWalletModal';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { formatUnits } from 'viem';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
@@ -144,7 +144,13 @@ function WalletConnectButton() {
   // STATE 1: Not connected
   return (
     <>
-      <button type="button" onClick={() => setIsModalOpen(true)} className={buttonClasses('primary', 'md')}>
+      <button
+        type="button"
+        onPointerEnter={preloadWalletModal}
+        onFocus={preloadWalletModal}
+        onClick={() => startTransition(() => setIsModalOpen(true))}
+        className={buttonClasses('primary', 'md')}
+      >
         <Wallet size={15} aria-hidden strokeWidth={1.8} />
         Connect wallet
       </button>

@@ -7,11 +7,11 @@ import { getWalletClient } from 'wagmi/actions';
 import { arcChain, publicClient } from '@/lib/contracts';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import type { AccountCall } from './calls';
+import { isUserCancel } from '@/lib/user-cancel';
+import type { ProbexSmartAccount } from './circle';
 import { ACCOUNT_CHAIN_ID } from './config';
-import {
-  accountFromPasskey, accountFromWallet, clearCredential, isUserCancel, loadCredential, loginPasskey, registerPasskey,
-  saveCredential, sendCalls, signMessage, type ProbexSmartAccount,
-} from './circle';
+import { clearCredential, loadCredential, saveCredential } from './credential';
+import { loadAccountSdk as loadCircle } from './sdk';
 import { guardedSend, initialState, reducer } from './state';
 import { AccountContext, type ProbexAccountApi } from './useProbexAccount';
 
@@ -36,7 +36,7 @@ async function establishSession(account: ProbexSmartAccount): Promise<void> {
   });
   if (!nonceRes.ok) throw new Error('Could not start sign-in. Try again.');
   const { message } = await nonceRes.json() as { message: string };
-  const signature = await signMessage(account, message);
+  const signature = await (await loadCircle()).signMessage(account, message);
   const sessionRes = await fetch('/api/account/session', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: account.address, message, signature }),
   });
@@ -61,7 +61,8 @@ export function AccountProvider({ children }: Readonly<{ children: React.ReactNo
     if (!credential) return;
     restored.current = true;
     dispatch({ type: 'RESTORE_START' });
-    accountFromPasskey(credential)
+    loadCircle()
+      .then((circle) => circle.accountFromPasskey(credential))
       .then((account) => dispatch({ type: 'SIGNED_IN', account }))
       .catch(() => dispatch({ type: 'SIGN_OUT' }));
   }, []);
@@ -69,8 +70,8 @@ export function AccountProvider({ children }: Readonly<{ children: React.ReactNo
     if (restored.current || hint.get() !== 'wallet' || wallet.status !== 'connected') return;
     restored.current = true;
     dispatch({ type: 'RESTORE_START' });
-    getWalletClient(wagmiConfig)
-      .then(accountFromWallet)
+    Promise.all([getWalletClient(wagmiConfig), loadCircle()])
+      .then(([walletClient, circle]) => circle.accountFromWallet(walletClient))
       .then((account) => dispatch({ type: 'SIGNED_IN', account }))
       .catch(() => dispatch({ type: 'SIGN_OUT' }));
   }, [wallet.status, wagmiConfig]);
@@ -123,8 +124,9 @@ export function AccountProvider({ children }: Readonly<{ children: React.ReactNo
   const signInWithPasskey = useCallback<ProbexAccountApi['signInWithPasskey']>(async (mode) => {
     assertChain();
     try {
-      const credential = mode === 'register' ? await registerPasskey() : await loginPasskey();
-      const account = await accountFromPasskey(credential);
+      const circle = await loadCircle();
+      const credential = mode === 'register' ? await circle.registerPasskey() : await circle.loginPasskey();
+      const account = await circle.accountFromPasskey(credential);
       saveCredential(credential);
       return await finishSignIn(account, 'passkey');
     } catch (e) {
@@ -136,7 +138,8 @@ export function AccountProvider({ children }: Readonly<{ children: React.ReactNo
   const signInWithWallet = useCallback<ProbexAccountApi['signInWithWallet']>(async () => {
     assertChain();
     try {
-      const account = await accountFromWallet(await getWalletClient(wagmiConfig));
+      const [walletClient, circle] = await Promise.all([getWalletClient(wagmiConfig), loadCircle()]);
+      const account = await circle.accountFromWallet(walletClient);
       return await finishSignIn(account, 'wallet');
     } catch (e) {
       if (isUserCancel(e)) return 'cancelled';
@@ -154,7 +157,10 @@ export function AccountProvider({ children }: Readonly<{ children: React.ReactNo
 
   const send = useCallback<ProbexAccountApi['send']>(async (calls: AccountCall[]) => {
     assertChain();
-    const result = await guardedSend(stateRef.current, calls, { send: sendCalls, isCancel: isUserCancel });
+    const result = await guardedSend(stateRef.current, calls, {
+      send: async (...args) => (await loadCircle()).sendCalls(...args),
+      isCancel: isUserCancel,
+    });
     void refreshBalance();
     return result;
   }, [refreshBalance]);

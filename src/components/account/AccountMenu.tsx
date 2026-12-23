@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ArrowDownToLine, ArrowUpFromLine, Loader2 } from 'lucide-react';
 import { Check, ChevronDown, Copy, LogOut, Wallet } from '@/components/ui/icons';
-import WalletModal from '@/components/wallet/WalletModal';
+import WalletModal, { preloadWalletModal } from '@/components/wallet/LazyWalletModal';
 import Button from '@/components/ui/Button';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import { cx } from '@/components/ui/cx';
@@ -11,12 +12,23 @@ import { formatUsdc as formatUsdcLabel, usdcUnit } from '@/components/ui/format'
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { formatUsdc, shortAddress } from '@/lib/account/format';
 import { OPEN_SIGNIN_EVENT } from '@/lib/account/quote';
+import { preloadAccountSdk } from '@/lib/account/sdk';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import Identicon from '@/components/ui/Identicon';
 import { CHIP, MENU_SURFACE, ProfileButton } from '@/components/wallet/WalletMenuPanel';
-import DepositPanel from './DepositPanel';
-import SignInModal from './SignInModal';
-import WithdrawPanel from './WithdrawPanel';
+
+// Sheets that open on a click load then, not with the page. Each renders nothing while closed, so they are mounted
+// only when open, and opened inside startTransition so the page stays on screen while the code loads.
+const loadSignInModal = () => import('./SignInModal');
+const SignInModal = dynamic(loadSignInModal);
+const DepositPanel = dynamic(() => import('./DepositPanel'));
+const WithdrawPanel = dynamic(() => import('./WithdrawPanel'));
+
+/** Sign-in needs the sheet and the Circle SDK; start both downloads as soon as the user heads for the button. */
+const preloadSignIn = () => {
+  void loadSignInModal().catch(() => {});
+  preloadAccountSdk();
+};
 
 const chip = 'inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta';
 const row = 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left text-sm font-medium text-ink-2 transition-colors duration-200 hover:bg-sunken hover:text-ink focus-visible:bg-sunken focus-visible:text-ink focus-visible:outline-none';
@@ -107,7 +119,7 @@ export function AccountMenu() {
 
   // Trade, claim and dispute buttons ask for sign-in through this event when signed out.
   useEffect(() => {
-    const openSignIn = () => setSignInOpen(true);
+    const openSignIn = () => { preloadSignIn(); startTransition(() => setSignInOpen(true)); };
     window.addEventListener(OPEN_SIGNIN_EVENT, openSignIn);
     return () => window.removeEventListener(OPEN_SIGNIN_EVENT, openSignIn);
   }, []);
@@ -124,7 +136,13 @@ export function AccountMenu() {
   if (status === 'read-only') {
     return (
       <>
-        <button type="button" onClick={() => setWalletOpen(true)} className={cx(chip, 'border border-warning/50 text-warning hover:bg-warning/10')}>
+        <button
+          type="button"
+          onPointerEnter={preloadWalletModal}
+          onFocus={preloadWalletModal}
+          onClick={() => startTransition(() => setWalletOpen(true))}
+          className={cx(chip, 'border border-warning/50 text-warning hover:bg-warning/10')}
+        >
           <Wallet aria-hidden className="h-4 w-4" />
           Reconnect wallet
         </button>
@@ -165,23 +183,30 @@ export function AccountMenu() {
               balance={balance}
               copied={copied}
               onCopy={copy}
-              onDeposit={() => { setOpen(false); setPanel('deposit'); }}
-              onWithdraw={() => { setOpen(false); setPanel('withdraw'); }}
+              onDeposit={() => { setOpen(false); startTransition(() => setPanel('deposit')); }}
+              onWithdraw={() => { setOpen(false); startTransition(() => setPanel('withdraw')); }}
               onSignOut={() => { setOpen(false); void signOut(); }}
               onNavigate={() => setOpen(false)}
             />
           </div>
         )}
-        <DepositPanel isOpen={panel === 'deposit'} onClose={() => setPanel(null)} />
-        <WithdrawPanel isOpen={panel === 'withdraw'} onClose={() => setPanel(null)} />
+        {panel === 'deposit' && <DepositPanel isOpen onClose={() => setPanel(null)} />}
+        {panel === 'withdraw' && <WithdrawPanel isOpen onClose={() => setPanel(null)} />}
       </div>
     );
   }
 
   return (
     <>
-      <Button size="sm" onClick={() => setSignInOpen(true)}>Sign in</Button>
-      <SignInModal isOpen={signInOpen} onClose={() => setSignInOpen(false)} />
+      <Button
+        size="sm"
+        onPointerEnter={preloadSignIn}
+        onFocus={preloadSignIn}
+        onClick={() => { preloadSignIn(); startTransition(() => setSignInOpen(true)); }}
+      >
+        Sign in
+      </Button>
+      {signInOpen && <SignInModal isOpen onClose={() => setSignInOpen(false)} />}
     </>
   );
 }

@@ -12,7 +12,8 @@ import Sheet from '@/components/ui/Sheet';
 import { buttonClasses } from '@/components/ui/Button';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { buyCalls } from '@/lib/account/calls';
-import { checkUserOp, type CallResult } from '@/lib/account/circle';
+import type { CallResult } from '@/lib/account/circle';
+import { loadAccountSdk } from '@/lib/account/sdk';
 import { spendable } from '@/lib/account/reserve';
 import { describeSendResult, requestSignIn, tradeButtonState, tradeLocked, type SendMessage } from '@/lib/account/quote';
 import { activeArcNetworkId } from '@/lib/arc-network';
@@ -37,7 +38,9 @@ export function SendOutcome({ result, onSettled, toastTitle }: { result: CallRes
   useEffect(() => {
     if (!hash) return;
     const id = setInterval(() => {
-      checkUserOp(hash as Hex).then((r) => { if (r.status !== 'pending') { setCurrent(r); onSettled?.(r); } }, () => {});
+      loadAccountSdk()
+        .then(({ checkUserOp }) => checkUserOp(hash as Hex))
+        .then((r) => { if (r.status !== 'pending') { setCurrent(r); onSettled?.(r); } }, () => {});
     }, 10_000);
     return () => clearInterval(id);
   }, [hash, onSettled]);
