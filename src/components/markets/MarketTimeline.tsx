@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { buildTimelineSteps, type StepIcon } from '@/lib/market-timeline';
 import {
   CheckCircle2,
@@ -24,6 +23,8 @@ interface MarketTimelineProps {
   /** V2.1 only: seconds before close when trading stops. */
   tradingCutoff?: number | null;
   livenessSeconds?: number;
+  /** Unix seconds, from the page's clock. */
+  now: number;
 }
 
 const ICONS: Record<StepIcon, LucideIcon> = {
@@ -46,8 +47,8 @@ export function MarketTimeline({
   openedAt,
   tradingCutoff,
   livenessSeconds,
+  now,
 }: MarketTimelineProps) {
-  const now = useGlobalTime();
   const steps = buildTimelineSteps({
     resolutionTime, resolved, outcome, status, openedAt, now, tradingCutoff, livenessSeconds,
   }).map((step) => ({

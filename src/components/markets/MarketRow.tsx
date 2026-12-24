@@ -32,6 +32,8 @@ export interface MarketRowProps {
   /** Whether the inline trade panel is open. The list keeps one open at a time. */
   expanded?: boolean;
   onToggle?: () => void;
+  /** Unix seconds, from the list's clock, so the server and the browser print the same time left. */
+  now?: number;
 }
 
 function formatUsdc(value: bigint) {
@@ -63,7 +65,7 @@ export function MarketRowHeader() {
   );
 }
 
-export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFade, v2YesPrice, unfunded = false, expanded = false, onToggle }: MarketRowProps) {
+export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFade, v2YesPrice, unfunded = false, expanded = false, onToggle, now = Math.floor(Date.now() / 1000) }: MarketRowProps) {
   const isV2 = market.protocolVersion === 2;
 
   const followPool = asRawUsdc(market.followPool);
@@ -83,7 +85,6 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const timeframe = getTimeframe(market.marketId);
   const xIntent = market.analysis?.source === X_INTENT_SOURCE ? parseXIntentDisplay(market.analysis) : null;
 
-  const now = Math.floor(Date.now() / 1000);
   const isResolved = market.resolved || market.status === 'RESOLVED';
   const isPending = !isResolved && (market.status === 'PENDING_RESOLUTION' || market.resolutionTime <= now);
   const isClosed = !isResolved && !isPending && market.status === 'CLOSED';

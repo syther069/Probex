@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X, Search } from 'lucide-react';
@@ -45,7 +46,8 @@ export default function DocsMobileMenu() {
         <Menu className="h-5 w-5" />
       </button>
 
-      {open ? (
+      {/* Portaled to <body>: the docs bar's backdrop blur would otherwise trap this fixed drawer inside the bar. */}
+      {open ? createPortal(
         <div className="fixed inset-0 z-[90] lg:hidden">
           <button
             type="button"
@@ -136,7 +138,8 @@ export default function DocsMobileMenu() {
               </Link>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );
