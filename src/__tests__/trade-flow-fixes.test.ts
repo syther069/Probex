@@ -12,6 +12,10 @@ describe('trade flow fixes (frontend audit)', () => {
     expect(src('src/app/market/[id]/MarketDetailClient.tsx')).toContain("from '@/components/markets/StakeModal'");
   });
 
+  it('tells holders of a cancelled token market that they are paid; only V1 has no refund', () => {
+    expect(src('src/app/market/[id]/MarketDetailClient.tsx')).toMatch(/statusAlertMessage = isV2\s*\? 'This market was cancelled\. Every YES or NO token you hold pays 0\.50 USDC\./);
+  });
+
   it('Max fills balance minus the gas reserve, never the whole balance', () => {
     const s = src(STAKE);
     expect(s).not.toContain('setAmount(formatUnits(balance, 6))');

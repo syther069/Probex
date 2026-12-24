@@ -48,10 +48,11 @@ describe('tradingStatus', () => {
     expect(s.open).toBe(false);
     expect(s.text).toMatch(/^Trading closed at \d{2}:\d{2} UTC/);
   });
-  it('closed early when the source market settled', () => {
+  it('closed early, for a mirrored market or a published event result', () => {
     const s = tradingStatus({ closeTime: close, tradingCutoff: 3_600, closedEarlyAt: NOW - 10, nowSec: NOW });
     expect(s.open).toBe(false);
     expect(s.text).toMatch(/closed early/i);
+    expect(s.text).not.toMatch(/source market/i);
   });
 });
 

@@ -504,7 +504,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     if (outcome === 0) {
       statusLabel = 'Cancelled';
       statusTone = 'neutral';
-      statusAlertMessage = CANCELLATION_REFUNDS_ENABLED
+      statusAlertMessage = isV2
+        ? 'This market was cancelled. Every YES or NO token you hold pays 0.50 USDC. Claim it on this page.'
+        : CANCELLATION_REFUNDS_ENABLED
         ? 'This market was cancelled. Participants can claim their original stakes as refunds.'
         : 'This legacy market was cancelled. This deployed contract has no participant refund method.';
     } else {
