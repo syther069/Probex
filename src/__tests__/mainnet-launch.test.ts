@@ -8,7 +8,7 @@ import type { Hash } from 'viem';
  */
 const chain = vi.hoisted(() => ({
   values: {} as Record<string, unknown>, chainId: 5042, balance: 0n,
-  client: { getChainId: vi.fn(), readContract: vi.fn(), getBalance: vi.fn(), simulateContract: vi.fn(), waitForTransactionReceipt: vi.fn() },
+  client: { getChainId: vi.fn(), readContract: vi.fn(), getBalance: vi.fn(), simulateContract: vi.fn(), estimateContractGas: vi.fn(), waitForTransactionReceipt: vi.fn() },
   wallet: { writeContract: vi.fn(), chain: { id: 5042 } },
 }));
 const store = vi.hoisted(() => ({ decideIntent: vi.fn(), getIntent: vi.fn(), ladderSteps: vi.fn(), livePriceIntents: vi.fn(), markIntentsPublished: vi.fn(), markIntentsFailed: vi.fn() }));
@@ -89,6 +89,7 @@ beforeEach(() => {
     return typeof value === 'function' ? value(args) : value;
   });
   chain.client.simulateContract.mockImplementation(async (call: object) => ({ request: call }));
+  chain.client.estimateContractGas.mockResolvedValue(12_443_872n);
   chain.wallet.writeContract.mockResolvedValue('0xhash');
   chain.client.waitForTransactionReceipt.mockImplementation(async () => ({ status: 'success', blockNumber: 7n, logs: [createdLog(row.id)] }));
   ready.check.mockResolvedValue({ ready: true, adapter: MARKET, oracle: MARKET });
@@ -291,14 +292,35 @@ describe('approval creates the market', () => {
     expect(await refusal(approve.prepare('mainnet', { id: EVENT_ID, edits: { question: 'Will OPM report that its offices are closed?' } }))).toMatch(/edited after the source check/);
   });
 
-  it('one approval creates at most three markets', async () => {
-    const ladder = (n: number) => Array.from({ length: n }, (_, i) => event({ id: `${i + 1}1111111-1111-4111-8111-111111111111`, ladderId: 'lad', ladderStep: i + 1 }));
+  const ladder = (n: number) => Array.from({ length: n }, (_, i) => event({ id: `${i + 1}1111111-1111-4111-8111-111111111111`, ladderId: 'lad', ladderStep: i + 1 }));
+  it('one approval creates at most two markets: three never fit in one transaction', async () => {
     row = ladder(1)[0];
     vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '25');
-    store.ladderSteps.mockResolvedValue(ladder(3));
+    store.ladderSteps.mockResolvedValue(ladder(2));
     await expect(approve.prepare('mainnet', { id: row.id })).resolves.toMatchObject({ payload: { unit: 'lad' } });
-    store.ladderSteps.mockResolvedValue(ladder(4));
-    expect(await refusal(approve.prepare('mainnet', { id: row.id }))).toMatch(/at most 3 mainnet markets/);
+    store.ladderSteps.mockResolvedValue(ladder(3));
+    expect(await refusal(approve.prepare('mainnet', { id: row.id }))).toMatch(/at most 2 mainnet markets/);
+  });
+
+  it('refuses two markets that together need more gas than Arc allows, before anything is approved', async () => {
+    row = ladder(1)[0];
+    vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '25');
+    store.ladderSteps.mockResolvedValue(ladder(2));
+    const gas = chain.client.estimateContractGas;
+    // 2^24 less the room kept for two seeds is the most that passes.
+    gas.mockResolvedValue(15_977_216n);
+    await expect(approve.prepare('mainnet', { id: row.id })).resolves.toBeTruthy();
+    const call = gas.mock.calls[0][0] as { functionName: string; args: [{ initialLiquidity: bigint }[]] };
+    expect(call.functionName).toBe('createMarkets');
+    expect(call.args[0].map((m) => m.initialLiquidity)).toEqual([0n, 0n]); // the seed is not approved yet, so it cannot be part of the test run
+    gas.mockResolvedValue(15_977_217n);
+    expect(await refusal(approve.prepare('mainnet', { id: row.id }))).toMatch(/too large for one transaction/);
+    gas.mockRejectedValue(new Error('out of gas: gas required exceeds: 16777216'));
+    expect(await refusal(approve.prepare('mainnet', { id: row.id }))).toMatch(/too large for one transaction/);
+    gas.mockRejectedValue(new Error('timeout'));
+    expect(await refusal(approve.prepare('mainnet', { id: row.id }))).toMatch(/test run of this creation failed/);
+    expect(store.decideIntent).not.toHaveBeenCalled();
+    expect(chain.wallet.writeContract).not.toHaveBeenCalled();
   });
 
   it('refuses a changed seed, and a second copy of a live price market', async () => {

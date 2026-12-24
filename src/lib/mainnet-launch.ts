@@ -18,8 +18,14 @@ export const MAINNET_LIMITS = {
   /** The factory's live caps may be lower than these, never higher. */
   marketCap: 1_000n * USDC,
   protocolCap: 10_000n * USDC,
-  /** One approval is one transaction: a single market, or a ladder of at most 3 steps. */
-  marketsPerAction: 3,
+  /**
+   * One approval is one transaction: a single market, or a ladder of 2 steps. The owner approved 3, but Arc refuses any
+   * transaction above txGas, and one market takes 6.3M to 8.8M gas depending on the length of its terms.
+   */
+  marketsPerAction: 2,
+  txGas: 16_777_216n,
+  /** Kept free per market for adding the seed, about 0.33M gas. */
+  seedGas: 400_000n,
   /** Rolling 24 hours. */
   marketsPerDay: 5,
   seedPerDay: 300n * USDC,

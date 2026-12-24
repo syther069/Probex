@@ -33,6 +33,7 @@ import {
 } from '@/lib/x-intents-research';
 import { SCAN_LOOKBACK_HOURS, SCAN_PROMPT_VERSION, type CounterCase, type ScanResult } from '@/lib/x-intents-scan';
 import type { IntentRunSummary, LiveIntentHeat } from '@/lib/x-intents-store';
+import { MAINNET_LIMITS } from '@/lib/mainnet-launch';
 import { matchScore, MIN_OVERLAP } from '@/lib/x-intents-venue';
 import {
   INTENT_GROUPS, type ActivityState, type HeatPoint, type IntentEvidence, type HeatScore, type IntentCitation, type IntentGroup, type NewIntentDraft, type RawIntentCandidate,
@@ -41,7 +42,8 @@ import {
 
 /** The 3 scans each run makes, counted against the daily cap before the run starts. */
 export const SCAN_CALLS = INTENT_GROUPS.length;
-export const MAX_LADDER_STEPS = 3;
+/** A ladder is created in one transaction, so on mainnet it is never longer than what fits in one. */
+export const maxLadderSteps = (network: 'testnet' | 'mainnet') => (network === 'mainnet' ? MAINNET_LIMITS.marketsPerAction : 3);
 const CONCURRENCY = 4;
 /** Stage C shadow calls in flight at once (they share the cap and the time budget with the counter-cases). */
 const SHADOW_CONCURRENCY = 2;
@@ -346,10 +348,10 @@ export type LadderItem = { candidate: RawIntentCandidate; ladderId: string | nul
 
 /**
  * Price levels on one topic (kind 'price', same symbol, different thresholds) or one question stem with different
- * deadlines become one ladder of at most 3 steps, ordered by level or date. Steps past the third are returned as
+ * deadlines become one ladder of at most `maxSteps`, ordered by level or date. Steps past that are returned as
  * overflow. Order of `items` follows the input, except that ladder steps sit together in step order.
  */
-export function assignLadders(candidates: RawIntentCandidate[], newId: () => string = randomUUID): { items: LadderItem[]; overflow: RawIntentCandidate[] } {
+export function assignLadders(candidates: RawIntentCandidate[], newId: () => string = randomUUID, maxSteps: number = maxLadderSteps('testnet')): { items: LadderItem[]; overflow: RawIntentCandidate[] } {
   const groups = new Map<string, RawIntentCandidate[]>();
   const keyOf = (c: RawIntentCandidate) => (c.kind === 'price' && c.symbol && typeof c.threshold === 'number'
     // Steps of a price ladder share one settlement time; normalised so '...00Z' and '...00.000Z' match.
@@ -375,8 +377,8 @@ export function assignLadders(candidates: RawIntentCandidate[], newId: () => str
     }
     const sorted = [...members].sort((a, b) => order(a) - order(b));
     const id = newId();
-    sorted.slice(0, MAX_LADDER_STEPS).forEach((m, i) => items.push({ candidate: m, ladderId: id, ladderStep: i + 1 }));
-    overflow.push(...sorted.slice(MAX_LADDER_STEPS));
+    sorted.slice(0, maxSteps).forEach((m, i) => items.push({ candidate: m, ladderId: id, ladderStep: i + 1 }));
+    overflow.push(...sorted.slice(maxSteps));
   }
   return { items, overflow };
 }
@@ -1027,8 +1029,9 @@ async function runOnePass(deps: XIntentsJobDeps): Promise<XIntentsRunResult> {
 
       // 3. Ladders, heat, venue check.
       const modelOf = new Map(valid.map((v) => [v.candidate, v.model]));
-      const { items, overflow } = assignLadders(valid.map((v) => v.candidate), deps.newId ?? randomUUID);
-      for (const c of overflow) result.rejected.push({ group: c.group, question: c.question, reasons: [`ladder has more than ${MAX_LADDER_STEPS} steps`] });
+      const maxSteps = maxLadderSteps(deps.network);
+      const { items, overflow } = assignLadders(valid.map((v) => v.candidate), deps.newId ?? randomUUID, maxSteps);
+      for (const c of overflow) result.rejected.push({ group: c.group, question: c.question, reasons: [`ladder has more than ${maxSteps} steps`] });
       const drafts: Draft[] = await mapLimit(items, CONCURRENCY, async (item) => {
         let venue: VenueMatch | null = null;
         let venueComplete = false;

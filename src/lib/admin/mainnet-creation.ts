@@ -93,7 +93,26 @@ async function creationProblem(c: PublisherChain, intents: XIntent[], seed: bigi
     const problem = await settlerProblem(c, ready.oracle);
     if (problem) return problem;
   }
-  return null;
+  return intents.length > 1 ? sizeProblem(c, intents) : null;
+}
+
+/**
+ * Why these markets do not fit in one transaction, or null. The network measures them without the seed, which needs an
+ * approval first. A single market always fits.
+ */
+async function sizeProblem(c: PublisherChain, intents: XIntent[]): Promise<string | null> {
+  const markets = intents.flatMap((i) => {
+    const built = buildIntentMarket(i, new Date(), { target: V3_TARGET, initialLiquidity: 0n });
+    return built.ok ? [c.params(built.market)] : [];
+  });
+  if (markets.length < intents.length) return null; // The build step says why, step by step.
+  const tooLarge = `These ${intents.length} markets are too large for one transaction on Arc`;
+  try {
+    const gas = await c.client.estimateContractGas({ account: c.account, address: c.factory, abi: c.factoryAbi, functionName: 'createMarkets', args: [markets] });
+    return gas + MAINNET_LIMITS.seedGas * BigInt(intents.length) > MAINNET_LIMITS.txGas ? tooLarge : null;
+  } catch (error) {
+    return /out of gas|gas required exceeds|gas limit/i.test(error instanceof Error ? error.message : '') ? tooLarge : 'A test run of this creation failed on Arc; try again';
+  }
 }
 
 /**

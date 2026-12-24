@@ -47,7 +47,7 @@ Nothing runs on a schedule on either network. The owner settles markets by hand 
 | USDC per market and for the whole protocol, dispute window, bond, payout | The contracts: nobody can skip them |
 | Raising a cap: 2 days' notice, never above the permanent maximum | The contracts |
 | 1 USDC minimum, 100 per buy, 500 per day, terms, blocked countries | The site only. Someone who calls the contracts directly is not stopped by these |
-| 5 markets and 300 USDC of seed per day, 3 markets per approval | The console |
+| 5 markets and 300 USDC of seed per day, 2 markets per approval | The console |
 
 ## Known limits
 
