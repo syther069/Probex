@@ -37,6 +37,7 @@ export default async function MarketsPage() {
     <MarketNetwork id={scope.network}>
       <MarketsClient
         markets={markets}
+        renderedAt={Math.floor(Date.now() / 1000)}
         signalCoverage={Object.fromEntries(coverage.map(record => [record.marketId, record]))}
         aiRecord={stats && stats.complete ? { accuracyPercent: stats.accuracy, sampleSize: stats.accuracySampleSize } : null}
       />

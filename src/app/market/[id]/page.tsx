@@ -111,7 +111,7 @@ export default async function MarketDetailPage({
 
   return (
     <MarketNetwork id={scope.network}>
-      <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} oddsVenues={oddsVenues} xIntent={parseXIntentDisplay(serialized.analysis)} archivedNote={archivedMarketNote(serialized)} />
+      <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} oddsVenues={oddsVenues} xIntent={parseXIntentDisplay(serialized.analysis)} archivedNote={archivedMarketNote(serialized)} renderedAt={Math.floor(Date.now() / 1000)} />
     </MarketNetwork>
   );
 }
