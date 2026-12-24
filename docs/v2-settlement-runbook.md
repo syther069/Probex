@@ -5,6 +5,10 @@
 > (a price market reads CoinGecko's price at its close), then Finalize after the dispute window. "Update site" on the same page
 > brings the public pages up to the chain. The routes still exist and can be called by hand with their secret.
 
+> **Careful with the `batch…` commands below.** The factory reports success even when the market refused or ran out of gas, and
+> the gas that `cast` estimates by itself is too low for the market's part. Add `--gas-limit 1000000`, then read
+> `marketState()` and `oracleState()` to see that it worked. The console does both for you.
+
 Status on 2026-11-20: **not live.** The mainnet V2 oracle policy (v1) points at a plain wallet, so V2
 markets cannot settle. The app refuses to create V2 markets until this runbook is complete.
 No mainnet V2 markets exist yet, so nothing needs migrating.

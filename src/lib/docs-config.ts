@@ -150,6 +150,15 @@ export const docsArticles: DocsArticle[] = [
     status: 'reference',
     keywords: ['mainnet', 'resources', 'explorer', 'portal', 'USDC', 'CCTP', 'chain 5042'],
   },
+  {
+    slug: 'arc-mainnet',
+    title: 'Trading on Arc mainnet',
+    description: 'Not open yet. How buying, selling, results, disputes and claims will work with real USDC.',
+    section: 'trust',
+    order: 14,
+    status: 'planned',
+    keywords: ['mainnet', 'real USDC', 'YES', 'NO', 'buy', 'sell', 'limit', 'dispute', 'claim', 'terms', 'risk'],
+  },
 ];
 
 export const docsArticleMap = new Map(docsArticles.map((article) => [article.slug, article]));

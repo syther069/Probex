@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import PageContainer from '@/components/layout/PageContainer';
 import { BookOpen, Droplets, TrendingUp, ShieldCheck, Coins } from 'lucide-react';
 import type { Metadata } from 'next';
@@ -38,7 +39,7 @@ export default function GuidePage() {
                     1. Get USDC on Arc
                   </h2>
                   <p className="text-ink-2 text-sm leading-relaxed mb-4">
-                    Probex runs on Arc Testnet with test USDC, which has no real-world value. Test USDC also pays the network fee, which is a fraction of a cent, so you don&apos;t need any other token. Arc mainnet comes later, after the contracts have been audited.
+                    Probex runs on Arc Testnet with test USDC, which has no real-world value. Test USDC also pays the network fee, which is a fraction of a cent, so you don&apos;t need any other token. Arc mainnet comes later, after the contracts have been audited. <Link href="/docs/arc-mainnet" className="underline underline-offset-2 hover:text-ink">How it will work there</Link>.
                   </p>
                   <ul className="list-disc list-inside text-sm text-ink-2 space-y-2 ml-1">
                     <li>Click <strong>Sign in</strong> in the top right. Use a browser wallet, or scan a QR code with a phone wallet.</li>

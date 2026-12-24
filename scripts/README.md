@@ -9,6 +9,7 @@ Run commands from the repository root.
 | `npm run generate` | Invoke the authenticated market-generation route locally |
 | `npm run resolve` | Invoke the authenticated market-resolution route locally |
 | `npm run db:migrate` | Apply the development database schema |
+| `node scripts/setup-empty-database.mjs --network mainnet` | Try, then with `--apply --yes` make, all tables in a new, empty database. Refuses one that already has tables |
 | `npm run check:bundles` | Enforce frontend bundle budgets |
 | `npm run audit:baseline` | Enforce the production dependency-audit ceiling |
 | `npm run ops:check-markets` | Read current and historical ARC market counts |
