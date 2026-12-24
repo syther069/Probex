@@ -56,6 +56,30 @@ describe('tradeNetwork', () => {
   });
 });
 
+describe('the wrong-network banner', () => {
+  const banner = async (network: 'testnet' | 'mainnet') => {
+    const switchChain = vi.fn();
+    vi.doMock('next/navigation', () => ({ usePathname: () => '/markets' }));
+    vi.doMock('@/hooks/useWallet', () => ({ useWallet: () => ({ mounted: true, isWrongNetwork: true, switchChain }) }));
+    const { NETWORKS } = await import('@/lib/networks');
+    vi.doMock('@/components/network/NetworkProvider', () => ({ useNetwork: () => ({ network, config: NETWORKS[network] }) }));
+    const { default: NetworkSwitcher } = await import('@/components/wallet/NetworkSwitcher');
+    return renderToStaticMarkup(<NetworkSwitcher />);
+  };
+  afterEach(() => { for (const id of ['next/navigation', '@/hooks/useWallet', '@/components/network/NetworkProvider']) vi.doUnmock(id); });
+
+  it('names the network the visitor chose, not the one the site was built for', async () => {
+    expect(await banner('mainnet')).toMatch(/Switch to Arc(?! Testnet)[^.]* to trade/);
+    vi.resetModules();
+    expect(await banner('testnet')).toContain('Switch to Arc Testnet to trade');
+  });
+
+  it('stays quiet while mainnet is in prelaunch', async () => {
+    net.status = 'prelaunch';
+    expect(await banner('mainnet')).toBe('');
+  });
+});
+
 describe('API paths and the wallet chains', () => {
   it('adds ?network= only for the network the build is not for, and the API ignores it when the switch is off', async () => {
     const { apiNetwork, networkPath } = await import('@/lib/network-selection');

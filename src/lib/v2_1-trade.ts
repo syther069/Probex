@@ -57,7 +57,7 @@ const utcTime = (sec: number) => new Date(sec * 1000).toISOString().slice(11, 16
 
 /** Whether a V2.1 market still trades, and the line to show (cutoff time, or closed early). */
 export function tradingStatus(input: { closeTime: number; tradingCutoff: number; closedEarlyAt: number | null; nowSec: number }) {
-  if (input.closedEarlyAt) return { open: false, text: 'Trading closed early: the source market has settled.' };
+  if (input.closedEarlyAt) return { open: false, text: 'Trading closed early, before the planned close.' };
   const cutoffAt = input.closeTime - input.tradingCutoff;
   return input.nowSec < cutoffAt
     ? { open: true, text: `Trading closes at ${utcTime(cutoffAt)} UTC` }
