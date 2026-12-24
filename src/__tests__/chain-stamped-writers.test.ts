@@ -96,7 +96,7 @@ describe('V1 indexer route on mainnet', () => {
   it('skips without touching the database unless ENABLE_V1_MAINNET_INDEXING=true', async () => {
     vi.stubEnv('CRON_SECRET', 'test-secret');
     const { POST } = await import('@/app/api/cron/index/route');
-    const response = await POST(new Request('http://localhost/api/cron/index', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
+    const response = await POST(new Request('http://localhost/api/cron/index?network=mainnet', { method: 'POST', headers: { authorization: 'Bearer test-secret' } }));
     await expect(response.json()).resolves.toMatchObject({ skipped: true });
     expect(calls).toHaveLength(0);
   });

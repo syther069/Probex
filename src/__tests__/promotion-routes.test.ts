@@ -20,10 +20,12 @@ vi.mock('@/lib/contracts-v2', async (orig) => ({
 }));
 vi.mock('viem', async (orig) => ({ ...(await orig<object>()), ...chain }));
 
+const TESTNET_CHAIN = async () => 5042002; // Arc Testnet: getSigner checks the RPC chain
 const READ = 'read-only-secret-123';
 const SIGN = 'signing-secret-456';
-const OPS = 'ops-admin-secret-0123456789';
-const req = (url: string, secret?: string, body?: unknown) => new Request(`http://localhost${url}`, {
+// Cron routes need ?network= (mainnet plan PR 6); the live site is a testnet build.
+const withNetwork = (url: string) => `${url}${url.includes('?') ? '&' : '?'}network=testnet`;
+const req = (url: string, secret?: string, body?: unknown) => new Request(`http://localhost${withNetwork(url)}`, {
   method: 'POST',
   headers: { ...(secret ? { authorization: `Bearer ${secret}` } : {}), 'content-type': 'application/json' },
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -34,7 +36,7 @@ beforeEach(() => {
   vi.stubEnv('CRON_SIGNING_SECRET', SIGN);
   vi.stubEnv('ENABLE_LIVE_MARKET_PROMOTION', 'true');
   vi.stubEnv('RESOLVER_PRIVATE_KEY', `0x${'1'.repeat(64)}`);
-  vi.stubEnv('OPS_ADMIN_SECRET', OPS);
+  vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
   for (const f of [...Object.values(q), ...Object.values(chain), ...Object.values(live), ...Object.values(settle), ...Object.values(index)]) f.mockReset();
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -62,29 +64,69 @@ describe('promote-live-markets publishes approved candidates only', () => {
   });
 });
 
-describe('ops promotion routes (OPS_ADMIN_SECRET)', () => {
-  it('503 without a configured secret, 401 with a wrong one', async () => {
-    const { GET } = await import('@/app/api/ops/promotions/route');
-    vi.stubEnv('OPS_ADMIN_SECRET', '');
-    expect((await GET(req('/api/ops/promotions', OPS))).status).toBe(503);
-    vi.stubEnv('OPS_ADMIN_SECRET', OPS);
-    expect((await GET(req('/api/ops/promotions', 'wrong-secret-xxxxxxxx'))).status).toBe(401);
-    q.listCandidates.mockResolvedValue([]);
-    expect((await GET(req('/api/ops/promotions', OPS))).status).toBe(200);
+describe('owner console promotion actions', () => {
+  const row = {
+    id: 'c1', status: 'queued', question: 'Will X happen?', sourceUrl: 'https://kalshi.com/markets/kx', closeTime: '2027-01-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T10:00:00.000Z', quality: { checks: [], blocked: false }, resolutionSource: null, otherVenues: [], lastError: null,
+  };
+  const act = async (kind: string, input: Record<string, unknown>) => {
+    const { QUEUE_HANDLERS } = await import('@/lib/admin/queue-actions');
+    const { payload } = await QUEUE_HANDLERS[kind].prepare('testnet', { id: 'c1', ...input });
+    return QUEUE_HANDLERS[kind].run('testnet', payload, async () => {});
+  };
+
+  it('approves only the version the owner saw, passing the match confirmation', async () => {
+    q.getCandidate.mockResolvedValue(row);
+    q.decideCandidate.mockResolvedValue(true);
+    await expect(act('promotion.approve', { seenUpdatedAt: row.updatedAt, confirmMatch: true })).resolves.toMatchObject({ status: 'done' });
+    expect(q.decideCandidate).toHaveBeenCalledWith('c1', 'approved', { confirmMatch: true, seenUpdatedAt: row.updatedAt });
+    for (const seenUpdatedAt of [undefined, null, '2026-12-20T09:00:00.000Z']) {
+      await expect(act('promotion.approve', { seenUpdatedAt })).rejects.toThrow(/changed since you loaded it/);
+    }
+    expect(q.decideCandidate).toHaveBeenCalledTimes(1);
   });
 
-  it('decisions: validates input, passes the match confirmation, 409 when already decided or blocked', async () => {
-    const { POST } = await import('@/app/api/ops/promotions/[id]/route');
-    const ctx = { params: Promise.resolve({ id: 'c1' }) };
-    expect((await POST(req('/x', OPS, { decision: 'maybe' }), ctx)).status).toBe(400);
-    q.decideCandidate.mockResolvedValueOnce(true);
-    expect((await POST(req('/x', OPS, { decision: 'approved', confirmMatch: true }), ctx)).status).toBe(200);
-    expect(q.decideCandidate).toHaveBeenCalledWith('c1', 'approved', { confirmMatch: true, seenUpdatedAt: null });
-    q.decideCandidate.mockResolvedValueOnce(false);
-    expect((await POST(req('/x', OPS, { decision: 'rejected' }), ctx)).status).toBe(409);
-    q.retryFailed.mockResolvedValueOnce(true);
-    expect((await POST(req('/x', OPS, { decision: 'retry' }), ctx)).status).toBe(200);
-    expect((await POST(req('/x', 'wrong-secret-xxxxxxxx', { decision: 'approved' }), ctx)).status).toBe(401);
+  it('survives the queue refresh during the wait, but not a change to the terms or the matched venues', async () => {
+    const { QUEUE_HANDLERS } = await import('@/lib/admin/queue-actions');
+    const { prepare, run } = QUEUE_HANDLERS['promotion.approve'];
+    q.getCandidate.mockResolvedValue(row);
+    q.decideCandidate.mockResolvedValue(true);
+    const { payload } = await prepare('testnet', { id: 'c1', seenUpdatedAt: row.updatedAt });
+    const refreshed = { ...row, updatedAt: '2026-12-20T10:05:00.000Z', venuePrice: 0.6 };
+    q.getCandidate.mockResolvedValue(refreshed);
+    await expect(run('testnet', payload, async () => {})).resolves.toMatchObject({ status: 'done' });
+    expect(q.decideCandidate).toHaveBeenLastCalledWith('c1', 'approved', { confirmMatch: false, seenUpdatedAt: refreshed.updatedAt });
+    for (const change of [{ question: 'Will Y happen?' }, { closeTime: '2027-02-01T00:00:00.000Z' }, { otherVenues: [{ source: 'polymarket', price: 0.4, url: 'https://polymarket.com/x', liveMarketId: 'polymarket:1' }] }]) {
+      q.getCandidate.mockResolvedValue({ ...refreshed, ...change });
+      await expect(run('testnet', payload, async () => {})).rejects.toThrow(/changed since you confirmed/);
+    }
+    expect(q.decideCandidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a blocked or decided candidate, and one the store no longer accepts', async () => {
+    q.getCandidate.mockResolvedValue({ ...row, quality: { checks: [], blocked: true } });
+    await expect(act('promotion.approve', { seenUpdatedAt: row.updatedAt })).rejects.toThrow(/quality check/);
+    q.getCandidate.mockResolvedValue({ ...row, status: 'approved' });
+    await expect(act('promotion.reject', {})).rejects.toThrow(/already decided/);
+    q.getCandidate.mockResolvedValue(row);
+    q.decideCandidate.mockResolvedValue(false);
+    await expect(act('promotion.approve', { seenUpdatedAt: row.updatedAt })).rejects.toThrow(/closing within 24 hours/);
+  });
+
+  it('retries only a failed candidate', async () => {
+    q.getCandidate.mockResolvedValue({ ...row, status: 'failed' });
+    q.retryFailed.mockResolvedValue(true);
+    await expect(act('promotion.retry', {})).resolves.toMatchObject({ status: 'done' });
+    q.getCandidate.mockResolvedValue(row);
+    await expect(act('promotion.retry', {})).rejects.toThrow(/not failed/);
+  });
+
+  it('refresh queues candidates from the live markets, expires stale ones and sends nothing', async () => {
+    live.getLiveMarketIntelligence.mockResolvedValue({ markets: [{ id: 'kalshi:x' }] });
+    q.queueCandidates.mockResolvedValue(1);
+    q.expireStale.mockResolvedValue(2);
+    await expect(act('promotion.refresh', {})).resolves.toMatchObject({ message: 'Queued or refreshed 1 candidate(s); 2 expired.' });
+    expect(chain.createWalletClient).not.toHaveBeenCalled();
   });
 });
 
@@ -137,7 +179,7 @@ describe('publishing safety (final review C1, I2)', () => {
   it('a run that loses the claim never sends a transaction or marks anything', async () => {
     q.approvedToPublish.mockResolvedValue([candidate]);
     q.claimForPublish.mockResolvedValue(null);
-    chain.createPublicClient.mockReturnValue({ readContract: reads([]) });
+    chain.createPublicClient.mockReturnValue({ getChainId: TESTNET_CHAIN, readContract: reads([]) });
     chain.createWalletClient.mockReturnValue(wallet);
     const { POST } = await import('@/app/api/cron/promote-live-markets/route');
     const body = await (await POST(req('/api/cron/promote-live-markets', SIGN))).json();
@@ -153,6 +195,7 @@ describe('publishing safety (final review C1, I2)', () => {
     live.fetchVenueMarket.mockResolvedValue(venueMarket);
     const ZERO = '0x0000000000000000000000000000000000000000';
     chain.createPublicClient.mockReturnValue({
+      getChainId: TESTNET_CHAIN,
       readContract: reads([ZERO, MARKET]),
       simulateContract: vi.fn().mockRejectedValue(new Error('DuplicateMarket')),
     });
@@ -171,7 +214,7 @@ describe('publishing safety (final review C1, I2)', () => {
     q.approvedToPublish.mockResolvedValue([candidate]);
     q.claimForPublish.mockResolvedValue({ ...candidate, status: 'publishing' });
     live.fetchVenueMarket.mockRejectedValue(new Error('502 Bad Gateway'));
-    chain.createPublicClient.mockReturnValue({ readContract: reads([]) });
+    chain.createPublicClient.mockReturnValue({ getChainId: TESTNET_CHAIN, readContract: reads([]) });
     chain.createWalletClient.mockReturnValue(wallet);
     const { POST } = await import('@/app/api/cron/promote-live-markets/route');
     await POST(req('/api/cron/promote-live-markets', SIGN));

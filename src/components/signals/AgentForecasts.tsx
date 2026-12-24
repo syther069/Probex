@@ -10,6 +10,8 @@ import type { XPulse } from '@/lib/x-pulse-shared';
 import Switch from '@/components/ui/Switch';
 import { cx } from '@/components/ui/cx';
 import { generationMessage, SignalCard, SIGNAL_DISCLAIMER, summarizeSignals, TrackRecordNote, XPulseCard } from './SignalIntelligence';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { networkPath, buildNetwork } from '@/lib/network-selection';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const clamp = (v: number) => Math.min(100, Math.max(0, v * 100));
@@ -73,8 +75,9 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
   initialCoverage?: SignalCoverageRecord;
   marketYesProbability?: number | null;
 }) {
-  const query = useQuery({ queryKey: ['market-signals', marketId], queryFn: async () => {
-    const response = await fetch(`/api/markets/${encodeURIComponent(marketId)}/signals`);
+  const { id: network } = useTradeNetwork();
+  const query = useQuery({ queryKey: ['market-signals', network, marketId], queryFn: async () => {
+    const response = await fetch(networkPath(`/api/markets/${encodeURIComponent(marketId)}/signals`, network));
     if (!response.ok) throw new Error('Signal records unavailable');
     return await response.json() as { signals: AISignal[]; coverage: SignalCoverageRecord | null; anchors?: SignalAnchorRecord[]; pulse?: XPulse | null };
   }, initialData: initialSignals ? { signals: initialSignals, coverage: initialCoverage ?? null } : undefined,
@@ -83,7 +86,8 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
     const response = await fetch('/api/ai/leaderboard');
     if (!response.ok) throw new Error('Track record unavailable');
     return (await response.json() as { leaderboard: TrackRecordEntry[] }).leaderboard;
-  }, staleTime: 60_000, retry: 0 });
+  // The record is scored on the build network's settled markets.
+  }, staleTime: 60_000, retry: 0, enabled: network === buildNetwork() });
   const [openId, setOpenId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 

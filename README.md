@@ -41,7 +41,7 @@ not current production claims.
 
 ```text
 .
-├── .github/workflows/       # CI and indexer workflows
+├── .github/workflows/       # CI (nothing runs on a schedule)
 ├── db/schema.sql            # PostgreSQL/Neon schema
 ├── lib/                     # Foundry dependencies
 ├── public/                  # Runtime images and screenshots

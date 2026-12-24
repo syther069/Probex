@@ -6,7 +6,7 @@ vi.mock('@/lib/db', () => ({ getSql: () => { throw new Error('database must not 
 
 const READ = 'read-only-secret';
 const SIGN = 'signing-secret';
-const req = (secret?: string) => new Request('http://localhost/api/cron/x', {
+const req = (secret?: string) => new Request('http://localhost/api/cron/x?network=testnet', {
   method: 'POST',
   headers: secret ? { authorization: `Bearer ${secret}` } : {},
 });
@@ -14,6 +14,7 @@ const req = (secret?: string) => new Request('http://localhost/api/cron/x', {
 beforeEach(() => {
   vi.stubEnv('CRON_SECRET', READ);
   vi.stubEnv('CRON_SIGNING_SECRET', SIGN);
+  vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -46,6 +47,7 @@ describe('every route that can sign a transaction requires the signing secret', 
     ['maintain-v2', () => import('@/app/api/cron/maintain-v2/route')],
     ['promote-live-markets', () => import('@/app/api/cron/promote-live-markets/route')],
     ['anchor-signals', () => import('@/app/api/cron/anchor-signals/route')],
+    ['console-actions', () => import('@/app/api/cron/console-actions/route')],
     ['settle-v2', () => import('@/app/api/cron/settle-v2/route')],
     ['generate', () => import('@/app/api/cron/generate/route')],
     ['seed-external-liquidity', () => import('@/app/api/cron/seed-external-liquidity/route')],

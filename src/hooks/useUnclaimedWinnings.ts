@@ -2,18 +2,21 @@
 
 import { useEffect, useState } from 'react';
 import { useAccount } from 'wagmi';
+import { useWalletNetwork } from '@/components/network/TradeNetwork';
+import { buildNetwork } from '@/lib/network-selection';
 
 /**
  * Returns the count of resolved markets with an unclaimed payout or refund.
  * Uses lightweight indexed API query instead of expensive on-chain log scans.
- * Throttles polling and pauses when the tab is hidden.
+ * Throttles polling and pauses when the tab is hidden. The API covers the build network only, so it is 0 on the other.
  */
 export function useUnclaimedWinnings(): number {
   const { address } = useAccount();
+  const covered = useWalletNetwork().id === buildNetwork();
   const [count, setCount] = useState(0);
 
   useEffect(() => {
-    if (!address) {
+    if (!address || !covered) {
       setCount(0);
       return;
     }
@@ -59,7 +62,7 @@ export function useUnclaimedWinnings(): number {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [address]);
+  }, [address, covered]);
 
   return count;
 }

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { createWalletClient, decodeEventLog, erc20Abi, http, keccak256, stringToHex, toBytes, type Address } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 import { arcChain, publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import {
@@ -12,7 +11,8 @@ import {
 } from '@/lib/coingecko';
 import { fetchUpcomingFixtures } from '@/lib/apifootball';
 import { generateCryptoAnalysis, generateFootballAnalysis } from '@/lib/gemini';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
+import { MAINNET_CONSOLE_ONLY } from '@/lib/mainnet-launch';
 import { isMarketAutomationEnabled, isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
 import type { Hash } from 'viem';
 import {
@@ -113,14 +113,10 @@ export async function POST(req: Request) {
   const startedAt = Date.now();
   const authorization = authorizeCronRequest(req, { signing: true });
   if (!authorization.ok) return authorization.response;
+  if (authorization.network === 'mainnet') return NextResponse.json({ skipped: true, reason: MAINNET_CONSOLE_ONLY });
 
   if (!isMarketAutomationEnabled(process.env.ENABLE_MARKET_AUTOMATION)) {
     return NextResponse.json({ error: 'Market automation is disabled' }, { status: 503 });
-  }
-
-  const privateKey = process.env.RESOLVER_PRIVATE_KEY;
-  if (!privateKey || !/^0x[a-fA-F0-9]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'RESOLVER_PRIVATE_KEY missing or invalid' }, { status: 500 });
   }
 
   let createOnV2 = Boolean(
@@ -166,7 +162,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Contract address missing or invalid' }, { status: 500 });
   }
 
-  const account = privateKeyToAccount(privateKey as `0x${string}`);
+  const signer = await cronSigner(authorization.network, 'resolver', publicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
   if (createOnV2) {
     const creatorRole = await publicClient.readContract({
       address: creationTarget()!.address,

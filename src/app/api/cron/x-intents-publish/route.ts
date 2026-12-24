@@ -1,21 +1,20 @@
 import { NextResponse } from 'next/server';
-import { createPublicClient, createWalletClient, decodeEventLog, erc20Abi, http, type Address, type Hash } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { createPublicClient, createWalletClient, http, type Abi, type PublicClient } from 'viem';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
 import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
-import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { creationTarget } from '@/lib/v2-creation-target';
 import { checkV2SettlementReady, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
+import { chainPublishDeps, fundUnit, type PublisherChain } from '@/lib/market-publisher';
 import { upsertGeneratedMarketIndex } from '@/lib/indexed-markets';
 import { clearChainMarketSnapshotCache } from '@/lib/market-source';
 import { clearMarketCache } from '@/lib/markets';
 import { approvedIntentsToPublish, ladderMembers, livePriceIntents, markIntentsFailed, markIntentsFailedEach, markIntentsPublished } from '@/lib/x-intents-store';
 import {
-  buildIntentMarket, checkLiquidityBounds, creationParams, intentFundingPlan, intentInitialLiquidity, planPublish, publishNetworkGuard, publishUnit, PublishPendingError, shouldStartUnit,
+  buildIntentMarket, checkLiquidityBounds, creationParams, intentInitialLiquidity, planPublish, publishNetworkGuard, publishUnit, shouldStartUnit,
   X_INTENTS_PUBLISH_PAGE,
-  RECEIPT_TIMEOUT_MS, X_INTENTS_PUBLISH_PER_RUN, type CreatedBatch, type IntentMarket, type OnChainTerms, type UnitResult,
+  X_INTENTS_PUBLISH_PER_RUN, type UnitResult,
 } from '@/lib/x-intents-publish';
 
 export const dynamic = 'force-dynamic';
@@ -55,13 +54,11 @@ async function run(request: Request) {
   if (!liquidity.ok) return NextResponse.json({ error: liquidity.error }, { status: 503 });
   const initialLiquidity = liquidity.amount;
 
-  const privateKey = process.env.RESOLVER_PRIVATE_KEY;
-  if (!privateKey || !/^0x[a-fA-F0-9]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'Market creator key is not configured' }, { status: 503 });
-  }
+  const signer = await cronSigner(authorization.network, 'resolver', publicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
 
   try {
-    const account = privateKeyToAccount(privateKey as Hash);
     const creatorRole = await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'MARKET_CREATOR_ROLE' });
     const canCreate = await publicClient.readContract({
       address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'hasRole', args: [creatorRole, account.address],
@@ -105,25 +102,9 @@ async function run(request: Request) {
       return readiness.get(kind)!;
     };
 
-    const createMarkets = async (markets: IntentMarket[]): Promise<CreatedBatch> => {
-      const { request: simulated } = await publicClient.simulateContract({
-        account, address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'createMarkets', args: [markets.map(creationParams)],
-      });
-      const hash = await walletClient.writeContract(simulated);
-      // After sending, a failed wait is "unknown", not failed: the next run's marketById check settles it.
-      const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS })
-        .catch((error) => { throw new PublishPendingError(hash, error instanceof Error ? error.message : String(error)); });
-      if (receipt.status !== 'success') throw new Error(`createMarkets transaction reverted: ${hash}`);
-      const addresses = new Map<string, Address>();
-      for (const log of receipt.logs) {
-        try {
-          const decoded = decodeEventLog({ abi: ARCSIGNAL_FACTORY_V2_1_ABI, data: log.data, topics: log.topics });
-          if (decoded.eventName !== 'MarketCreatedV2_1') continue;
-          const args = decoded.args as { marketId: Hash; market: Address };
-          addresses.set(String(args.marketId).toLowerCase(), args.market);
-        } catch { /* not a factory event */ }
-      }
-      return { hash, blockNumber: receipt.blockNumber, addresses };
+    const chain: PublisherChain = {
+      client: publicClient as PublicClient, wallet: walletClient, account, factory: target.address,
+      factoryAbi: ARCSIGNAL_FACTORY_V2_1_ABI as Abi, marketAbi: ARCSIGNAL_MARKET_V2_1_ABI as Abi, createdEvent: 'MarketCreatedV2_1', params: creationParams,
     };
 
     const results: (UnitResult | { status: 'skipped' | 'duplicate'; intentIds: string[]; reason: string })[] = [];
@@ -145,36 +126,18 @@ async function run(request: Request) {
           // Not ready is not the intent's fault: it stays approved and is tried again next run.
           if (!r.ready) return r.reason;
         }
-        // The factory pulls oracleReward + initialLiquidity per market from the operator with transferFrom.
-        if (initialLiquidity <= 0n) return null;
-        const [balance, allowance] = await Promise.all([
-          publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] }),
-          publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'allowance', args: [account.address, target.address] }),
-        ]);
-        const funding = intentFundingPlan({ amount: initialLiquidity, marketCount: unit.intents.length, balance, allowance });
-        // Short on USDC is not the intent's fault: it stays approved and is tried again next run.
-        if (!funding.ok) return funding.reason;
-        if (!funding.needsApprove) return null;
-        // approve + createMarkets wait for two receipts; never start the pair unless both fit, so a unit is not cut off
-        // between them. The unit stays approved and the next run retries it (publishUnit's marketById check).
-        if (!shouldStartUnit(startedAt, Date.now(), maxDuration, true)) return 'time budget: next run';
-        // An approve that fails or is not confirmed skips this unit only (it stays approved for the next run); it must
-        // not abort the run and lose what earlier units already published.
-        const approveError = await (async () => {
-          const approveHash = await walletClient.writeContract({
-            address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'approve', args: [target.address, funding.total],
-          });
-          const approval = await publicClient.waitForTransactionReceipt({ hash: approveHash, confirmations: 1, timeout: RECEIPT_TIMEOUT_MS });
-          return approval.status === 'success' ? null : `USDC approve reverted: ${approveHash}`;
-        })().catch((error) => (error instanceof Error ? error.message : String(error)));
-        return approveError ? `approve not confirmed: ${approveError}`.replace(/\s+/g, ' ').slice(0, 200) : null;
+        // approve + createMarkets wait for two receipts; never start the pair unless both fit. The unit stays approved and
+        // the next run retries it (publishUnit's marketById check).
+        return fundUnit(chain, {
+          amount: initialLiquidity, marketCount: unit.intents.length, timeForApprove: () => shouldStartUnit(startedAt, Date.now(), maxDuration, true),
+        });
       };
 
       const outcome = await publishUnit(unit, {
         // `at` is a fresh clock read right before sending; null reconciles a market already on chain (audit 1.3).
         build: (intent, at) => buildIntentMarket(intent, at ?? new Date(), { target, initialLiquidity, reconcile: at === null }),
         now: () => new Date(),
-        createMarkets,
+        ...chainPublishDeps(chain),
         indexMarket: (market, created) => upsertGeneratedMarketIndex({
           marketId: market.marketId, category: market.category, question: market.question, analysisJson: market.analysisJson,
           resolutionTime: market.closeTime, createdBlock: created.blockNumber, protocolVersion: 2,
@@ -185,25 +148,6 @@ async function run(request: Request) {
         markPublished: (entries) => markIntentsPublished(arcChain.id, entries),
         markFailed: (intentIds, error) => markIntentsFailed(arcChain.id, intentIds, error),
         beforeSend,
-        lookupMarkets: async (marketIds) => new Map(await Promise.all(marketIds.map(async (id) => [
-          id.toLowerCase(),
-          await publicClient.readContract({ address: target.address, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'marketById', args: [id] }) as Address,
-        ] as const))),
-        // Read-only (independent audit, phase 8): a market found by its id is checked against the intent before it is recorded.
-        factory: target.address,
-        readMarketTerms: async (address): Promise<OnChainTerms> => {
-          const read = (functionName: 'marketId' | 'factory' | 'closeTime' | 'termsHash' | 'resolutionSourceHash' | 'ancillaryDataHash' | 'categoryId' | 'oraclePolicyId') =>
-            publicClient.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName });
-          const [marketId, factory, closeTime, termsHash, resolutionSourceHash, ancillaryDataHash, categoryId, oraclePolicyId] = await Promise.all([
-            read('marketId'), read('factory'), read('closeTime'), read('termsHash'), read('resolutionSourceHash'), read('ancillaryDataHash'),
-            read('categoryId'), read('oraclePolicyId'),
-          ]);
-          return {
-            marketId: marketId as Hash, factory: factory as Address, closeTime: BigInt(closeTime as bigint | number), termsHash: termsHash as Hash,
-            resolutionSourceHash: resolutionSourceHash as Hash, ancillaryDataHash: ancillaryDataHash as Hash,
-            categoryId: Number(categoryId), oraclePolicyId: Number(oraclePolicyId),
-          };
-        },
       });
       // A unit not sent (beforeSend) keeps the run's skipped shape: its rows stay approved.
       results.push(outcome.status === 'skipped' ? { status: 'skipped', intentIds: outcome.intentIds, reason: outcome.error ?? '' } : outcome);

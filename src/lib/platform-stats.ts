@@ -1,6 +1,7 @@
 import { unstable_cache } from 'next/cache';
 import { formatUnits } from 'viem';
 import type { MarketSource } from './market-source';
+import { buildScope } from './market-scope';
 import { getPublicMarkets } from './public-market-source';
 
 export interface PlatformStats {
@@ -15,7 +16,7 @@ export interface PlatformStats {
 
 export async function loadPlatformStats(): Promise<PlatformStats> {
   // Public counts cover only Probex (V2.1) markets: old ArcSignal markets are archived and not counted.
-  const markets = await getPublicMarkets();
+  const markets = await getPublicMarkets(buildScope());
 
   let totalVolumeUsdc = 0;
   let activeMarkets = 0;

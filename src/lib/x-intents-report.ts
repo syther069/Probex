@@ -95,7 +95,7 @@ const NOT_MEASURED = [
   { metric: 'Topics discovered', why: 'Runs store drafts and dropped candidates, not the topics scanned.' },
   { metric: 'Time from discovery to publication', why: 'No publication time is stored; the decision time is shown.' },
   { metric: 'Share of verified active topics', why: 'Activity checks are stored per draft, not summed per run.' },
-  { metric: 'Rewrite rate', why: 'Reviewer rewrites are shown per draft at /ops/intents, not counted here.' },
+  { metric: 'Rewrite rate', why: 'Reviewer rewrites are shown per draft in the creation queue, not counted here.' },
   { metric: 'Trades within 24 hours', why: 'The event index stores no block time.' },
   { metric: 'Settlement completion time', why: 'No settlement time is stored.' },
   { metric: 'Incorrect source or timing incidents', why: 'Not recorded anywhere.' },

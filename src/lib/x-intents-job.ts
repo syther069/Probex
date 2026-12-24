@@ -3,7 +3,7 @@
  *   guards (interval, daily Grok call cap) → expire old drafts → scan 3 groups → validate (rules) → heat, category →
  *   ladders → venue check → counter-case for the top drafts → store as drafts → re-score live intents.
  * Every dependency is injected so the whole run is testable without a database, Grok or the venues. The job only
- * drafts: it never publishes, on any network. An operator approves drafts at /ops/intents.
+ * drafts: it never publishes, on any network. An operator approves drafts in the owner console.
  */
 import { DEFAULT_REJECTED_WINDOW_DAYS, findEquivalent, priceTwinKey, type ExistingIntent } from '@/lib/x-intents-equivalence';
 import { momentumOf, statusIdOf, windowCounts } from '@/lib/x-intents-windows';

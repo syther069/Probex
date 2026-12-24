@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createPublicClient, createWalletClient, http, type Address, type Hash } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
@@ -112,16 +111,14 @@ async function run(request: Request) {
   if (process.env.ENABLE_V2_SETTLEMENT !== 'true') {
     return NextResponse.json({ skipped: true, reason: 'ENABLE_V2_SETTLEMENT is not true' });
   }
-  // A dedicated proposer key is preferred; falls back to the resolver key.
-  const privateKey = process.env.SETTLEMENT_PROPOSER_PRIVATE_KEY?.trim() || process.env.RESOLVER_PRIVATE_KEY;
-  if (!privateKey || !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'Proposer key is not configured' }, { status: 503 });
-  }
+  // A dedicated proposer key is preferred; getSigner falls back to the resolver key.
+  const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
+  const publicClient = createPublicClient({ chain: arcChain, transport });
+  const signer = await cronSigner(authorization.network, 'proposer', publicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
   const deadline = Date.now() + BUDGET_MS;
   try {
-    const account = privateKeyToAccount(privateKey as Hash);
-    const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-    const publicClient = createPublicClient({ chain: arcChain, transport });
     const walletClient = createWalletClient({ chain: arcChain, transport, account });
     const markets = await getV2SettlementMarkets(arcChain.id);
     const observed: string[] = [];

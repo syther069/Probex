@@ -8,7 +8,11 @@ import { notFound } from 'next/navigation';
 import { getResolutionEvidence } from '@/lib/oracle-evidence';
 import { getSignalCoverage, getSignals } from '@/lib/signal-intelligence/repository';
 import { validMarketId } from '@/lib/v2-api';
-import { getV2Market, v2Availability } from '@/lib/v2-repository';
+import { marketScope } from '@/lib/market-scope';
+import { networkPath } from '@/lib/network-selection';
+import { getRequestNetwork } from '@/lib/request-network';
+import { MarketNetwork } from '@/components/network/TradeNetwork';
+import { getV2Market } from '@/lib/v2-repository';
 import { toSerializableV2Markets } from '@/lib/v2-market-adapter';
 import { getLiveMarketIntelligence } from '@/lib/markets/liveMarketAggregator';
 import { liveOddsVenues, withTimeout } from '@/lib/markets/promotion';
@@ -19,10 +23,23 @@ import { absoluteUrl } from '@/lib/site-url';
 
 export const dynamic = 'force-dynamic';
 
-/** One lookup per request, shared by generateMetadata and the page. Null when the market does not exist. */
+/**
+ * One lookup per request, shared by generateMetadata and the page. Null when the market does not exist, 'prelaunch' when
+ * the network is not open: nothing is read then, and NetworkGate shows the prelaunch panel.
+ */
 const loadMarket = cache(async (id: string) => {
-  const v2Record = v2Availability().enabled && validMarketId(id)
-    ? await getV2Market(id).catch((error) => {
+  const scope = marketScope(await getRequestNetwork());
+  if (scope.version === 'v3') {
+    // Only V3 markets exist here: no V1 contract and no other database is ever asked. A failed read throws, so the page
+    // says it is unavailable instead of claiming the market does not exist.
+    if (!scope.live) return 'prelaunch';
+    const record = scope.enabled && validMarketId(id) ? await getV2Market(scope, id) : null;
+    if (!record) return null;
+    const serialized = (await toSerializableV2Markets([record], scope))[0];
+    return { scope, serialized, market: toUiMarket(serialized) };
+  }
+  const v2Record = scope.enabled && validMarketId(id)
+    ? await getV2Market(scope, id).catch((error) => {
       console.warn('V2 market index unavailable; falling back to V1 lookup:', error);
       return null;
     })
@@ -40,9 +57,9 @@ const loadMarket = cache(async (id: string) => {
   if (!rawMarket && !v2Record) return null;
 
   const serialized = v2Record
-    ? (await toSerializableV2Markets([v2Record]))[0]
+    ? (await toSerializableV2Markets([v2Record], scope))[0]
     : serializeMarket(rawMarket!);
-  return { serialized, market: toUiMarket(serialized) };
+  return { scope, serialized, market: toUiMarket(serialized) };
 });
 
 /** The market question as the page title, so a link shared on X previews the question itself. */
@@ -50,11 +67,12 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const loaded = await loadMarket(id);
   if (!loaded) return { title: 'Market not found | Probex', robots: { index: false } };
-  const { market } = loaded;
+  if (loaded === 'prelaunch') return { title: 'Arc mainnet | Probex', robots: { index: false } };
+  const { market, scope } = loaded;
   const description = (market.description && market.description !== market.title)
     ? market.description.slice(0, 200)
     : 'See the AI forecast next to the live price, then trade YES or NO on Probex.';
-  const url = absoluteUrl(`/market/${encodeURIComponent(id)}`);
+  const url = absoluteUrl(networkPath(`/market/${encodeURIComponent(id)}`, scope.network));
   return {
     title: `${market.title} | Probex`,
     description,
@@ -72,11 +90,12 @@ export default async function MarketDetailPage({
   const { id } = await params;
   const loaded = await loadMarket(id);
   if (!loaded) notFound();
-  const { serialized, market } = loaded;
+  if (loaded === 'prelaunch') return null;
+  const { scope, serialized, market } = loaded;
   const [resolutionEvidence, initialSignals, signalCoverage] = await Promise.all([
-    market.resolved ? getResolutionEvidence(id) : Promise.resolve(null),
-    getSignals(id).catch(() => undefined),
-    getSignalCoverage(id).then(rows => rows[0]).catch(() => undefined),
+    market.resolved ? getResolutionEvidence(id, scope) : Promise.resolve(null),
+    getSignals(id, 'latest', scope).catch(() => undefined),
+    getSignalCoverage(id, undefined, scope).then(rows => rows[0]).catch(() => undefined),
   ]);
 
   // Odds-gap badge: only a mirrored market whose cross-venue match the operator confirmed stores otherVenues.
@@ -90,6 +109,10 @@ export default async function MarketDetailPage({
     )
     : [];
 
-  return <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} oddsVenues={oddsVenues} xIntent={parseXIntentDisplay(serialized.analysis)} archivedNote={archivedMarketNote(serialized)} renderedAt={Math.floor(Date.now() / 1000)} />;
+  return (
+    <MarketNetwork id={scope.network}>
+      <MarketDetailClient market={market} resolutionEvidence={resolutionEvidence} initialSignals={initialSignals} signalCoverage={signalCoverage} oddsVenues={oddsVenues} xIntent={parseXIntentDisplay(serialized.analysis)} archivedNote={archivedMarketNote(serialized)} renderedAt={Math.floor(Date.now() / 1000)} />
+    </MarketNetwork>
+  );
 }
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
+import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
 import { hashRecord } from '@/lib/signal-intelligence/audit';
 import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch } from '@/lib/xai';
@@ -69,8 +70,8 @@ export async function storeMoveNote(n: PriceMoveNote) {
 }
 
 /** Latest note from the last 24h, with its anchor if it has one. */
-export async function getLatestMoveNote(marketId: string) {
-  const rows = await getSql()`
+export async function getLatestMoveNote(marketId: string, scope: DataScope = TODAY_SCOPE) {
+  const rows = await scope.sql()`
     select n.*, b.tx_hash, b.block_number
     from price_move_notes n
     left join note_anchor_leaves l on l.note_id = n.id

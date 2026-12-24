@@ -1,8 +1,8 @@
 /**
- * X Intents manual settlement (docs/superpowers/specs/2026-12-08-public-launch-fixes-design.md, "event markets, close
- * early and propose"): event and word_watch markets settle by hand. The operator closes trading early when the named
- * source has reported, requests resolution, then proposes YES, NO or void. Pure logic only: gate, market phase,
- * eligibility of each action, request parsing. The route does the chain reads and sends nothing without these checks.
+ * Manual settlement (docs/superpowers/specs/2026-12-08-public-launch-fixes-design.md, "event markets, close early and
+ * propose"; every V2.1 market since the scheduled jobs were removed on 2026-12-23): the owner requests resolution after
+ * close, proposes YES, NO or void, and finalizes after the dispute window. Event and word_watch markets can also close
+ * early, once the named source has reported. Pure logic only: gate, market phase, eligibility of each action. The owner console (src/lib/admin/chain-actions.ts) does the chain reads and sends nothing without these checks.
  *
  * Contract facts (src/contracts/v2_1): closeEarly is factory-only (factory.batchCloseEarly); requestResolution needs a
  * closed market; proposeOutcome is proposer-only and moves NO funds from the proposer (the bond is posted by a
@@ -21,7 +21,6 @@ export const SETTLE_GAS_RESERVE_UNITS = 50_000n;
 /** ARBITRATION_WINDOW in ArcSignalSettlementOracleV2_1: a proposal must leave liveness plus this before voidAfter. */
 export const ARBITRATION_WINDOW_SECONDS = 172_800n;
 
-export type SettleAction = 'close' | 'request' | 'propose';
 export type ProposeChoice = 'YES' | 'NO' | 'VOID';
 export const CHOICE_PRICE: Record<ProposeChoice, bigint> = {
   YES: ORACLE_YES_PRICE, NO: ORACLE_NO_PRICE, VOID: ORACLE_UNDETERMINED_PRICE,
@@ -47,10 +46,10 @@ export function settleGate(input: {
   return guard.ok ? { ok: true } : { ok: false, status: 403, reason: guard.reason };
 }
 
-/** Price intents settle automatically; only event and word_watch are settled here. */
+/** Only event and word_watch markets close early: a price market reads one price at its scheduled close. */
 export function settleKindGate(kind: IntentKind): Gate {
   return isManualKind(kind) ? { ok: true }
-    : { ok: false, status: 400, reason: 'Price intents settle automatically; only event and word_watch markets are settled here' };
+    : { ok: false, status: 400, reason: 'Only event and word-watch markets can close early: a price market reads one price at its scheduled close' };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -76,6 +75,9 @@ export type MarketSnapshot = {
   requestState: number | null;
   /** getRequest(requestKey).liveness, null when there is no request. */
   requestLiveness: bigint | null;
+  /** When the result was proposed, and the proposed price. Null when there is no request. */
+  requestProposedAt: bigint | null;
+  requestPrice: bigint | null;
 };
 
 export type MarketPhase =
@@ -103,6 +105,9 @@ export type Refusal = { ok: false; reason: string };
 const refuse = (reason: string): Refusal => ({ ok: false, reason });
 
 /** Trading closes early only while the market is OPEN. */
+/** Why nothing can be decided yet. */
+const stillOpen = (s: MarketSnapshot) => refuse(`The market is still open until ${new Date(Number(s.closeTime) * 1000).toISOString()}`);
+
 export function closeEligibility(s: MarketSnapshot): { ok: true } | Refusal {
   const phase = marketPhase(s);
   if (phase === 'open') return { ok: true };
@@ -111,10 +116,37 @@ export function closeEligibility(s: MarketSnapshot): { ok: true } | Refusal {
 
 /** Resolution is requested once, after close, and only while the proposal window can still fit. */
 export function requestEligibility(s: MarketSnapshot): { ok: true } | Refusal {
-  if (s.marketState === 0) return refuse('The market is still open: close trading first');
+  if (s.marketState === 0) return stillOpen(s);
   if (s.marketState !== 1) return refuse('The market is already resolved or voided');
   if (s.oracleState !== 0) return refuse('Resolution was already requested');
   if (s.nowSec + s.liveness > s.voidAfter) return refuse('Too late to request resolution: the market is about to void');
+  return { ok: true };
+}
+
+/** The second from which a proposal can be finalized: the end of its dispute window. */
+export const disputeEnd = (proposedAt: bigint, liveness: bigint): bigint => proposedAt + liveness;
+
+/**
+ * settleResolution: a proposal nobody disputed, once its dispute window is over. The void time does not matter: an
+ * undisputed proposal can no longer be voided. Returns the result that becomes final.
+ */
+export function settleEligibility(s: MarketSnapshot): { ok: true; result: ProposeChoice } | Refusal {
+  if (s.marketState === 0) return stillOpen(s);
+  if (s.marketState !== 1) return refuse('The market is already resolved or voided');
+  if (s.oracleState === 3) return refuse('The result is disputed: the arbiter decides it');
+  if (s.oracleState !== 2 || s.requestState !== 2 || s.requestProposedAt === null) return refuse('No result was proposed yet');
+  const end = disputeEnd(s.requestProposedAt, s.requestLiveness ?? s.liveness);
+  if (s.nowSec < end) return refuse(`The dispute window ends at ${new Date(Number(end) * 1000).toISOString()}`);
+  const result = (Object.keys(CHOICE_PRICE) as ProposeChoice[]).find((choice) => CHOICE_PRICE[choice] === s.requestPrice);
+  return result ? { ok: true, result } : refuse('The proposed price is not YES, NO or void');
+}
+
+/** voidExpiredMarket: closed, past voidAfter, and no undisputed proposal (that one can still settle). */
+export function voidEligibility(s: MarketSnapshot): { ok: true } | Refusal {
+  if (s.marketState === 0) return refuse('The market is still open');
+  if (s.marketState !== 1) return refuse('The market is already resolved or voided');
+  if (s.nowSec < s.voidAfter) return refuse(`The market can be voided only after ${new Date(Number(s.voidAfter) * 1000).toISOString()}`);
+  if (s.oracleState === 2) return refuse('A result was proposed and not disputed, so it can still settle');
   return { ok: true };
 }
 
@@ -134,7 +166,7 @@ export function proposeEligibility(input: {
   snapshot: MarketSnapshot; choice: ProposeChoice; signer: string; proposer: string | null; balance: bigint;
 }): ProposeCheck {
   const s = input.snapshot;
-  if (s.marketState === 0) return refuse('The market is still open: close trading first');
+  if (s.marketState === 0) return stillOpen(s);
   if (s.marketState !== 1) return refuse('The market is already resolved or voided');
   if (!hasRequest(s) || s.oracleState === 0) return refuse('Resolution is not requested yet: use "Request resolution" first');
   if (s.requestState !== 1) return refuse('The request is not waiting for a proposal (already proposed, disputed or settled)');
@@ -149,38 +181,11 @@ export function proposeEligibility(input: {
   };
 }
 
-/** Which actions the page may offer for this state (the route re-checks each one). */
-export function availableActions(s: MarketSnapshot): SettleAction[] {
-  const out: SettleAction[] = [];
-  if (closeEligibility(s).ok) out.push('close');
-  if (requestEligibility(s).ok) out.push('request');
-  if (s.marketState === 1 && s.requestState === 1) out.push('propose');
-  return out;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Request body
-
-export type SettleBody = { action: SettleAction; result: ProposeChoice | null; confirm: string };
-
-export function parseSettleBody(body: unknown): { ok: true; value: SettleBody } | { ok: false; error: string } {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'Body must be a JSON object' };
-  const { action, result, confirm } = body as { action?: unknown; result?: unknown; confirm?: unknown };
-  if (action !== 'close' && action !== 'request' && action !== 'propose') return { ok: false, error: 'action must be "close", "request" or "propose"' };
-  if (typeof confirm !== 'string' || !confirm.trim()) return { ok: false, error: 'confirm is required: type the market address' };
-  if (action !== 'propose') return { ok: true, value: { action, result: null, confirm: confirm.trim() } };
-  if (result !== 'YES' && result !== 'NO' && result !== 'VOID') return { ok: false, error: 'result must be "YES", "NO" or "VOID"' };
-  return { ok: true, value: { action, result, confirm: confirm.trim() } };
-}
-
-/** The typed confirmation must be the market address, taken from the chain, not from the client. */
-export const confirmationMatches = (confirm: string, marketAddress: string): boolean =>
-  confirm.trim().toLowerCase() === marketAddress.toLowerCase();
-
 /**
- * Gas limit for a settle transaction: the estimate plus 50%. factory._runBatch catches each market's failure, so
- * estimateGas finds the lowest limit at which the OUTER call succeeds, and at that limit the inner call can run out of
- * gas without reverting anything (seen on Arc testnet 2026-12-17: two "successful" requests that changed nothing).
+ * Gas limit for a settle transaction: the estimate plus 50%. For a factory batch the estimate must include the market's
+ * own call: factory._runBatch catches each market's failure, so estimateGas finds the lowest limit at which the OUTER call
+ * succeeds, and there the market call runs out of gas without reverting anything (Arc testnet, 2026-12-17: two
+ * "successful" requests that changed nothing; one request was estimated at 157,154 and needs 336,250).
  */
 export const withGasMargin = (estimate: bigint): bigint => (estimate * 3n) / 2n;
 

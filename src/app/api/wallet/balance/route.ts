@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiNetwork } from '@/lib/network-selection';
 import { isWalletAddress, readArcWalletUsdc, serializeArcWalletUsdc } from '@/lib/wallet-balance';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +11,7 @@ export async function GET(req: Request) {
   }
 
   try {
-    const snapshot = serializeArcWalletUsdc(await readArcWalletUsdc(address));
+    const snapshot = serializeArcWalletUsdc(await readArcWalletUsdc(address, apiNetwork(req.url)));
     return NextResponse.json(snapshot, {
       headers: { 'Cache-Control': 'private, no-store' },
     });

@@ -41,6 +41,7 @@ export function toUiMarket(market: SerializableMarket): UiMarket {
 
   return {
     marketId: market.marketId,
+    network: market.network,
     protocolVersion: market.protocolVersion ?? 1,
     contractAddress: market.contractAddress,
     proof: market.proof,

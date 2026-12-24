@@ -34,6 +34,8 @@ export interface AIAnalysis {
 
 export interface Market {
   marketId: string;
+  /** The Arc network the market is on. Unset for V1 markets, which are on the build network. */
+  network?: import('./networks').NetworkId;
   protocolVersion?: 1 | 2;
   contractAddress?: string;
   proof?: {

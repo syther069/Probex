@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  availableActions, closeEligibility, confirmationMatches, marketPhase, parseSettleBody, proposalDeadline, proposeEligibility,
-  requestEligibility, settleGate, settleKindGate, type MarketSnapshot,
+  closeEligibility, marketPhase, proposalDeadline, proposeEligibility,
+  requestEligibility, settleEligibility, settleGate, settleKindGate, voidEligibility, type MarketSnapshot,
 } from '@/lib/x-intents-settle';
 
 const KEY = `0x${'ab'.repeat(32)}` as const;
@@ -10,6 +10,7 @@ const DAY = 86_400n;
 const base: MarketSnapshot = {
   nowSec: 1_000_000n, marketState: 0, closeTime: 1_000_000n + DAY, tradingCutoff: 3_600n, closedEarlyAt: 0n, oracleState: 0, outcome: 0,
   voidAfter: 1_000_000n + 10n * DAY, liveness: DAY, proposerBond: 50_000_000n, requestKey: ZERO, requestState: null, requestLiveness: null,
+  requestProposedAt: null, requestPrice: null,
 };
 const closed: MarketSnapshot = { ...base, marketState: 1, closedEarlyAt: 999_000n };
 const requested: MarketSnapshot = { ...closed, oracleState: 1, requestKey: KEY, requestState: 1, requestLiveness: DAY };
@@ -63,11 +64,36 @@ describe('closeEligibility and requestEligibility', () => {
     expect(requestEligibility(requested).ok).toBe(false);
     expect(requestEligibility({ ...closed, nowSec: base.voidAfter }).ok).toBe(false);
   });
-  it('offers the right actions per state', () => {
-    expect(availableActions(base)).toEqual(['close']);
-    expect(availableActions(closed)).toEqual(['request']);
-    expect(availableActions(requested)).toEqual(['propose']);
-    expect(availableActions({ ...requested, requestState: 2, oracleState: 2 })).toEqual([]);
+  it('voids only a closed market past voidAfter that has no undisputed proposal', () => {
+    const late = { ...closed, nowSec: base.voidAfter };
+    expect(voidEligibility(late).ok).toBe(true);
+    expect(voidEligibility({ ...late, nowSec: base.voidAfter - 1n }).ok).toBe(false);
+    expect(voidEligibility({ ...late, oracleState: 2 }).ok).toBe(false);
+    expect(voidEligibility({ ...late, oracleState: 3 }).ok).toBe(true);
+    expect(voidEligibility({ ...late, marketState: 0 }).ok).toBe(false);
+    expect(voidEligibility({ ...late, marketState: 2 }).ok).toBe(false);
+  });
+});
+
+describe('settleEligibility', () => {
+  const proposed: MarketSnapshot = { ...requested, oracleState: 2, requestState: 2, requestProposedAt: base.nowSec - DAY, requestPrice: 10n ** 18n };
+  it('finalizes a proposal once its dispute window is over, to the second, and says when that is', () => {
+    expect(settleEligibility(proposed)).toEqual({ ok: true, result: 'YES' });
+    expect(settleEligibility({ ...proposed, requestProposedAt: base.nowSec - DAY + 1n })).toEqual({ ok: false, reason: expect.stringMatching(/dispute window ends at 1970-01-12T/) });
+  });
+  it('still finalizes past the void time: an undisputed proposal can no longer void', () => {
+    expect(settleEligibility({ ...proposed, nowSec: base.voidAfter + 1n }).ok).toBe(true);
+  });
+  it('names the proposed result', () => {
+    const result = (requestPrice: bigint) => { const r = settleEligibility({ ...proposed, requestPrice }); return r.ok ? r.result : null; };
+    expect([10n ** 18n, 0n, 5n * 10n ** 17n].map(result)).toEqual(['YES', 'NO', 'VOID']);
+  });
+  it('refuses with no proposal, a disputed one and a finished market', () => {
+    expect(settleEligibility(closed)).toMatchObject({ ok: false, reason: expect.stringMatching(/No result was proposed/) });
+    expect(settleEligibility(requested).ok).toBe(false);
+    expect(settleEligibility({ ...proposed, oracleState: 3, requestState: 3 })).toMatchObject({ ok: false, reason: expect.stringMatching(/arbiter/) });
+    expect(settleEligibility({ ...proposed, marketState: 2, oracleState: 4 }).ok).toBe(false);
+    expect(settleEligibility({ ...proposed, marketState: 3 }).ok).toBe(false);
   });
 });
 
@@ -80,7 +106,7 @@ describe('proposeEligibility', () => {
   });
   it('refuses an open market, with a pointer to close first', () => {
     const r = proposeEligibility({ snapshot: base, choice: 'YES', ...ok });
-    expect(r).toMatchObject({ ok: false }); expect((r as { reason: string }).reason).toMatch(/close trading first/);
+    expect(r).toMatchObject({ ok: false }); expect((r as { reason: string }).reason).toMatch(/still open until 1970-01-/);
   });
   it('refuses when resolution is not requested, with a pointer to request it', () => {
     const r = proposeEligibility({ snapshot: closed, choice: 'YES', ...ok });
@@ -110,21 +136,3 @@ describe('proposeEligibility', () => {
   });
 });
 
-describe('parseSettleBody and confirmation', () => {
-  it('parses each action', () => {
-    expect(parseSettleBody({ action: 'close', confirm: '0xabc' })).toEqual({ ok: true, value: { action: 'close', result: null, confirm: '0xabc' } });
-    expect(parseSettleBody({ action: 'propose', result: 'VOID', confirm: '0xabc' })).toMatchObject({ ok: true });
-  });
-  it('rejects a bad action, a missing confirmation, and a propose without a valid result', () => {
-    expect(parseSettleBody(null).ok).toBe(false);
-    expect(parseSettleBody({ action: 'settle', confirm: 'x' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'close' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'close', confirm: '  ' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'propose', confirm: 'x' }).ok).toBe(false);
-    expect(parseSettleBody({ action: 'propose', result: 'yes', confirm: 'x' }).ok).toBe(false);
-  });
-  it('matches the typed confirmation to the market address, ignoring case and spaces', () => {
-    expect(confirmationMatches(' 0xABCDEF ', '0xabcdef')).toBe(true);
-    expect(confirmationMatches('0xabcdee', '0xabcdef')).toBe(false);
-  });
-});

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
 import { attemptCost, parseXaiUsage, redactSecrets, type SpendSummary } from '@/lib/ai-usage';
 import type { XaiUsageEvent } from '@/lib/xai';
+import type { NetworkId } from '@/lib/networks';
 
 /** Every feature that calls a paid AI provider, with its priority (1 most important, plan 15.12). */
 export const FEATURE_PRIORITY = {
@@ -231,9 +232,12 @@ export type RecentAttempt = {
 const num = (v: unknown) => Number(v ?? 0) || 0;
 const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
-/** This UTC month per feature (today within it), and the latest attempts. Error text is not returned. */
-export async function usageReport(recentLimit = 25): Promise<{ features: FeatureUsage[]; recent: RecentAttempt[] }> {
-  const sql = getSql();
+/**
+ * This UTC month per feature (today within it), and the latest attempts. Error text is not returned.
+ * With a network: that network's database (the owner console's Costs view); without: today's single database.
+ */
+export async function usageReport(recentLimit = 25, network?: NetworkId): Promise<{ features: FeatureUsage[]; recent: RecentAttempt[] }> {
+  const sql = getSql(network);
   const rows = await sql`select feature, max(priority) as priority,
       count(*) filter (where kind = 'attempt' and today) as attempts_day,
       coalesce(sum(cost_usd) filter (where kind = 'attempt' and today and cost_source = 'billed'), 0) as billed_day,

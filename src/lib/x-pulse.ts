@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
+import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
 import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch, type GrokCitation } from '@/lib/xai';
 import { parsePulseReply, type XPulse } from '@/lib/x-pulse-shared';
@@ -52,8 +53,8 @@ export async function storePulse(pulse: XPulse) {
   `;
 }
 
-export async function getLatestPulse(marketId: string): Promise<XPulse | null> {
-  const rows = await getSql()`
+export async function getLatestPulse(marketId: string, scope: DataScope = TODAY_SCOPE): Promise<XPulse | null> {
+  const rows = await scope.sql()`
     select id, market_id, mood, lean, volume, summary, citations, model, created_at
     from x_pulse where market_id = ${marketId} order by created_at desc limit 1
   `;

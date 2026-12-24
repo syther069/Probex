@@ -16,6 +16,7 @@
  */
 import { getSql } from '@/lib/db';
 import { arcChain } from '@/lib/contracts';
+import { buildScope } from '@/lib/market-scope';
 import { getV2Market } from '@/lib/v2-repository';
 import { parseXIntentDisplay, safeHttpUrl } from '@/lib/x-intent-display';
 
@@ -83,7 +84,7 @@ async function intentRowFor(marketId: string): Promise<Row | null> {
 }
 
 export async function loadMarketContext(marketId: string): Promise<MarketContext | null> {
-  const v2 = BYTES32.test(marketId) ? await getV2Market(marketId) : null;
+  const v2 = BYTES32.test(marketId) ? await getV2Market(buildScope(), marketId) : null;
   const id = v2?.marketId ?? marketId;
   const [indexRows, intent] = await Promise.all([
     getSql()`select * from markets_index where market_id = ${id} and chain_id = ${arcChain.id}`,

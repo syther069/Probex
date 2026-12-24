@@ -1,4 +1,5 @@
 import { getSql } from '@/lib/db';
+import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
 import { hashRecord } from '@/lib/signal-intelligence/audit';
 import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch } from '@/lib/xai';
@@ -34,8 +35,8 @@ export async function storeEvidencePack(p: EvidencePack) {
     on conflict (market_id) do nothing`;
 }
 
-export async function getEvidencePack(marketId: string): Promise<EvidencePack | null> {
-  const rows = await getSql()`select * from resolution_evidence where market_id = ${marketId}`;
+export async function getEvidencePack(marketId: string, scope: DataScope = TODAY_SCOPE): Promise<EvidencePack | null> {
+  const rows = await scope.sql()`select * from resolution_evidence where market_id = ${marketId}`;
   const r = rows[0];
   if (!r) return null;
   return { marketId: String(r.market_id), likelyResult: r.likely_result, summary: String(r.summary), citations: r.citations,

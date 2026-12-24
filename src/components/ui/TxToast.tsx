@@ -9,16 +9,16 @@ import CopyButton from './CopyButton';
 
 const TX_HASH = /^0x[a-fA-F0-9]{64}$/;
 
-/** Explorer page for a transaction on the active Arc network, or null for anything that is not a tx hash. */
-export function arcTxUrl(hash: string | null | undefined): string | null {
-  return hash && TX_HASH.test(hash) ? `${activeArcNetwork.explorer}/tx/${hash}` : null;
+/** Explorer page for a transaction (on the build network unless told otherwise), or null for anything that is not a tx hash. */
+export function arcTxUrl(hash: string | null | undefined, explorer: string = activeArcNetwork.explorer): string | null {
+  return hash && TX_HASH.test(hash) ? `${explorer}/tx/${hash}` : null;
 }
 
 export const shortHash = (hash: string) => `${hash.slice(0, 6)}…${hash.slice(-4)}`;
 
 /** The toast body: what happened, the short hash, a copy button and a link to the Arc explorer. */
-export function TxToastCard({ t, title, detail, hash, onDismiss }: { t: Pick<Toast, 'visible'>; title: string; detail?: string; hash: string; onDismiss: () => void }) {
-  const url = arcTxUrl(hash);
+export function TxToastCard({ t, title, detail, hash, explorer, onDismiss }: { t: Pick<Toast, 'visible'>; title: string; detail?: string; hash: string; explorer?: string; onDismiss: () => void }) {
+  const url = arcTxUrl(hash, explorer);
   return (
     <div
       role="status"
@@ -49,10 +49,10 @@ export function TxToastCard({ t, title, detail, hash, onDismiss }: { t: Pick<Toa
  * Shows a confirmed transaction: title, optional detail and its hash linked to the Arc explorer.
  * Falls back to a plain success toast when there is no real transaction hash.
  */
-export function showTxToast({ title, detail, hash, id }: { title: string; detail?: string; hash: string | null | undefined; id?: string }) {
+export function showTxToast({ title, detail, hash, id, explorer }: { title: string; detail?: string; hash: string | null | undefined; id?: string; explorer?: string }) {
   if (!hash || !TX_HASH.test(hash)) {
     toast.success(detail ? `${title} ${detail}` : title, id ? { id } : undefined);
     return;
   }
-  toast.custom((t) => <TxToastCard t={t} title={title} detail={detail} hash={hash} onDismiss={() => toast.dismiss(t.id)} />, { id, duration: 8000 });
+  toast.custom((t) => <TxToastCard t={t} title={title} detail={detail} hash={hash} explorer={explorer} onDismiss={() => toast.dismiss(t.id)} />, { id, duration: 8000 });
 }

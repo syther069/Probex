@@ -1,3 +1,7 @@
+/**
+ * Build-time network selection. The per-network registry in networks.ts is the replacement; `activeArcNetwork`,
+ * `activeArcNetworkId` and `resolveArcRpcUrl` stay until every caller takes a network explicitly (mainnet plan PR 3+).
+ */
 export type ArcNetworkId = 'testnet' | 'mainnet';
 
 const USDC = '0x3600000000000000000000000000000000000000' as const;

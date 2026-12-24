@@ -1,5 +1,10 @@
 # V2 settlement on Arc mainnet: switch-on runbook
 
+> **Nothing runs on a schedule (since 2026-12-23).** The GitHub workflows that called `index*`, `maintain-v2`, `settle-v2` and
+> the other `/api/cron` routes are removed. The owner settles from the console's Settlement page: Request resolution, Propose
+> (a price market reads CoinGecko's price at its close), then Finalize after the dispute window. "Update site" on the same page
+> brings the public pages up to the chain. The routes still exist and can be called by hand with their secret.
+
 Status on 2026-11-20: **not live.** The mainnet V2 oracle policy (v1) points at a plain wallet, so V2
 markets cannot settle. The app refuses to create V2 markets until this runbook is complete.
 No mainnet V2 markets exist yet, so nothing needs migrating.
@@ -18,7 +23,7 @@ npx tsx scripts/check-v2-settlement.mts
 |---|---|---|
 | **Arbiter multisig** | Decides disputed results | A Safe (or another audited multisig contract) on Arc mainnet with at least 2 of 3 signers. The script refuses a plain wallet. |
 | **Owner multisig** | Can change the proposer, arbiter or treasury | Can be the same Safe as the arbiter, or a separate one. |
-| **Proposer key** | The settle-v2 job proposes results with it | A **new** key, not the admin `0x93c5…`. Fund it with a little USDC for gas. |
+| **Proposer key** | The owner console proposes results with it | A **new** key, not the admin `0x93c5…`. Fund it with a little USDC for gas. |
 | **Treasury address** | Receives forfeited dispute bonds | Can be the protocol treasury. |
 | **Deployer key** | Deploys the oracle and registers the policy | Must hold `ORACLE_POLICY_ADMIN_ROLE` on the registry. Today that is the admin `0x93c5…`. |
 
@@ -51,13 +56,13 @@ Write down the printed oracle address and the **new policy version** (expected: 
 | `ARCSIGNAL_V2_ORACLE_POLICY_VERSION` | the printed version (2) |
 | `ARCSIGNAL_V2_DISPUTE_BOND_USDC` | `25`, or higher |
 | `SETTLEMENT_PROPOSER_PRIVATE_KEY` | the new proposer key |
-| `ENABLE_V2_MAINTENANCE` | `true` (requests results after close, settles after the dispute window, voids expired markets) |
-| `ENABLE_V2_SETTLEMENT` | `true`: only after step 3 says READY |
+| `ENABLE_V2_MAINTENANCE` | only for calling `maintain-v2` by hand; the console does not need it |
+| `ENABLE_V2_SETTLEMENT` | `true`, only after step 3 says READY: lets the market job create V2 markets. Needed for calling `settle-v2` by hand; the console does not need it |
 | `NEXT_PUBLIC_V2_SETTLEMENT_LIVE` | `true`: shows the settlement panel and the live wording |
 
 `RESOLVER_PRIVATE_KEY` must still hold the factory's market-creator and resolution-operator roles, because the market job and maintain-v2 use it.
 
-The `V2 settlement` GitHub workflow (`.github/workflows/settle-v2.yml`) runs every 5 minutes and needs the `CRON_SIGNING_SECRET` repository secret (it calls the signing route settle-v2; the secret must be set and differ from `CRON_SECRET`).
+The console's settlement actions need `ENABLE_X_INTENTS_SETTLE=true`.
 
 ## 3. Verify before switching on
 
@@ -75,14 +80,14 @@ Expect `"verdict": "READY…"`. That requires all of these:
 
 1. Let the market job create one short V2 market, or one approved X-trend draft.
 2. Before close, the market page shows trading and the plain resolution card.
-3. At close, the `settle-v2` run logs an observation for the market (table `close_observations`).
-4. Within ~5 minutes, `maintain-v2` requests the result, then `settle-v2` proposes it (`oracle_attempts` status `V2_PROPOSED`). The page then shows "Proposed result: YES/NO · can be disputed until …".
-5. After the dispute window (1 hour), maintain-v2 finalizes it. Anyone can also press **Finalize result**.
-6. A winning holder redeems 1 USDC per token from the claim section.
-7. Anything logged as `V2_MANUAL_REVIEW` needs a person. The arbiter cannot act on a request with no proposal, so either propose by hand with the proposer key or let the market void at `voidAfter` (holders redeem their collateral).
+3. After close, press **Request resolution** on the console's Settlement page.
+4. Press **Propose from the closing price** (price markets) or choose the result and give its source. The market page then shows "Proposed result: YES/NO · can be disputed until …". CoinGecko keeps five-minute prices for one day, so settle a market that does not close on the hour within a day.
+5. After the dispute window, press **Finalize result** in the console. Anyone can also press it on the market page.
+6. Press **Update site**. A winning holder redeems 1 USDC per token from the claim section.
+7. A market with no usable closing price needs a result by hand with a source. The arbiter cannot act on a request with no proposal, so either propose by hand with the proposer key or let the market void at `voidAfter` (holders redeem their collateral).
 
 ## 4b. Mirrored venue markets on V2.1 (manual proposal)
-`ENABLE_MIRRORED_AUTO_PROPOSAL` is off by default, so `settle-v2` logs every final venue result as `V2_MANUAL_REVIEW`. An ambiguous venue state always goes there too. To propose by hand:
+Propose these from the console too, with the venue page as the source. If the console is unavailable, propose by hand:
 1. Check the venue page and `external_market_settlements` (status, `source_outcome`, `source_outcome_evidence`).
 2. Read the request key: `cast call <market> "oracleRequestKey()(bytes32)" --rpc-url <rpc>`.
 3. Propose with the proposer keystore (never a raw key). The price is `1e18` for YES, `0` for NO, or `5e17` for UNDETERMINED (void and refund):
@@ -92,7 +97,7 @@ Expect `"verdict": "READY…"`. That requires all of these:
 4. Proposals are accepted until `voidAfter - liveness - 48 h`, about 14 days after close for mirrored markets and 6 hours for crypto markets. After that the oracle reverts with `TooLateToPropose`, and the market voids at `voidAfter`.
 
 ## 4c. X Intent event markets (close early and propose)
-Event and Word Watch markets never settle automatically (`settle-v2` logs them as manual review). The operator closes trading when the named source has reported, requests resolution, then proposes. On Arc testnet the buttons on `/ops/intents` do this when `ENABLE_X_INTENTS_SETTLE=true`; they simulate first, ask you to type the market address, and report a receipt timeout as pending with the hash. If the page is unavailable, run the same steps with `cast` and the proposer keystore (never a raw key). Testnet only: chain 5042002.
+The owner closes trading when the named source has reported, requests resolution, then proposes. On Arc testnet the console's Settlement page does this when `ENABLE_X_INTENTS_SETTLE=true`; it simulates first and asks for a passkey. If the page is unavailable, run the same steps with `cast` and the proposer keystore (never a raw key). Testnet only: chain 5042002.
 
 `proposeOutcome` moves no funds from the proposer: the dispute bond is posted by whoever disputes, and the market pays any reward. The operator only needs a little USDC for gas (keep at least 0.05). The page still shows the market's on-chain `proposerBond` (50 USDC for the three launch markets) for information.
 
@@ -109,7 +114,7 @@ cast call $MARKET "oracleAdapter()(address)" --rpc-url $RPC      # the oracle; e
    ```
    cast send $FACTORY "batchCloseEarly(address[])" "[$MARKET]" --account <operator-keystore> --rpc-url $RPC
    ```
-3. **Request resolution** (once, after close; maintain-v2 also does this):
+3. **Request resolution** (once, after close):
    ```
    cast send $FACTORY "batchRequestResolution(address[])" "[$MARKET]" --account <operator-keystore> --rpc-url $RPC
    ```
@@ -124,7 +129,7 @@ cast call $MARKET "oracleAdapter()(address)" --rpc-url $RPC      # the oracle; e
    ```
    cast send $ORACLE "proposeOutcome(bytes32,int256)" <requestKey> <price> --account <proposer-keystore> --rpc-url $RPC
    ```
-6. After the 24 h dispute window `maintain-v2` finalizes it, or anyone presses Finalize result.
+6. After the 24 h dispute window, press Finalize result in the console or on the market page.
 
 **FOMC example** (market `0x848Fb491e725653B7096C42B2e386B045bB624ff`, scheduled close 2026-12-10 23:59 UTC; the Federal Reserve statement is published 2026-12-09 about 19:00 UTC). Read the statement at federalreserve.gov, decide the answer against the market's rule, then:
 ```
@@ -145,6 +150,6 @@ All new V2 markets stop immediately if you do one of these:
 Markets already created keep their oracle. Proposals, disputes and settlement continue for them through the oracle and the multisig.
 
 ## Known limits
-- Results are checked once, at close, from CoinGecko (crypto) or API-Football (full-time score). A late or missing price goes to manual review, never to an automatic guess.
-- GitHub's scheduler can run late. A scheduler that runs every minute (for example Vercel Cron) for `/api/cron/settle-v2` makes close-time observations more reliable.
+- Nothing settles until the owner acts. A market that nobody proposes a result for voids and refunds after its void time.
+- A crypto result is CoinGecko's first price in the market's window after close. A missing price needs a source by hand, never a guess.
 - The arbiter has the final say on disputes. That is a trusted multisig, not a decentralized oracle.

@@ -40,6 +40,8 @@ vi.mock('@/lib/x-intents-store', () => ({
     return unit.length;
   },
 }));
+// The console builds the market it asks the owner to sign, for the same V2.1 target the publish run uses below.
+vi.mock('@/lib/v2-creation-target', () => ({ creationTarget: () => TARGET }));
 
 import { runXIntents, type XIntentsJobDeps } from '@/lib/x-intents-job';
 import { scanGroup, writeCounterCase } from '@/lib/x-intents-scan';
@@ -51,11 +53,11 @@ import { settlementReview } from '@/lib/x-intents-settlement-review';
 import {
   buildIntentMarket, planPublish, publishUnit, type IntentMarket, type OnChainTerms, type PublishDeps, type PublishTarget,
 } from '@/lib/x-intents-publish';
-import { POST as decide } from '@/app/api/ops/intents/[id]/route';
+import { ActionRefused } from '@/lib/admin/action-types';
+import { QUEUE_HANDLERS } from '@/lib/admin/queue-actions';
 
 const CHAIN = 5042002;
 const SCAN_AT = Date.parse('2026-12-05T10:12:00Z');
-const OPS = 'ops-admin-secret-0123456789';
 const FACTORY = '0x00000000000000000000000000000000000fac70' as Address;
 const xUrls = recordedScan.citations.map((c) => c.url).filter((u) => /x\.com\/.+\/status\/\d+/.test(u));
 
@@ -242,9 +244,17 @@ async function publishRun(markPublishedFails = false) {
   return results;
 }
 
-const approve = (id: string, body: Record<string, unknown> = {}) => decide(new Request(`http://localhost/api/ops/intents/${id}`, {
-  method: 'POST', headers: { authorization: `Bearer ${OPS}`, 'content-type': 'application/json' }, body: JSON.stringify({ decision: 'approved', ...body }),
-}), { params: Promise.resolve({ id }) });
+/** The console's approval: prepare, then the run the passkey allowed. */
+async function approve(id: string, input: Record<string, unknown> = {}) {
+  const { prepare, run } = QUEUE_HANDLERS['intent.approve'];
+  try {
+    const { payload } = await prepare('testnet', { id, ...input });
+    return { status: 200, body: await run('testnet', payload, async () => {}) as unknown as Record<string, unknown> };
+  } catch (error) {
+    if (!(error instanceof ActionRefused)) throw error;
+    return { status: error.status, body: { error: error.message, ...error.extra } as Record<string, unknown> };
+  }
+}
 
 beforeEach(() => {
   table().clear();
@@ -258,7 +268,6 @@ beforeEach(() => {
   vi.setSystemTime(SCAN_AT);
   vi.stubEnv('XAI_API_KEY', 'test-key');
   vi.stubEnv('XAI_API_KEY_BACKUP', '');
-  vi.stubEnv('OPS_ADMIN_SECRET', OPS);
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => {
@@ -332,11 +341,12 @@ describe('X Intents V2, the whole pipeline once (mocked providers, store, budget
     expect(pick).toBeDefined();
     let res = await approve(pick!.id);
     if (res.status === 409) {
-      const body = await res.json();
+      const { body } = res;
       expect(body.blocking).toBeUndefined();
       expect(body.needsAcknowledgement).toBe(true);
-      res = await approve(pick!.id, { acknowledgeConflict: true });
+      res = await approve(pick!.id, { acknowledged: true });
     }
+    expect(res.body.error).toBeUndefined();
     expect(res.status).toBe(200);
     expect(table().get(pick!.id)!.status).toBe('approved');
 
@@ -365,10 +375,10 @@ describe('X Intents V2, the whole pipeline once (mocked providers, store, budget
     await runXIntents(jobDeps('scan'));
     const row = [...table().values()].find((r) => r.kind !== 'price')!;
     row.evidence = { ...row.evidence!, shadow: { sourceCheck: { status: 'done', value: { verdict: 'before_close', reasons: ['published before trading closes'] } } } as never };
-    for (const body of [{}, { acknowledgeConflict: true }]) {
+    for (const body of [{}, { acknowledged: true }]) {
       const res = await approve(row.id, body);
       expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({ blocking: true });
+      expect(res.body).toMatchObject({ blocking: true });
     }
     expect(table().get(row.id)!.status).toBe('draft');
     expect(await publishRun()).toEqual([]);

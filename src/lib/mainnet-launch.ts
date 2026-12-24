@@ -1,0 +1,100 @@
+/**
+ * What may be created on Arc mainnet at launch, and how much of it (mainnet plan 6.1, PR 12). Pure. These numbers are
+ * code, not settings, so raising one is a reviewed change. The owner approved the caps and the seed range on
+ * 2026-12-23, and the limits per approval and per day after that.
+ */
+import { v2_1Timing, V2_1_EVENT_LIVENESS_SECONDS } from '@/lib/contracts-v2_1';
+import { getNetwork } from '@/lib/networks';
+import { intentCloseTime, intentInitialLiquidity, type PublishTarget } from '@/lib/x-intents-publish';
+import { sourceAllowed } from '@/lib/x-intents-rules';
+import { settlementReview } from '@/lib/x-intents-settlement-review';
+import type { XIntent } from '@/lib/x-intents-types';
+
+const USDC = 1_000_000n;
+
+export const MAINNET_LIMITS = {
+  minSeed: 25n * USDC,
+  maxSeed: 100n * USDC,
+  /** The factory's live caps may be lower than these, never higher. */
+  marketCap: 1_000n * USDC,
+  protocolCap: 10_000n * USDC,
+  /** One approval is one transaction: a single market, or a ladder of at most 3 steps. */
+  marketsPerAction: 3,
+  /** Rolling 24 hours. */
+  marketsPerDay: 5,
+  seedPerDay: 300n * USDC,
+  /** Creating a market costs about 6.3M gas: about 0.13 USDC at Arc's 20 gwei floor. This leaves room for a 4x price. */
+  gasPerMarket: USDC / 2n,
+} as const;
+
+export const MAINNET_CREATION_FLAG = 'ENABLE_MAINNET_MARKET_CREATION';
+export const MAINNET_SEED_SETTING = 'X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET';
+export const MAINNET_CONSOLE_ONLY = 'Mainnet markets are created only from the owner console, from approved X Intents';
+
+/** Crypto and event timings are V2.1's: V3 keeps the same cutoff bounds and arbitration window. 2 h is the mainnet minimum. */
+export const V3_TARGET: PublishTarget = {
+  generation: 'v3',
+  timing: (closeTime, kind, options) => {
+    const liveness = options?.liveness ?? (kind === 'event' ? V2_1_EVENT_LIVENESS_SECONDS : 7_200n);
+    const t = v2_1Timing({ closeTime, liveness, kind });
+    return { liveness, voidAfter: t.voidAfter, extraParams: { tradingCutoff: t.tradingCutoff } };
+  },
+};
+
+/** The seed per market: none when unset or 0 (the owner adds it later on the market page), else inside the approved range. */
+export function mainnetSeed(env: NodeJS.ProcessEnv = process.env): { ok: true; amount: bigint } | { ok: false; error: string } {
+  const seed = intentInitialLiquidity(env, MAINNET_SEED_SETTING);
+  if (!seed.ok) return seed;
+  if (seed.amount !== 0n && (seed.amount < MAINNET_LIMITS.minSeed || seed.amount > MAINNET_LIMITS.maxSeed)) {
+    return { ok: false, error: `${MAINNET_SEED_SETTING} must be 0 for no seed, or from 25 to 100 USDC` };
+  }
+  return seed;
+}
+
+/**
+ * Why this intent may not become a mainnet market; empty when it may. Price: an asset with a Chainlink feed on Arc.
+ * Event: the source check positively confirmed an official, scheduled publication of this exact result, and trading
+ * stops at that release. A missing check is a problem here (settlementReview alone says nothing about one), and
+ * X_INTENTS_EXTRA_SOURCE_HOSTS does not count. Any settlement conflict or warning refuses too (M5).
+ */
+export function launchProblems(intent: XIntent): string[] {
+  const out: string[] = [];
+  if (intent.kind === 'word_watch') out.push('word-watch markets are not offered on mainnet at launch');
+  else if (intent.kind === 'price') {
+    const feeds = Object.keys(getNetwork('mainnet').chainlinkFeeds);
+    if (!feeds.includes(String(intent.symbol ?? '').toUpperCase())) out.push(`price markets are only offered on ${feeds.join(', ')}`);
+  } else {
+    if (!sourceAllowed(intent.sourceUrl, {})) out.push('the source is not on the official-source list');
+    const step = intent.evidence?.shadow?.sourceCheck;
+    const evidence = step?.status === 'done' && step.value.verdict === 'confirmed' ? step.value.evidence : undefined;
+    if (!evidence?.exactOutcome || !evidence.officialSource) out.push('no source check has confirmed that the official source publishes this exact result');
+    else if (!evidence.scheduled || !evidence.upcomingSchedule) out.push('the source has no confirmed publication schedule');
+    const close = intentCloseTime(intent);
+    if (!intent.deadlineTime || close === null || close * 1000 !== Date.parse(intent.deadlineTime)) out.push('trading must close at the scheduled publication time');
+  }
+  const review = settlementReview(intent);
+  return [...out, ...review.blocking, ...review.warnings];
+}
+
+/** Markets the console started creating in the last 24 hours, from the payloads the owner signed: market id to seed. */
+export function marketsStarted(payloads: Record<string, unknown>[]): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  for (const p of payloads) {
+    for (const m of Array.isArray(p.markets) ? p.markets as { marketId: string }[] : []) out.set(String(m.marketId).toLowerCase(), BigInt(String(p.seedUnits)));
+  }
+  return out;
+}
+
+/** The daily limits. Markets already counted (this action itself, or a second try) are not counted twice. */
+export function dailyLimitProblem(started: Map<string, bigint>, marketIds: string[], seed: bigint): string | null {
+  const own = new Set(marketIds.map((id) => id.toLowerCase()));
+  const others = [...started].filter(([id]) => !own.has(id));
+  if (others.length + own.size > MAINNET_LIMITS.marketsPerDay) {
+    return `Daily limit: ${others.length} of ${MAINNET_LIMITS.marketsPerDay} mainnet markets were started in the last 24 hours`;
+  }
+  const used = others.reduce((sum, [, amount]) => sum + amount, 0n);
+  if (used + seed * BigInt(own.size) > MAINNET_LIMITS.seedPerDay) {
+    return `Daily limit: ${used / USDC} of ${MAINNET_LIMITS.seedPerDay / USDC} USDC seed liquidity was used in the last 24 hours`;
+  }
+  return null;
+}

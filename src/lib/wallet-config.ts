@@ -5,6 +5,8 @@ import { injected } from 'wagmi/connectors/injected';
 import { walletConnect } from 'wagmi/connectors/walletConnect';
 import { arcChain } from './contracts';
 import { activeArcNetwork } from './arc-network';
+import { buildNetwork, networkSwitchOn } from './network-selection';
+import { NETWORK_IDS, NETWORKS } from './networks';
 
 export { arcChain };
 
@@ -46,8 +48,11 @@ function getConnectors() {
   }
 }
 
+/** The other Arc network, only where the visitor can choose it (the network switch). */
+const otherArc = NETWORK_IDS.filter((id) => networkSwitchOn() && id !== buildNetwork()).map((id) => NETWORKS[id].chain);
+
 export const wagmiConfig = createConfig({
-  chains: [arcChain, mainnet, base, arbitrum, sepolia],
+  chains: [arcChain, ...otherArc, mainnet, base, arbitrum, sepolia],
   ssr: true,
   connectors: getConnectors(),
   multiInjectedProviderDiscovery: true,
@@ -59,6 +64,7 @@ export const wagmiConfig = createConfig({
       retryCount: 2,
       retryDelay: 400,
     }),
+    ...Object.fromEntries(otherArc.map((chain) => [chain.id, http(chain.rpcUrls.default.http[0], { retryCount: 2, retryDelay: 400 })])),
     [mainnet.id]: http(),
     [base.id]: http(),
     [arbitrum.id]: http(),

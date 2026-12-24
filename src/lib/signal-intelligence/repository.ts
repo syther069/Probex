@@ -4,6 +4,7 @@ import { expectedSignalCount } from './agents';
 import { buildLeaderboard, scorePrediction } from './scoring';
 import type { AIAgent, AISignal, SignalAnalysis, SignalCoverageRecord, SignalResolution } from './types';
 import { arcChain } from '@/lib/contracts';
+import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
 
 export async function getAgents(): Promise<AIAgent[]> {
   const rows = await getSql()`select profile, status, created_at from ai_agents order by id`;
@@ -15,15 +16,15 @@ export async function getAgents(): Promise<AIAgent[]> {
  * 'history': every revision (reconciliation resolves them all).
  */
 export type SignalView = 'latest' | 'scoring' | 'history';
-export async function getSignals(marketId?: string, view: SignalView = 'latest'): Promise<AISignal[]> {
-  const sql = getSql();
+export async function getSignals(marketId?: string, view: SignalView = 'latest', scope: DataScope = TODAY_SCOPE): Promise<AISignal[]> {
+  const sql = scope.sql();
   const rows = await sql`
     select s.analysis, s.analysis_hash, r.status, r.final_result, r.resolved_at,
            r.resolution_source_url, r.settlement_transaction_hash
     from ai_signals s join signal_scores r on r.signal_id = s.id
     -- Trading cutoff: V2.1 closes trading trading_cutoff seconds before close_time. Null for V1 and V2 markets.
     left join lateral (select v.close_time::numeric - coalesce((to_jsonb(v.*) ->> 'trading_cutoff')::numeric, 0) as cutoff
-      from markets_v2 v where v.market_id = s.market_id and v.chain_id = ${arcChain.id} limit 1) c on true
+      from markets_v2 v where v.market_id = s.market_id and v.chain_id = ${scope.chainId} limit 1) c on true
     where (${marketId ?? null}::text is null or s.market_id = ${marketId ?? null})
       and (${view}::text <> 'scoring' or c.cutoff is null or s.generated_at < to_timestamp(c.cutoff))
       and (${view}::text = 'history' or not exists (select 1 from ai_signals n where n.market_id = s.market_id and n.agent_id = s.agent_id
@@ -43,8 +44,8 @@ export async function getAILeaderboard() {
   const [agents, signals] = await Promise.all([getAgents(), getSignals(undefined, 'scoring')]);
   return buildLeaderboard(agents, signals);
 }
-export async function getSignalCoverage(marketId?: string, limit = 10_000): Promise<SignalCoverageRecord[]> {
-  const rows = await getSql()`
+export async function getSignalCoverage(marketId?: string, limit = 10_000, scope: DataScope = TODAY_SCOPE): Promise<SignalCoverageRecord[]> {
+  const rows = await scope.sql()`
     select m.market_id, m.question, m.category, m.status as market_status, m.resolution_time, m.resolved,
       j.status as generation_status, coalesce(j.attempt_count, 0) as attempt_count,
       j.last_error, j.last_attempt_at, j.next_attempt_at,
@@ -63,7 +64,7 @@ export async function getSignalCoverage(marketId?: string, limit = 10_000): Prom
       -- Revisions: only each agent's newest signal counts as coverage.
       and not exists (select 1 from ai_signals n where n.market_id = s.market_id and n.agent_id = s.agent_id and (n.generated_at, n.id) > (s.generated_at, s.id))
     left join signal_scores r on r.signal_id = s.id
-    where m.chain_id = ${arcChain.id} and (${marketId ?? null}::text is null or m.market_id = ${marketId ?? null})
+    where m.chain_id = ${scope.chainId} and (${marketId ?? null}::text is null or m.market_id = ${marketId ?? null})
     group by m.market_id, m.question, m.category, m.status, m.resolution_time, m.resolved,
       j.status, j.attempt_count, j.last_error, j.last_attempt_at, j.next_attempt_at
     order by m.resolution_time desc, m.market_id

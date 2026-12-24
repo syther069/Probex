@@ -55,7 +55,7 @@ describe('forecast job queries use the same rule', () => {
 
 describe('no old thesisSide-only check is left in any job query', () => {
   it.each([
-    'src/lib/signal-intelligence/operations.ts', 'src/app/api/cron/index-v2/route.ts', 'src/app/api/cron/index-v2_1/route.ts',
+    'src/lib/signal-intelligence/operations.ts', 'src/app/api/cron/index-v2/route.ts', 'src/lib/market-indexer.ts',
   ])('%s', (file) => {
     const source = readFileSync(file, 'utf8');
     expect(source).not.toContain("not like '%\"thesisSide\"%'");

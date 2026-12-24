@@ -29,7 +29,7 @@ export const maxDuration = 300;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Scheduled: X Intents scan (plan T5). Grok drafts YES/NO markets from X; they wait for an operator at /ops/intents.
+ * Scheduled: X Intents scan (plan T5). Grok drafts YES/NO markets from X; they wait for an operator in the owner console.
  * This route only drafts and signs nothing (read-only cron secret). Publishing is a separate route.
  * `?pass=enrich` (with X_INTENTS_ENRICH_PASS=true): no scan; the counter-cases and Stage C work for one scan run's
  * drafts (`&run=<scan run id>`, else the newest), with a time budget of its own. Research is leased per draft, so a

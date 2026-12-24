@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { XIntent } from '@/lib/x-intents-types';
 import {
   applyEdits, awaitingProposal, deadlineAt, editRefusal, isIntentId, organizeIntents, parseDecideBody,
-} from '@/app/ops/intents/intent-view';
-import { IntentCard } from '@/app/ops/intents/IntentCard';
+} from '@/lib/x-intents-decide';
+import { IntentCard } from '@/app/probex-console-internal/creation/IntentCard';
 
 const NOW = new Date('2026-12-05T12:00:00Z');
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();

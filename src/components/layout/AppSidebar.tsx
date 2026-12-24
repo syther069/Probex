@@ -6,6 +6,7 @@ import { Activity, ArrowUpRight, Book, Analytics, ChevronDown, HelpCircle, MoreH
 import Logo from '@/components/ui/Logo';
 import { cx } from '@/components/ui/cx';
 import { GITHUB_URL } from '@/lib/links';
+import NetworkPill from './NetworkPill';
 
 export interface SidebarItem { label: string; href: string; icon: Icon; external?: boolean }
 
@@ -187,6 +188,10 @@ export function SidebarDrawer({ open, onClose, pathname, badges }: { open: boole
           <button type="button" aria-label="Close menu" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta">
             <X aria-hidden className="h-5 w-5" />
           </button>
+        </div>
+        <div className="flex items-center justify-between border-b border-rule px-5 py-3">
+          <span className="text-[13px] text-ink-3">Network</span>
+          <NetworkPill />
         </div>
         <AppSidebarView pathname={pathname} badges={badges} onNavigate={onClose} />
       </div>

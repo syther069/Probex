@@ -46,7 +46,8 @@ export function WalletMenuPanel({
   balance: string | null;
   copied: boolean;
   onCopy: () => void;
-  onGetUsdc: () => void;
+  /** Left out where the site cannot bridge USDC to the wallet's network. */
+  onGetUsdc?: () => void;
   onDisconnect: () => void;
   onNavigate: () => void;
 }) {
@@ -79,13 +80,13 @@ export function WalletMenuPanel({
           <p className="text-xs text-ink-3">Balance</p>
           <p className="font-mono text-sm font-semibold text-ink num">{balance ?? '—'}</p>
         </div>
-        <button
+        {onGetUsdc && <button
           type="button"
           onClick={onGetUsdc}
           className="sheen inline-flex h-8 items-center gap-1.5 rounded-full bg-cta px-3 text-xs font-semibold text-on-cta shadow-press transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
         >
           <Plus aria-hidden className="h-3.5 w-3.5" />Get USDC
-        </button>
+        </button>}
       </div>
 
       <div className="mt-1 border-t border-rule pt-1">

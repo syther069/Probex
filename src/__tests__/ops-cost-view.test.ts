@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceLine, limitRows, usd } from '@/app/ops/costs/cost-view';
+import { balanceLine, limitRows, usd } from '@/lib/ai-cost-view';
 import { budgetConfig } from '@/lib/ai-usage';
 
 const spend = { xIntentsDay: 1.25, xIntentsMonth: 9, globalDay: 2, globalMonth: 20, sinceBalance: 6 };

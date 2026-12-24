@@ -5,13 +5,12 @@ import { useAccount, usePublicClient, useReadContract, useWalletClient } from 'w
 import type { Address, Hash } from 'viem';
 import { Loader2, Scale } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { arcChain } from '@/lib/contracts';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { OUTCOME_TOKEN_V2_ABI } from '@/lib/contracts-v2';
 import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI, type SettlementRequest } from '@/lib/settlement-oracle-abi';
 import { settlementView, timeLeft, type SettlementView } from '@/lib/settlement-view';
 import { formatUsdc, friendlyError } from '@/lib/v2-trade-ui';
 import { useWallet } from '@/hooks/useWallet';
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { disputeCalls } from '@/lib/account/calls';
 import { describeSendResult } from '@/lib/account/quote';
@@ -50,6 +49,8 @@ export function SettlementPanel({ view, bond, now, busy, onDispute, onFinalize }
 
 /** Live settlement status for a V2 market, read from its oracle on chain. */
 export default function SettlementStatus({ marketAddress, onChange }: { marketAddress: Address; onChange?: () => void }) {
+  const trade = useTradeNetwork();
+  const arcChain = trade.chain;
   const { address } = useAccount();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: arcChain.id });
@@ -69,7 +70,7 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
 
   const now = Math.floor(Date.now() / 1000);
   const req = hasKey && request ? request as unknown as SettlementRequest : null;
-  const view = settlementView(req, now, process.env.NEXT_PUBLIC_V2_SINGLE_OPERATOR === 'true', process.env.NEXT_PUBLIC_V2_ARBITER_MULTISIG === 'true');
+  const view = settlementView(req, now, trade.settlement.singleOperator, trade.settlement.arbiterMultisig);
 
   async function send(label: string, fn: () => Promise<Hash>) {
     const hash = await fn();
@@ -96,7 +97,8 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
   }
 
   async function act(kind: 'dispute' | 'finalize') {
-    if (kind === 'dispute' && ACCOUNTS_ENABLED) { await disputeFromAccount(); return; }
+    if (!trade.live) return;
+    if (kind === 'dispute' && trade.accounts) { await disputeFromAccount(); return; }
     if (isWrongNetwork) { switchChain?.({ chainId: arcChain.id }); return; }
     if (!walletClient || !address || !publicClient || !adapter || !key) { toast.error('Connect your wallet first.'); return; }
     setBusy(true);

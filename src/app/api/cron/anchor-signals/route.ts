@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { createPublicClient, createWalletClient, http, type Address, type Hash, type Hex } from 'viem';
+import { createPublicClient, createWalletClient, http, type Address, type Hex } from 'viem';
 import { SIGNAL_ANCHOR_ABI } from '@/lib/signal-intelligence/anchor-abi';
-import { privateKeyToAccount } from 'viem/accounts';
-import { authorizeCronRequest } from '@/lib/cron-auth';
+import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { getUnanchoredNotes, getUnanchoredSignals, storeAnchorBatch } from '@/lib/signal-intelligence/anchors';
@@ -20,10 +19,14 @@ async function anchorSignals(request: Request) {
     return NextResponse.json({ anchored: false, skipped: true, reason: 'ENABLE_SIGNAL_ANCHORING is not true' });
   }
   const contract = process.env.SIGNAL_ANCHOR_ADDRESS;
-  const privateKey = process.env.ANCHOR_PRIVATE_KEY;
-  if (!contract || !/^0x[0-9a-fA-F]{40}$/.test(contract) || !privateKey || !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
-    return NextResponse.json({ error: 'Signal anchoring contract or key is not configured' }, { status: 503 });
+  if (!contract || !/^0x[0-9a-fA-F]{40}$/.test(contract)) {
+    return NextResponse.json({ error: 'Signal anchoring contract is not configured' }, { status: 503 });
   }
+  const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
+  const publicClient = createPublicClient({ chain: arcChain, transport });
+  const signer = await cronSigner(authorization.network, 'anchor', publicClient);
+  if (!signer.ok) return signer.response;
+  const { account } = signer;
 
   try {
     // Forecasts first, then price-move notes, within one batch of at most 500 leaves.
@@ -31,9 +34,6 @@ async function anchorSignals(request: Request) {
     const candidates = [...signalCandidates, ...(await getUnanchoredNotes(500 - signalCandidates.length || 1))].slice(0, 500);
     if (candidates.length === 0) return NextResponse.json({ anchored: false, pending: 0 });
 
-    const account = privateKeyToAccount(privateKey as Hash);
-    const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-    const publicClient = createPublicClient({ chain: arcChain, transport });
     const walletClient = createWalletClient({ chain: arcChain, transport, account });
     const address = contract as Address;
 

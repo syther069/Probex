@@ -1,4 +1,5 @@
 import LandingView from '@/components/landing/LandingView';
+import { buildScope } from '@/lib/market-scope';
 import { getPublicMarkets } from '@/lib/public-market-source';
 import type { Metadata } from 'next';
 
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function LandingPage() {
-  const markets = await getPublicMarkets().catch((error) => {
+  const markets = await getPublicMarkets(buildScope()).catch((error) => {
     console.error('Landing markets unavailable:', error);
     return [];
   });

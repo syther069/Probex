@@ -1,8 +1,12 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
 import { OddsGapBadge, venueLabel } from '@/components/markets/OddsGapBadge';
-import { PromotionCard } from '@/app/ops/promotions/PromotionCard';
+import { PromotionCard } from '@/app/probex-console-internal/creation/PromotionCard';
+import PromotionReview from '@/app/probex-console-internal/creation/PromotionReview';
 import { candidateFromMarket } from '@/lib/markets/promotion-queue';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
 
@@ -32,7 +36,7 @@ describe('OddsGapBadge', () => {
   });
 });
 
-describe('PromotionCard (ops review)', () => {
+describe('PromotionCard (owner review)', () => {
   const NOW = Date.parse('2026-11-24T12:00:00Z');
   const base: ArcSignalLiveMarket = {
     id: 'kalshi:KX-1', source: 'kalshi', category: 'politics', title: 'Q', question: 'Will Kaja Kallas be the next NATO SG?', outcomes: ['YES', 'NO'],
@@ -40,9 +44,10 @@ describe('PromotionCard (ops review)', () => {
     resolutionSource: 'North Atlantic Treaty Organization https://www.nato.int/', sourceUrl: 'https://kalshi.com/markets/kx', externalMarketId: 'KX-1',
     oddsGapPoints: 25.5, otherVenues: [{ source: 'polymarket', price: 0.41, url: 'https://polymarket.com/event/x', liveMarketId: 'polymarket:1' }],
   };
+  const review = (candidate: ReturnType<typeof candidateFromMarket>) =>
+    html(createElement(PromotionReview, { base: '/console', network: 'testnet', candidates: [candidate as never] }));
   const props = (over: Partial<ArcSignalLiveMarket> = {}) => ({
-    candidate: candidateFromMarket({ ...base, ...over }, NOW), busy: false, confirmMatch: false,
-    onConfirmMatch: () => {}, onDecide: () => {},
+    candidate: candidateFromMarket({ ...base, ...over }, NOW), confirmMatch: false, onConfirmMatch: () => {},
   });
 
   it('shows the question, venue link, odds gap (possible match until confirmed), checks, close time and resolution source', () => {
@@ -53,18 +58,17 @@ describe('PromotionCard (ops review)', () => {
     expect(out).toContain('possible match');
     expect(out).toContain('Same question on the other venues?');
     expect(out).toContain('North Atlantic Treaty Organization');
-    expect(out).toMatch(/Approve/);
+    expect(review(props().candidate)).toMatch(/Approve/);
   });
 
   it('disables Approve for a blocked candidate and shows why', () => {
-    const out = html(createElement(PromotionCard, props({ resolutionSource: undefined })));
+    const out = review(props({ resolutionSource: undefined }).candidate);
     expect(out).toContain('The venue reports no resolution source');
     expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Approve/);
   });
 
   it('offers Retry for a failed candidate', () => {
-    const p = props();
-    const out = html(createElement(PromotionCard, { ...p, candidate: { ...p.candidate, status: 'failed', lastError: 'createMarket reverted' } }));
+    const out = review({ ...props().candidate, status: 'failed', lastError: 'createMarket reverted' } as never);
     expect(out).toContain('createMarket reverted');
     expect(out).toContain('Retry');
   });
@@ -73,7 +77,7 @@ describe('PromotionCard (ops review)', () => {
 describe('final review I4: the operator sees what they confirm', () => {
   const NOW = Date.parse('2026-11-24T12:00:00Z');
   const card = (c: ReturnType<typeof candidateFromMarket>) =>
-    html(createElement(PromotionCard, { candidate: c, busy: false, confirmMatch: false, onConfirmMatch: () => {}, onDecide: () => {} }));
+    html(createElement(PromotionCard, { candidate: c, confirmMatch: false, onConfirmMatch: () => {} }));
 
   it('shows each other venue question and link next to the confirmation', () => {
     const out = card(candidateFromMarket({

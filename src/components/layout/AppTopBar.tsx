@@ -11,36 +11,41 @@ import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useUnclaimedWinnings } from '@/hooks/useUnclaimedWinnings';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
+import { useWalletNetwork } from '@/components/network/TradeNetwork';
+import { buildNetwork } from '@/lib/network-selection';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import MarketSearch from './MarketSearch';
 import MoreMenu from './MoreMenu';
 import LandingHeader from './LandingHeader';
 import { AppTopBarView, NAV_PRIMARY, topBarVariant } from './AppTopBarView';
-import { activeArcNetworkId } from '@/lib/arc-network';
 import { usdcUnit } from '@/components/ui/format';
 
 export function TopBarActions() {
   const { address, isConnected } = useAccount();
   const probex = useProbexAccount();
+  const walletNet = useWalletNetwork();
+  // The bridge sends USDC to the build network's chain only.
+  const canBridge = walletNet.id === buildNetwork();
   const { display: usdcBalance, refetch: refetchUsdc } = useArcUsdcBalance(address);
   const [fundingOpen, setFundingOpen] = useState(false);
   const { FundUSDCModal, loadFundUSDCModal } = useFundUSDCModalLoader();
 
   const previous = useRef<number | null>(null);
+  // A change of network is not a payment.
+  useEffect(() => { previous.current = null; }, [walletNet.id]);
   useEffect(() => {
     if (usdcBalance == null) return;
     const current = parseFloat(usdcBalance);
     if (!Number.isFinite(current)) return;
     if (previous.current !== null && current - previous.current > 0.01) {
-      toast.success(`Received ${(current - previous.current).toFixed(2)} ${usdcUnit(activeArcNetworkId === 'testnet')}`);
+      toast.success(`Received ${(current - previous.current).toFixed(2)} ${usdcUnit(walletNet.testnet)}`);
     }
     previous.current = current;
-  }, [usdcBalance]);
+  }, [usdcBalance, walletNet.testnet]);
 
   return (
     <>
-      <Button
+      {canBridge && <Button
         variant="secondary"
         size="sm"
         className="hidden md:inline-flex"
@@ -49,8 +54,8 @@ export function TopBarActions() {
       >
         <Plus aria-hidden className="h-3.5 w-3.5" />
         Bridge USDC
-      </Button>
-      {isConnected && !ACCOUNTS_ENABLED && (
+      </Button>}
+      {isConnected && !walletNet.accounts && (
         <span className="hidden h-9 items-center rounded-lg border border-rule px-3 font-mono text-sm text-ink num md:inline-flex">
           {usdcBalance ?? '—'} USDC
         </span>
@@ -60,7 +65,7 @@ export function TopBarActions() {
         <FundUSDCModal
           isOpen
           onClose={() => setFundingOpen(false)}
-          recipient={ACCOUNTS_ENABLED ? probex.address ?? undefined : undefined}
+          recipient={walletNet.accounts ? probex.address ?? undefined : undefined}
           onFunded={async () => { await refetchUsdc(); await probex.refreshBalance(); }}
         />
       )}
