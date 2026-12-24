@@ -9,12 +9,14 @@ const SLUG = 'owner-console-0123456789';
 const ORIGIN = 'https://probex.test';
 const DB = 'postgres://testnet.example/db';
 const m = vi.hoisted(() => ({
-  admin: null as unknown, actions: null as unknown, ready: true, audit: vi.fn(), run: vi.fn(), prepare: vi.fn(),
+  admin: null as unknown, actions: null as unknown, ready: true, audit: vi.fn(), run: vi.fn(), prepare: vi.fn(), catchUp: vi.fn(), target: {} as object | null,
 }));
 
 vi.mock('@/lib/admin/store', async (original) => ({ ...(await original<object>()), sqlAdminStore: () => m.admin }));
 vi.mock('@/lib/admin/action-store', () => ({ sqlActionStore: () => m.actions, actionTablesReady: async () => m.ready }));
 vi.mock('@/lib/admin/audit-log', () => ({ audit: m.audit }));
+vi.mock('@/lib/market-indexer', () => ({ catchUpIndex: m.catchUp }));
+vi.mock('@/lib/market-index-targets', () => ({ indexTarget: () => m.target }));
 vi.mock('@/lib/admin/action-handlers', () => {
   const base = { prepare: m.prepare, run: m.run, target: (p: { id: string }) => `t:${p.id}` };
   return { ACTION_HANDLERS: { publish: { ...base, waits: true }, close: { ...base, waits: false } } };
@@ -75,13 +77,30 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('who gets an answer', () => {
   it('is a 404 without a session, from another origin, for GET and for an unknown step', async () => {
-    for (const step of ['prepare', 'confirm', 'cancel', 'run']) {
+    for (const step of ['prepare', 'confirm', 'cancel', 'run', 'sync']) {
       expect((await post(step, ask, { origin: ORIGIN })).status).toBe(404);
       expect((await post(step, ask, { origin: 'https://evil.test', cookie })).status).toBe(404);
     }
     expect(GET().status).toBe(404);
     expect((await post('other', ask)).status).toBe(404);
     expect(m.prepare).not.toHaveBeenCalled();
+  });
+});
+
+describe('update the site from the chain', () => {
+  const report = { complete: false, blocksLeft: 900, error: null };
+  beforeEach(() => { m.target = { label: 'V2.1' }; m.catchUp.mockReset().mockResolvedValue(report); });
+  it('needs a session only, because it reads the chain and moves nothing, and works before the action tables exist', async () => {
+    m.ready = false;
+    expect(await post('sync', { network: 'testnet' })).toEqual({ status: 200, body: { sync: report } });
+    expect(m.catchUp).toHaveBeenCalledWith(m.target, { budgetMs: expect.any(Number) });
+  });
+  it('never writes one network into another network\'s database, and says when there is nothing to read', async () => {
+    expect((await post('sync', { network: 'mainnet' })).status).toBe(503);
+    expect((await post('sync', { network: 'other' })).status).toBe(400);
+    m.target = null;
+    expect((await post('sync', { network: 'testnet' })).status).toBe(503);
+    expect(m.catchUp).not.toHaveBeenCalled();
   });
 });
 

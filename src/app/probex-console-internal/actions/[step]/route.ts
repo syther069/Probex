@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { actionTablesReady } from '@/lib/admin/action-store';
-import { actionsRefusal } from '@/lib/admin/action-gate';
+import { actionsRefusal, queueMismatch } from '@/lib/admin/action-gate';
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
 import { cancelAction, handlerFor, runAction, runNow, scheduleAction, waitSeconds } from '@/lib/admin/actions';
 import { consoleRequestContext, notFoundResponse, refusalResponse } from '@/lib/admin/guard';
 import { ADMIN_COOKIE, readSession } from '@/lib/admin/session';
 import { beginActionConfirmation, ConsoleRefused, requireFreshPasskey } from '@/lib/admin/webauthn';
+import { catchUpIndex } from '@/lib/market-indexer';
+import { indexTarget } from '@/lib/market-index-targets';
 import { isNetworkId, type NetworkId } from '@/lib/networks';
 
 /**
@@ -17,10 +19,14 @@ import { isNetworkId, type NetworkId } from '@/lib/networks';
  *            did not build itself can never pass. Then the action is queued, and run at once when it has no wait.
  *   cancel   stops a waiting action. A session is enough: stopping must be quick, and it can move nothing.
  *   run      starts a waiting action once its wait is over. A session is enough: the passkey confirmed it already.
+ *   sync     brings the site's market data up to the chain, for a while. The page repeats it until it is complete. A session
+ *            is enough: it reads the chain and moves nothing.
  */
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
+/** Leaves room within maxDuration for the step that starts last. */
+const SYNC_BUDGET_MS = 40_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const record = (value: unknown): Payload => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Payload) : {});
@@ -41,6 +47,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const network = body.network;
     if (typeof network !== 'string' || !isNetworkId(network)) throw new ActionRefused('Unknown network', 400);
+    if (step === 'sync') {
+      // The indexer writes to the build network's database only.
+      const mismatch = queueMismatch(network);
+      if (mismatch) throw new ActionRefused(mismatch, 503);
+      const target = indexTarget(network);
+      if (!target) throw new ActionRefused('No market contracts are configured on this network', 503);
+      return json({ sync: await catchUpIndex(target, { budgetMs: SYNC_BUDGET_MS }) });
+    }
     if (step === 'cancel' || step === 'run') {
       if (typeof body.id !== 'string' || !UUID.test(body.id)) throw new ActionRefused('Invalid action id', 400);
       if (step === 'run') {

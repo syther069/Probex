@@ -40,7 +40,7 @@ export default async function ConsoleCreation({ searchParams }: Props) {
     {refusal ? <Notice>{refusal}</Notice> : null}
     <p className="text-sm text-ink-2">{mainnet
       ? 'Nothing goes on chain until you approve it. The market is then created on Arc mainnet after a 10 minute wait, during which you can cancel. The review shows how much seed it gets, if any.'
-      : 'Nothing goes on chain until you approve it. The publish jobs then create the market with the configured seed liquidity.'}</p>
+      : 'On the test network approving only marks a draft. Nothing creates the market by itself: the scheduled jobs that did were removed. On mainnet approving creates the market.'}</p>
     <ActionList base={base} network={network} actions={actions} />
     <section className="space-y-4">
       <h2 className="text-xl font-semibold">X Intents</h2>

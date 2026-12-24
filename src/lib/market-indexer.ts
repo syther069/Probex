@@ -36,7 +36,7 @@ import {
 } from '@/lib/v2-indexer-helpers';
 
 /**
- * The indexer shared by index-v2_1 (testnet) and index-v3 (mainnet plan PR 13). One projection into the same tables;
+ * The indexer shared by index-v2_1 (testnet) and index-v3 (mainnet plan PR 13), and run by the owner console. One projection into the same tables;
  * the target names the chain, the contracts, the cursor and the database. The router, AMM, outcome token, fee
  * controller and registries have the same ABI in V2.1 and V3 (scripts/export-v3-abis.mjs checks it), so only the
  * factory, market and oracle ABIs come from the target. Needs migration 013 (trading_cutoff, closed_early_at).
@@ -236,12 +236,58 @@ async function hydrateMarket(client: PublicClient, address: Address, blockNumber
   };
 }
 
-/** `target` is null when this generation is not configured on this deployment; `off` says why. */
+/** What one indexing step did, as the cron routes report it. */
+export type IndexReport = {
+  indexed?: boolean; skipped?: boolean; reorgReset?: boolean; complete?: boolean; reason?: string; error?: string; message?: string;
+  fromBlock?: string; toBlock?: string; finalizedBlock?: string; events?: number; marketsHydrated?: number;
+};
+
+/** The cron routes: the job password, then one step. `target` is null when this generation is not configured here; `off` says why. */
 export async function syncMarkets(request: Request, target: IndexerTarget | null, off: string) {
   const authorization = authorizeCronRequest(request);
   if (!authorization.ok) return authorization.response;
   if (!target) return NextResponse.json({ indexed: false, skipped: true, reason: off });
+  const { body, status } = await indexNextBlocks(target, CHUNK_SIZE);
+  return NextResponse.json(body, { status });
+}
 
+/** Public RPCs allow at most 10,000 blocks in one log query. */
+const CATCH_UP_CHUNK_SIZE = 10_000n;
+
+export type CatchUpReport = { complete: boolean; blocksLeft: number | null; error: string | null };
+
+/**
+ * The owner console's "Update site": steps until the newest block or the end of the time budget. Large steps first, because
+ * days can lie between two updates. A public RPC refuses a call now and then: after a failure it pauses and goes on in
+ * small steps, and it gives up after three failures in a row.
+ */
+export async function catchUpIndex(target: IndexerTarget, options: {
+  budgetMs: number; now?: () => number; wait?: (ms: number) => Promise<unknown>; step?: (target: IndexerTarget, chunkSize: bigint) => Promise<{ body: IndexReport; status: number }>;
+}): Promise<CatchUpReport> {
+  const { budgetMs, now = Date.now, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), step = indexNextBlocks } = options;
+  const started = now();
+  let chunk = CATCH_UP_CHUNK_SIZE;
+  let blocksLeft: number | null = null;
+  let failures = 0;
+  do {
+    const { body } = await step(target, chunk);
+    failures = body.error ? failures + 1 : 0;
+    if (body.error) {
+      if (failures === 3) return { complete: false, blocksLeft, error: body.error };
+      chunk = CHUNK_SIZE;
+      await wait(2_000);
+    } else if (body.skipped) {
+      return { complete: false, blocksLeft, error: 'Another update is already running. Try again in a minute.' };
+    } else if (!body.reorgReset) {
+      if (!body.indexed || body.complete) return { complete: true, blocksLeft: 0, error: null };
+      blocksLeft = Number(body.finalizedBlock) - Number(body.toBlock);
+    }
+  } while (now() - started < budgetMs);
+  return { complete: false, blocksLeft, error: null };
+}
+
+/** Projects the next `chunkSize` blocks (V2_INDEX_CHUNK_SIZE wins) into the index, in one transaction under a lease. */
+export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint): Promise<{ body: IndexReport; status: number }> {
   const { label, factory, router, syncId } = target;
   const chainId = BigInt(target.chain.id);
   const client = createPublicClient({
@@ -251,14 +297,14 @@ export async function syncMarkets(request: Request, target: IndexerTarget | null
   // Refuse to index if the RPC is a different network than configured. On 2026-11-20 six testnet
   // markets were found stored as mainnet (chain 5042) rows, showing dead markets on the live site.
   const mismatch = chainMismatch(await client.getChainId().catch(() => null), Number(chainId));
-  if (mismatch) return NextResponse.json({ indexed: false, error: mismatch }, { status: 503 });
+  if (mismatch) return { body: { indexed: false, error: mismatch }, status: 503 };
 
   let sql: ReturnType<typeof getSql>;
   try {
     sql = target.sql();
   } catch {
     // The error is not shown: it can come from code that parses a connection string.
-    return NextResponse.json({ indexed: false, error: `The ${label} index database is not configured` }, { status: 503 });
+    return { body: { indexed: false, error: `The ${label} index database is not configured` }, status: 503 };
   }
   const leaseToken = randomUUID();
   const confirmations = BigInt(readCount(process.env.V2_INDEX_CONFIRMATIONS, 1));
@@ -273,7 +319,7 @@ export async function syncMarkets(request: Request, target: IndexerTarget | null
       where sync_state.lease_expires_at is null or sync_state.lease_expires_at <= now()
       returning last_block
     `;
-    if (state.length === 0) return NextResponse.json({ indexed: false, skipped: true, reason: `${label} indexer lease is held` });
+    if (state.length === 0) return { body: { indexed: false, skipped: true, reason: `${label} indexer lease is held` }, status: 200 };
     leaseAcquired = true;
     const savedBlock = BigInt(String(state[0].last_block));
     const lastBlock = savedBlock < startBlock - 1n ? startBlock - 1n : savedBlock;
@@ -296,20 +342,23 @@ export async function syncMarkets(request: Request, target: IndexerTarget | null
             // The tables are shared with the other indexers: rewind their cursors too so they replay their markets.
             ...target.otherSyncIds.map((otherSyncId) => sql`update sync_state set last_block = 0, updated_at = now() where id = ${otherSyncId}`),
           ], { isolationLevel: 'Serializable' });
-          return NextResponse.json({
-            indexed: false,
-            reorgReset: true,
-            reason: 'V2 checkpoint hash changed; V2 projections were reset for canonical replay',
-          });
+          return {
+            status: 200,
+            body: {
+              indexed: false,
+              reorgReset: true,
+              reason: 'V2 checkpoint hash changed; V2 projections were reset for canonical replay',
+            },
+          };
         }
       }
     }
     const latest = await client.getBlockNumber();
     const finalized = latest > confirmations ? latest - confirmations : 0n;
-    if (lastBlock >= finalized) return NextResponse.json({ indexed: false, fromBlock: lastBlock.toString(), finalizedBlock: finalized.toString() });
+    if (lastBlock >= finalized) return { body: { indexed: false, fromBlock: lastBlock.toString(), finalizedBlock: finalized.toString() }, status: 200 };
 
     const fromBlock = lastBlock + 1n;
-    const toBlock = v2ChunkEnd(fromBlock, finalized, BigInt(readCount(process.env.V2_INDEX_CHUNK_SIZE, Number(CHUNK_SIZE))));
+    const toBlock = v2ChunkEnd(fromBlock, finalized, BigInt(readCount(process.env.V2_INDEX_CHUNK_SIZE, Number(chunkSize))));
     const knownRows = await sql`
       select market_id, market_address, amm_address, yes_token_address, no_token_address,
         oracle_adapter_address, created_block, market_state
@@ -520,18 +569,21 @@ export async function syncMarkets(request: Request, target: IndexerTarget | null
       }
       throw error;
     });
-    return NextResponse.json({
-      indexed: true,
-      fromBlock: fromBlock.toString(),
-      toBlock: toBlock.toString(),
-      finalizedBlock: finalized.toString(),
-      events: prepared.length,
-      marketsHydrated: hydrated.length,
-      complete: toBlock === finalized,
-    });
+    return {
+      status: 200,
+      body: {
+        indexed: true,
+        fromBlock: fromBlock.toString(),
+        toBlock: toBlock.toString(),
+        finalizedBlock: finalized.toString(),
+        events: prepared.length,
+        marketsHydrated: hydrated.length,
+        complete: toBlock === finalized,
+      },
+    };
   } catch (error) {
     console.error(`${label} indexer failed:`, error);
-    return NextResponse.json({ error: `${label} indexer failed`, message: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return { body: { error: `${label} indexer failed`, message: error instanceof Error ? error.message : String(error) }, status: 500 };
   } finally {
     if (leaseAcquired) {
       await sql`

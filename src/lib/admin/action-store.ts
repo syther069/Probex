@@ -3,7 +3,7 @@ import { getNetwork, type NetworkId } from '@/lib/networks';
 
 /**
  * The console's action queue, one table per network database (db/migrations/019_admin_actions.sql). Every transition is
- * one guarded update, so the database settles a race between cancel, the inline run and the cron: an action is claimed
+ * one guarded update, so the database settles a race between cancel, the inline run and Run now: an action is claimed
  * at most once and never goes back to scheduled.
  */
 export type ActionStatus = 'scheduled' | 'running' | 'done' | 'failed' | 'unknown' | 'cancelled';

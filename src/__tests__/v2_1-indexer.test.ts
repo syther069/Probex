@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { v2IndexSyncIds } from '@/lib/v2-indexer-helpers';
 
+/** What each indexer reads: contracts, cursor, database. */
+const targets = () => readFileSync(join(process.cwd(), 'src', 'lib', 'market-index-targets.ts'), 'utf8');
 /** The body shared by index-v2_1 and index-v3. */
 const shared = () => readFileSync(join(process.cwd(), 'src', 'lib', 'market-indexer.ts'), 'utf8');
 const route = (name: string) => readFileSync(join(process.cwd(), 'src', 'app', 'api', 'cron', name, 'route.ts'), 'utf8');
@@ -21,7 +23,7 @@ describe('V2 and V2.1 indexers share the tables, with one cursor each', () => {
   });
 
   it('index-v2_1 indexes only V2.1 markets from the V2.1 factory, stores cutoff and early close, and rewinds the V2 cursor', () => {
-    const v21 = route('index-v2_1');
+    const v21 = targets();
     expect(v21).toContain("createdEvent: 'MarketCreatedV2_1'");
     expect(v21).toContain("from '@/lib/contracts-v2_1'");
     expect(v21).toContain('otherSyncIds: [v2]');

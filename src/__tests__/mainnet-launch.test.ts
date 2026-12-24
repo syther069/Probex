@@ -369,7 +369,7 @@ describe('a creation that did not finish', () => {
   it('Create market keeps every check when the market is not on chain, and exists only on mainnet for approved rows', async () => {
     expect(await refusal(publish.prepare('mainnet', { id: EVENT_ID }))).toMatch(/Not approved/);
     approved();
-    expect(await refusal(publish.prepare('testnet', { id: EVENT_ID }))).toMatch(/hourly publish job/);
+    expect(await refusal(publish.prepare('testnet', { id: EVENT_ID }))).toMatch(/on mainnet only/);
     chain.values.globalExposurePaused = true;
     expect(await refusal(publish.prepare('mainnet', { id: EVENT_ID }))).toMatch(/paused/);
     chain.values.globalExposurePaused = false;

@@ -263,3 +263,28 @@ export async function fetchTickerPrices(): Promise<TickerPrice[]> {
     change: market.price_change_percentage_24h,
   }));
 }
+
+const coinId = (symbol: string): string => {
+  const market = ACTIVE_MARKETS.find((m) => m.symbol === symbol.toLowerCase());
+  if (!market) throw new Error(`No CoinGecko coin for ${symbol}`);
+  return market.id;
+};
+export const coinGeckoPage = (symbol: string) => `https://www.coingecko.com/en/coins/${coinId(symbol)}`;
+
+/**
+ * The first USD price at or after `closeTime`, at most `maxDelaySeconds` later, from CoinGecko's price history, so a
+ * result can be read hours after close. Null when the history has no price in that window; never the nearest one.
+ * CoinGecko keeps five-minute prices for one day and hourly ones after that.
+ */
+export async function fetchPriceAtClose(symbol: string, closeTime: number, maxDelaySeconds: number): Promise<{ price: number; observedAt: number } | null> {
+  const url = `${BASE_URL}/coins/${coinId(symbol)}/market_chart/range?vs_currency=usd&from=${closeTime}&to=${closeTime + maxDelaySeconds}&precision=full`;
+  const response = await fetch(url, { headers: getHeaders(), cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+  if (!response.ok) throw new Error(`CoinGecko price-history request failed with status ${response.status}`);
+  const { prices } = await response.json() as { prices?: unknown };
+  if (!Array.isArray(prices)) throw new Error('Invalid CoinGecko price-history response format');
+  const inWindow = prices
+    .filter((p): p is [number, number] => Array.isArray(p) && isFiniteNumber(p[0]) && isPositiveFiniteNumber(p[1])
+      && p[0] >= closeTime * 1000 && p[0] <= (closeTime + maxDelaySeconds) * 1000)
+    .sort((a, b) => a[0] - b[0]);
+  return inWindow.length ? { price: inWindow[0][1], observedAt: Math.floor(inWindow[0][0] / 1000) } : null;
+}

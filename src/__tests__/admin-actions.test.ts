@@ -112,6 +112,18 @@ describe('running once', () => {
     expect(log.at(-1)![2]).toBe('action_unknown');
   });
 
+  it('a run that died stops blocking its market when the owner confirms again: no job is needed to clear it', async () => {
+    const { id } = await schedule('testnet');
+    await mem.store.claim(id);
+    clock.now += STALE_RUN_MINUTES * MINUTE - 1;
+    await expect(schedule('testnet')).rejects.toThrow(/already waiting or running/);
+    clock.now += 2;
+    const next = await schedule('testnet');
+    expect(mem.rows.get(id)!.status).toBe('unknown');
+    expect(mem.rows.get(next.id)!.status).toBe('scheduled');
+    expect(log.map((l) => l[2])).toContain('action_unknown');
+  });
+
   it('does not act on a confirmation more than 6 hours late', async () => {
     const { id } = await schedule();
     clock.now += 600_000 + MAX_LATE_MS + 1;

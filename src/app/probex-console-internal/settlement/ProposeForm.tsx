@@ -9,7 +9,7 @@ const FIELDS = [
 ] as const;
 
 /** The result and what it is based on. The server checks both, then shows the exact proposal before the passkey. */
-export default function ProposeForm({ base, network, intentId }: { base: string; network: NetworkId; intentId: string }) {
+export default function ProposeForm({ base, network, marketId }: { base: string; network: NetworkId; marketId: string }) {
   const [result, setResult] = useState('');
   const [evidence, setEvidence] = useState<Record<string, string>>({});
   const mainnet = network === 'mainnet';
@@ -24,6 +24,6 @@ export default function ProposeForm({ base, network, intentId }: { base: string;
       <input className={field} value={evidence[name] ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => setEvidence((all) => ({ ...all, [name]: e.target.value }))} />
     </label>)}
     <ActionButton base={base} network={network} kind="market.propose" label="Propose result" tone="primary" disabled={!result || !evidence.url?.trim()}
-      input={{ id: intentId, result, evidence }} />
+      input={{ marketId, result, evidence }} />
   </div>;
 }
