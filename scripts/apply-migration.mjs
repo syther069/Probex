@@ -48,7 +48,13 @@ try {
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }
-const sql = neon(target.url);
+let sql;
+try {
+  sql = neon(target.url);
+} catch {
+  // The driver's own message quotes the address, password included.
+  fail(`${target.envName} is not a valid database address`);
+}
 
 console.log(`Target: ${target.label} database (${target.envName})`);
 console.log(`${file}: ${statements.length} statement(s)`);

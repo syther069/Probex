@@ -40,11 +40,13 @@ try {
 try {
   sql = neon(target.url);
 } catch {
+  // The driver's own message quotes the address, password included.
   fail(`${target.envName} is not a valid database address`);
 }
 
-const files = ['db/schema.sql', ...readdirSync('db/migrations').filter((f) => f.endsWith('.sql')).sort().map((f) => `db/migrations/${f}`)];
-const statements = files.flatMap((file) => splitStatements(readFileSync(file, 'utf8')));
+const db = new URL('../db/', import.meta.url);
+const files = ['schema.sql', ...readdirSync(new URL('migrations/', db)).filter((f) => f.endsWith('.sql')).sort().map((f) => `migrations/${f}`)];
+const statements = files.flatMap((file) => splitStatements(readFileSync(new URL(file, db), 'utf8')));
 console.log(`Target: ${target.label} database (${target.envName})`);
 console.log(`${files.length} files, ${statements.length} statements`);
 
