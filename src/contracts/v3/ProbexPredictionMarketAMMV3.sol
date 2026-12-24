@@ -81,6 +81,8 @@ contract ProbexPredictionMarketAMMV3 is ERC20, ReentrancyGuard {
         emit LiquidityAdded(factory, recipient, amount, amount, shares);
     }
 
+    /// @notice Adds liquidity at the pool's current ratio. yesAmount and noAmount are the most the caller gives; only the
+    /// part that matches the shares is taken. The first deposit sets the ratio.
     function addLiquidity(uint256 yesAmount, uint256 noAmount, uint256 minShares, address recipient)
         external
         nonReentrant
@@ -97,6 +99,8 @@ contract ProbexPredictionMarketAMMV3 is ERC20, ReentrancyGuard {
             shares = root - MINIMUM_LIQUIDITY;
         } else {
             shares = Math.min(Math.mulDiv(yesAmount, supply, yesReserve), Math.mulDiv(noAmount, supply, noReserve));
+            yesAmount = Math.mulDiv(shares, yesReserve, supply, Math.Rounding.Ceil);
+            noAmount = Math.mulDiv(shares, noReserve, supply, Math.Rounding.Ceil);
         }
         if (shares < minShares || shares == 0) revert SlippageExceeded();
         yesToken.safeTransferFrom(msg.sender, address(this), yesAmount);

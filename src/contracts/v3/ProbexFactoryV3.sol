@@ -36,6 +36,8 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
     uint64 public constant MIN_TRADING_CUTOFF = 5 minutes;
     uint64 public constant MAX_TRADING_CUTOFF = 24 hours;
     uint64 public constant ARBITRATION_WINDOW = 48 hours;
+    /// @dev A market's dispute bond is at most this many times its policy's minimum, so anyone can still afford a dispute.
+    uint256 private constant MAX_BOND_MULTIPLE = 10;
 
     // All values use Arc USDC's 6 decimal places.
     /// @notice V3 (C4): the caps set at deploy are hard limits. The live caps below start there; the pauser can lower
@@ -82,6 +84,7 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
     error ExposurePaused();
     error ExposureLimitExceeded();
     error CapRaiseNotReady();
+    error BatchOutOfGas();
 
     event CapsUpdated(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity);
     event CapRaiseScheduled(uint256 marketCollateral, uint256 protocolCollateral, uint256 initialLiquidity, uint64 readyAt);
@@ -283,8 +286,7 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
                 emit BatchResolutionAction(market, selector, false, bytes("UNREGISTERED_MARKET"));
                 continue;
             }
-            (bool success, bytes memory result) = market.call(abi.encodeCall(ProbexMarketV3.closeEarly, (reasonHashes[i])));
-            emit BatchResolutionAction(market, selector, success, result);
+            _callMarket(market, selector, abi.encodeCall(ProbexMarketV3.closeEarly, (reasonHashes[i])));
         }
     }
 
@@ -327,7 +329,7 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
         if (
             policy.bondCurrency != address(collateral) || params.liveness < policy.minLiveness
                 || params.liveness > policy.maxLiveness || params.proposerBond < policy.minBond
-                || policy.adapter.code.length == 0 || IProbexOracleAdapterIdentityV3(policy.adapter).oracle() != policy.oracle
+                || params.proposerBond > policy.minBond * MAX_BOND_MULTIPLE || policy.adapter.code.length == 0 || IProbexOracleAdapterIdentityV3(policy.adapter).oracle() != policy.oracle
         ) revert UnsupportedPolicy();
 
         uint32 feeVersion = feeController.latestFeeVersion();
@@ -392,9 +394,18 @@ contract ProbexFactoryV3 is AccessControlDefaultAdminRules, ReentrancyGuard, IPr
                 emit BatchResolutionAction(market, selector, false, bytes("UNREGISTERED_MARKET"));
                 continue;
             }
-            (bool success, bytes memory result) = market.call(abi.encodeWithSelector(selector));
-            emit BatchResolutionAction(market, selector, success, result);
+            _callMarket(market, selector, abi.encodeWithSelector(selector));
         }
+    }
+
+    /// @dev A market that refuses is reported and the batch goes on. A call that failed after using most of the gas ran
+    /// out of it, so the whole batch reverts: a gas estimate then always covers the work. Each call keeps back 1/64 of
+    /// its gas, so running out up to 8 calls deep leaves less than 1/8. A refusal leaves more, given enough gas.
+    function _callMarket(address market, bytes4 selector, bytes memory data) private {
+        uint256 gasBefore = gasleft();
+        (bool success, bytes memory result) = market.call(data);
+        if (!success && gasleft() < gasBefore / 8) revert BatchOutOfGas();
+        emit BatchResolutionAction(market, selector, success, result);
     }
 
     function _emitMarketCreated(

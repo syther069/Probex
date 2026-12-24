@@ -1682,6 +1682,11 @@ export const PROBEX_FACTORY_V3_ABI = [
   },
   {
     "type": "error",
+    "name": "BatchOutOfGas",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "CapRaiseNotReady",
     "inputs": []
   },

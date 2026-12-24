@@ -67,6 +67,7 @@ contract ProbexSettlementOracleV3 is IProbexOracleAdapterV3, ReentrancyGuard {
     /// @dev V2.1: on a void, an unarbitrated dispute bond is held for the arbiter instead of refunded.
     mapping(bytes32 requestKey => uint256 amount) public heldBond;
     /// @dev V3 (C5): when the bond was held. After HELD_BOND_TIMEOUT without a ruling, it goes back to the disputer.
+    /// The maximum value means the disputer lost, so only the arbiter can release it.
     mapping(bytes32 requestKey => uint64 heldAt) public heldBondSince;
     uint64 public constant HELD_BOND_TIMEOUT = 30 days;
 
@@ -282,11 +283,14 @@ contract ProbexSettlementOracleV3 is IProbexOracleAdapterV3, ReentrancyGuard {
         _finalize(requestKey, r, finalPrice);
 
         if (r.bond > 0) {
-            if (disputerWon) {
-                bondToken.safeTransfer(r.disputer, r.bond);
+            // USDC refuses transfers to a blocked address. The ruling still stands and the bond is held for release.
+            if (!bondToken.trySafeTransfer(disputerWon ? r.disputer : treasury, r.bond)) {
+                heldBond[requestKey] = r.bond;
+                heldBondSince[requestKey] = disputerWon ? uint64(block.timestamp) : type(uint64).max;
+                emit DisputeBondHeld(requestKey, r.disputer, r.bond);
+            } else if (disputerWon) {
                 emit DisputeBondRefunded(requestKey, r.disputer, r.bond);
             } else {
-                bondToken.safeTransfer(treasury, r.bond);
                 emit DisputeBondForfeited(requestKey, treasury, r.bond);
             }
         }
@@ -325,7 +329,7 @@ contract ProbexSettlementOracleV3 is IProbexOracleAdapterV3, ReentrancyGuard {
         emit VoidedRequestClosed(requestKey, r.market);
     }
 
-    /// @notice The arbiter rules on a bond held by closeVoided: back to the disputer, or to the treasury.
+    /// @notice The arbiter rules on a bond held by closeVoided or by a refused transfer in arbitrate: back to the disputer, or to the treasury.
     function releaseHeldBond(bytes32 requestKey, bool toDisputer) external nonReentrant {
         if (msg.sender != arbiter) revert Unauthorized();
         uint256 amount = heldBond[requestKey];
