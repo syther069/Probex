@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { encodeAbiParameters, encodeEventTopics, parseSignature, type Address, type Hex } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI } from '@/lib/contracts-v2_1';
-import { assertOwnPool, sendBuy, sendMarketClaim, sendMerge, sendSell, type TradeContext } from '@/lib/market-trade';
+import { PROBEX_SETTLEMENT_ORACLE_V3_ABI } from '@/lib/contracts-v3-abis';
+import { assertOwnPool, ORACLE, sendBuy, sendDispute, sendFinalize, sendMarketClaim, sendMerge, sendSell, type TradeContext } from '@/lib/market-trade';
 import { tradeReview, v3MarketState } from '@/lib/market-trade-ui';
 import { MIN_TRADE_USDC } from '@/lib/trade-limits';
+import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { friendlyError } from '@/lib/v2-trade-ui';
 import { tradeButtonState } from '@/lib/account/quote';
 
@@ -171,5 +173,48 @@ describe('the market state the page shows', () => {
     expect(v3MarketState([2, 2, false])).toMatchObject({ settled: true, outcome: 2 });
     expect(v3MarketState([3, 3, false])).toMatchObject({ settled: true, outcome: 0 });
     expect(v3MarketState([2, undefined, false])).toBeNull(); expect(v3MarketState(undefined)).toBeNull();
+  });
+});
+
+describe('disputing and finalizing a result', () => {
+  const ORACLE_AT = at(9);
+  const BOND = 50n * U;
+  const KEY = `0x${'cd'.repeat(32)}` as Hex;
+  const log = (eventName: 'OutcomeDisputed' | 'RequestSettled') => ({
+    address: ORACLE_AT, topics: encodeEventTopics({ abi: PROBEX_SETTLEMENT_ORACLE_V3_ABI, eventName, args: (eventName === 'OutcomeDisputed' ? { requestKey: KEY, disputer: ME } : { requestKey: KEY, market: MARKET }) as never }),
+    data: encodeAbiParameters([{ type: eventName === 'OutcomeDisputed' ? 'uint128' : 'int256' }], [BOND]),
+  });
+  const request = (over = {}) => ({ state: 2, bond: BOND, proposedAt: NOW - 3_600n, liveness: 7_200n, proposedPrice: U, ...over });
+  beforeEach(() => Object.assign(chain, {
+    marketState: 1, tradingOpen: false, oracleAdapter: ORACLE_AT, oracleRequestKey: KEY, getRequest: request(), bondToken: ARC_USDC_ADDRESS, balanceOf: BOND, logs: [log('OutcomeDisputed')],
+  }));
+
+  it('approves exactly the bond to the oracle of this market, then disputes', async () => {
+    expect(await sendDispute(ctx(), U)).toMatchObject({ bond: BOND });
+    expect(sent.map((s) => [s.address, s.functionName, s.args])).toEqual([[ARC_USDC_ADDRESS, 'approve', [ORACLE_AT, BOND]], [ORACLE_AT, 'disputeOutcome', [KEY]]]);
+  });
+  it('finalizes on the market itself once the window is over', async () => {
+    chain.getRequest = request({ proposedAt: NOW - 7_200n });
+    chain.logs = [log('RequestSettled')];
+    await sendFinalize(ctx(), U);
+    expect(sent.map((s) => [s.address, s.functionName])).toEqual([[MARKET, 'settleResolution']]);
+  });
+  it.each<[string, () => Promise<unknown>, RegExp]>([
+    ['mainnet is still in prelaunch', () => sendDispute(ctx({ live: false }), U), /not open on this site yet/],
+    ['the factory does not know the market', () => { chain.isRegisteredMarket = false; return sendDispute(ctx(), U); }, /not a Probex market/],
+    ['the result is not the one on the page', () => sendDispute(ctx(), 0n), /has changed/],
+    ['somebody disputed it first', () => { chain.getRequest = request({ state: 3 }); return sendDispute(ctx(), U); }, /already disputed or finalized/],
+    ['the time to dispute is over', () => { chain.getRequest = request({ proposedAt: NOW - 7_200n }); return sendDispute(ctx(), U); }, /time to dispute this result is over/],
+    ['the wallet cannot pay the bond', () => { chain.balanceOf = BOND - 1n; return sendDispute(ctx(), U); }, /need 50 USDC for the bond/],
+    ['the bond is not in USDC', () => { chain.bondToken = at(8); return sendDispute(ctx(), U); }, /not in USDC/],
+    ['it can still be disputed', () => sendFinalize(ctx(), U), /cannot be finalized yet/],
+  ])('sends nothing when %s', async (_, run, message) => {
+    await expect(run()).rejects.toThrow(message);
+    expect(sent).toEqual([]);
+  });
+  it('the events it waits for are the ones the V3 oracle sends', () => {
+    for (const eventName of ['OutcomeDisputed', 'RequestSettled'] as const) {
+      expect(encodeEventTopics({ abi: ORACLE, eventName } as never)[0]).toBe(encodeEventTopics({ abi: PROBEX_SETTLEMENT_ORACLE_V3_ABI, eventName } as never)[0]);
+    }
   });
 });

@@ -31,6 +31,7 @@ vi.mock('@/lib/networks', async (original) => {
 });
 
 import { encodeAbiParameters, encodeEventTopics } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { ORACLE_POLICY_REGISTRY_V2_ABI } from '@/lib/contracts-v2';
 import { PROBEX_FACTORY_V3_ABI } from '@/lib/contracts-v3-abis';
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
@@ -39,6 +40,8 @@ import { RUN_BUDGET_MS } from '@/lib/admin/actions';
 import { RUN_SECONDS } from '@/lib/admin/mainnet-creation';
 import { QUEUE_HANDLERS } from '@/lib/admin/queue-actions';
 import { dailyLimitProblem, launchProblems, MAINNET_LIMITS, mainnetSeed, marketsStarted, V3_TARGET } from '@/lib/mainnet-launch';
+import { termsFromChain } from '@/lib/market-terms';
+import { getNetwork } from '@/lib/networks';
 import { buildIntentMarket, creationParams, creationParamsV3, intentMarketId } from '@/lib/x-intents-publish';
 import type { XIntent } from '@/lib/x-intents-types';
 
@@ -66,24 +69,29 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-24T00:00:00Z'));
   vi.stubEnv('ENABLE_MAINNET_MARKET_CREATION', 'true');
   vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '50');
-  for (const k of ['RESOLVER', 'SETTLEMENT_PROPOSER', 'ANCHOR', 'PAUSE_GUARDIAN']) vi.stubEnv(`${k}_PRIVATE_KEY_MAINNET`, '');
+  for (const k of ['ANCHOR', 'PAUSE_GUARDIAN']) vi.stubEnv(`${k}_PRIVATE_KEY_MAINNET`, '');
+  for (const k of ['RESOLVER', 'SETTLEMENT_PROPOSER']) vi.stubEnv(`${k}_PRIVATE_KEY_TESTNET`, '');
+  vi.stubEnv('RESOLVER_PRIVATE_KEY_MAINNET', `0x${'33'.repeat(32)}`); // synthetic, like the one below
+  vi.stubEnv('SETTLEMENT_PROPOSER_PRIVATE_KEY_MAINNET', `0x${'44'.repeat(32)}`);
   vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_TESTNET', '');
   vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', `0x${'22'.repeat(32)}`); // synthetic, never a real wallet
   for (const group of [chain.client, chain.wallet, store, queue, index, ready]) for (const f of Object.values(group)) if (vi.isMockFunction(f)) f.mockReset();
   chain.values = {
     MARKET_CREATOR_ROLE: `0x${'11'.repeat(32)}`, hasRole: true, globalExposurePaused: false, maxMarketCollateral: 1_000n * USDC, maxProtocolCollateral: 10_000n * USDC,
+    RESOLUTION_OPERATOR_ROLE: `0x${'12'.repeat(32)}`, proposer: privateKeyToAccount(`0x${'44'.repeat(32)}`).address,
     maxInitialLiquidity: 100n * USDC, MIN_INITIAL_LIQUIDITY: 1_000n, totalOutstandingCollateral: 0n, balanceOf: 1_000n * USDC, allowance: 1_000n * USDC, marketById: ZERO,
   };
   chain.client.getChainId.mockImplementation(async () => chain.chainId);
   chain.client.getBalance.mockImplementation(async () => (chain.values.balanceOf as bigint) * 1_000_000_000_000n);
-  chain.client.readContract.mockImplementation(async ({ functionName }: { functionName: string }) => {
+  chain.client.readContract.mockImplementation(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
     if (!(functionName in chain.values)) throw new Error(`unexpected read ${functionName}`);
-    return chain.values[functionName];
+    const value = chain.values[functionName];
+    return typeof value === 'function' ? value(args) : value;
   });
   chain.client.simulateContract.mockImplementation(async (call: object) => ({ request: call }));
   chain.wallet.writeContract.mockResolvedValue('0xhash');
   chain.client.waitForTransactionReceipt.mockImplementation(async () => ({ status: 'success', blockNumber: 7n, logs: [createdLog(row.id)] }));
-  ready.check.mockResolvedValue({ ready: true });
+  ready.check.mockResolvedValue({ ready: true, adapter: MARKET, oracle: MARKET });
   index.upsertGeneratedMarketIndex.mockResolvedValue(undefined);
   queue.creationPayloads.mockResolvedValue([]);
   row = event();
@@ -205,6 +213,23 @@ describe('the V3 market', () => {
     expect(creationParamsV3(p).allowsEarlyClose).toBe(false);
     expect(creationParams(e)).not.toHaveProperty('allowsEarlyClose');
   });
+  it('says how the two price sources are used, and leaves two days to settle an unclear price', () => {
+    const p = build(price());
+    expect(p.resolutionCriteria).toContain('Probex also checks the Chainlink price feed on Arc. If the two clearly disagree, the market is cancelled');
+    expect(p.voidAfter - p.closeTime).toBe(172_800n + 7_200n + 172_800n + 7_200n);
+    const e = build(event());
+    expect(e.resolutionCriteria).not.toContain('Chainlink');
+    expect(e.voidAfter - e.closeTime).toBe(604_800n + 86_400n + 172_800n + 7_200n);
+  });
+  it('can be read back from the chain, with the price rule proven by its hash', () => {
+    for (const intent of [price(), event()]) {
+      const m = build(intent);
+      const terms = termsFromChain({ ancillaryData: m.ancillaryData, resolutionSourceHash: m.resolutionSourceHash, closeTime: Number(m.closeTime) }, Object.keys(getNetwork('mainnet').chainlinkFeeds));
+      expect(terms).toMatchObject(intent.kind === 'price'
+        ? { kind: 'price', question: m.question, spec: { symbol: intent.symbol, targetPrice: intent.threshold, resolutionTimestamp: Number(m.closeTime) } }
+        : { kind: 'event', question: m.question });
+    }
+  });
   it('sends exactly the fields of the contract tuple, in the Solidity order', () => {
     const abi = PROBEX_FACTORY_V3_ABI.find((x) => x.type === 'function' && x.name === 'createMarkets')!.inputs[0] as unknown as { components: { name: string }[] };
     const names = abi.components.map((c) => c.name);
@@ -248,6 +273,9 @@ describe('approval creates the market', () => {
     ['the protocol cap is nearly used', () => { chain.values.totalOutstandingCollateral = 9_951n * USDC; }, /only 49 USDC left/],
     ['the wallet cannot pay the seed and the gas', () => { chain.values.balanceOf = 50n * USDC; }, /needs 50.5 USDC/],
     ['settlement is not ready', () => ready.check.mockResolvedValue({ ready: false, reason: 'no oracle' }), /no oracle/],
+    ['there is no key to propose results with', () => { vi.stubEnv('SETTLEMENT_PROPOSER_PRIVATE_KEY_MAINNET', ''); vi.stubEnv('RESOLVER_PRIVATE_KEY_MAINNET', ''); }, /could not be settled from this deployment: SETTLEMENT_PROPOSER_PRIVATE_KEY_MAINNET is not set/],
+    ['the oracle takes results from another wallet', () => { chain.values.proposer = MARKET; }, /the oracle accepts results only from/],
+    ['the operator cannot request results', () => { chain.values.hasRole = (args?: unknown[]) => args?.[0] !== chain.values.RESOLUTION_OPERATOR_ROLE; }, /resolution operator role/],
     ['five markets were started today', () => queue.creationPayloads.mockResolvedValue([{ seedUnits: '25000000', markets: [1, 2, 3, 4, 5].map((n) => ({ marketId: `0x${n}` })) }]), /Daily limit/],
     ['the source check is missing', () => { row = event({ evidence: null }); }, /no source check/],
   ])('refuses at signing and at the run when %s, and leaves the draft', async (_, breakIt, why) => {

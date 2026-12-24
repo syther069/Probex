@@ -150,8 +150,10 @@ export function summarizeResolution(input: {
   singleOperator?: boolean;
   /** True only when the settlement arbiter really is a multisig (NEXT_PUBLIC_V2_ARBITER_MULTISIG). */
   arbiterMultisig?: boolean;
+  /** V3 price markets: a second price source is part of the terms (src/lib/price-rule.ts). */
+  checksChainlink?: boolean;
 }): ResolutionSummary {
-  const defaultSource = input.category.toLowerCase() === 'football' ? 'API-Football' : 'CoinGecko / Binance prices';
+  const defaultSource = input.category.toLowerCase() === 'football' ? 'API-Football' : input.isV2 ? 'CoinGecko price at close' : 'CoinGecko / Binance prices';
   const source = input.intentSource?.trim() || readableSource(
     input.resolutionSource,
     input.externalSource ? `${input.externalSource} market result` : defaultSource,
@@ -171,20 +173,21 @@ export function summarizeResolution(input: {
       source,
       disputeWindow: 'Not active yet.',
       ifUnclear: input.voidAfterSeconds && input.voidAfterSeconds > 0
-        ? `If no result is settled within ${formatDuration(input.voidAfterSeconds)} of closing, the market is voided and you can redeem your collateral (half the value of your YES + NO tokens).`
+        ? `If no result is settled within ${formatDuration(input.voidAfterSeconds)} of closing, the market is voided and every YES or NO token pays 0.50 USDC.`
         : 'If no result is settled in time, the market is voided and collateral can be redeemed.',
       trustNote: 'Until settlement is live, this market cannot pay out a winning side. Trade with that in mind.',
     };
   }
   if (input.settlementLive === true) {
     return {
-      who: 'The Probex operator proposes the result from the stated source, checked right at close.',
+      who: `The Probex operator proposes the result from the stated source after the market closes.${input.checksChainlink
+        ? ' The price is also checked against the Chainlink feed on Arc: if the two clearly disagree, the market is cancelled and every YES or NO token pays 0.50 USDC.' : ''}`,
       source,
       disputeWindow: input.livenessSeconds
         ? `${formatDuration(input.livenessSeconds)} after the result is proposed. Anyone can dispute it in that time by posting a bond.`
         : 'Set per market; not indexed yet.',
       ifUnclear: input.voidAfterSeconds && input.voidAfterSeconds > 0
-        ? `If no result is settled within ${formatDuration(input.voidAfterSeconds)} of closing, the market is voided and you can redeem your collateral.`
+        ? `If no result is settled within ${formatDuration(input.voidAfterSeconds)} of closing, the market can be voided, and then every YES or NO token pays 0.50 USDC.`
         : 'If no result is settled in time, the market can be voided and collateral returned.',
       trustNote: input.singleOperator
         ? 'Today one Probex operator wallet both proposes results and decides disputes, so you are trusting that operator. Disputes are recorded on chain and the bond is returned if the operator agrees with you.'

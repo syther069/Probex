@@ -967,6 +967,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   settlementLive: isV2 ? trade.settlement.live : undefined,
                   singleOperator: trade.settlement.singleOperator,
                   arbiterMultisig: trade.settlement.arbiterMultisig,
+                  checksChainlink: isV3 && market.category === 'crypto' && !intentSource,
                   category: market.category,
                   resolutionSource: market.resolution_source,
                   livenessSeconds: market.proof?.liveness,
@@ -1020,7 +1021,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                           : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
                       </p>
                       <p className="border-t border-rule pt-2 text-xs text-ink-2">
-                        Expected source: <span className="text-ink">{intentSource?.name || market.resolution_source || (market.category === 'football' ? 'API-Football' : 'CoinGecko / Binance')}</span>
+                        Expected source: <span className="text-ink">{intentSource?.name || market.resolution_source || (market.category === 'football' ? 'API-Football' : isV2 ? 'CoinGecko' : 'CoinGecko / Binance')}</span>
                       </p>
                     </div>
                   </div>

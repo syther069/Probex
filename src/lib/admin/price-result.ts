@@ -32,6 +32,16 @@ async function observe(marketId: string, spec: CryptoOracleSpec): Promise<{ obse
   }
 }
 
+/**
+ * V3: the closing price, saved the first time it is found. CoinGecko keeps its five-minute prices for a day only, and the
+ * first Chainlink price after close can come that late, so the owner may need this one the next day.
+ */
+export async function keepClosingPrice(marketId: string, spec: CryptoOracleSpec) {
+  const found = await observe(marketId, spec);
+  if (found.observation) await storeCloseObservation(marketId, spec.resolutionTimestamp, found.observation);
+  return found;
+}
+
 /** Null when a price does not decide this market. */
 export async function priceResult(marketId: string, closeTime: number, nowSec: number): Promise<PriceResult | null> {
   const [row] = await getSql()`select analysis_json from markets_index where market_id = ${marketId} and chain_id = ${arcChain.id}`;

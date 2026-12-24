@@ -6,6 +6,7 @@ import { dailyLimitProblem, launchProblems, MAINNET_CREATION_FLAG, MAINNET_LIMIT
 import { chainPublishDeps, fundUnit, type PublisherChain } from '@/lib/market-publisher';
 import { getNetwork } from '@/lib/networks';
 import { getSigner, SignerRefused } from '@/lib/signer';
+import { SETTLEMENT_ORACLE_V2_ABI } from '@/lib/settlement-oracle-abi';
 import { checkV2SettlementReady } from '@/lib/v2-settlement-readiness';
 import {
   buildIntentMarket, checkLiquidityBounds, creationParamsV3, intentMarketId, publishUnit, shouldStartUnit,
@@ -47,6 +48,21 @@ async function openMainnet(): Promise<PublisherChain> {
 
 const isMarket = (address: Address | null | undefined) => Boolean(address) && !/^0x0{40}$/i.test(address!);
 
+/** Why this deployment could not settle a market on this oracle, or null: the console needs both keys, with their roles on chain. */
+async function settlerProblem(c: PublisherChain, oracle: Address): Promise<string | null> {
+  try {
+    const [proposer, resolver] = await Promise.all([getSigner('mainnet', 'proposer', c.client), getSigner('mainnet', 'resolver', c.client)]);
+    const read = (functionName: string, args: unknown[] = []) => c.client.readContract({ address: c.factory, abi: c.factoryAbi, functionName, args }) as Promise<unknown>;
+    const allowed = await c.client.readContract({ address: oracle, abi: SETTLEMENT_ORACLE_V2_ABI, functionName: 'proposer' });
+    if (allowed.toLowerCase() !== proposer.address.toLowerCase()) return `The proposer key is ${proposer.address}, but the oracle accepts results only from ${allowed}`;
+    if (!await read('hasRole', [await read('RESOLUTION_OPERATOR_ROLE'), resolver.address])) return 'The operator wallet does not have the resolution operator role, so results could not be requested';
+    return null;
+  } catch (error) {
+    if (error instanceof SignerRefused) return `Results could not be settled from this deployment: ${error.message}`;
+    throw error;
+  }
+}
+
 /** Why these markets may not be sent right now, or null. Every limit is read fresh: the factory, the wallet, the queue. */
 async function creationProblem(c: PublisherChain, intents: XIntent[], seed: bigint): Promise<string | null> {
   const read = (functionName: string, args: unknown[] = []) => c.client.readContract({ address: c.factory, abi: c.factoryAbi, functionName, args }) as Promise<unknown>;
@@ -72,8 +88,10 @@ async function creationProblem(c: PublisherChain, intents: XIntent[], seed: bigi
   if (daily) return daily;
   for (const kind of new Set(intents.map((i) => (i.kind === 'price' ? 'crypto' as const : 'event' as const)))) {
     const { id, version } = V2_1_ORACLE_POLICY[kind];
-    const ready = await checkV2SettlementReady({ client: c.client, factory: c.factory, policyId: id, policyVersion: version, requireOracleFactory: true });
+    const ready = await checkV2SettlementReady({ client: c.client, factory: c.factory, policyId: id, policyVersion: version, requireOracleFactory: true, flag: 'ENABLE_X_INTENTS_SETTLE' });
     if (!ready.ready) return ready.reason;
+    const problem = await settlerProblem(c, ready.oracle);
+    if (problem) return problem;
   }
   return null;
 }

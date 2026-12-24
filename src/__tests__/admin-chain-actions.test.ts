@@ -344,7 +344,7 @@ describe('live states for the queue', () => {
     publicClient.multicall
       .mockResolvedValueOnce([ok(1), ok(2), ok(KEY), ok(ORACLE), ok(0), ok(0), ok(ZERO_KEY), ok(ORACLE), { status: 'failure', error: new Error('x') }, ok(0), ok(ZERO_KEY), ok(ORACLE)])
       .mockResolvedValueOnce([ok({ state: 2, liveness: DAY, proposedAt: NOW })]);
-    const live = await readLiveStates(['0xA1', '0xB2', '0xC3']);
+    const live = await readLiveStates('testnet', ['0xA1', '0xB2', '0xC3']);
     expect(live.get('0xa1')).toEqual({ state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt: Number(NOW + DAY) });
     expect(live.get('0xb2')).toEqual({ state: 'OPEN', oracleState: 'NONE', disputeEndsAt: null });
     expect(live.has('0xc3')).toBe(false);
@@ -414,7 +414,7 @@ describe('pause controls', () => {
   it('shows a flag it could not read as unknown', async () => {
     chain({ globalExposurePaused: true });
     publicClient.multicall.mockResolvedValue([{ status: 'success', result: true }, { status: 'failure', error: new Error('x') }]);
-    const state = await readPauseState(['0xa', '0xb']);
+    const state = await readPauseState('testnet', ['0xa', '0xb']);
     expect(state.global).toBe(true);
     expect([...state.markets.values()]).toEqual([true, null]);
   });
