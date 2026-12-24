@@ -1,7 +1,8 @@
-import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import type { NeonQueryFunction } from '@neondatabase/serverless';
 import type { NetworkId } from './networks';
 import { buildNetwork } from './network-selection';
 import { networkEnv } from './networks-server';
+import { openDatabase } from './open-database';
 
 type Sql = NeonQueryFunction<false, false>;
 
@@ -21,7 +22,7 @@ export function getSql(network?: NetworkId): Sql {
     if (cached) return cached;
     const url = networkEnv('DATABASE_URL', network);
     if (!url) throw new Error(`Database for ${network} is not configured`);
-    const sql = neon(url);
+    const sql = openDatabase(url, network);
     networkSql.set(network, sql);
     return sql;
   }
@@ -32,6 +33,6 @@ export function getSql(network?: NetworkId): Sql {
   if (!connectionString) {
     throw new Error('Neon database is not configured. Set DATABASE_URL or POSTGRES_URL.');
   }
-  cachedSql = neon(connectionString);
+  cachedSql = openDatabase(connectionString, 'default');
   return cachedSql;
 }

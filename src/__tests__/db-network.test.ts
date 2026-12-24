@@ -64,6 +64,22 @@ describe('getSql per network', () => {
   });
 });
 
+describe('a mistyped database address', () => {
+  it('is never repeated in the error: the driver quotes it, password included', async () => {
+    const { neon } = await vi.importActual<typeof import('@neondatabase/serverless')>('@neondatabase/serverless');
+    neonMock.mockImplementation(neon as never);
+    const bad = 'postgres://user:hidden@bad host/db';
+    expect(() => neon(bad)).toThrow('hidden'); // what the driver itself does
+    for (const name of ['DATABASE_URL', 'DATABASE_URL_MAINNET', 'DATABASE_URL_ACCOUNTS']) vi.stubEnv(name, bad);
+    const { getSql } = await freshDb();
+    const { getAccountsSql } = await import('../lib/accounts-db');
+    for (const open of [() => getSql(), () => getSql('testnet'), () => getSql('mainnet'), getAccountsSql]) {
+      expect(open).toThrow(/^The (default|testnet|mainnet|accounts) database address is not valid$/);
+    }
+    neonMock.mockImplementation((url: string) => ({ url }));
+  });
+});
+
 describe('getAccountsSql', () => {
   it('reads DATABASE_URL_ACCOUNTS only', async () => {
     vi.stubEnv('DATABASE_URL', LIVE_URL);
