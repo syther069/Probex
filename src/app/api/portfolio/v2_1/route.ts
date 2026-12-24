@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import type { Address, Hash } from 'viem';
-import { getSql } from '@/lib/db';
-import { arcChain, publicClient } from '@/lib/contracts';
+import type { Abi, Address, Hash } from 'viem';
+import type { getSql } from '@/lib/db';
+import { publicClient } from '@/lib/contracts';
 import {
   ARCSIGNAL_MARKET_V2_1_ABI,
   ARCSIGNAL_V2_1_ENABLED,
@@ -9,7 +9,11 @@ import {
   PREDICTION_MARKET_AMM_V2_1_ABI,
   SETTLEMENT_ORACLE_V2_1_ABI,
 } from '@/lib/contracts-v2_1';
+import { PROBEX_SETTLEMENT_ORACLE_V3_ABI } from '@/lib/contracts-v3-abis';
 import { isMarketIndexUsable } from '@/lib/indexed-markets';
+import { marketScope } from '@/lib/market-scope';
+import { apiNetwork } from '@/lib/network-selection';
+import { networkClient, tradesAfter } from '@/lib/router-trades';
 import { v2IndexSyncIds, V2_MARKET_STATES, V2_ORACLE_STATES, V2_OUTCOMES } from '@/lib/v2-indexer-helpers';
 import {
   buildPosition,
@@ -21,8 +25,13 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-/** Markets read on chain in the stale-index fallback. V2.1 has few markets; the cap keeps one multicall bounded. */
+/**
+ * Markets looked at in one request. The ones this wallet has ever received tokens in come first, because a claim never
+ * expires; the newest others follow, for trades the index has not read yet.
+ */
 const FALLBACK_MARKET_CAP = 300;
+/** 0.01 token pays at most one cent. A sale can leave a few millionths of a token behind, which V3 does not list. */
+const V3_DUST = 10_000n;
 
 type MarketRow = PortfolioMarket & {
   ammAddress: string;
@@ -55,41 +64,57 @@ function mapMarket(row: Row): MarketRow {
   };
 }
 
-async function indexIsUsable(sql: ReturnType<typeof getSql>): Promise<boolean> {
+type Client = Pick<typeof publicClient, 'multicall' | 'getBlockNumber'>;
+
+/** How far the index has read, and whether that is new enough to trust its balances. */
+async function indexState(sql: ReturnType<typeof getSql>, client: Client, syncId: string): Promise<{ usable: boolean; lastBlock: number | null }> {
   const [rows, latest] = await Promise.all([
-    sql`select last_block, updated_at from sync_state where id = ${v2IndexSyncIds(BigInt(arcChain.id)).v2_1} limit 1`,
-    publicClient.getBlockNumber(),
+    sql`select last_block, updated_at from sync_state where id = ${syncId} limit 1`,
+    client.getBlockNumber(),
   ]);
-  if (!rows[0]) return false;
+  if (!rows[0]) return { usable: false, lastBlock: null };
+  const lastBlock = BigInt(String(rows[0].last_block));
   const updatedAtMs = Date.parse(String(rows[0].updated_at));
-  if (!Number.isFinite(updatedAtMs)) return false;
-  return isMarketIndexUsable({ lastBlock: BigInt(String(rows[0].last_block)), updatedAtMs }, latest);
+  return { usable: Number.isFinite(updatedAtMs) && isMarketIndexUsable({ lastBlock, updatedAtMs }, latest), lastBlock: Number(lastBlock) };
 }
 
+/**
+ * One wallet's positions on one network (`?network=`, default the build network). Tokens and results can be read straight
+ * from Arc, so a claim does not depend on the index. V3 always does that, because nothing updates its index on a schedule,
+ * and adds the trades the index has not read yet; when those are too many, cost and profit are unknown rather than wrong.
+ */
 export async function GET(req: Request) {
   const address = new URL(req.url).searchParams.get('address') ?? '';
   if (!isPortfolioAddress(address)) {
     return NextResponse.json({ error: 'Valid wallet address is required' }, { status: 400 });
   }
-  if (!ARCSIGNAL_V2_1_ENABLED) {
+  const scope = marketScope(apiNetwork(req.url));
+  const v3 = scope.version === 'v3';
+  if (v3 ? !scope.enabled || !scope.live : !ARCSIGNAL_V2_1_ENABLED) {
     return NextResponse.json({ enabled: false, source: 'none', complete: true, positions: [] }, { headers: noStore });
   }
 
   try {
-    const sql = getSql();
-    const chainId = BigInt(arcChain.id);
+    const sql = scope.sql();
+    const client: Client = v3 ? networkClient(scope.network) : publicClient;
+    const chainId = BigInt(scope.chainId);
+    const syncIds = v2IndexSyncIds(chainId);
     const wallet = address.toLowerCase();
-    const [marketRows, usable] = await Promise.all([
+    const [marketRows, index] = await Promise.all([
       sql`
         select m.*, i.question
         from markets_v2 m
-        left join markets_index i on i.market_id = m.market_id and i.chain_id = ${arcChain.id}
+        left join markets_index i on i.market_id = m.market_id and i.chain_id = ${scope.chainId}
         where m.chain_id = ${chainId} and m.trading_cutoff is not null
-        order by m.created_block desc
+        order by exists (
+          select 1 from outcome_transfers_v2 t
+          where t.chain_id = m.chain_id and t.market_id = m.market_id and lower(t.to_address) = ${wallet}
+        ) desc, m.created_block desc
         limit ${FALLBACK_MARKET_CAP}
       `,
-      indexIsUsable(sql).catch(() => false),
+      indexState(sql, client, v3 ? syncIds.v3 : syncIds.v2_1).catch(() => ({ usable: false, lastBlock: null })),
     ]);
+    const usable = !v3 && index.usable;
     const markets = (marketRows as Row[]).map(mapMarket);
     const byToken = new Map<string, { market: MarketRow; side: 'yes' | 'no' }>();
     for (const market of markets) {
@@ -99,12 +124,13 @@ export async function GET(req: Request) {
 
     const held = new Map<string, { market: MarketRow; yes: bigint; no: bigint }>();
     const hold = (market: MarketRow, side: 'yes' | 'no', amount: bigint) => {
-      if (amount <= 0n) return;
+      if (amount <= 0n || (v3 && amount < V3_DUST)) return;
       const entry = held.get(market.marketId) ?? { market, yes: 0n, no: 0n };
       entry[side] = amount;
       held.set(market.marketId, entry);
     };
 
+    let failed = 0;
     if (usable) {
       const transfers = await sql`
         select token_address, from_address, to_address, amount
@@ -123,14 +149,13 @@ export async function GET(req: Request) {
       }
     } else {
       // Index is stale: the chain is the source of truth for balances, as /api/portfolio does for V1.
-      const reads = await publicClient.multicall({
+      const reads = await client.multicall({
         allowFailure: true,
         contracts: markets.flatMap((market) => [
           { address: market.yesToken as Address, abi: OUTCOME_TOKEN_V2_1_ABI, functionName: 'balanceOf' as const, args: [address as Address] as const },
           { address: market.noToken as Address, abi: OUTCOME_TOKEN_V2_1_ABI, functionName: 'balanceOf' as const, args: [address as Address] as const },
         ]),
       });
-      let failed = 0;
       markets.forEach((market, index) => {
         const yes = reads[index * 2];
         const no = reads[index * 2 + 1];
@@ -145,14 +170,14 @@ export async function GET(req: Request) {
     const marketIds = heldMarkets.map((entry) => entry.market.marketId);
 
     // Live reserves for the AMM price, and (stale index only) the live state of each held market.
-    const reserveReads = await publicClient.multicall({
+    const reserveReads = await client.multicall({
       allowFailure: true,
       contracts: heldMarkets.map((entry) => ({
         address: entry.market.ammAddress as Address, abi: PREDICTION_MARKET_AMM_V2_1_ABI, functionName: 'reserves' as const,
       })),
     });
     if (!usable) {
-      const stateReads = await publicClient.multicall({
+      const stateReads = await client.multicall({
         allowFailure: true,
         contracts: heldMarkets.flatMap((entry) => (['marketState', 'oracleState', 'outcome'] as const).map((functionName) => ({
           address: entry.market.marketAddress as Address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName,
@@ -168,10 +193,10 @@ export async function GET(req: Request) {
 
     // Dispute deadline: proposedAt + liveness from the settlement oracle, for markets with a proposal open.
     const proposed = heldMarkets.filter((entry) => entry.market.oracleState === 'PROPOSED' && entry.market.oracleRequestKey);
-    const requestReads = await publicClient.multicall({
+    const requestReads = await client.multicall({
       allowFailure: true,
       contracts: proposed.map((entry) => ({
-        address: entry.market.oracleAdapter as Address, abi: SETTLEMENT_ORACLE_V2_1_ABI, functionName: 'getRequest' as const,
+        address: entry.market.oracleAdapter as Address, abi: (v3 ? PROBEX_SETTLEMENT_ORACLE_V3_ABI : SETTLEMENT_ORACLE_V2_1_ABI) as Abi, functionName: 'getRequest' as const,
         args: [entry.market.oracleRequestKey as Hash] as const,
       })),
     });
@@ -185,11 +210,17 @@ export async function GET(req: Request) {
 
     // Router Bought/Sold for this wallet, for cost and profit. Empty until the indexer has read the router.
     const eventRows = marketIds.length === 0 ? [] : await sql`
-      select event_name, payload from indexed_events_v2
+      select event_name, payload, block_number from indexed_events_v2
       where chain_id = ${chainId} and event_name in ('Bought', 'Sold')
         and (lower(payload->>'recipient') = ${wallet} or lower(payload->>'seller') = ${wallet})
     `;
-    const events = (eventRows as Row[]).map((row) => ({ eventName: String(row.event_name), payload: row.payload }));
+    const { lastBlock } = index;
+    const unread = !v3 || marketIds.length === 0 ? []
+      : lastBlock === null ? null : await tradesAfter(scope.network, lastBlock).catch(() => null);
+    // The index can move on while this request runs. What it read after `lastBlock` is in `unread` and must not count twice.
+    const indexed = (eventRows as Row[]).filter((row) => !v3 || Number(row.block_number) <= (lastBlock ?? 0))
+      .map((row) => ({ eventName: String(row.event_name), payload: row.payload }));
+    const events = unread && [...indexed, ...unread];
 
     const nowSec = Math.floor(Date.now() / 1000);
     const positions: PortfolioPosition[] = [];
@@ -206,6 +237,7 @@ export async function GET(req: Request) {
         reserves,
         disputeDeadline: deadlines.get(entry.market.marketId) ?? null,
         events,
+        valueVoided: v3,
         nowSec,
       });
       if (position) positions.push(position);
@@ -214,7 +246,8 @@ export async function GET(req: Request) {
     return NextResponse.json({
       enabled: true,
       source: usable ? 'neon' : 'arc-chain',
-      complete: true,
+      // False when some balances could not be read, so a position may be missing.
+      complete: failed === 0,
       fetchedAt: new Date().toISOString(),
       positions,
     }, { headers: noStore });

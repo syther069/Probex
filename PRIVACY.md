@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** July 6, 2026
+**Last Updated:** December 24, 2026
 
 This Privacy Policy explains the data processed when you use the Probex interface, its operated services, and the selected smart contract.
 
@@ -8,10 +8,12 @@ This Privacy Policy explains the data processed when you use the Probex interfac
 Probex minimizes application data where practical, but using the interface and its integrations creates public blockchain records and ordinary provider request logs.
 *   **Wallet and transaction data:** Connected addresses, public transactions, stakes, claims, and profile records are read from the blockchain and may be copied into the application index for display and operations.
 *   **Profiles and uploads:** If you create a profile, its username, bio, and avatar URL are public on-chain. Avatar files are sent to the configured image host after the wallet signs a short-lived upload authorization. The service stores the authorization signature and wallet address to prevent replay and enforce upload limits.
+*   **Your country:** If we have closed new buys on Arc mainnet for some countries, we compare the country that our hosting provider derives from your IP address with that list when you open the trade window and when you buy. We do not store it. This check is off unless we turn it on.
+*   **Terms acceptance:** Before your first buy on Arc mainnet, your browser remembers that you accepted the Terms with that wallet. This stays in your browser and is not sent to us.
 *   **Operational data:** Hosting, RPC, database, wallet-connection, AI, sports-data, and image-hosting providers may receive ordinary request metadata such as IP address, browser information, timestamps, and requested resources under their own policies.
 
 ## 2. Blockchain Transparency
-Please be aware that Probex operates on a public blockchain (the Arc Testnet). All transactions, stakes, claims, and wallet interactions are immutable, public, and transparent. Anyone can view your trading history and wallet balances. We have no control over this public ledger.
+Please be aware that Probex operates on a public blockchain (Arc Testnet and, when it opens, Arc mainnet). All transactions, stakes, claims, and wallet interactions are immutable, public, and transparent. Anyone can view your trading history and wallet balances. We have no control over this public ledger.
 
 ## 3. How We Use Information
 We use the minimal data we collect strictly to:

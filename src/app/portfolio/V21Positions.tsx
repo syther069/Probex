@@ -5,15 +5,16 @@ import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { formatUnits, type Address } from 'viem';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
-import { arcChain } from '@/lib/contracts';
 import { runClaimAll, sendClaim, type ClaimItem } from '@/lib/v2_1-claim';
 import { isUserCancel } from '@/lib/user-cancel';
 import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { claimCalls } from '@/lib/account/calls';
 import { describeSendResult } from '@/lib/account/quote';
-import { activeArcNetworkId } from '@/lib/arc-network';
+import { networkPath } from '@/lib/network-selection';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { useArcUsdcBalance, useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
+import { useWallet } from '@/hooks/useWallet';
 import Button from '@/components/ui/Button';
 import Chip from '@/components/ui/Chip';
 import EmptyState from '@/components/ui/EmptyState';
@@ -35,7 +36,6 @@ type ApiResponse = {
 };
 
 const toNumber = (raw: string | null): number | null => (raw === null ? null : Number(formatUnits(BigInt(raw), 6)));
-const testnet = activeArcNetworkId === 'testnet';
 
 function stageText(position: PortfolioPosition, nowSec: number): string {
   switch (position.stage) {
@@ -51,14 +51,21 @@ function stageText(position: PortfolioPosition, nowSec: number): string {
   }
 }
 
+/** YES and NO positions of V2.1 and V3 markets, on the page's network. */
 export default function V21Positions() {
+  const trade = useTradeNetwork();
+  const { testnet } = trade;
+  const v3 = trade.version === 'v3';
   const { address: walletAddress } = useAccount();
-  // With Probex accounts on, positions and claims belong to the signed-in account.
+  // With Probex accounts on, positions and claims belong to the signed-in account. Not on mainnet yet (trade-network.ts).
   const probexAccount = useProbexAccount();
-  const usingAccount = ACCOUNTS_ENABLED && probexAccount.address !== null;
+  const usingAccount = trade.accounts && probexAccount.address !== null;
   const address = usingAccount ? probexAccount.address ?? undefined : walletAddress;
-  const publicClient = usePublicClient({ chainId: arcChain.id });
+  const publicClient = usePublicClient({ chainId: trade.chain.id });
   const { data: walletClient } = useWalletClient();
+  const { isWrongNetwork, switchChain } = useWallet();
+  const walletUsdc = useArcUsdcBalance(v3 ? address : undefined).erc20Raw;
+  const refreshBalance = useRefreshUsdcBalance();
   const [positions, setPositions] = useState<PortfolioPosition[]>([]);
   const [enabled, setEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -67,6 +74,7 @@ export default function V21Positions() {
   // Markets claimed this session: the index can lag the chain, so hide their claim until the data catches up.
   const [claimedIds, setClaimedIds] = useState<Set<string>>(new Set());
   const [source, setSource] = useState<string | null>(null);
+  const [complete, setComplete] = useState(true);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [allProgress, setAllProgress] = useState<{ index: number; total: number } | null>(null);
 
@@ -76,7 +84,7 @@ export default function V21Positions() {
   useEffect(() => {
     if (!address) return;
     let live = true;
-    fetch(`/api/portfolio/v2_1?address=${address}`, { cache: 'no-store' })
+    fetch(networkPath(`/api/portfolio/v2_1?address=${address}`, trade.id), { cache: 'no-store' })
       .then(async (response) => {
         const body = (await response.json()) as ApiResponse;
         if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
@@ -87,13 +95,14 @@ export default function V21Positions() {
         setEnabled(body.enabled !== false);
         setPositions(body.positions ?? []);
         setSource(body.source ?? null);
+        setComplete(body.complete !== false);
         setNowSec(Math.floor(Date.now() / 1000));
         setError(null);
       })
       .catch((e: unknown) => { if (live) setError(e instanceof Error ? e.message : 'Positions are unavailable right now'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [address, refreshKey]);
+  }, [address, refreshKey, trade.id]);
 
   const claimable: ClaimItem[] = positions.flatMap((p) => p.claim && !claimedIds.has(p.marketId) ? [{ marketId: p.marketId, marketAddress: p.marketAddress, claim: p.claim }] : []);
   const claimOne = useCallback(async (item: ClaimItem) => {
@@ -109,10 +118,13 @@ export default function V21Positions() {
       return r.txHash ?? r.userOpHash;
     }
     if (!walletClient || !publicClient || !address) throw new Error('Connect your wallet to claim.');
-    const hash = await sendClaim({ publicClient, walletClient, account: address, item });
+    // V3 reads the result and the tokens from the chain again, so it claims what the wallet holds now.
+    const hash = v3
+      ? (await (await import('@/lib/market-trade')).sendMarketClaim({ trade, market: item.marketAddress as Address, publicClient, walletClient, account: address })).hash
+      : await sendClaim({ publicClient, walletClient, account: address, item });
     setClaimedIds((ids) => new Set(ids).add(item.marketId));
     return hash;
-  }, [walletClient, publicClient, address, usingAccount, probexAccount]);
+  }, [walletClient, publicClient, address, usingAccount, probexAccount, trade, v3]);
 
   const claimMarket = async (item: ClaimItem) => {
     const toastId = toast.loading('Waiting for wallet confirmation…');
@@ -126,6 +138,7 @@ export default function V21Positions() {
       toast.error(`Claim failed: ${e instanceof Error ? e.message : 'Unknown error'}`, { id: toastId });
     } finally {
       setBusy((b) => ({ ...b, [item.marketId]: false }));
+      void refreshBalance();
     }
   };
 
@@ -146,6 +159,7 @@ export default function V21Positions() {
       else toast.success(message, { id: toastId });
     } finally {
       setAllProgress(null);
+      void refreshBalance();
       load();
     }
   };
@@ -164,8 +178,10 @@ export default function V21Positions() {
   };
   const positionsValue = sumOf((s) => s.valueRaw);
   const totalPnl = sumOf((s) => s.pnlRaw);
-  const cash = usingAccount && probexAccount.balance !== null ? Number(probexAccount.balance) / 1e6 : null;
-  const canSend = walletClient !== undefined || usingAccount;
+  const cashRaw = v3 ? walletUsdc : usingAccount ? probexAccount.balance : null;
+  const cash = cashRaw === null || cashRaw === undefined ? null : Number(cashRaw) / 1e6;
+  const wrongNetwork = v3 && isWrongNetwork;
+  const canSend = (walletClient !== undefined || usingAccount) && !wrongNetwork;
 
   const ordered = orderPositions(positions.map((p) => ({ ...p, claimable: p.claim !== null && !claimedIds.has(p.marketId) })));
   const rows = ordered.flatMap((p) =>
@@ -181,7 +197,7 @@ export default function V21Positions() {
     <section className="space-y-4" aria-labelledby="v21-positions-heading">
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard icon={<Trend size={18} />} label="Positions value" value={formatUsdc(positionsValue, { test: testnet })} hint="What your YES and NO tokens are worth at the current market price, or their settled value." />
-        <StatCard icon={<Wallet size={18} />} label="Cash" value={formatUsdc(cash, { test: testnet })} hint="USDC in your Probex account that is not in a position." />
+        <StatCard icon={<Wallet size={18} />} label="Cash" value={formatUsdc(cash, { test: testnet })} hint={`USDC in your ${v3 ? 'wallet' : 'Probex account'} that is not in a position.`} />
         <StatCard
           icon={<Coins size={18} />}
           label="Profit and loss"
@@ -197,10 +213,14 @@ export default function V21Positions() {
           <h2 id="v21-positions-heading" className="text-[18px] font-semibold tracking-[-0.02em] text-ink">Positions</h2>
           <p className="mt-1 max-w-reading text-[13.5px] text-ink-3">
             Value is at the current market price.
-            {source === 'arc-chain' ? ' Balances are read from the chain while the index catches up.' : ''}
+            {source === 'arc-chain' && !v3 ? ' Balances are read from the chain while the index catches up.' : ''}
+            {complete ? '' : ' Some markets could not be read just now, so a position may be missing. Reload the page to try again.'}
           </p>
         </div>
-        {claimable.length > 0 && (
+        {claimable.length > 0 && wrongNetwork && (
+          <Button onClick={() => switchChain({ chainId: trade.chain.id })}>Switch your wallet to {trade.chain.name} to claim</Button>
+        )}
+        {claimable.length > 0 && !wrongNetwork && (
           <Button onClick={claimAll} disabled={allProgress !== null || !canSend} loading={allProgress !== null}>
             {allProgress
               ? `Claiming ${allProgress.index} of ${allProgress.total}`

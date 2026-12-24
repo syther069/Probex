@@ -1,6 +1,6 @@
 import { erc20Abi, parseAbi, parseEventLogs, parseSignature, type Abi, type Address, type Hash, type Hex, type Log, type PublicClient, type WalletClient } from 'viem';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, PREDICTION_MARKET_AMM_V2_1_ABI } from './contracts-v2_1';
-import { MIN_TRADE_TEXT, MIN_TRADE_USDC } from './trade-limits';
+import { buyProblem, type BuyCheck } from './trade-limits';
 import type { TradeNetwork } from './trade-network';
 import { claimFor, type Claim } from './v2_1-portfolio';
 import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI } from './settlement-oracle-abi';
@@ -167,12 +167,22 @@ async function approveExact(ctx: TradeContext, token: Address, spender: Address,
   await sendCall(ctx, { address: token, abi: erc20Abi as Abi, functionName: 'approve', args: [spender, amount] }, () => onStep?.('waiting'));
 }
 
-/** Buys YES or NO with `usdcIn`. `minTokensOut` comes from the quote the user agreed to, never from a newer one. */
-export async function sendBuy(ctx: TradeContext, input: { buyYes: boolean; usdcIn: bigint; minTokensOut: bigint; onStep?: (step: TradeStep) => void }) {
-  const { buyYes, usdcIn, minTokensOut, onStep } = input;
-  if (usdcIn < MIN_TRADE_USDC) throw new PlainError(MIN_TRADE_TEXT);
+/**
+ * Buys YES or NO with `usdcIn`. `minTokensOut` comes from the quote the user agreed to, never from a newer one. `check`
+ * says what this wallet may still buy today (buy-check.ts); without an answer nothing is sent. Only buys ask it.
+ */
+export async function sendBuy(ctx: TradeContext, input: {
+  buyYes: boolean; usdcIn: bigint; minTokensOut: bigint; check: () => Promise<BuyCheck>; onStep?: (step: TradeStep) => void;
+}) {
+  const { buyYes, usdcIn, minTokensOut, check, onStep } = input;
+  const wrongAmount = buyProblem(usdcIn, null);
+  if (wrongAmount) throw new PlainError(wrongAmount);
   if (minTokensOut <= 0n) throw new PlainError('There is no price for this trade right now. Try again in a moment.');
   onStep?.('checking');
+  await assertWritable(ctx);
+  const limits = await check().catch(() => { throw new PlainError('The limits for this wallet could not be checked, so nothing was sent. Try again in a moment. You can still sell and claim.'); });
+  const overLimit = buyProblem(usdcIn, limits);
+  if (overLimit) throw new PlainError(overLimit);
   const { live, router, deadline, nowSec } = await ready(ctx);
   if (!live.open) throw new PlainError('Trading on this market is closed or paused, so nothing was sent.');
   if (live.balances.usdc < usdcIn) throw new PlainError('Insufficient USDC balance for this trade.');

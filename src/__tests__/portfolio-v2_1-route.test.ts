@@ -43,6 +43,7 @@ async function call(address: string) {
 describe('GET /api/portfolio/v2_1', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
     state.enabled = true; state.staleIndex = false; state.sqlCalls = 0;
   });
 

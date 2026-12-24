@@ -18,6 +18,7 @@ const NOW = 1_800_000_000n;
 
 type Chain = Record<string, unknown>;
 let chain: Chain; let sent: { address: Address; functionName: string; args: readonly unknown[]; chain: { id: number } }[]; let simulated: string[];
+let limits: { blocked: boolean; spent: bigint };
 let walletChain: number; let signature: Hex; let signTypedData: ReturnType<typeof vi.fn>;
 
 const event = (address: Address, eventName: 'Bought' | 'Sold' | 'WinningsRedeemed' | 'VoidRedemption') => {
@@ -47,6 +48,7 @@ const ctx = (over: Partial<TradeContext['trade']> = {}): TradeContext => ({
 });
 
 beforeEach(() => {
+  limits = { blocked: false, spent: 0n };
   sent = []; simulated = []; walletChain = 5042; signature = SIGNATURE; signTypedData = vi.fn(async () => signature);
   chain = {
     isRegisteredMarket: true, tradingOpen: true, marketState: 0, outcome: 0, yesToken: YES, noToken: NO, amm: AMM, reserves: [25n * U, 25n * U],
@@ -54,14 +56,14 @@ beforeEach(() => {
   };
 });
 
-const buy = (c = ctx(), over = {}) => sendBuy(c, { buyYes: true, usdcIn: U, minTokensOut: 1_852_500n, ...over });
+const buy = (c = ctx(), over = {}) => sendBuy(c, { buyYes: true, usdcIn: U, minTokensOut: 1_852_500n, check: async () => limits, ...over });
 
 describe('a trade below, at and above the minimum', () => {
   it('the minimum is exactly 1 USDC, set in one place', () => {
     expect(MIN_TRADE_USDC).toBe(U);
     const state = (amount: bigint) => tradeButtonState({ status: 'signed-in', balance: 5n * U, amount, tradingOpen: true, side: 'YES' });
     expect(state(U).enabled).toBe(true); expect(state(U - 1n)).toEqual({ enabled: false, label: 'Minimum is 1 USDC' });
-    for (const file of ['components/markets/ExternalV2PositionModal.tsx', 'components/markets/MarketTradeSheet.tsx', 'lib/account/quote.ts', 'lib/market-trade.ts']) {
+    for (const file of ['components/markets/ExternalV2PositionModal.tsx', 'components/markets/MarketTradeSheet.tsx', 'lib/account/quote.ts']) {
       expect(readFileSync(`src/${file}`, 'utf8'), file).toMatch(/import \{[^}]*MIN_TRADE_USDC[^}]*\} from '(@\/lib|\.)\/trade-limits'/);
     }
   });
@@ -97,6 +99,30 @@ describe('nothing reaches the wallet when', () => {
   ];
   it.each(cases)('%s', async (_name, run, message) => { await expect(run()).rejects.toThrow(message); expect(signTypedData).not.toHaveBeenCalled(); expect(sent).toEqual([]); });
   it('the contract would refuse it (a limit is reached)', async () => { chain.reverts = 'buyWithAuthorization'; await expect(buy()).rejects.toThrow(/ExposureLimitExceeded/); expect(sent).toEqual([]); });
+});
+
+describe('launch limits stop a buy before the wallet opens', () => {
+  const rich = () => { chain.balanceOf = 1_000n * U; };
+  const refused = async (run: Promise<unknown>, message: RegExp) => { await expect(run).rejects.toThrow(message); expect(signTypedData).not.toHaveBeenCalled(); expect(sent).toEqual([]); };
+  it('100 USDC goes through, and one unit more does not', async () => {
+    rich(); await buy(ctx(), { usdcIn: 100n * U }); expect(sent).toHaveLength(1);
+    sent = []; signTypedData.mockClear();
+    await refused(buy(ctx(), { usdcIn: 100n * U + 1n }), /up to 100 USDC at a time/);
+  });
+  it('the buy that reaches exactly 500 USDC goes through, and one unit more does not', async () => {
+    rich(); limits.spent = 400n * U; await buy(ctx(), { usdcIn: 100n * U }); expect(sent).toHaveLength(1);
+    sent = []; signTypedData.mockClear(); limits.spent += 1n;
+    await refused(buy(ctx(), { usdcIn: 100n * U }), /still buy for 99\.99 USDC/);
+  });
+  it('a blocked country cannot buy', () => { limits.blocked = true; return refused(buy(), /not available in your country/); });
+  it('no answer means no buy', () => refused(buy(ctx(), { check: async () => { throw new Error('503'); } }), /could not be checked, so nothing was sent/));
+  it('a sale, a merge and a claim never ask', async () => {
+    // Their functions take no check at all, so a limit, a blocked country or a failing server cannot stop them.
+    chain.logs = [event(ROUTER, 'Sold')]; await sendSell(ctx(), { sellYes: true, tokensIn: U, minUsdcOut: 460_000n });
+    await sendMerge(ctx());
+    Object.assign(chain, { marketState: 2, outcome: 1, logs: [event(MARKET, 'WinningsRedeemed')] }); await sendMarketClaim(ctx());
+    expect(sent.map((s) => s.functionName)).toEqual(['approve', 'sell', 'redeemPairs', 'redeemWinning']);
+  });
 });
 
 describe('approvals are for the exact amount', () => {

@@ -1,13 +1,20 @@
 # Terms of Service
 
-**Last Updated:** July 6, 2026
+**Last Updated:** December 24, 2026
 
 Welcome to Probex. These Terms of Service ("Terms") govern your access to and use of the Probex website, selected smart contract, and related operated services (collectively, the "Service").
 
 By connecting your wallet and interacting with our smart contracts, you agree to be bound by these Terms.
 
-## 1. Testnet Service and Control
-Probex is an experimental prediction-market interface and smart-contract system on Arc Testnet. Wallet transactions interact directly with the selected contract, but the contract owner controls market creation, resolution, and cancellation. The interface, indexer, automation, and external-data services are operated off-chain. Testnet assets are intended to have no monetary value.
+## 1. Service and Control
+Probex is an experimental prediction-market interface and smart-contract system on Arc. Wallet transactions interact directly with the selected contract, but the contract owner controls market creation, resolution, and cancellation. The interface, indexer, automation, and external-data services are operated off-chain. On Arc Testnet, assets are intended to have no monetary value.
+
+Trading on Arc mainnet is not open yet. When it opens, it uses real USDC, and this also applies:
+*   You can lose everything you put into a trade. Trade only what you can afford to lose.
+*   A winning token pays 1 USDC and a losing token pays nothing. If a market is cancelled, every YES or NO token pays 0.50 USDC, which can be less than you paid.
+*   The operator proposes each result from the rules on the market's page. Anyone can dispute it for a limited time by posting a bond, and an arbiter then decides. A result that nobody disputes in that time becomes final.
+*   There are limits on how much one wallet can buy and how much each market can hold. We can change them, pause trading, or stop new buys from some countries. This does not stop you from claiming what a settled market owes you.
+*   Trades cannot be reversed. A network fee is paid in USDC for every transaction.
 
 ## 2. Risk Assumption
 Using Probex involves significant risk. Prediction markets are volatile, and the loss of your staked assets is possible. By using the Service, you acknowledge that you are fully aware of these risks, including smart contract vulnerabilities, oracle failures, and network congestion. Probex and its developers are not liable for any financial losses.
