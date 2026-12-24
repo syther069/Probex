@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /**
  * Shared singleton clock to drive all countdown timers and relative time displays
@@ -29,24 +29,24 @@ function stopGlobalClockIfEmpty() {
   }
 }
 
-export function useGlobalTime(): number {
-  const [, setTick] = useState(0);
+function subscribe(notify: () => void) {
+  globalListeners.add(notify);
+  // The stored time is stale when nothing was listening; React re-reads it right after subscribing.
+  if (globalInterval === null) currentUnixSeconds = Math.floor(Date.now() / 1000);
+  startGlobalClock();
+  return () => {
+    globalListeners.delete(notify);
+    stopGlobalClockIfEmpty();
+  };
+}
 
-  useEffect(() => {
-    const handleTick = () => {
-      setTick((prev) => (prev + 1) % 1_000_000);
-    };
-
-    globalListeners.add(handleTick);
-    startGlobalClock();
-
-    return () => {
-      globalListeners.delete(handleTick);
-      stopGlobalClockIfEmpty();
-    };
-  }, []);
-
-  return currentUnixSeconds;
+/**
+ * Current time in unix seconds, ticking once a second in the browser.
+ * Pass the server's render time as `renderedAt` when the value reaches the HTML: the server and the browser's first
+ * paint then show the same time, and the live clock takes over after that.
+ */
+export function useGlobalTime(renderedAt?: number): number {
+  return useSyncExternalStore(subscribe, getNowUnix, () => renderedAt ?? Math.floor(Date.now() / 1000));
 }
 
 export function getNowUnix(): number {

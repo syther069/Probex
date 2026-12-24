@@ -3,6 +3,7 @@
 import { useDialogFocus } from '@/components/ui/useDialog';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ExternalLink, Loader2, ShieldCheck, Wallet, X, ChevronRight, AlertCircle } from 'lucide-react';
 import { useWallet } from '@/hooks/useWallet';
 import type { Connector } from 'wagmi';
@@ -227,7 +228,8 @@ export default function WalletModal({ isOpen, onClose }: WalletModalProps) {
     }
   };
 
-  return (
+  // Portaled to <body>: the top bar's backdrop blur would otherwise trap this fixed overlay inside the bar.
+  return createPortal(
     <div
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[2px] dark:bg-black/60 animate-in fade-in duration-[140ms]"
       onClick={() => {
@@ -350,6 +352,7 @@ export default function WalletModal({ isOpen, onClose }: WalletModalProps) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
