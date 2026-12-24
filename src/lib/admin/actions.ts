@@ -10,15 +10,15 @@ import { canonicalJson } from './webauthn';
 /**
  * Console actions (mainnet plan 6.7, PR 9). Order for every action: a fresh passkey for the exact payload (the route),
  * an audit row, a queue row, then the run. On mainnet a publish or a proposal waits 10 minutes and can be cancelled;
- * everything else, and everything on testnet, is due at once. The inline run and the cron use the same runAction.
+ * everything else, and everything on testnet, is due at once. Nothing runs on a schedule: the owner presses Run now.
  */
 export const MAINNET_WAIT_SECONDS = 600;
-/** A confirmation is not acted on hours later, for example after the cron was down. */
+/** A confirmation is not acted on hours later, when what it was based on may have changed. */
 export const MAX_LATE_MS = 6 * 3_600_000;
 /** Longer than any run can take (the routes stop at 120 seconds). */
 export const STALE_RUN_MINUTES = 15;
 
-/** Who acts when a run ends or is swept: the owner confirmed it, the job carried it out. */
+/** Who acts when a run ends or is swept: the owner confirmed it, the console carried it out. */
 const RUNNER = 'console-actions';
 
 export type ActionDeps = {
@@ -57,6 +57,8 @@ export async function scheduleAction(
   const id = randomUUID();
   const wait = waitSeconds(network, handler);
   await d.audit(network, actor, 'action_confirmed', { id, kind, payload, waitSeconds: wait });
+  // A run that died would otherwise block its market for good.
+  await sweepStale(network, d);
   const inserted = await d.store.insert({
     id, kind, payload, payloadHash: createHash('sha256').update(canonicalJson(payload)).digest('hex'), target: handler.target(payload), actor, waitSeconds: wait,
   });
@@ -81,6 +83,16 @@ async function finish(network: NetworkId, d: ActionDeps, action: AdminAction, st
   // The queue row already holds the result and the hash, so a failed audit write is reported, not turned into a retry.
   await d.audit(network, RUNNER, `action_${status}`, { id: action.id, kind: action.kind, message }, txHash)
     .catch((error) => console.error(`Console action ${action.id}: the result audit row failed:`, text(error)));
+}
+
+/** Closes runs that died. Their result is unknown, because a transaction may have been sent. */
+async function sweepStale(network: NetworkId, d: ActionDeps): Promise<number> {
+  const stale = await d.store.markStale(STALE_RUN_MINUTES);
+  for (const action of stale) {
+    await d.audit(network, RUNNER, 'action_unknown', { id: action.id, kind: action.kind, message: action.message }, action.txHash)
+      .catch((error) => console.error(`Console action ${action.id}: the result audit row failed:`, text(error)));
+  }
+  return stale.length;
 }
 
 export type RunReport = { id: string; kind: string; status: FinalStatus; message: string; txHash: string | null };
@@ -113,33 +125,28 @@ export async function runAction(network: NetworkId, id: string, over: Partial<Ac
 }
 
 /**
- * The owner starts a waiting action whose wait is over, instead of waiting for the job (its scheduler can be hours late). The
- * passkey already confirmed exactly this action; the database still decides whether it is due. Null when it is not.
+ * The owner starts a waiting action whose wait is over. The passkey already confirmed exactly this action; the database still decides whether it is due. Null when it is not.
  */
 export async function runNow(network: NetworkId, id: string, actor: string, over: Partial<ActionDeps> = {}): Promise<RunReport | null> {
   await deps(network, over).audit(network, actor, 'action_run_now', { id });
   return runAction(network, id, over);
 }
 
-/** The job starts no new action after this, so one that starts last still has 90 s of the 120 s function (see mainnet-creation.ts). */
+/** The console-actions route starts no new action after this, so one that starts last still has 90 s of the 120 s function (see mainnet-creation.ts). */
 export const RUN_BUDGET_MS = 30_000;
 
-/** The cron's work: close runs that died, then run what is due. Stops starting new ones after `budgetMs`. */
+/** The console-actions route's work: close runs that died, then run what is due. Stops starting new ones after `budgetMs`. */
 export async function runDueActions(
   network: NetworkId, options: { limit?: number; budgetMs?: number } = {}, over: Partial<ActionDeps> = {},
 ): Promise<{ stale: number; ran: RunReport[] }> {
   const d = deps(network, over);
   const started = d.now().getTime();
-  const stale = await d.store.markStale(STALE_RUN_MINUTES);
-  for (const action of stale) {
-    await d.audit(network, RUNNER, 'action_unknown', { id: action.id, kind: action.kind, message: action.message }, action.txHash)
-      .catch((error) => console.error(`Console action ${action.id}: the result audit row failed:`, text(error)));
-  }
+  const stale = await sweepStale(network, d);
   const ran: RunReport[] = [];
   for (const id of await d.store.due(options.limit ?? 10)) {
     if (d.now().getTime() - started > (options.budgetMs ?? RUN_BUDGET_MS)) break;
     const report = await runAction(network, id, over);
     if (report) ran.push(report);
   }
-  return { stale: stale.length, ran };
+  return { stale, ran };
 }

@@ -10,13 +10,13 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { sqlActionStore } from '@/lib/admin/action-store';
-import { closeToVoid, listSettlementQueue, settlementStage, settlesByHand, STAGE_ORDER, STAGE_TITLE } from '@/lib/admin/settlement-queue';
+import { canCloseEarly, closeToVoid, listSettlementQueue, settlementStage, STAGE_ORDER, STAGE_TITLE, withLiveStates, type SettlementRow } from '@/lib/admin/settlement-queue';
 import { decideCandidate } from '@/lib/markets/promotion-queue';
 import { getNetwork } from '@/lib/networks';
 
 const DAY = 86_400;
 const NOW = 1_800_000_000;
-const market = (over: object = {}) => ({ state: 'OPEN', oracleState: 'NONE', closeTime: NOW + DAY, voidAfter: NOW + 10 * DAY, ...over });
+const market = (over: object = {}) => ({ state: 'OPEN', oracleState: 'NONE', closeTime: NOW + DAY, voidAfter: NOW + 10 * DAY, disputeEndsAt: null, ...over });
 
 beforeEach(() => { db.calls = []; db.rows = []; });
 
@@ -45,12 +45,35 @@ describe('settlement stages', () => {
     expect(closeToVoid(market({ voidAfter: NOW }), NOW)).toBe(false);
   });
 
-  it('only event and word-watch markets are settled by hand', () => {
-    expect(['event', 'word_watch', 'price', null].map((kind) => settlesByHand({ kind }))).toEqual([true, true, false, false]);
+  it('a proposal is ready to finalize from the second its dispute window ends', () => {
+    const at = (disputeEndsAt: number | null) => settlementStage(market({ state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt }), NOW);
+    expect([at(NOW), at(NOW + 1), at(null)]).toEqual(['finalize', 'proposed', 'proposed']);
+  });
+
+  it('only event and word-watch markets can close early: a price is read at one fixed moment', () => {
+    expect(['event', 'word_watch', 'price', null].map((kind) => canCloseEarly({ kind, intentId: 'i' }))).toEqual([true, true, false, false]);
+    expect(canCloseEarly({ kind: 'event', intentId: null })).toBe(false);
+  });
+
+  it('the chain wins over the index: finished markets leave the list, and an unread one keeps its indexed state', () => {
+    const row = (marketAddress: string) => ({ ...market(), marketAddress }) as unknown as SettlementRow;
+    const live = new Map([
+      ['0xa', { state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt: NOW }],
+      ['0xb', { state: 'RESOLVED', oracleState: 'SETTLED', disputeEndsAt: null }],
+      ['0xc', { state: 'VOIDED', oracleState: 'REQUESTED', disputeEndsAt: null }],
+    ]);
+    const rows = withLiveStates([row('0xA'), row('0xB'), row('0xC'), row('0xD')], live);
+    expect(rows.map((r) => [r.marketAddress, r.state, r.oracleState])).toEqual([['0xA', 'CLOSED', 'PROPOSED'], ['0xD', 'OPEN', 'NONE']]);
+    expect(withLiveStates([row('0xA')], null)[0].state).toBe('OPEN');
+  });
+
+  it('lists every unfinished market, open ones too: nothing settles by itself, so the owner must see what closes next', async () => {
+    await listSettlementQueue('testnet');
+    expect(db.calls[0].text).toContain("m.market_state in ('OPEN', 'CLOSED') order by m.void_after");
   });
 
   it('reads V2.1 markets of one chain, told apart by their trading cutoff (V2 has the same protocol version)', async () => {
-    await listSettlementQueue('testnet', NOW);
+    await listSettlementQueue('testnet');
     const [call] = db.calls;
     expect(call.network).toBe('testnet');
     expect(call.values.filter((v) => v === getNetwork('testnet').chainId)).toHaveLength(3);

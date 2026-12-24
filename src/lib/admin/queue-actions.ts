@@ -21,11 +21,13 @@ import { canonicalJson } from './webauthn';
 
 /**
  * Creation queue actions: X Intents, price drafts and venue promotions. On testnet none of them sends a transaction: an
- * approval only marks the row, exactly as the old operator pages did, and the existing publish jobs create the market.
- * On mainnet no job creates markets. Approving an X Intent creates its market right after the 10 minute wait, with the
- * seed and the terms the passkey signed, and nothing else can be created there.
+ * approval only marks the row, and the routes that create those markets (x-intents-publish, generate,
+ * promote-live-markets) run only when they are called by hand. On mainnet approving an X Intent creates its market right
+ * after the 10 minute wait, with the seed and the terms the passkey signed, and nothing else can be created there.
  */
 const NOT_WAITING = 'Intent not found, already decided, or older than 12 hours';
+/** Testnet: nothing runs on a schedule, so an approval alone creates no market. */
+const NOT_CREATED = 'On the test network this only marks it: nothing creates the market by itself.';
 const done = (message: string) => ({ status: 'done' as const, message });
 const usdc = (units: string) => `${Number(units) / 1e6} USDC`;
 
@@ -39,7 +41,7 @@ export function assertUnchanged(signed: Payload, current: Payload, what: string)
   if (canonicalJson(signed) !== canonicalJson(current)) throw new ActionRefused(`${what} changed since you confirmed it. Review it and confirm again.`);
 }
 
-/** The seed setting a publish job will use, in raw units. A bad setting refuses the approval instead of failing later. */
+/** The seed setting a publish route will use, in raw units. A bad setting refuses the approval instead of failing later. */
 function seedUnits(name?: string): string {
   const seed = intentInitialLiquidity(process.env, name);
   if (!seed.ok) throw new ActionRefused(seed.error, 503);
@@ -137,7 +139,7 @@ function mainnetSeedUnits(): string {
   return seed.amount.toString();
 }
 
-/** Refuses an action that has no mainnet version: those queues are published by testnet jobs. */
+/** Refuses an action that has no mainnet version: those queues are published on testnet only. */
 function testnetOnly(handler: ActionHandler): ActionHandler {
   const check = (network: NetworkId) => { if (network === 'mainnet') throw new ActionRefused(MAINNET_CONSOLE_ONLY, 400); };
   return {
@@ -180,7 +182,7 @@ const approveIntent: ActionHandler = {
     }
     if (!changed) throw new ActionRefused(NOT_WAITING);
     if (network === 'mainnet') return createSigned((await approvedRows(payload.id)).steps, payload, sent, started);
-    return done(`Approved ${changed} intent${changed === 1 ? '' : 's'}. The hourly publish job creates the market.`);
+    return done(`Approved ${changed} intent${changed === 1 ? '' : 's'}. ${NOT_CREATED}`);
   },
 };
 
@@ -199,7 +201,7 @@ async function approvedRows(id: unknown): Promise<{ intent: XIntent; steps: XInt
 const publishIntent: ActionHandler = {
   waits: true,
   async prepare(network, input) {
-    if (network !== 'mainnet') throw new ActionRefused('On testnet the hourly publish job creates approved markets', 400);
+    if (network !== 'mainnet') throw new ActionRefused('The console creates markets on mainnet only', 400);
     const { intent, steps } = await approvedRows(input.id);
     const seed = mainnetSeedUnits();
     const { creator, onChain } = await assertCanCreate(steps, BigInt(seed));
@@ -248,7 +250,7 @@ const approveDraft: ActionHandler = {
       payload: { id: d.id, symbol: d.symbol, threshold: d.threshold, horizonHours: d.horizonHours, seedUnits: seed },
       summary: [
         ['Question', `Will ${d.symbol} be at or above $${d.threshold.toLocaleString('en-US')} in ${d.horizonHours}h?`],
-        ['Close time', 'Set by the market job when it publishes'], ['Seed liquidity', usdc(seed)],
+        ['Close time', 'Set when the market is created'], ['Seed liquidity', usdc(seed)],
       ],
     };
   },
@@ -256,7 +258,7 @@ const approveDraft: ActionHandler = {
   async run(network, payload) {
     assertUnchanged(payload, (await approveDraft.prepare(network, payload)).payload, 'The draft or its seed setting');
     if (!await decideDraft(String(payload.id), 'approved')) throw new ActionRefused('Draft not found or already decided');
-    return done('Approved. The next market job publishes it.');
+    return done(`Approved. ${NOT_CREATED}`);
   },
 };
 
@@ -344,7 +346,7 @@ const approvePromotion: ActionHandler = {
     // Pinned to the row just compared, so a refresh between the two statements refuses instead of slipping through.
     const ok = await decideCandidate(c.id, 'approved', { confirmMatch: payload.confirmMatch === true, seenUpdatedAt: c.updatedAt });
     if (!ok) throw new ActionRefused('Candidate not found, already decided, changed since you loaded it, blocked by a quality check, or closing within 24 hours');
-    return done('Approved. The next promotion job checks the venue again and creates the market.');
+    return done(`Approved. ${NOT_CREATED}`);
   },
 };
 
@@ -372,7 +374,7 @@ const retryPromotion: ActionHandler = {
   async run(network, payload) {
     assertUnchanged(payload, (await retryPromotion.prepare(network, payload)).payload, 'The candidate or its seed setting');
     if (!await retryFailed(String(payload.id))) throw new ActionRefused('Candidate not found or not failed');
-    return done('Approved again. The next promotion job tries it.');
+    return done(`Approved again. ${NOT_CREATED}`);
   },
 };
 

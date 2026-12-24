@@ -13,9 +13,9 @@ type Tone = 'primary' | 'plain' | 'danger';
 const TONE: Record<Tone, string> = {
   primary: 'border-ink-3 text-ink', plain: 'border-rule text-ink-2', danger: 'border-danger/50 text-danger',
 };
-const button = (tone: Tone) => `rounded-lg border px-3 py-1.5 text-xs font-bold disabled:opacity-40 ${TONE[tone]}`;
+export const button = (tone: Tone) => `rounded-lg border px-3 py-1.5 text-xs font-bold disabled:opacity-40 ${TONE[tone]}`;
 
-async function post<T>(url: string, body: unknown): Promise<T> {
+export async function post<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
   const data = await response.json().catch(() => ({})) as { error?: string; reasons?: string[] };
   if (!response.ok) throw new Error(`${data.error ?? (response.status === 404 ? 'Signed out. Sign in again.' : `Request failed (${response.status})`)}${data.reasons?.length ? `: ${data.reasons.join('; ')}` : ''}`);
@@ -50,8 +50,8 @@ export function ActionButton({ base, network, kind, input, label, tone = 'plain'
     const response = await signWithPasskey(p.options);
     const { report, waitSeconds } = await post<Confirmed>(`${base}/actions/confirm`, { network, kind, payload: p.payload, response });
     setPrepared(null);
-    setMessage(report ? resultText(report) 
-      : waitSeconds ? `Confirmed. After ${waitSeconds / 60} minutes, press Run now under Actions, or the scheduled job runs it. You can cancel it there until it starts.` : 'Confirmed. Its result is under Actions.');
+    setMessage(report ? resultText(report)
+      : waitSeconds ? `Confirmed. After ${waitSeconds / 60} minutes, press Run now under Actions: it does not start by itself. You can cancel it there until then.` : 'Confirmed. Its result is under Actions.');
     router.refresh();
   });
 

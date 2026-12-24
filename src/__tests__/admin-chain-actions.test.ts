@@ -14,6 +14,7 @@ const publicClient = vi.hoisted(() => ({
 }));
 const walletClient = vi.hoisted(() => ({ writeContract: vi.fn() }));
 const store = vi.hoisted(() => ({ getIntent: vi.fn() }));
+const prices = vi.hoisted(() => ({ priceResult: vi.fn(), recordPriceProposal: vi.fn() }));
 
 vi.mock('viem', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -24,11 +25,12 @@ vi.mock('viem', async (importOriginal) => ({
 vi.mock('viem/accounts', () => ({ privateKeyToAccount: () => ({ address: '0x00000000000000000000000000000000000000aa' }) }));
 vi.mock('@/lib/v2-creation-target', () => ({ creationTarget: () => ({ generation: 'v2.1', address: '0x00000000000000000000000000000000000000f1' }) }));
 vi.mock('@/lib/x-intents-store', () => store);
+vi.mock('@/lib/admin/price-result', () => prices);
 
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
-import { CHAIN_HANDLERS, parseEvidence, readPauseState } from '@/lib/admin/chain-actions';
+import { CHAIN_HANDLERS, parseEvidence, readLiveStates, readPauseState } from '@/lib/admin/chain-actions';
 import { arcChain } from '@/lib/contracts';
-import { encodeAbiParameters, encodeEventTopics, toFunctionSelector } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, stringToHex, toFunctionSelector } from 'viem';
 import { ARCSIGNAL_FACTORY_V2_1_ABI } from '@/lib/contracts-v2_1';
 
 const ID = '11111111-2222-3333-4444-555555555555';
@@ -49,7 +51,8 @@ function chain(over: Record<string, unknown> = {}) {
     voidAfter: NOW + 10n * DAY, liveness: DAY, proposerBond: 50_000_000n, oracleRequestKey: ZERO_KEY, oracleAdapter: ORACLE,
     proposer: '0x00000000000000000000000000000000000000aa', balanceOf: 100_000_000n, RESOLUTION_OPERATOR_ROLE: `0x${'11'.repeat(32)}`, PAUSER_ROLE: `0x${'22'.repeat(32)}`,
     globalExposurePaused: false, marketExposurePaused: false,
-    hasRole: true, getRequest: { state: 1, liveness: DAY }, ...over,
+    hasRole: true, getRequest: { state: 1, liveness: DAY, proposedAt: 0n, proposedPrice: 0n },
+    ancillaryData: stringToHex(JSON.stringify({ question: 'Will the Fed cut?', resolutionCriteria: 'YES if it cuts.' })), ...over,
   };
   reads.handler = ({ functionName }) => {
     if (!(functionName in values)) throw new Error(`unexpected read ${functionName}`);
@@ -77,8 +80,8 @@ async function act(kind: string, input: Payload) {
   }
 }
 const close = () => act('market.close', { id: ID });
-const request = () => act('market.request', { id: ID });
-const propose = (result: string, evidence: unknown = EVIDENCE) => act('market.propose', { id: ID, result, evidence });
+const request = () => act('market.request', { marketId: MARKET_ID });
+const propose = (result: string, evidence: unknown = EVIDENCE) => act('market.propose', { marketId: MARKET_ID, result, evidence });
 
 beforeEach(() => {
   Object.assign(process.env, {
@@ -88,11 +91,14 @@ beforeEach(() => {
   publicClient.getChainId.mockResolvedValue(arcChain.id);
   publicClient.getBlock.mockResolvedValue({ timestamp: NOW });
   publicClient.simulateContract.mockReset().mockImplementation((req: object) => Promise.resolve({ request: { sim: true, ...req } }));
-  publicClient.estimateContractGas.mockReset().mockResolvedValue(374_097n);
+  // Real numbers from testnet for one request: the factory estimate is far below what the market call needs.
+  publicClient.estimateContractGas.mockReset().mockImplementation(async (call: { address: string }) => (call.address === FACTORY ? 157_154n : 336_250n));
   publicClient.waitForTransactionReceipt.mockReset().mockResolvedValue({ status: 'success', logs: [batchLog(true, MARKET, 'closeEarly()'), batchLog(true)] });
   walletClient.writeContract.mockReset().mockResolvedValue('0xhash');
   sent.mockClear();
   store.getIntent.mockReset().mockResolvedValue(intent);
+  prices.priceResult.mockReset().mockResolvedValue(null);
+  prices.recordPriceProposal.mockReset().mockResolvedValue(undefined);
   chain();
 });
 afterEach(() => { process.env = { ...env }; });
@@ -101,7 +107,7 @@ describe('settlement gates', () => {
   it('is off unless ENABLE_X_INTENTS_SETTLE=true, before any chain read', async () => {
     delete process.env.ENABLE_X_INTENTS_SETTLE;
     publicClient.readContract.mockClear();
-    for (const r of [await close(), await request(), await propose('YES'), await act('market.void', { marketId: MARKET_ID })]) expect(r.status).toBe(503);
+    for (const r of [await close(), await request(), await propose('YES'), await act('market.void', { marketId: MARKET_ID }), await act('market.settle', { marketId: MARKET_ID })]) expect(r.status).toBe(503);
     expect(publicClient.readContract).not.toHaveBeenCalled();
     expect(walletClient.writeContract).not.toHaveBeenCalled();
   });
@@ -110,7 +116,7 @@ describe('settlement gates', () => {
     expect((await close()).status).toBe(503);
     expect(walletClient.writeContract).not.toHaveBeenCalled();
   });
-  it('refuses a price intent, an unpublished one, a missing one and a bad id', async () => {
+  it('closes early only a published event or word-watch intent', async () => {
     store.getIntent.mockResolvedValue({ ...intent, kind: 'price' });
     expect((await close()).status).toBe(400);
     store.getIntent.mockResolvedValue({ ...intent, status: 'approved', publishedMarketId: null });
@@ -176,7 +182,8 @@ describe('request resolution', () => {
   it('sends batchRequestResolution for a closed market, with a 50% gas margin so the inner call is not starved', async () => {
     expect((await request()).status).toBe('done');
     expect(publicClient.simulateContract.mock.calls[0][0]).toMatchObject({ functionName: 'batchRequestResolution', args: [[MARKET]] });
-    expect(walletClient.writeContract.mock.calls[0][0]).toMatchObject({ gas: 561_145n });
+    expect(walletClient.writeContract.mock.calls[0][0]).toMatchObject({ gas: 740_106n });
+    expect(publicClient.estimateContractGas).toHaveBeenCalledWith(expect.objectContaining({ account: FACTORY, address: MARKET, functionName: 'requestResolution' }));
   });
   it('reports no effect when the factory logs the inner call as failed, or logs nothing for this market', async () => {
     for (const log of [batchLog(false), batchLog(true, '0x00000000000000000000000000000000000000b2')]) {
@@ -225,10 +232,122 @@ describe('propose result', () => {
     expect((await propose('YES')).status).toBe(409);
   });
   it('refuses at run time when the market has another request than the one signed', async () => {
-    const { payload } = await CHAIN_HANDLERS['market.propose'].prepare('testnet', { id: ID, result: 'YES', evidence: EVIDENCE });
+    const { payload } = await CHAIN_HANDLERS['market.propose'].prepare('testnet', { marketId: MARKET_ID, result: 'YES', evidence: EVIDENCE });
     chain({ ...requested, oracleRequestKey: `0x${'ef'.repeat(32)}` });
     await expect(CHAIN_HANDLERS['market.propose'].run('testnet', payload, sent)).rejects.toThrow(/changed since you confirmed/);
     expect(walletClient.writeContract).not.toHaveBeenCalled();
+  });
+});
+
+describe('gas of a factory batch', () => {
+  it('refuses before sending when the market call itself would fail: the factory would hide that', async () => {
+    chain({ marketState: 1 });
+    publicClient.estimateContractGas.mockImplementation(async (call: { address: string }) => {
+      if (call.address === MARKET) throw new Error('execution reverted: InvalidState()');
+      return 157_154n;
+    });
+    expect(await request()).toMatchObject({ status: 409, message: expect.stringMatching(/would revert.*InvalidState/) });
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+  });
+});
+
+describe('propose a price market', () => {
+  const observation = { provider: 'coingecko', symbol: 'BTC', price: 46_613.12, observedAt: Number(NOW) - 100 };
+  const read = (over: object = {}) => ({
+    symbol: 'BTC', targetPrice: 45_000, sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', observation,
+    decision: { action: 'propose', questionResult: 'YES', price: 10n ** 18n, reason: 'above' }, ...over,
+  });
+  const fromPrice = () => act('market.propose', { marketId: MARKET_ID, fromPrice: true });
+  beforeEach(() => { chain(requested); prices.priceResult.mockResolvedValue(read()); });
+
+  it('takes the result from the price at close, shows that price before the passkey and records it', async () => {
+    const r = await fromPrice() as { status: string; summary: [string, string][] };
+    expect(r).toMatchObject({ status: 'done', payload: { fromPrice: true, result: 'YES', observation, evidence: { url: 'https://www.coingecko.com/en/coins/bitcoin' } } });
+    expect(Object.fromEntries(r.summary)['Price at close']).toMatch(/\$46,613\.12 .*target \$45,000/);
+    expect(publicClient.simulateContract.mock.calls[0][0]).toMatchObject({ functionName: 'proposeOutcome', args: [KEY, 10n ** 18n] });
+    expect(prices.recordPriceProposal).toHaveBeenCalledWith(expect.objectContaining({ marketId: MARKET_ID, observation, result: 'YES', txHash: '0xhash' }));
+  });
+  it('keeps the browser from choosing: a result sent along is ignored', async () => {
+    const { payload } = await CHAIN_HANDLERS['market.propose'].prepare('testnet', { marketId: MARKET_ID, fromPrice: true, result: 'NO' });
+    expect(payload.result).toBe('YES');
+  });
+  it('before close it says when the market closes, and asks for no price', async () => {
+    chain({ ...requested, marketState: 0 });
+    expect(await fromPrice()).toMatchObject({ status: 409, message: expect.stringMatching(/still open until/) });
+    expect(prices.priceResult).not.toHaveBeenCalled();
+  });
+  it('refuses when there is no usable price, and never guesses', async () => {
+    prices.priceResult.mockResolvedValue(read({ observation: null, decision: { action: 'manual-review', reason: 'CoinGecko has no price' } }));
+    expect(await fromPrice()).toMatchObject({ status: 409, message: expect.stringMatching(/CoinGecko has no price.*by hand/) });
+    prices.priceResult.mockResolvedValue(null);
+    expect(await fromPrice()).toMatchObject({ status: 400 });
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+  });
+  it('by hand: refuses a result the closing price contradicts, and allows it with a source when there is no price', async () => {
+    expect(await propose('NO')).toMatchObject({ status: 409, message: expect.stringMatching(/closing price says YES/) });
+    expect(await propose('VOID')).toMatchObject({ status: 409 });
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    prices.priceResult.mockResolvedValue(read({ observation: null, decision: { action: 'manual-review', reason: 'CoinGecko has no price' } }));
+    const r = await propose('NO') as { status: string; summary: [string, string][] };
+    expect(r.status).toBe('done');
+    expect(Object.fromEntries(r.summary)['Price at close']).toMatch(/CoinGecko has no price/);
+    expect(prices.recordPriceProposal).not.toHaveBeenCalled();
+  });
+  it('at run time a small correction of the same answer passes, and another answer is refused', async () => {
+    const { payload } = await CHAIN_HANDLERS['market.propose'].prepare('testnet', { marketId: MARKET_ID, fromPrice: true });
+    prices.priceResult.mockResolvedValue(read({ observation: { ...observation, price: 46_600 } }));
+    expect((await CHAIN_HANDLERS['market.propose'].run('testnet', payload, sent)).status).toBe('done');
+    expect(prices.recordPriceProposal).toHaveBeenCalledWith(expect.objectContaining({ observation }));
+    prices.priceResult.mockResolvedValue(read({ decision: { action: 'propose', questionResult: 'NO', price: 0n, reason: 'below' } }));
+    await expect(CHAIN_HANDLERS['market.propose'].run('testnet', payload, sent)).rejects.toThrow(/changed since you confirmed/);
+    expect(walletClient.writeContract).toHaveBeenCalledTimes(1);
+  });
+  it('a failed record never turns a sent proposal into a failure', async () => {
+    prices.recordPriceProposal.mockRejectedValue(new Error('table missing'));
+    expect((await fromPrice()).status).toBe('done');
+  });
+});
+
+describe('finalize a result', () => {
+  const proposed = { marketState: 1, oracleState: 2, oracleRequestKey: KEY, getRequest: { state: 2, liveness: DAY, proposedAt: NOW - DAY, proposedPrice: 10n ** 18n } };
+  const settle = () => act('market.settle', { marketId: MARKET_ID });
+  beforeEach(() => {
+    chain(proposed);
+    publicClient.waitForTransactionReceipt.mockResolvedValue({ status: 'success', logs: [batchLog(true, MARKET, 'settleResolution()')] });
+  });
+  it('sends batchSettleResolution once the window is over, with the result in what the passkey signs', async () => {
+    const r = await settle() as { status: string; summary: [string, string][] };
+    expect(r).toMatchObject({ status: 'done', payload: { marketId: MARKET_ID, market: MARKET, result: 'YES' } });
+    expect(Object.fromEntries(r.summary)['Final result']).toBe('YES');
+    expect(publicClient.simulateContract.mock.calls[0][0]).toMatchObject({ functionName: 'batchSettleResolution', args: [[MARKET]], address: FACTORY });
+    expect(CHAIN_HANDLERS['market.settle'].waits).toBe(false);
+  });
+  it('works past the void time, and refuses inside the window or after a dispute', async () => {
+    chain({ ...proposed, voidAfter: NOW - 1n });
+    expect((await settle()).status).toBe('done');
+    chain({ ...proposed, getRequest: { ...proposed.getRequest, proposedAt: NOW - DAY + 1n } });
+    expect(await settle()).toMatchObject({ status: 409, message: expect.stringMatching(/dispute window/) });
+    chain({ ...proposed, oracleState: 3, getRequest: { ...proposed.getRequest, state: 3 } });
+    expect((await settle()).status).toBe(409);
+    expect(walletClient.writeContract).toHaveBeenCalledTimes(1);
+  });
+  it('refuses at run time when the proposed result is not the one signed', async () => {
+    const { payload } = await CHAIN_HANDLERS['market.settle'].prepare('testnet', { marketId: MARKET_ID });
+    chain({ ...proposed, getRequest: { ...proposed.getRequest, proposedPrice: 0n } });
+    await expect(CHAIN_HANDLERS['market.settle'].run('testnet', payload, sent)).rejects.toThrow(/changed since you confirmed/);
+  });
+});
+
+describe('live states for the queue', () => {
+  it('reads the state of each market and when a proposal can be finalized, and leaves out one it cannot read', async () => {
+    const ok = (result: unknown) => ({ status: 'success', result });
+    publicClient.multicall
+      .mockResolvedValueOnce([ok(1), ok(2), ok(KEY), ok(ORACLE), ok(0), ok(0), ok(ZERO_KEY), ok(ORACLE), { status: 'failure', error: new Error('x') }, ok(0), ok(ZERO_KEY), ok(ORACLE)])
+      .mockResolvedValueOnce([ok({ state: 2, liveness: DAY, proposedAt: NOW })]);
+    const live = await readLiveStates(['0xA1', '0xB2', '0xC3']);
+    expect(live.get('0xa1')).toEqual({ state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt: Number(NOW + DAY) });
+    expect(live.get('0xb2')).toEqual({ state: 'OPEN', oracleState: 'NONE', disputeEndsAt: null });
+    expect(live.has('0xc3')).toBe(false);
   });
 });
 
@@ -301,6 +420,6 @@ describe('pause controls', () => {
   });
 });
 
-it('only a publish or a proposal waits on mainnet: closing, requesting, voiding and pausing act at once', () => {
+it('only a publish or a proposal waits on mainnet: closing, requesting, finalizing, voiding and pausing act at once', () => {
   expect(Object.entries(CHAIN_HANDLERS).filter(([, h]) => h.waits).map(([kind]) => kind)).toEqual(['market.propose']);
 });
