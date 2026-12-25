@@ -167,7 +167,8 @@ export async function loadWalletPortfolio(
   const chainId = BigInt(scope.chainId);
   const wallet = address.toLowerCase();
   const target = indexTarget(scope.network);
-  const receiptOf = (hash: Hash) => (target ? readTrade(client, target, hash).catch(() => null) : null);
+  // Two tries: a hash that never reached Arc must not hold up every visit.
+  const receiptOf = (hash: Hash) => (target ? readTrade(client, target, hash, { tries: 2 }).catch(() => null) : null);
 
   const [newest, eventRows, transferRows, sync, named] = await Promise.all([
     getV2_1Markets(scope, MARKET_CAP),

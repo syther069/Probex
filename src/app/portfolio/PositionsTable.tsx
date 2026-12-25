@@ -50,7 +50,7 @@ export default function PositionsTable({ positions, now, claimOf, onClaim, busy,
             <Th numeric className="hidden lg:table-cell">Price now</Th>
             <Th numeric>Value</Th>
             <Th numeric className="hidden sm:table-cell">Profit or loss</Th>
-            <Th className="text-right"><span className="sr-only">Action</span></Th>
+            <Th className="hidden text-right sm:table-cell"><span className="sr-only">Action</span></Th>
           </tr>
         </thead>
         <tbody>
@@ -61,9 +61,12 @@ export default function PositionsTable({ positions, now, claimOf, onClaim, busy,
             const average = side.avgPriceMicro !== undefined ? side.avgPriceMicro
               : side.costRaw && BigInt(side.costRaw) > 0n ? String((BigInt(side.costRaw) * 1_000_000n) / BigInt(side.tokensRaw)) : null;
             const item = first ? claimOf(p.marketId) : null;
+            const button = item && (
+              <Button size="sm" onClick={() => onClaim(item)} disabled={!ready || busy(p.marketId)} loading={busy(p.marketId)}>{claimLabel(item.claim)}</Button>
+            );
             return (
               <Tr key={`${p.marketId}-${token}`} className={p.claimable ? 'bg-success/5' : undefined}>
-                <Td className="min-w-[150px] max-w-[420px] sm:min-w-[220px]">
+                <Td className="max-w-[420px] sm:min-w-[220px]">
                   {first ? (
                     <>
                       <Link href={`/market/${p.marketId}`} className="line-clamp-3 break-words font-medium text-ink underline-offset-2 hover:underline sm:line-clamp-2">
@@ -73,6 +76,8 @@ export default function PositionsTable({ positions, now, claimOf, onClaim, busy,
                         {p.facts && <Chip className="h-5 px-2 capitalize">{p.facts.category.toLowerCase()}</Chip>}
                         <span>{stageText(p, now)}</span>
                       </div>
+                      {/* A phone has no room for the last column, and a claim must never need scrolling. */}
+                      {button && <div className="mt-2.5 sm:hidden">{button}</div>}
                     </>
                   ) : <span className="sr-only">{p.question ?? p.marketId}</span>}
                 </Td>
@@ -82,11 +87,7 @@ export default function PositionsTable({ positions, now, claimOf, onClaim, busy,
                 <Td numeric className="hidden lg:table-cell">{price ?? '—'}</Td>
                 <Td numeric>{usd(side.valueRaw)}</Td>
                 <Td numeric className="hidden sm:table-cell"><Pnl raw={side.pnlRaw} /></Td>
-                <Td className="text-right">
-                  {item && (
-                    <Button size="sm" onClick={() => onClaim(item)} disabled={!ready || busy(p.marketId)} loading={busy(p.marketId)}>{claimLabel(item.claim)}</Button>
-                  )}
-                </Td>
+                <Td className="hidden text-right sm:table-cell">{button}</Td>
               </Tr>
             );
           })}

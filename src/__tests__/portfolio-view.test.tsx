@@ -115,7 +115,8 @@ describe('an open position', () => {
   });
 
   it('gives the claim button only where the chain allows a claim', () => {
-    expect(table({ stage: 'resolved', outcome: 'YES', claim }, { claim })).toContain('Claim $13.27');
+    // Once under the market name for phones, once in the last column for wider screens; only one is visible.
+    expect(table({ stage: 'resolved', outcome: 'YES', claim }, { claim }).filter((t) => t === 'Claim $13.27')).toHaveLength(2);
     expect(table({ stage: 'resolved', outcome: 'NO' }).join(' ')).toMatch(/pay nothing/);
   });
 });

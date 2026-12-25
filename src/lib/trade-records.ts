@@ -40,7 +40,6 @@ const MARKET_TOPICS = selectors(ARCSIGNAL_MARKET_V2_1_ABI as Abi, MARKET_EVENTS)
 const ROUTER_TOPICS = selectors(ARCSIGNAL_ROUTER_V2_1_ABI as Abi, ['Bought', 'Sold']);
 /** Nobody trades in more markets than this in one transaction; it bounds what a made-up transaction can make us read. */
 const MOST_MARKETS = 10;
-const RECEIPT_TRIES = 4;
 
 const lower = (address: string) => address.toLowerCase();
 
@@ -55,9 +54,10 @@ function decode(log: Log, abi: Abi) {
 
 export async function readTrade(
   client: PublicClient, target: Pick<IndexerTarget, 'chain' | 'factory' | 'router' | 'abis'>, hash: Hash,
-  options: { wait?: (ms: number) => Promise<unknown> } = {},
+  /** `tries`: how often to ask for a receipt the node does not have yet. The waits between are 0.4, 0.8 and 1.6 seconds. */
+  options: { wait?: (ms: number) => Promise<unknown>; tries?: number } = {},
 ): Promise<TradeReading> {
-  const { wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = options;
+  const { wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), tries = 4 } = options;
   // The testnet factory has the same address as an old mainnet contract, so the wrong chain must never be read.
   if (await client.getChainId() !== target.chain.id) throw new Error('The RPC is on another chain');
 
@@ -67,7 +67,7 @@ export async function readTrade(
       receipt = await client.getTransactionReceipt({ hash });
     } catch (error) {
       if ((error as { name?: string }).name !== 'TransactionReceiptNotFoundError') throw error;
-      if (attempt === RECEIPT_TRIES - 1) return { status: 'pending' };
+      if (attempt === tries - 1) return { status: 'pending' };
       await wait(400 * 2 ** attempt);
     }
   }
