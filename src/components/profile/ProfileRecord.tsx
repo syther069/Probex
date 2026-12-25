@@ -9,6 +9,7 @@ import { formatUsdc } from '@/components/ui/format';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { heldPositions, summarize } from '@/lib/profile-record';
 import type { PublicRecord } from '@/lib/profile-public';
+import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
 import TradeHistory from './TradeHistory';
 
 const heading = 'text-lg font-semibold tracking-[-0.01em] text-ink';
@@ -23,9 +24,13 @@ export function RecordSkeleton() {
   );
 }
 
+/** The clock ticks every second. Only this table shows a time left, so only this table is drawn again. */
+function LivePositions({ positions, renderedAt }: { positions: PortfolioPosition[]; renderedAt?: number }) {
+  return <PositionsTable positions={positions} now={useGlobalTime(renderedAt)} claimOf={() => null} onClaim={nothing} busy={() => false} ready={false} />;
+}
+
 /** Summary, open positions and trades. A part that is not given is not mentioned: its owner did not switch it on. */
 export default function ProfileRecord({ record, renderedAt, action }: { record: PublicRecord; renderedAt?: number; action?: React.ReactNode }) {
-  const now = useGlobalTime(renderedAt);
   const { testnet, explorer } = useTradeNetwork();
   const { positions, history } = record;
   const held = positions && heldPositions(positions);
@@ -50,7 +55,7 @@ export default function ProfileRecord({ record, renderedAt, action }: { record: 
         <section aria-labelledby="profile-positions" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="profile-positions" className={heading}>Open positions</h2>{action}</div>
           {held.length > 0
-            ? <PositionsTable positions={held} now={now} claimOf={() => null} onClaim={nothing} busy={() => false} ready={false} />
+            ? <LivePositions positions={held} renderedAt={renderedAt} />
             : <EmptyState title="No open positions" />}
         </section>
       )}

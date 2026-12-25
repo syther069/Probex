@@ -24,12 +24,12 @@ export default function ProfileFields({ draft, errors, address, onChange, onPhot
       <div>
         <div className="flex items-center gap-4">
           <ProfilePhoto address={address} avatarUrl={draft.avatarUrl || null} />
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" onClick={() => file.current?.click()} disabled={uploading} loading={uploading}>{uploading ? 'Uploading…' : 'Upload photo'}</Button>
               {draft.avatarUrl && !uploading && <Button variant="ghost" size="sm" onClick={() => onChange({ avatarUrl: '' })}>Remove</Button>}
             </div>
-            <p className="text-xs text-ink-3">JPG, PNG or WebP, up to 2 MB.</p>
+            <p className="text-xs text-ink-3">JPG, PNG or WebP, up to 2 MB. It is kept on an image host, where anyone who has its address can open it.</p>
           </div>
           <input
             ref={file} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" aria-label="Photo" tabIndex={-1}
