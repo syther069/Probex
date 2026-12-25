@@ -2,7 +2,7 @@ import AiValue from '@/components/ui/AiValue';
 import Chip from '@/components/ui/Chip';
 import { cx } from '@/components/ui/cx';
 import { formatPct } from '@/components/ui/format';
-import { Check, X } from '@/components/ui/icons';
+import { Check, X } from './icons';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import { recordNote, SMALL_SAMPLE, type Analytics, type MarketResult, type Score } from '@/lib/analytics';
 import { InfoTip, MarketLink, PANEL, plural, RowHead } from './parts';

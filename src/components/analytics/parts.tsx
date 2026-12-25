@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { cx } from '@/components/ui/cx';
-import { ChevronRight, Info } from '@/components/ui/icons';
+import { ChevronRight, Info } from './icons';
 import Tooltip from '@/components/ui/Tooltip';
 import type { Tip } from './tips';
 
