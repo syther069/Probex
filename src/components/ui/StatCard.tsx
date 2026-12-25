@@ -32,7 +32,8 @@ export function StatCard({ label, value, hint, tone = 'neutral', icon, className
         <span>{label}</span>
         {hint && (
           <Tooltip label={hint}>
-            <Info aria-label={`About ${label}`} className="h-3.5 w-3.5" />
+            <Info aria-hidden className="h-3.5 w-3.5" />
+            <span className="sr-only">About {label}</span>
           </Tooltip>
         )}
       </div>
