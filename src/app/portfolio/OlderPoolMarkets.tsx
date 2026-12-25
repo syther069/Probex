@@ -2,23 +2,25 @@
 
 import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink } from 'lucide-react';
+import { ChevronDown, ExternalLink } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { decodeEventLog, formatUnits } from 'viem';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import Button from '@/components/ui/Button';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
 import { cx } from '@/components/ui/cx';
-import { formatUsdc } from '@/components/ui/format';
+import { formatUsd, formatUsdc } from '@/components/ui/format';
 import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { poolClaimable, type PoolPosition } from '@/hooks/useOlderPools';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, arcChain } from '@/lib/contracts';
 import { formatDateTime } from '@/lib/format-time';
 import { positionLabel } from '@/lib/market-display';
-import { ARCHIVED_NOTE_V1 } from '@/lib/public-markets';
 
 const testnet = activeArcNetworkId === 'testnet';
+
+/** Stakes shown before "Show more". */
+const FIRST = 3;
 
 const REASONS: [string, string][] = [
   ['user rejected', 'You rejected the transaction in your wallet.'],
@@ -37,6 +39,7 @@ export default function OlderPoolMarkets({ positions, usingAccount, onClaimed }:
   const refreshBalance = useRefreshUsdcBalance();
   const [claiming, setClaiming] = useState<string | null>(null);
   const [claimTx, setClaimTx] = useState<Record<string, string>>({});
+  const [all, setAll] = useState(false);
 
   const claim = useCallback(async (marketId: string) => {
     if (usingAccount) { toast('These stakes belong to the wallet that made them. Connect that wallet to claim.'); return; }
@@ -74,15 +77,21 @@ export default function OlderPoolMarkets({ positions, usingAccount, onClaimed }:
 
   const ready = positions.filter((p) => poolClaimable(p) && !claimTx[p.marketId]).length;
   const ordered = [...positions].sort((a, b) => Number(poolClaimable(b)) - Number(poolClaimable(a)) || b.market.resolutionTime - a.market.resolutionTime);
+  // Everything that can be claimed, and at least the newest few; the rest on request.
+  const shown = all ? ordered : ordered.slice(0, Math.max(ready, FIRST));
   return (
     <details className="group rounded-2xl border border-rule/80 bg-panel/60" open={ready > 0 || undefined}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta [&::-webkit-details-marker]:hidden">
         <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Older pool markets</h2>
-        <span className="text-[13px] text-ink-3">{positions.length === 1 ? '1 stake' : `${positions.length} stakes`}{ready ? `, ${ready} to claim` : ''}</span>
+        <span className="inline-flex items-center gap-2 text-[13px] text-ink-3">
+          {positions.length === 1 ? '1 stake' : `${positions.length} stakes`}{ready ? `, ${ready} to claim` : ''}
+          <ChevronDown aria-hidden size={16} className="transition-transform duration-200 group-open:rotate-180" />
+        </span>
       </summary>
       <div className="space-y-3 px-5 pb-5">
-        <p className="max-w-reading text-[13.5px] text-ink-3">{ARCHIVED_NOTE_V1} You can still see your stakes and claim what they pay.</p>
-        {ordered.map((p) => <PositionCard key={`${p.marketId}-${p.side}`} pos={claimTx[p.marketId] ? { ...p, claimed: true, refundable: false } : p} onClaim={claim} claiming={claiming === p.marketId} claimTxHash={claimTx[p.marketId]} />)}
+        <p className="max-w-reading text-[13.5px] text-ink-3">Your stakes from the first version of Probex. Those markets are archived and take no new stakes, but what they pay can still be claimed.</p>
+        {shown.map((p) => <PositionCard key={`${p.marketId}-${p.side}`} pos={claimTx[p.marketId] ? { ...p, claimed: true, refundable: false } : p} onClaim={claim} claiming={claiming === p.marketId} claimTxHash={claimTx[p.marketId]} />)}
+        {shown.length < ordered.length && <Button variant="secondary" onClick={() => setAll(true)}>Show {ordered.length - shown.length} more</Button>}
       </div>
     </details>
   );
@@ -124,7 +133,7 @@ const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, 
   ];
   const note = isCancelled
     ? (pos.refundable ? 'This market was cancelled. Claiming returns all of your stakes in it.' : pos.claimed ? 'This market was cancelled and your refund was claimed.' : 'This deployment does not support refunds for cancelled markets.')
-    : pos.isResolved ? null : `Result due ${formatDateTime(pos.market.resolutionTime * 1000)}`;
+    : pos.isResolved ? null : `Result ${awaitingResolution ? 'was due' : 'due'} ${formatDateTime(pos.market.resolutionTime * 1000)}${awaitingResolution ? '. It has not been recorded.' : ''}`;
 
   const fmt = (n: number) => formatUsdc(n, { test: testnet });
   const result = isCancelled
@@ -160,7 +169,7 @@ const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, 
           </ol>
           {canClaim && (
             <Button onClick={() => onClaim(pos.marketId)} disabled={claiming} loading={claiming}>
-              {claiming ? 'Claiming…' : `${pos.refundable ? 'Claim refund' : 'Claim winnings'} (${fmt(pos.payout)})`}
+              {claiming ? 'Claiming…' : `${pos.refundable ? 'Claim refund' : 'Claim'} ${formatUsd(pos.payout)}`}
             </Button>
           )}
           {claimTxHash && (

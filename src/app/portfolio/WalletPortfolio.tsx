@@ -13,6 +13,7 @@ import { Coins, Trend, Trophy, Wallet } from '@/components/ui/icons';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { useMarketClaim } from '@/hooks/useMarketClaim';
+import { poolClaimable, useOlderPools } from '@/hooks/useOlderPools';
 import { usePortfolio } from '@/hooks/usePortfolio';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { runClaimAll, type ClaimItem } from '@/lib/v2_1-claim';
@@ -40,6 +41,7 @@ export default function WalletPortfolio() {
   const { balance } = useProbexAccount();
   const walletUsdc = useArcUsdcBalance(address).erc20Raw;
   const { data, error, isPending, refetch, isFetching } = usePortfolio(address, { refreshMs: 60_000 });
+  const pools = useOlderPools(address, trade.version !== 'v3').data;
   const [view, setView] = useState<View>('positions');
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   // Claimed a moment ago. The button goes at once; the row follows when the new data is here.
@@ -57,6 +59,9 @@ export default function WalletPortfolio() {
     ? [[p.marketId, { marketId: p.marketId, marketAddress: p.marketAddress, claim: p.claim }]] : [])));
   const claimable = [...items.values()];
   const claimableTotal = total(claimable.map((item) => item.claim.payoutRaw)) ?? 0;
+
+  // The menu badge counts older pool markets too, so this number has to include them.
+  const poolPayout = (pools ?? []).filter(poolClaimable).reduce((sum, p) => sum + p.payout, 0);
 
   const claimAll = async () => {
     const id = toast.loading(`Claiming 1 of ${claimable.length}. Confirm in your wallet.`);
@@ -97,7 +102,7 @@ export default function WalletPortfolio() {
           value={pnl === null ? '—' : `${pnl > 0 ? '+' : ''}${usdc(pnl)}`}
           hint={`${history ? 'Over every market you traded' : 'Over your positions'}: what you got back and what you still hold, minus what you paid.${unknown ? ' Markets with unknown amounts are left out.' : ''}`}
         />
-        <StatCard icon={<Trophy size={18} />} label="Ready to claim" value={data ? usdc(claimableTotal) : '—'} tone={claimable.length ? 'success' : 'neutral'} hint="Wins and refunds you have not claimed yet." />
+        <StatCard icon={<Trophy size={18} />} label="Ready to claim" value={data ? usdc(claimableTotal + poolPayout) : '—'} tone={claimable.length || poolPayout > 0 ? 'success' : 'neutral'} hint={`Wins and refunds you have not claimed yet.${poolPayout > 0 ? ` ${formatUsd(poolPayout)} of it is in older pool markets, at the bottom of this page.` : ''}`} />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
