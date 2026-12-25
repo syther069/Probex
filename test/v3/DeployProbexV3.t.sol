@@ -167,6 +167,10 @@ contract DeployProbexV3Test is Test {
         c.settlementArbiter = _safe(_owners(makeAddr("ledger-3"), makeAddr("ledger-4"), makeAddr("phone-2")), 2);
         c.treasury = c.protocolAdmin;
         c.pauseGuardian = c.protocolAdmin;
+        c.hardMaxMarketCollateral = 5_000e6;
+        c.hardMaxProtocolCollateral = 50_000e6;
+        c.hardMaxInitialLiquidity = 500e6;
+        c.maxInitialLiquidity = 100e6;
     }
 
     // ---- wiring and handoff -------------------------------------------------------------------------------
@@ -490,6 +494,22 @@ contract DeployProbexV3Test is Test {
         script.deploy(c);
     }
 
+    /// Runtime code of a Safe v1.5.0 proxy made by the canonical SafeProxyFactory on Arc mainnet (2026-12-25).
+    bytes internal constant SAFE_PROXY_150_RUNTIME =
+        hex"608060405260005463a619486e60003560e01c14156024578060601b606c5260206060f35b3660008037600080366000845af43d6000803e806040573d6000fd5b3d6000f3fea2646970667358221220e61834ebd2d8cd909d362bf67c47ef58fd665df38e6dd036ce65611101d072e964736f6c63430007060033";
+
+    /// The Safe app makes 1.5.0 Safes on Arc unless another version is chosen.
+    function testMainnetAcceptsSafe150() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        assertEq(keccak256(SAFE_PROXY_150_RUNTIME), script.SAFE_PROXY_150_CODEHASH());
+        vm.etch(c.protocolAdmin, SAFE_PROXY_150_RUNTIME);
+        vm.expectRevert(bytes("mainnet admin must be a Safe"));
+        script.deploy(c); // 1.5.0 proxy code with a 1.4.1 singleton is neither
+        vm.etch(0xEdd160fEBBD92E350D4D398fb636302fccd67C7e, SAFE_L2_141.code);
+        vm.store(c.protocolAdmin, bytes32(0), bytes32(uint256(uint160(0xEdd160fEBBD92E350D4D398fb636302fccd67C7e))));
+        script.deploy(c);
+    }
+
     function testMainnetSafesNeedTwoSeparateSigners() public {
         DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
         c.settlementArbiter = _safe(_owners(makeAddr("x"), makeAddr("y"), makeAddr("z")), 1);
@@ -559,6 +579,93 @@ contract DeployProbexV3Test is Test {
         c.minLiveness = 2 hours - 1;
         vm.expectRevert(bytes("mainnet minimum liveness is 2 hours"));
         script.deploy(c);
+    }
+
+    function testMainnetPauserIsNotAHotOperatorKey() public {
+        for (uint256 role = 2; role < 7; ++role) {
+            if (role == 4 || role == 5) continue;
+            DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+            c.pauseGuardian = role == 2 ? c.marketCreator : role == 3 ? c.resolutionOperator : c.settlementProposer;
+            vm.expectRevert(bytes("mainnet pause guardian must be separate from the hot wallets"));
+            script.deploy(c);
+        }
+    }
+
+    function testMainnetRefusesHardCapsWithExtraZeros() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        c.hardMaxMarketCollateral = 10_001e6;
+        vm.expectRevert(bytes("mainnet hard caps are more than 10 times the launch caps"));
+        script.deploy(c);
+
+        c = _mainnetConfig();
+        c.hardMaxProtocolCollateral = 500_000e6;
+        vm.expectRevert(bytes("mainnet hard caps are more than 10 times the launch caps"));
+        script.deploy(c);
+
+        c = _mainnetConfig();
+        c.hardMaxInitialLiquidity = 1_001e6;
+        vm.expectRevert(bytes("mainnet hard caps are more than 10 times the launch caps"));
+        script.deploy(c);
+    }
+
+    function testMainnetRefusesABondInTheWrongUnits() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        c.minBond = 25;
+        vm.expectRevert(bytes("mainnet minimum bond must be 1 to 100 USDC"));
+        script.deploy(c);
+        c.minBond = 25e18;
+        vm.expectRevert(bytes("mainnet minimum bond must be 1 to 100 USDC"));
+        script.deploy(c);
+    }
+
+    function testRefusesFeesThatDoNotFit() public {
+        DeployProbexV3.DeploymentConfig memory c = _config();
+        c.lpFeeBps = 5_000;
+        vm.expectRevert();
+        script.deploy(c);
+    }
+
+    // ---- reading a deployment back ---------------------------------------------------------------------------
+
+    function testCheckFollowsTheHandoff() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        DeployProbexV3.Deployed memory d = script.deploy(c);
+        assertFalse(script.checkDeployment(c, d), "admin transfers are still open");
+
+        vm.warp(block.timestamp + 2 days + 1);
+        vm.startPrank(c.protocolAdmin);
+        ProbexSettlementOracleV3(d.oracle).acceptOwnership();
+        ProbexFactoryV3(d.factory).acceptDefaultAdminTransfer();
+        ProbexCategoryRegistryV3(d.categories).acceptDefaultAdminTransfer();
+        ProbexOraclePolicyRegistryV3(d.policies).acceptDefaultAdminTransfer();
+        assertFalse(script.checkDeployment(c, d), "one transfer is still open");
+        ProbexProtocolFeeControllerV3(d.fees).acceptDefaultAdminTransfer();
+        vm.stopPrank();
+        assertTrue(script.checkDeployment(c, d), "handoff done");
+    }
+
+    function testCheckRefusesAnotherAdminOwnerOrExtraRole() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        DeployProbexV3.Deployed memory d = script.deploy(c);
+        uint256 clean = vm.snapshotState();
+
+        vm.prank(c.deployer);
+        ProbexSettlementOracleV3(d.oracle).transferOwnership(makeAddr("other"));
+        vm.expectRevert(bytes("verify: oracle owner offer"));
+        script.checkDeployment(c, d);
+
+        vm.revertToState(clean);
+        vm.prank(c.deployer);
+        ProbexFactoryV3(d.factory).beginDefaultAdminTransfer(makeAddr("other"));
+        vm.expectRevert(bytes("verify: admin offer"));
+        script.checkDeployment(c, d);
+
+        vm.revertToState(clean);
+        bytes32 role = ProbexFactoryV3(d.factory).MARKET_CREATOR_ROLE();
+        vm.prank(c.deployer);
+        ProbexFactoryV3(d.factory).grantRole(role, c.resolutionOperator);
+        vm.expectRevert(bytes("verify: a wallet holds a role that is not its own"));
+        script.checkDeployment(c, d);
     }
 
     // ---- run() and the manifest ----------------------------------------------------------------------------
@@ -645,6 +752,22 @@ contract DeployProbexV3Test is Test {
         assertEq(vm.parseJsonUint(json, ".oraclePolicies.event.minLiveness"), 86400);
         assertEq(vm.parseJsonBytes32(json, ".bytecodeHashes.factory"), d.factory.codehash);
         assertEq(vm.parseJsonString(json, ".broadcastLog"), "broadcast/DeployProbexV3.s.sol/5042002/run-latest.json");
+
+        // A number that does not fit its field is refused, never cut down.
+        vm.setEnv("PROTOCOL_FEE_BPS", "65586");
+        vm.expectRevert(bytes("PROTOCOL_FEE_BPS is too large"));
+        script.run();
+        vm.setEnv("PROTOCOL_FEE_BPS", "50");
+        vm.setEnv("ORACLE_MIN_LIVENESS", "18446744073709558816");
+        vm.expectRevert(bytes("ORACLE_MIN_LIVENESS is too large"));
+        script.run();
+        vm.setEnv("ORACLE_MIN_LIVENESS", "7200");
+
+        // check() reads the same file back and compares every contract with it.
+        assertFalse(script.check(path), "admin transfers are still open");
+        vm.etch(d.router, hex"00");
+        vm.expectRevert(bytes("verify: code differs from the manifest: router"));
+        script.check(path);
         vm.removeFile(path);
     }
 }

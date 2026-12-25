@@ -32,14 +32,15 @@ interface ISafeSigners {
 ///   forge script script/DeployProbexV3.s.sol --rpc-url <arc rpc> --account probex-deployer \
 ///     --sender $DEPLOYER_ADDRESS --broadcast
 /// A broadcast writes deployments/arc-<chain>-v3.json from the simulation and refuses to overwrite one. The
-/// transaction hashes are in broadcast/DeployProbexV3.s.sol/<chain>/run-latest.json. If the broadcast does not
-/// finish, delete the manifest before trying again.
+/// transaction hashes are in broadcast/DeployProbexV3.s.sol/<chain>/run-latest.json. If a broadcast stops halfway,
+/// continue it with scripts/deploy/deploy-v3.sh --resume, or delete the manifest and start over.
 ///
 /// Checks on every network: the compromised wallets are refused in every role; the deployer holds no role; the
 /// admin is separate from the operators and the arbiter; launch caps are within the hard caps; Arc networks use the
-/// USDC predeploy. Mainnet adds: no wallet used on testnet; admin, arbiter and treasury are Safe 1.4.1 proxies with a
-/// threshold of at least 2 and signers that are not hot wallets; creator, operator and proposer are separate wallets;
-/// proposer and arbiter differ; minimum liveness 2 hours.
+/// USDC predeploy. Mainnet adds: no wallet used on testnet; admin, arbiter and treasury are Safe 1.4.1 or 1.5.0
+/// proxies with a threshold of at least 2 and signers that are not hot wallets; creator, operator and proposer are
+/// separate wallets, and the pause guardian is none of them; proposer and arbiter differ; minimum liveness 2 hours; no
+/// hard cap above 10 times its launch cap.
 ///
 /// Handoff is two-step: ownership of the oracle and the default admin role of every AccessControl contract are
 /// offered to PROTOCOL_ADMIN, who accepts (the admin role after 2 days). Operational roles move at once. The two
@@ -55,6 +56,11 @@ contract DeployProbexV3 is Script {
     /// 2026-12-22; the fork rehearsal checks it). A look-alike that stores a Safe singleton in slot 0 has other code.
     bytes32 public constant SAFE_PROXY_141_CODEHASH =
         0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c;
+    /// Safe v1.5.0, which the Safe app uses on Arc mainnet unless another version is chosen (read on 2026-12-25).
+    address internal constant SAFE_150 = 0xFf51A5898e281Db6DfC7855790607438dF2ca44b;
+    address internal constant SAFE_L2_150 = 0xEdd160fEBBD92E350D4D398fb636302fccd67C7e;
+    bytes32 public constant SAFE_PROXY_150_CODEHASH =
+        0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f;
     /// Start of the Safe module list.
     address internal constant SAFE_SENTINEL = address(0x1);
     uint64 internal constant MAINNET_MIN_LIVENESS = 2 hours;
@@ -173,6 +179,7 @@ contract DeployProbexV3 is Script {
         _handoff(config, d);
         vm.stopBroadcast();
         _verifyWiring(config, d);
+        _verifyPolicies(config, d);
         _verifyRoles(config, d);
     }
 
@@ -232,19 +239,33 @@ contract DeployProbexV3 is Script {
                 && c.resolutionOperator != c.settlementProposer,
             "mainnet creator, operator and proposer must be separate wallets"
         );
+        require(
+            c.pauseGuardian != c.marketCreator && c.pauseGuardian != c.resolutionOperator
+                && c.pauseGuardian != c.settlementProposer,
+            "mainnet pause guardian must be separate from the hot wallets"
+        );
         require(c.minLiveness >= MAINNET_MIN_LIVENESS, "mainnet minimum liveness is 2 hours");
+        // These can never be changed or need a new policy, so extra zeros or the wrong decimals are caught here.
+        require(
+            c.hardMaxMarketCollateral <= 10 * c.maxMarketCollateral
+                && c.hardMaxProtocolCollateral <= 10 * c.maxProtocolCollateral
+                && c.hardMaxInitialLiquidity <= 10 * c.maxInitialLiquidity,
+            "mainnet hard caps are more than 10 times the launch caps"
+        );
+        require(c.minBond >= 1e6 && c.minBond <= 100e6, "mainnet minimum bond must be 1 to 100 USDC");
         _requireSafe(c.protocolAdmin, "mainnet admin", c);
         _requireSafe(c.settlementArbiter, "mainnet arbiter", c);
         _requireSafe(c.treasury, "mainnet treasury", c);
     }
 
-    /// A Safe 1.4.1 proxy (its exact code, not just any contract) with a threshold of at least 2 and no modules (a module executes
+    /// A Safe 1.4.1 or 1.5.0 proxy (its exact code, not just any contract) with a threshold of at least 2 and no modules (a module executes
     /// transactions without signatures), whose signers are none of the hot wallets, the compromised wallets or the
     /// testnet wallets.
     function _requireSafe(address safe, string memory label, DeploymentConfig memory c) internal view {
         address singleton = address(uint160(uint256(vm.load(safe, bytes32(0)))));
         require(
-            safe.codehash == SAFE_PROXY_141_CODEHASH && (singleton == SAFE_141 || singleton == SAFE_L2_141),
+            (safe.codehash == SAFE_PROXY_141_CODEHASH && (singleton == SAFE_141 || singleton == SAFE_L2_141))
+                || (safe.codehash == SAFE_PROXY_150_CODEHASH && (singleton == SAFE_150 || singleton == SAFE_L2_150)),
             string.concat(label, " must be a Safe")
         );
         uint256 threshold = ISafeSigners(safe).getThreshold();
@@ -393,12 +414,15 @@ contract DeployProbexV3 is Script {
         );
         require(ProbexProtocolFeeControllerV3(d.fees).treasury() == c.treasury, "verify: fee treasury");
         require(factory.hardMaxMarketCollateral() == c.hardMaxMarketCollateral, "verify: hard caps");
+        require(factory.hardMaxProtocolCollateral() == c.hardMaxProtocolCollateral, "verify: hard caps");
+        require(factory.hardMaxInitialLiquidity() == c.hardMaxInitialLiquidity, "verify: hard caps");
         require(factory.maxMarketCollateral() == c.maxMarketCollateral, "verify: launch caps");
         require(factory.maxProtocolCollateral() == c.maxProtocolCollateral, "verify: launch caps");
         require(factory.maxInitialLiquidity() == c.maxInitialLiquidity, "verify: launch caps");
     }
 
-    function _verifyRoles(DeploymentConfig memory c, Deployed memory d) internal view {
+    /// True once PROTOCOL_ADMIN has accepted the oracle and all four admin roles; until then each must be on offer to it.
+    function _verifyRoles(DeploymentConfig memory c, Deployed memory d) internal view returns (bool accepted) {
         ProbexFactoryV3 factory = ProbexFactoryV3(d.factory);
         require(factory.hasRole(factory.MARKET_CREATOR_ROLE(), c.marketCreator), "verify: creator role");
         require(factory.hasRole(factory.RESOLUTION_OPERATOR_ROLE(), c.resolutionOperator), "verify: operator role");
@@ -418,12 +442,85 @@ contract DeployProbexV3 is Script {
                 && !fees.hasRole(fees.FEE_ADMIN_ROLE(), c.deployer),
             "verify: deployer kept an admin role"
         );
-        require(ProbexSettlementOracleV3(d.oracle).pendingOwner() == c.protocolAdmin, "verify: oracle owner offer");
+        address[ROLE_COUNT] memory wallets = _roles(c);
+        for (uint256 i; i < ROLE_COUNT; ++i) {
+            address a = wallets[i];
+            require(
+                (a == c.marketCreator || !factory.hasRole(factory.MARKET_CREATOR_ROLE(), a))
+                    && (a == c.resolutionOperator || !factory.hasRole(factory.RESOLUTION_OPERATOR_ROLE(), a))
+                    && (a == c.pauseGuardian || !factory.hasRole(factory.PAUSER_ROLE(), a)),
+                "verify: a wallet holds a role that is not its own"
+            );
+        }
+        ProbexSettlementOracleV3 oracle = ProbexSettlementOracleV3(d.oracle);
+        accepted = oracle.owner() == c.protocolAdmin;
+        require(
+            accepted || (oracle.owner() == c.deployer && oracle.pendingOwner() == c.protocolAdmin),
+            "verify: oracle owner offer"
+        );
         address[4] memory admins = [d.factory, d.categories, d.policies, d.fees];
         for (uint256 i; i < admins.length; ++i) {
-            (address pending,) = ProbexFactoryV3(admins[i]).pendingDefaultAdmin();
-            require(pending == c.protocolAdmin, "verify: admin offer");
+            ProbexFactoryV3 target = ProbexFactoryV3(admins[i]);
+            if (target.defaultAdmin() == c.protocolAdmin) continue;
+            accepted = false;
+            (address pending,) = target.pendingDefaultAdmin();
+            require(target.defaultAdmin() == c.deployer && pending == c.protocolAdmin, "verify: admin offer");
         }
+    }
+
+    /// Reads a finished deployment back from the chain and compares it with the manifest and the environment. Sends
+    /// nothing. deploy() checks only its own simulation, so run this after every broadcast and after the handoff:
+    ///   bash scripts/deploy/deploy-v3.sh testnet|mainnet --check
+    function check(string memory path) public view returns (bool accepted) {
+        string memory json = vm.readFile(path);
+        require(vm.parseJsonUint(json, ".chainId") == block.chainid, "manifest is for another chain");
+        string[8] memory names = [
+            "categoryRegistry",
+            "oraclePolicyRegistry",
+            "feeController",
+            "settlementOracle",
+            "marketDeployer",
+            "ammDeployer",
+            "factory",
+            "router"
+        ];
+        address[8] memory a;
+        for (uint256 i; i < names.length; ++i) {
+            a[i] = vm.parseJsonAddress(json, string.concat(".contracts.", names[i]));
+            require(
+                a[i].codehash == vm.parseJsonBytes32(json, string.concat(".bytecodeHashes.", names[i])),
+                string.concat("verify: code differs from the manifest: ", names[i])
+            );
+        }
+        accepted = checkDeployment(_loadConfig(), Deployed(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]));
+        console2.log("Contracts, wiring, caps and roles match the manifest and the settings.");
+        console2.log(accepted ? "Handoff: complete." : "Handoff: PROTOCOL_ADMIN still has to accept.");
+    }
+
+    function checkDeployment(DeploymentConfig memory c, Deployed memory d) public view returns (bool accepted) {
+        _checkConfig(c);
+        _verifyWiring(c, d);
+        _verifyPolicies(c, d);
+        accepted = _verifyRoles(c, d);
+    }
+
+    /// The versions new markets use.
+    function _verifyPolicies(DeploymentConfig memory c, Deployed memory d) internal view {
+        ProbexOraclePolicyRegistryV3 policies = ProbexOraclePolicyRegistryV3(d.policies);
+        require(
+            keccak256(abi.encode(policies.getVersion(1, 1)))
+                    == keccak256(abi.encode(_policy(c, d, c.minLiveness, c.minBond, c.rulesHash, c.rulesURI)))
+                && keccak256(abi.encode(policies.getVersion(EVENT_POLICY_ID, 1)))
+                    == keccak256(
+                        abi.encode(
+                            _policy(c, d, EVENT_MIN_LIVENESS, EVENT_MIN_BOND, c.eventRulesHash, c.eventRulesURI)
+                        )
+                    ),
+            "verify: oracle policies"
+        );
+        ProbexProtocolFeeControllerV3 fees = ProbexProtocolFeeControllerV3(d.fees);
+        (uint16 protocolFeeBps, uint16 lpFeeBps,) = fees.feeVersions(fees.latestFeeVersion());
+        require(protocolFeeBps == c.protocolFeeBps && lpFeeBps == c.lpFeeBps, "verify: fees");
     }
 
     // ---------------------------------------------------------------- manifest
@@ -526,6 +623,12 @@ contract DeployProbexV3 is Script {
 
     // ---------------------------------------------------------------- environment
 
+    /// Refuses a number that does not fit instead of cutting it down.
+    function _envUint(string memory name, uint256 max) internal view returns (uint256 value) {
+        value = vm.envUint(name);
+        require(value <= max, string.concat(name, " is too large"));
+    }
+
     function _loadConfig() internal view returns (DeploymentConfig memory c) {
         c.deployer = vm.envAddress("DEPLOYER_ADDRESS");
         c.protocolAdmin = vm.envAddress("PROTOCOL_ADMIN");
@@ -545,12 +648,12 @@ contract DeployProbexV3 is Script {
         c.maxProtocolCollateral = vm.envUint("MAX_PROTOCOL_COLLATERAL");
         c.maxInitialLiquidity = vm.envUint("MAX_INITIAL_LIQUIDITY");
         c.categoryBaseURI = vm.envString("CATEGORY_METADATA_BASE_URI");
-        c.protocolFeeBps = uint16(vm.envUint("PROTOCOL_FEE_BPS"));
-        c.lpFeeBps = uint16(vm.envUint("LP_FEE_BPS"));
+        c.protocolFeeBps = uint16(_envUint("PROTOCOL_FEE_BPS", type(uint16).max));
+        c.lpFeeBps = uint16(_envUint("LP_FEE_BPS", type(uint16).max));
         c.oracleIdentifier = vm.envBytes32("ORACLE_IDENTIFIER");
-        c.minLiveness = uint64(vm.envUint("ORACLE_MIN_LIVENESS"));
-        c.maxLiveness = uint64(vm.envUint("ORACLE_MAX_LIVENESS"));
-        c.minBond = uint128(vm.envUint("ORACLE_MIN_BOND"));
+        c.minLiveness = uint64(_envUint("ORACLE_MIN_LIVENESS", type(uint64).max));
+        c.maxLiveness = uint64(_envUint("ORACLE_MAX_LIVENESS", type(uint64).max));
+        c.minBond = uint128(_envUint("ORACLE_MIN_BOND", type(uint128).max));
         c.rulesHash = vm.envBytes32("ORACLE_RULES_HASH");
         c.rulesURI = vm.envString("ORACLE_RULES_URI");
         // Required: the hash must be keccak256 of the exact bytes served at the URI, so there is no default.

@@ -1,0 +1,22 @@
+{
+  "name": "Probex price market settlement rules",
+  "version": 1,
+  "network": "Arc mainnet (chain 5042)",
+  "oraclePolicy": { "policyId": 1, "version": 1 },
+  "appliesTo": "YES/NO price markets created under oracle policy 1 version 1.",
+  "terms": "Each market names one asset, one target price in US dollars and one exact close time. These terms are hashed into the market when it is created and cannot change afterwards. If this document and the market's own terms differ, the market's terms count.",
+  "resolution": [
+    "YES if the CoinGecko US dollar price of the asset at the close time is at or above the target. NO if it is below.",
+    "The price at close is the first CoinGecko price inside the short window after the close time that the market's terms name.",
+    "Probex also checks the Chainlink price feed for the asset on Arc. If the two sources clearly disagree, the result is UNDETERMINED.",
+    "If a price is missing, or is too close to the target to be clear, a person decides from these rules. If they cannot, the result is UNDETERMINED."
+  ],
+  "undetermined": "UNDETERMINED cancels the market. Every YES token and every NO token then pays 0.50 USDC. This is not a refund of what was paid.",
+  "process": {
+    "tradingCutoff": "Trading stops before the close time, at the cutoff written in the market.",
+    "proposal": "The settlement proposer proposes a result by hand from the operator console.",
+    "disputes": "Anyone may dispute a proposed result during the market's dispute window, which is at least 2 hours, by posting the market's dispute bond. The minimum bond is 25 USDC. The bond comes back if the final result differs from the proposed one, and goes to the treasury if it does not. There is no extra reward.",
+    "arbitration": "The settlement arbiter decides a disputed result from these rules.",
+    "noResult": "If a market has no proposed result by its cancel time, or a dispute is still open then, anyone can cancel it, and every token pays 0.50 USDC."
+  }
+}

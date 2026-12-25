@@ -1,0 +1,25 @@
+{
+  "name": "Probex event market settlement rules",
+  "version": 1,
+  "network": "Arc mainnet (chain 5042)",
+  "oraclePolicy": { "policyId": 2, "version": 1 },
+  "appliesTo": "YES/NO event markets created under oracle policy 2 version 1.",
+  "terms": "Each market names one official source, one exact rule, a deadline and what happens if the source is unclear. These terms are hashed into the market when it is created and cannot change afterwards. If this document and the market's own terms differ, the market's terms count.",
+  "source": [
+    "The source is the one official page named in the market: a government body, central bank, regulator, court, international organisation, league or the company itself.",
+    "Social media posts, news articles, blogs, forums and other prediction markets are never a source."
+  ],
+  "resolution": [
+    "YES if the named source shows that what the rule describes happened on or before the deadline. NO if the deadline passes and the source does not show it.",
+    "The exact wording of the rule decides. Times are UTC unless the rule says otherwise.",
+    "If the source is silent, contradictory, removed or changed so that the rule cannot be applied, the result is UNDETERMINED unless the market says otherwise."
+  ],
+  "undetermined": "UNDETERMINED cancels the market. Every YES token and every NO token then pays 0.50 USDC. This is not a refund of what was paid.",
+  "process": {
+    "tradingCutoff": "Trading stops before the close time, at the cutoff written in the market. A market that allows it can be closed earlier when the source publishes the result.",
+    "proposal": "The settlement proposer reads the source and proposes a result by hand from the operator console.",
+    "disputes": "Anyone may dispute a proposed result during the market's dispute window, which is at least 24 hours, by posting the market's dispute bond. The minimum bond is 50 USDC. The bond comes back if the final result differs from the proposed one, and goes to the treasury if it does not. There is no extra reward.",
+    "arbitration": "The settlement arbiter decides a disputed result from these rules and the named source.",
+    "noResult": "If a market has no proposed result by its cancel time, or a dispute is still open then, anyone can cancel it, and every token pays 0.50 USDC."
+  }
+}

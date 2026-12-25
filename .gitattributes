@@ -1,2 +1,4 @@
 public/oracle-rules-event.json -text
 *.sh text eol=lf
+public/oracle-rules-v3-price.json -text
+public/oracle-rules-v3-event.json -text
