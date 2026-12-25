@@ -46,22 +46,33 @@ function composeMessage(address: string, nonce: string, issued: string, expires:
   ].join('\n');
 }
 
-export function buildSignInMessage(address: Address, now: Date): string {
+const TITLE = 'Sign in to Probex\n\n';
+/** Shown by the wallet above the signed fields. A passkey account never shows its message, so only wallets get it. */
+const WALLET_TEXT = [
+  'This is free. It is not a transaction, costs no gas and moves nothing.',
+  'It proves this wallet is yours, so only you can change your Probex profile.',
+  'You stay signed in on this device for 30 days.',
+].join('\n') + '\n\n';
+
+/** `wallet`: with the plain explanation for the person who reads it in their wallet. The signed fields are the same. */
+export function buildSignInMessage(address: Address, now: Date, { wallet = false }: { wallet?: boolean } = {}): string {
   const secret = requireSecret();
   const nonce = randomBytes(16).toString('hex');
   const issued = now.toISOString();
   const expires = new Date(now.getTime() + SIGN_IN_TTL_MS).toISOString();
   const token = mac(secret, `${address.toLowerCase()}|${nonce}|${expires}`);
-  return composeMessage(address, nonce, issued, expires, token);
+  const message = composeMessage(address, nonce, issued, expires, token);
+  return wallet ? message.replace(TITLE, TITLE + WALLET_TEXT) : message;
 }
 
 export function checkSignInMessage(
-  message: string,
+  signed: string,
   address: Address,
   now: Date,
 ): { ok: true } | { ok: false; reason: string } {
   const secret = getSessionSecret();
   if (!secret) return { ok: false, reason: 'Sessions are not configured' };
+  const message = signed.startsWith(TITLE + WALLET_TEXT) ? signed.replace(WALLET_TEXT, '') : signed;
   const m = /^Sign in to Probex\n\nAccount: (0x[0-9a-fA-F]{40})\nNonce: ([0-9a-f]{32})\nIssued: (\S+)\nExpires: (\S+)\nChain: (\d+)\nToken: ([0-9a-f]{64})$/.exec(message);
   if (!m) return { ok: false, reason: 'Malformed sign-in message' };
   const [, msgAddress, nonce, issued, expires, chain, token] = m;

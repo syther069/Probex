@@ -113,20 +113,6 @@ export interface LeaderboardEntry {
   marketsEntered: number;
 }
 
-export interface UserProfile {
-  walletAddress: string;
-  username: string;
-  bio: string;
-  avatarUrl: string;
-  joinedAt: string;
-  winRate: number;
-  totalStaked: number;
-  netProfit: number;
-  marketsEntered: number;
-  currentStreak: number;
-  nftMinted: boolean;
-}
-
 export interface LiveMatch {
   homeTeam: string;
   awayTeam: string;

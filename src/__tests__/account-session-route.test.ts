@@ -93,7 +93,7 @@ describe('/api/account/session', () => {
   });
 });
 
-describe('profile upload with accounts on', () => {
+describe('profile upload', () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
   const req = (headers: Record<string, string>) => {
     const fd = new FormData();
@@ -119,11 +119,10 @@ describe('profile upload with accounts on', () => {
     expect(values.map(String).some((v) => v.toLowerCase() === A)).toBe(true);
     expect(values.map(String).some((v) => v.toLowerCase() === B)).toBe(false);
   });
-  it('flag off keeps the signature path (401 without signature)', async () => {
+  it('works the same for a signed-in wallet while accounts are off, with no signature per photo', async () => {
     vi.stubEnv('NEXT_PUBLIC_ENABLE_PROBEX_ACCOUNTS', 'false');
     const c = sessionCookieValue(A, new Date());
-    const res = await upload(req({ cookie: `probex_session=${c}` }));
-    expect(res.status).toBe(401);
-    expect((await res.json()).error).toMatch(/wallet signature/);
+    expect((await upload(req({ cookie: `probex_session=${c}` }))).status).toBe(200);
+    expect((await upload(req({ 'x-wallet-address': A, 'x-upload-signature': '0x1' }))).status).toBe(401);
   });
 });
