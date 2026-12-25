@@ -19,7 +19,7 @@ import { coinGeckoPage } from '@/lib/coingecko';
 import { isIntentId } from '@/lib/x-intents-decide';
 import { RECEIPT_TIMEOUT_MS } from '@/lib/x-intents-publish';
 import {
-  batchActionResult, closeEligibility, disputeEnd, marketPhase, PHASE_LABEL, proposeEligibility, requestEligibility, settleEligibility,
+  batchActionResult, CHOICE_PRICE, closeEligibility, disputeEnd, marketPhase, PHASE_LABEL, proposeEligibility, requestEligibility, settleEligibility,
   settleGate, settleKindGate, voidEligibility, withGasMargin, type MarketSnapshot, type ProposeChoice, type Refusal,
 } from '@/lib/x-intents-settle';
 import { getIntent } from '@/lib/x-intents-store';
@@ -346,20 +346,25 @@ type PriceView = {
   lines: [string, string][];
 };
 
-/** V2.1: the CoinGecko price at close. */
+/** V2.1: the CoinGecko price at close, confirmed by Coinbase. */
 async function priceViewV2_1(marketId: string, snapshot: MarketSnapshot): Promise<PriceView | null> {
   const price = await priceResult(marketId, Number(snapshot.closeTime), Number(snapshot.nowSec));
   if (!price) return null;
-  const { decision, observation, sourceUrl } = price;
+  const { decision, observation, second, stated, sourceUrl } = price;
   const answer = decision.action === 'propose' ? decision.questionResult as 'YES' | 'NO' : null;
   return {
     answer, reason: decision.reason, advice: 'If it stays that way, propose by hand with a source, or void.', sourceUrl, observation,
-    refuses: (choice) => (answer && choice !== answer ? `The closing price says ${answer} (${decision.reason})` : null),
-    lines: [['Price at close', observation
-      ? `${price.symbol} ${usd(observation.price)} on CoinGecko at ${at(BigInt(observation.observedAt))}, target ${usd(price.targetPrice)}` : decision.reason]],
+    // The market names CoinGecko, so its price binds the owner even while the second source is missing or disagrees.
+    refuses: (choice) => (stated && choice !== stated ? `The closing price says ${stated} (${decision.reason})` : null),
+    lines: [
+      ['Price at close', observation
+        ? `${price.symbol} ${usd(observation.price)} on CoinGecko at ${at(BigInt(observation.observedAt))}, target ${usd(price.targetPrice)}` : decision.reason],
+      ['Second price', second ? `${usd(second.price)} on Coinbase at ${at(BigInt(second.observedAt))}` : 'Coinbase was not read'],
+    ],
   };
 }
 
+const choiceOf = (price: bigint) => (Object.keys(CHOICE_PRICE) as ProposeChoice[]).find((choice) => CHOICE_PRICE[choice] === price) ?? null;
 const CHOICE_TEXT: Record<ProposeChoice, string> = { YES: 'YES', NO: 'NO', VOID: 'void' };
 
 /**
@@ -495,7 +500,12 @@ const release: ActionHandler = {
 // ---------------------------------------------------------------------------------------------------------------
 // Live states for the settlement queue
 
-export type LiveState = { state: string; oracleState: string; /** When a proposal can be finalized, in seconds. */ disputeEndsAt: number | null };
+export type LiveState = {
+  state: string; oracleState: string;
+  /** When a proposal can be finalized, in seconds. */
+  disputeEndsAt: number | null;
+  proposed: ProposeChoice | null;
+};
 
 /** What the chain says about each market now, by lower-case address. A market that cannot be read is left out. */
 export async function readLiveStates(network: NetworkId, markets: string[]): Promise<Map<string, LiveState>> {
@@ -513,7 +523,7 @@ export async function readLiveStates(network: NetworkId, markets: string[]): Pro
     if (values.some((v) => v?.status !== 'success')) return;
     const [state, oracleState, key, oracle] = values.map((v) => v.result) as [number, number, Hash, Address];
     const market = m.toLowerCase();
-    live.set(market, { state: v2MarketStateLabel(Number(state)), oracleState: v2OracleStateLabel(Number(oracleState)), disputeEndsAt: null });
+    live.set(market, { state: v2MarketStateLabel(Number(state)), oracleState: v2OracleStateLabel(Number(oracleState)), disputeEndsAt: null, proposed: null });
     if (Number(oracleState) === 2) proposed.push({ market, key, oracle });
   });
   if (!proposed.length) return live;
@@ -524,8 +534,8 @@ export async function readLiveStates(network: NetworkId, markets: string[]): Pro
   proposed.forEach((p, i) => {
     const r = requests[i];
     if (r?.status !== 'success') return;
-    const { proposedAt, liveness } = r.result as unknown as { proposedAt: bigint; liveness: bigint };
-    live.get(p.market)!.disputeEndsAt = Number(disputeEnd(BigInt(proposedAt), BigInt(liveness)));
+    const { proposedAt, liveness, proposedPrice } = r.result as unknown as { proposedAt: bigint; liveness: bigint; proposedPrice: bigint };
+    Object.assign(live.get(p.market)!, { disputeEndsAt: Number(disputeEnd(BigInt(proposedAt), BigInt(liveness))), proposed: choiceOf(proposedPrice) });
   });
   return live;
 }

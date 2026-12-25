@@ -42,3 +42,8 @@ export function ActionList({ base, network, actions }: { base: string; network: 
       ])} />}
   </Section>;
 }
+
+/** The list with its own read, for a page that streams it in. */
+export async function LatestActions({ base, network }: { base: string; network: NetworkId }) {
+  return <ActionList base={base} network={network} actions={await loadActions(network)} />;
+}

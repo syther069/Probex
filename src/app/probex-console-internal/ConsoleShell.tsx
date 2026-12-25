@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import Skeleton from '@/components/ui/Skeleton';
 import { formatUsdc, shortAddress } from '@/lib/account/format';
 import { getNetwork, NETWORK_IDS, type NetworkId } from '@/lib/networks';
 
@@ -47,6 +48,14 @@ export function NotConfigured({ network }: { network: NetworkId }) {
 
 export function Notice({ children }: { children: ReactNode }) {
   return <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">{children}</p>;
+}
+
+/** Holds the place of a section that is still being read, so the page frame shows at once. */
+export function Loading({ what }: { what: string }) {
+  return <div role="status" className="space-y-3 rounded-2xl border border-rule bg-panel p-4">
+    <p className="text-sm text-ink-2">{what}</p>
+    <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" /><Skeleton className="h-4 w-3/5" />
+  </div>;
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {

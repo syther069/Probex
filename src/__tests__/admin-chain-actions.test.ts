@@ -255,6 +255,7 @@ describe('propose a price market', () => {
   const observation = { provider: 'coingecko', symbol: 'BTC', price: 46_613.12, observedAt: Number(NOW) - 100 };
   const read = (over: object = {}) => ({
     symbol: 'BTC', targetPrice: 45_000, sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', observation,
+    second: { price: 46_600, observedAt: Number(NOW) - 100, sourceUrl: 'https://exchange.coinbase.com/trade/BTC-USD' }, stated: 'YES',
     decision: { action: 'propose', questionResult: 'YES', price: 10n ** 18n, reason: 'above' }, ...over,
   });
   const fromPrice = () => act('market.propose', { marketId: MARKET_ID, fromPrice: true });
@@ -277,7 +278,7 @@ describe('propose a price market', () => {
     expect(prices.priceResult).not.toHaveBeenCalled();
   });
   it('refuses when there is no usable price, and never guesses', async () => {
-    prices.priceResult.mockResolvedValue(read({ observation: null, decision: { action: 'manual-review', reason: 'CoinGecko has no price' } }));
+    prices.priceResult.mockResolvedValue(read({ observation: null, stated: null, decision: { action: 'manual-review', reason: 'CoinGecko has no price' } }));
     expect(await fromPrice()).toMatchObject({ status: 409, message: expect.stringMatching(/CoinGecko has no price.*by hand/) });
     prices.priceResult.mockResolvedValue(null);
     expect(await fromPrice()).toMatchObject({ status: 400 });
@@ -287,18 +288,28 @@ describe('propose a price market', () => {
     expect(await propose('NO')).toMatchObject({ status: 409, message: expect.stringMatching(/closing price says YES/) });
     expect(await propose('VOID')).toMatchObject({ status: 409 });
     expect(walletClient.writeContract).not.toHaveBeenCalled();
-    prices.priceResult.mockResolvedValue(read({ observation: null, decision: { action: 'manual-review', reason: 'CoinGecko has no price' } }));
+    prices.priceResult.mockResolvedValue(read({ observation: null, stated: null, decision: { action: 'manual-review', reason: 'CoinGecko has no price' } }));
     const r = await propose('NO') as { status: string; summary: [string, string][] };
     expect(r.status).toBe('done');
     expect(Object.fromEntries(r.summary)['Price at close']).toMatch(/CoinGecko has no price/);
     expect(prices.recordPriceProposal).not.toHaveBeenCalled();
+  });
+  it('shows the second price, and while the two sources disagree only the CoinGecko answer can be proposed, by hand', async () => {
+    const { summary } = await CHAIN_HANDLERS['market.propose'].prepare('testnet', { marketId: MARKET_ID, fromPrice: true });
+    expect(Object.fromEntries(summary)['Second price']).toMatch(/\$46,600 on Coinbase/);
+    prices.priceResult.mockResolvedValue(read({ decision: { action: 'manual-review', reason: 'the two price sources do not agree' } }));
+    expect(await fromPrice()).toMatchObject({ status: 409, message: expect.stringMatching(/do not agree/) });
+    expect(await propose('NO')).toMatchObject({ status: 409, message: expect.stringMatching(/closing price says YES/) });
+    expect(await propose('VOID')).toMatchObject({ status: 409 });
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+    expect((await propose('YES')).status).toBe('done');
   });
   it('at run time a small correction of the same answer passes, and another answer is refused', async () => {
     const { payload } = await CHAIN_HANDLERS['market.propose'].prepare('testnet', { marketId: MARKET_ID, fromPrice: true });
     prices.priceResult.mockResolvedValue(read({ observation: { ...observation, price: 46_600 } }));
     expect((await CHAIN_HANDLERS['market.propose'].run('testnet', payload, sent)).status).toBe('done');
     expect(prices.recordPriceProposal).toHaveBeenCalledWith(expect.objectContaining({ observation }));
-    prices.priceResult.mockResolvedValue(read({ decision: { action: 'propose', questionResult: 'NO', price: 0n, reason: 'below' } }));
+    prices.priceResult.mockResolvedValue(read({ stated: 'NO', decision: { action: 'propose', questionResult: 'NO', price: 0n, reason: 'below' } }));
     await expect(CHAIN_HANDLERS['market.propose'].run('testnet', payload, sent)).rejects.toThrow(/changed since you confirmed/);
     expect(walletClient.writeContract).toHaveBeenCalledTimes(1);
   });
@@ -343,10 +354,10 @@ describe('live states for the queue', () => {
     const ok = (result: unknown) => ({ status: 'success', result });
     publicClient.multicall
       .mockResolvedValueOnce([ok(1), ok(2), ok(KEY), ok(ORACLE), ok(0), ok(0), ok(ZERO_KEY), ok(ORACLE), { status: 'failure', error: new Error('x') }, ok(0), ok(ZERO_KEY), ok(ORACLE)])
-      .mockResolvedValueOnce([ok({ state: 2, liveness: DAY, proposedAt: NOW })]);
+      .mockResolvedValueOnce([ok({ state: 2, liveness: DAY, proposedAt: NOW, proposedPrice: 0n })]);
     const live = await readLiveStates('testnet', ['0xA1', '0xB2', '0xC3']);
-    expect(live.get('0xa1')).toEqual({ state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt: Number(NOW + DAY) });
-    expect(live.get('0xb2')).toEqual({ state: 'OPEN', oracleState: 'NONE', disputeEndsAt: null });
+    expect(live.get('0xa1')).toEqual({ state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt: Number(NOW + DAY), proposed: 'NO' });
+    expect(live.get('0xb2')).toEqual({ state: 'OPEN', oracleState: 'NONE', disputeEndsAt: null, proposed: null });
     expect(live.has('0xc3')).toBe(false);
   });
 });

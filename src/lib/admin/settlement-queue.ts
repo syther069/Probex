@@ -1,12 +1,13 @@
 import { getSql } from '@/lib/db';
 import { getNetwork, type NetworkId } from '@/lib/networks';
+import { proposalDeadline, type ProposeChoice } from '@/lib/x-intents-settle';
 
 /**
  * Every unfinished market, for the owner (mainnet plan 6.7). Nothing settles by itself, so this is the owner's list of what
  * to do and what closes next. The rows come from the index, which is only as new as the last "Update site"; their states
  * come from the chain (withLiveStates). A stage only decides which buttons to offer: every action checks the chain again.
  */
-export type SettlementStage = 'open' | 'request' | 'awaiting' | 'proposed' | 'finalize' | 'disputed' | 'settled' | 'void';
+export type SettlementStage = 'open' | 'request' | 'awaiting' | 'late' | 'proposed' | 'finalize' | 'disputed' | 'settled' | 'void';
 
 export type SettlementRow = {
   marketId: string;
@@ -16,6 +17,8 @@ export type SettlementRow = {
   oracleState: string;
   closeTime: number;
   voidAfter: number;
+  /** The dispute window in seconds, fixed when the market was created: 2 hours for a price, 24 hours for an event. */
+  liveness: number;
   /** The X Intent behind the market. Null for generated and mirrored markets. */
   intentId: string | null;
   kind: string | null;
@@ -26,40 +29,86 @@ export type SettlementRow = {
   priceMarket: boolean;
   /** When a proposed result can be finalized, in seconds. Null until the chain was read. */
   disputeEndsAt: number | null;
+  /** The result proposed on chain. Null when there is none, or until the chain was read. */
+  proposed: ProposeChoice | null;
 };
 
 export const STAGE_TITLE: Record<SettlementStage, string> = {
   void: 'Past the void time',
   awaiting: 'Waiting for a result',
-  request: 'Closed, not requested yet',
+  request: 'Closed, waiting for a result',
+  late: 'Too late for a result',
   disputed: 'Disputed',
   finalize: 'Ready to finalize',
-  proposed: 'Proposed, in the dispute window',
-  settled: 'Result accepted, waiting to be finalized',
-  open: 'Still open, next to close first',
+  proposed: 'In the dispute window',
+  settled: 'Result accepted',
+  open: 'Open',
 };
-export const STAGE_ORDER: readonly SettlementStage[] = ['void', 'finalize', 'awaiting', 'request', 'disputed', 'proposed', 'settled', 'open'];
 
-const CLOSE_TO_VOID_SECONDS = 3 * 86_400;
+type Timed = Pick<SettlementRow, 'state' | 'oracleState' | 'closeTime' | 'voidAfter' | 'liveness' | 'disputeEndsAt'>;
 
-export function settlementStage(m: Pick<SettlementRow, 'state' | 'oracleState' | 'closeTime' | 'voidAfter' | 'disputeEndsAt'>, nowSec: number): SettlementStage {
+/** The last second a result can be proposed. After it the oracle refuses, and the market can only be voided. */
+export const proposeBy = (m: Pick<SettlementRow, 'voidAfter' | 'liveness'>): number => Number(proposalDeadline(BigInt(m.voidAfter), BigInt(m.liveness)));
+
+export function settlementStage(m: Timed, nowSec: number): SettlementStage {
   const closed = m.state !== 'OPEN' || nowSec >= m.closeTime;
   if (m.oracleState === 'PROPOSED') return m.disputeEndsAt !== null && nowSec >= m.disputeEndsAt ? 'finalize' : 'proposed';
   if (closed && nowSec >= m.voidAfter) return 'void';
   if (m.oracleState === 'DISPUTED') return 'disputed';
-  if (m.oracleState === 'REQUESTED') return 'awaiting';
   if (m.oracleState === 'SETTLED') return 'settled';
-  return closed ? 'request' : 'open';
+  if (!closed) return 'open';
+  if (nowSec > proposeBy(m)) return 'late';
+  return m.oracleState === 'REQUESTED' ? 'awaiting' : 'request';
 }
 
-export function closeToVoid(m: Pick<SettlementRow, 'voidAfter'>, nowSec: number): boolean {
-  return nowSec < m.voidAfter && m.voidAfter - nowSec < CLOSE_TO_VOID_SECONDS;
+const hours = (seconds: number) => `${Math.round(seconds / 3_600)} hours`;
+
+/** `changesStage`: at that moment the market has another next step. */
+export type StageTime = { text: string; at: number; changesStage: boolean };
+
+/** What happens next to a market and when, in the order the owner needs it. */
+export function stageTimes(m: Timed, stage: SettlementStage, nowSec: number): StageTime[] {
+  if (stage === 'open') return [{ text: 'Closes', at: m.closeTime, changesStage: true }];
+  if (stage === 'request' || stage === 'awaiting') {
+    return [
+      { text: 'Propose before', at: proposeBy(m), changesStage: true },
+      { text: `Final ${hours(m.liveness)} after you propose, so at the earliest`, at: nowSec + m.liveness, changesStage: false },
+      { text: 'Voids without a result', at: m.voidAfter, changesStage: false },
+    ];
+  }
+  if (stage === 'proposed') return m.disputeEndsAt === null ? [] : [{ text: 'Can be finalized', at: m.disputeEndsAt, changesStage: true }];
+  if (stage === 'late' || stage === 'disputed') return [{ text: 'Can be voided', at: m.voidAfter, changesStage: true }];
+  return [];
+}
+
+const DAY = 86_400;
+type Staged = { market: SettlementRow; stage: SettlementStage };
+
+/** Sorting keys for the first group: a deadline within a day can be missed for good, the others only keep people waiting. */
+function urgency({ market, stage }: Staged, nowSec: number): number {
+  if (stage === 'finalize') return 1;
+  if (stage === 'void') return 2;
+  return proposeBy(market) - nowSec < DAY ? 0 : 3;
+}
+const nextTime = ({ market, stage }: Staged) => (
+  stage === 'request' || stage === 'awaiting' ? proposeBy(market) : stage === 'open' ? market.closeTime : stage === 'proposed' ? market.disputeEndsAt ?? 0 : market.voidAfter);
+
+/** The queue as the owner works through it: what needs a click, what only needs time, and what is still open. */
+export function groupQueue(rows: SettlementRow[], nowSec: number): { title: string; rows: Staged[] }[] {
+  const staged = rows.map((market) => ({ market, stage: settlementStage(market, nowSec) }));
+  const byTime = (a: Staged, b: Staged) => nextTime(a) - nextTime(b);
+  const needsOwner = ({ stage }: Staged) => stage === 'request' || stage === 'awaiting' || stage === 'finalize' || stage === 'void';
+  return [
+    { title: 'Needs you now', rows: staged.filter(needsOwner).sort((a, b) => urgency(a, nowSec) - urgency(b, nowSec) || byTime(a, b)) },
+    { title: 'Waiting, nothing to do yet', rows: staged.filter((r) => !needsOwner(r) && r.stage !== 'open').sort(byTime) },
+    { title: 'Still open, next to close first', rows: staged.filter((r) => r.stage === 'open').sort(byTime) },
+  ].filter((g) => g.rows.length > 0);
 }
 
 /** Event and word-watch markets can close once their source has reported. A price market reads one price at its scheduled close. */
 export const canCloseEarly = (m: Pick<SettlementRow, 'kind' | 'intentId'>) => m.intentId !== null && (m.kind === 'event' || m.kind === 'word_watch');
 
-type Live = Pick<SettlementRow, 'state' | 'oracleState' | 'disputeEndsAt'>;
+type Live = Pick<SettlementRow, 'state' | 'oracleState' | 'disputeEndsAt' | 'proposed'>;
 
 /** The chain wins over the index: finished markets leave the list. A market the chain read missed keeps its indexed state. */
 export function withLiveStates(rows: SettlementRow[], live: Map<string, Live> | null): SettlementRow[] {
@@ -71,7 +120,7 @@ const textOrNull = (v: unknown) => (v === null || v === undefined ? null : Strin
 /** Unfinished V2.1 markets (the ones with a trading cutoff; V2 shares their protocol version), as indexed. Soonest void first. */
 export async function listSettlementQueue(network: NetworkId): Promise<SettlementRow[]> {
   const chain = getNetwork(network).chainId;
-  const rows = await getSql(network)`select m.market_id, m.market_address, m.market_state, m.oracle_state, m.close_time, m.void_after,
+  const rows = await getSql(network)`select m.market_id, m.market_address, m.market_state, m.oracle_state, m.close_time, m.void_after, m.liveness,
         coalesce(x.question, i.question) as question, x.id as intent_id, x.kind, x.source_name, x.source_url, x.rule,
         i.analysis_json -> 'oracle' ->> 'provider' = 'coingecko' as price_market
       from markets_v2 m
@@ -81,8 +130,8 @@ export async function listSettlementQueue(network: NetworkId): Promise<Settlemen
       order by m.void_after, m.market_id limit 200`;
   return rows.map((r) => ({
     marketId: String(r.market_id), marketAddress: String(r.market_address), question: textOrNull(r.question),
-    state: String(r.market_state), oracleState: String(r.oracle_state), closeTime: Number(r.close_time), voidAfter: Number(r.void_after),
+    state: String(r.market_state), oracleState: String(r.oracle_state), closeTime: Number(r.close_time), voidAfter: Number(r.void_after), liveness: Number(r.liveness),
     intentId: textOrNull(r.intent_id), kind: textOrNull(r.kind), sourceName: textOrNull(r.source_name), sourceUrl: textOrNull(r.source_url), rule: textOrNull(r.rule),
-    priceMarket: r.price_market === true, disputeEndsAt: null,
+    priceMarket: r.price_market === true, disputeEndsAt: null, proposed: null,
   }));
 }

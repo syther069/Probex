@@ -10,13 +10,13 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { sqlActionStore } from '@/lib/admin/action-store';
-import { canCloseEarly, closeToVoid, listSettlementQueue, settlementStage, STAGE_ORDER, STAGE_TITLE, withLiveStates, type SettlementRow } from '@/lib/admin/settlement-queue';
+import { canCloseEarly, groupQueue, listSettlementQueue, proposeBy, settlementStage, STAGE_TITLE, stageTimes, withLiveStates, type SettlementRow } from '@/lib/admin/settlement-queue';
 import { decideCandidate } from '@/lib/markets/promotion-queue';
 import { getNetwork } from '@/lib/networks';
 
 const DAY = 86_400;
 const NOW = 1_800_000_000;
-const market = (over: object = {}) => ({ state: 'OPEN', oracleState: 'NONE', closeTime: NOW + DAY, voidAfter: NOW + 10 * DAY, disputeEndsAt: null, ...over });
+const market = (over: object = {}) => ({ state: 'OPEN', oracleState: 'NONE', closeTime: NOW + DAY, voidAfter: NOW + 10 * DAY, liveness: 7_200, disputeEndsAt: null, ...over });
 
 beforeEach(() => { db.calls = []; db.rows = []; });
 
@@ -35,19 +35,47 @@ describe('settlement stages', () => {
     expect(settlementStage(market(over), NOW)).toBe(stage);
   });
 
-  it('every stage has a title and a place in the list', () => {
-    expect([...STAGE_ORDER].sort()).toEqual(Object.keys(STAGE_TITLE).sort());
-  });
-
-  it('warns in the last three days before the void time', () => {
-    expect(closeToVoid(market({ voidAfter: NOW + 3 * DAY }), NOW)).toBe(false);
-    expect(closeToVoid(market({ voidAfter: NOW + 3 * DAY - 1 }), NOW)).toBe(true);
-    expect(closeToVoid(market({ voidAfter: NOW }), NOW)).toBe(false);
+  it('is late once the oracle refuses a proposal: the dispute window and 48 hours must fit before the void time', () => {
+    const closed = (over: object) => settlementStage(market({ state: 'CLOSED', voidAfter: NOW + 2 * DAY + 7_200, ...over }), NOW);
+    expect(proposeBy(market({ voidAfter: NOW + 2 * DAY + 7_200 }))).toBe(NOW);
+    expect([closed({}), closed({ oracleState: 'REQUESTED' })]).toEqual(['request', 'awaiting']);
+    expect([closed({ voidAfter: NOW + 2 * DAY + 7_199 }), closed({ voidAfter: NOW + 2 * DAY + 7_199, oracleState: 'REQUESTED' })]).toEqual(['late', 'late']);
+    expect(closed({ voidAfter: NOW + 10, oracleState: 'DISPUTED' })).toBe('disputed');
+    expect(closed({ voidAfter: NOW + 10, oracleState: 'PROPOSED' })).toBe('proposed');
   });
 
   it('a proposal is ready to finalize from the second its dispute window ends', () => {
     const at = (disputeEndsAt: number | null) => settlementStage(market({ state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt }), NOW);
     expect([at(NOW), at(NOW + 1), at(null)]).toEqual(['finalize', 'proposed', 'proposed']);
+  });
+
+  it('puts what needs the owner first: a deadline within a day, then finished windows, then the rest by deadline', () => {
+    const row = (marketId: string, over: object) => ({ ...market({ state: 'CLOSED', ...over }), marketId }) as unknown as SettlementRow;
+    const late = 2 * DAY + 7_200;
+    const groups = groupQueue([
+      row('open-late', { state: 'OPEN', closeTime: NOW + 5 * DAY }), row('open-soon', { state: 'OPEN', closeTime: NOW + 60 }),
+      row('far', { voidAfter: NOW + late + 6 * DAY }), row('soon', { voidAfter: NOW + late + 3_600, oracleState: 'REQUESTED' }), row('sooner', { voidAfter: NOW + late + 60 }),
+      row('void', { voidAfter: NOW }), row('finalize', { oracleState: 'PROPOSED', disputeEndsAt: NOW }),
+      row('window-2', { oracleState: 'PROPOSED', disputeEndsAt: NOW + 900 }), row('window-1', { oracleState: 'PROPOSED', disputeEndsAt: NOW + 60 }), row('missed', { voidAfter: NOW + 30 }),
+    ], NOW);
+    expect(groups.map((g) => [g.title, g.rows.map((r) => r.market.marketId)])).toEqual([
+      ['Needs you now', ['sooner', 'soon', 'finalize', 'void', 'far']],
+      ['Waiting, nothing to do yet', ['missed', 'window-1', 'window-2']],
+      ['Still open, next to close first', ['open-soon', 'open-late']],
+    ]);
+    expect(groupQueue([], NOW)).toEqual([]);
+  });
+
+  it('says how long until a market can be final and until it voids', () => {
+    const times = (over: object) => { const m = market({ state: 'CLOSED', ...over }); return stageTimes(m, settlementStage(m, NOW), NOW).map((t) => [t.text, t.at]); };
+    expect(times({})).toEqual([
+      ['Propose before', NOW + 8 * DAY - 7_200], ['Final 2 hours after you propose, so at the earliest', NOW + 7_200], ['Voids without a result', NOW + 10 * DAY],
+    ]);
+    expect(times({ liveness: DAY })[1]).toEqual(['Final 24 hours after you propose, so at the earliest', NOW + DAY]);
+    expect(times({ oracleState: 'PROPOSED', disputeEndsAt: NOW + 60 })).toEqual([['Can be finalized', NOW + 60]]);
+    expect(times({ voidAfter: NOW + 60 })).toEqual([['Can be voided', NOW + 60]]);
+    expect(times({ state: 'OPEN' })).toEqual([['Closes', NOW + DAY]]);
+    expect(Object.keys(STAGE_TITLE)).toContain('late');
   });
 
   it('only event and word-watch markets can close early: a price is read at one fixed moment', () => {
@@ -58,9 +86,9 @@ describe('settlement stages', () => {
   it('the chain wins over the index: finished markets leave the list, and an unread one keeps its indexed state', () => {
     const row = (marketAddress: string) => ({ ...market(), marketAddress }) as unknown as SettlementRow;
     const live = new Map([
-      ['0xa', { state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt: NOW }],
-      ['0xb', { state: 'RESOLVED', oracleState: 'SETTLED', disputeEndsAt: null }],
-      ['0xc', { state: 'VOIDED', oracleState: 'REQUESTED', disputeEndsAt: null }],
+      ['0xa', { state: 'CLOSED', oracleState: 'PROPOSED', disputeEndsAt: NOW, proposed: 'YES' as const }],
+      ['0xb', { state: 'RESOLVED', oracleState: 'SETTLED', disputeEndsAt: null, proposed: null }],
+      ['0xc', { state: 'VOIDED', oracleState: 'REQUESTED', disputeEndsAt: null, proposed: null }],
     ]);
     const rows = withLiveStates([row('0xA'), row('0xB'), row('0xC'), row('0xD')], live);
     expect(rows.map((r) => [r.marketAddress, r.state, r.oracleState])).toEqual([['0xA', 'CLOSED', 'PROPOSED'], ['0xD', 'OPEN', 'NONE']]);
