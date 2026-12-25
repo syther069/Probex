@@ -89,14 +89,6 @@ export function claimFor(stage: Stage, yes: bigint, no: bigint): Claim | null {
   return null;
 }
 
-export function summarizeClaims(rows: { marketId: string; claim: Claim | null }[]) {
-  const claimable = rows.filter((row) => row.claim !== null);
-  return {
-    markets: claimable.map((row) => row.marketId),
-    payout: claimable.reduce((sum, row) => sum + (row.claim?.payout ?? 0n), 0n),
-  };
-}
-
 const MICRO = 1_000_000n;
 
 /** YES price in millionths of a unit. The scarcer token is the pricier one: P(YES) = noReserve / total. */

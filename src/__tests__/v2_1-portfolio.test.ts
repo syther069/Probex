@@ -6,7 +6,6 @@ import {
   netHoldings,
   positionValueRaw,
   settlementStage,
-  summarizeClaims,
   yesPriceMicro,
 } from '@/lib/v2_1-portfolio';
 
@@ -111,18 +110,6 @@ describe('claimFor', () => {
     expect(claimFor({ stage: 'proposed', disputeDeadline: 1 }, 5n, 5n)).toBeNull();
     expect(claimFor({ stage: 'resolved', outcome: 'UNDETERMINED' }, 5n, 5n)).toBeNull();
     expect(claimFor({ stage: 'resolved' }, 5n, 5n)).toBeNull();
-  });
-});
-
-describe('summarizeClaims', () => {
-  it('counts only rows that carry a claim and sums the payout', () => {
-    const summary = summarizeClaims([
-      { marketId: 'a', claim: { kind: 'winning', amount: 5n, payout: 5n } },
-      { marketId: 'b', claim: null },
-      { marketId: 'c', claim: { kind: 'voided', yes: 3n, no: 1n, payout: 2n } },
-    ]);
-    expect(summary.markets).toEqual(['a', 'c']);
-    expect(summary.payout).toBe(7n);
   });
 });
 

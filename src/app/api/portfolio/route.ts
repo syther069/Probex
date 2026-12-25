@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { sideTokens, type AnalysisLike } from '@/lib/market-display';
 import { getSql } from '@/lib/db';
 import { publicClient, ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
-import { decodeEventLog, formatUnits, type Address } from 'viem';
+import { formatUnits, type Address } from 'viem';
 import { calculateParimutuelPnL, deriveMarketStatus, mapCategory } from '@/lib/parimutuel-math';
 import { getChainMarketSnapshot } from '@/lib/market-source';
 import { getMarketIndexHealth, isMarketIndexUsable } from '@/lib/indexed-markets';
@@ -85,54 +85,6 @@ function positionFromChain(
   };
 }
 
-async function readPositionFromTransaction(txHash: string, address: string) {
-  const receipt = await publicClient.getTransactionReceipt({ hash: txHash as `0x${string}` });
-  if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
-    throw new Error('The stake transaction was not finalized successfully on the Probex contract.');
-  }
-
-  const stakedLog = receipt.logs.find((log) => {
-    if (log.address.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) return false;
-    try {
-      const decoded = decodeEventLog({ abi: ARCSIGNAL_ABI, data: log.data, topics: log.topics });
-      if (decoded.eventName !== 'Staked') return false;
-      const args = decoded.args as { marketId?: string; user?: string };
-      return args.user?.toLowerCase() === address.toLowerCase();
-    } catch {
-      return false;
-    }
-  });
-
-  if (!stakedLog) throw new Error('No matching stake event was found in the transaction.');
-
-  const decoded = decodeEventLog({ abi: ARCSIGNAL_ABI, data: stakedLog.data, topics: stakedLog.topics });
-  const args = decoded.args as { marketId: string; user: Address; side: number; amount: bigint };
-  const rawMarket = await publicClient.readContract({
-    address: ARCSIGNAL_ADDRESS,
-    abi: ARCSIGNAL_ABI,
-    functionName: 'getMarket',
-    args: [args.marketId],
-  }) as Omit<ChainMarket, 'followToken' | 'aiPick'> & { analysisJson?: string };
-  let storedAnalysis: AnalysisLike = null;
-  try {
-    storedAnalysis = rawMarket.analysisJson ? JSON.parse(rawMarket.analysisJson) as AnalysisLike : null;
-  } catch {
-    storedAnalysis = null;
-  }
-  const market: ChainMarket = { ...rawMarket, ...sideTokens(storedAnalysis) };
-  const side = Number(args.side) as 0 | 1;
-  const claimed = market.resolved
-    ? await publicClient.readContract({
-        address: ARCSIGNAL_ADDRESS,
-        abi: ARCSIGNAL_ABI,
-        functionName: 'claimed',
-        args: [args.marketId, address as Address],
-      }) as boolean
-    : false;
-
-  return positionFromChain(market, side, args.amount, claimed);
-}
-
 async function readPositionsFromChainSnapshot(address: string) {
   const snapshot = await getChainMarketSnapshot();
   const contracts = snapshot.markets.flatMap((market) => [
@@ -210,35 +162,8 @@ async function readPositionsFromChainSnapshot(address: string) {
 }
 
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const address = url.searchParams.get('address') ?? '';
+  const address = new URL(req.url).searchParams.get('address') ?? '';
   if (!isAddress(address)) return NextResponse.json({ error: 'Valid wallet address is required' }, { status: 400 });
-
-  // A freshly finalized trade can arrive before Neon/background indexing. Read
-  // the receipt directly when the client supplies the transaction hash so the
-  // portfolio does not briefly show a false empty state.
-  const txHash = url.searchParams.get('txHash')?.trim();
-  if (txHash) {
-    if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
-      return NextResponse.json({ error: 'Valid transaction hash is required' }, { status: 400 });
-    }
-    try {
-      const position = await readPositionFromTransaction(txHash, address);
-      return NextResponse.json(
-        { source: 'onchain', complete: true, positions: [position], txHash },
-        { headers: { 'Cache-Control': 'private, no-store' } },
-      );
-    } catch (error) {
-      return NextResponse.json({
-        source: 'onchain',
-        complete: false,
-        error: error instanceof Error ? error.message : 'Trade is not available yet',
-      }, {
-        status: 409,
-        headers: { 'Cache-Control': 'private, no-store' },
-      });
-    }
-  }
 
   try {
     const sql = getSql();
