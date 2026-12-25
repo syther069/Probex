@@ -205,6 +205,17 @@ describe('a slow or broken read', () => {
   });
 });
 
+it('every console table scrolls in its own box, so a phone never scrolls the page sideways', () => {
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? files(path) : path.endsWith('.tsx') ? [path] : [];
+  });
+  for (const file of files(CONSOLE_DIR)) {
+    const source = readFileSync(file, 'utf8');
+    expect([file, (source.match(/<div className="overflow-x-auto">\s*<table/g) ?? []).length]).toEqual([file, (source.match(/<table/g) ?? []).length]);
+  }
+});
+
 describe('user detail', () => {
   it('writes an audit row to that network before reading the wallet', async () => {
     await signIn();
