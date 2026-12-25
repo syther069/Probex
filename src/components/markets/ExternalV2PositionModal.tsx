@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { formatUnits, parseSignature, parseUnits, type Address, type Hash } from 'viem';
-import { AlertCircle, ArrowRight, CheckCircle2, DollarSign, Loader2, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, DollarSign, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { showTxToast } from '@/components/ui/TxToast';
 import type { ArcSignalLiveMarket } from '@/lib/markets/liveMarketTypes';
@@ -12,15 +12,17 @@ import { arcChain } from '@/lib/contracts';
 import { USDC_ABI, USDC_ADDRESS } from '@/lib/usdc';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { quoteV2ExactInput } from '@/lib/v2-market-math';
-import { positionPreview, sideBuysYes, v2PoolUnfunded } from '@/lib/market-insight';
-import { PlainError, SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { positionPreview, sideBuysYes, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
+import { PlainError, SLIPPAGE_BPS, SLIPPAGE_LABEL, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { spendable } from '@/lib/account/reserve';
 import { MIN_TRADE_TEXT, MIN_TRADE_USDC } from '@/lib/trade-limits';
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useAfterTrade } from '@/hooks/usePortfolio';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
-import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
+import Chip from '@/components/ui/Chip';
+import Sheet from '@/components/ui/Sheet';
+import { centsOf } from '@/lib/market-facts';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
 import { nowSeconds, randomNonce, receiveAuthorizationTypedData, routerBuyArgs } from '@/lib/v2_1-trade';
 import { approvalAmount as approvalAmountFor } from '@/lib/approval-plan';
@@ -52,7 +54,6 @@ export function ExternalV2PositionModal({
   onClose: () => void;
 }) {
   const amountCap = quickBetLimit;
-  const dialogRef = useTradingDialog(true, onClose);
   const [amount, setAmount] = useState(quickBetLimit ? String(quickBetLimit) : '');
   const [side, setSide] = useState<PositionSide>(initialSide);
   const [step, setStep] = useState<Step>('idle');
@@ -150,7 +151,6 @@ export function ExternalV2PositionModal({
   const preview = amountRaw > 0n && quote > 0n
     ? positionPreview(Number(formatUnits(amountRaw, 6)), Number(formatUnits(finalExposure, 6)))
     : null;
-  const minOut = quote * (BPS - SLIPPAGE_BPS) / BPS;
   const hasLiquidity = Boolean(reserves && !v2PoolUnfunded(reserves.yes, reserves.no));
   const needsFunding = amountRaw > 0n && erc20Raw !== null && amountRaw > balance;
   const overCap = amountCap !== undefined && amountRaw > parseUnits(String(amountCap), 6);
@@ -168,9 +168,10 @@ export function ExternalV2PositionModal({
   const v21Blocked = v21 !== null && (!v21.tradingOpen || !ARCSIGNAL_V2_1_ROUTER_ADDRESS);
   const canSubmit = Boolean(walletClient && address && publicClient && tokenAddresses && amountRaw >= MIN_TRADE_USDC && !validation && !isWrongNetwork && step === 'idle' && !v21Blocked);
 
-  const accent = side === 'FOLLOW'
-    ? { text: 'text-yes', bg: 'bg-yes', soft: 'bg-yes-subtle', border: 'border-yes/40' }
-    : { text: 'text-no', bg: 'bg-no', soft: 'bg-no-subtle', border: 'border-no/40' };
+  // Green buys YES and red buys NO, whichever of them the AI picked.
+  const accent = buysYes
+    ? { text: 'text-yes', bg: 'bg-yes', on: 'text-on-yes' }
+    : { text: 'text-no', bg: 'bg-no', on: 'text-on-no' };
 
   async function placePosition() {
     let confirmedHash: Hash | null = null;
@@ -327,68 +328,59 @@ export function ExternalV2PositionModal({
     }
   }
 
+  const busy = step !== 'idle' && step !== 'success';
+  const yesPrice = reserves ? v2YesProbability(reserves.yes, reserves.no) : null;
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4">
-        <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="external-v2-position-title" className="max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl w-full max-w-xl overflow-hidden border border-rule bg-panel">
-          <div className="flex items-center justify-between border-b border-rule p-5">
-            <div>
-              <div className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-ink">{ownMarket ? arcChain.name : 'External market · Arc V2 position'}</div>
-              <h2 id="external-v2-position-title" className="mt-1 text-xl font-bold text-ink">Place a position</h2>
-            </div>
-            <button type="button" onClick={onClose} className="rounded-lg p-2 text-ink-2 hover:bg-sunken hover:text-ink" aria-label="Close position modal"><X size={20} /></button>
-          </div>
-
-          <div className="max-h-[calc(100dvh-150px)] overflow-y-auto p-5 space-y-4">
+      <Sheet
+        open={!fundingOpen}
+        onClose={onClose}
+        title="Place a position"
+        description={ownMarket ? `On ${arcChain.name}` : 'External market, settled on Arc'}
+        footer={(
+          <button type="button" onClick={() => void placePosition()} disabled={isWrongNetwork ? busy : !canSubmit} className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${accent.bg} ${accent.on}`}>
+            {busy ? <Loader2 size={16} className="animate-spin" /> : null}
+            {step === 'signing' ? 'Sign the payment in your wallet…' : step === 'approving-usdc' ? 'Approving USDC…' : step === 'minting' ? 'Minting outcome tokens…' : step === 'approving-outcome' ? 'Approving swap…' : step === 'swapping' ? 'Confirm in your wallet, then wait for Arc…' : step === 'success' ? 'Position placed' : isWrongNetwork ? `Switch to ${arcChain.name}` : !address ? 'Connect your wallet to trade' : copy.submit}
+          </button>
+        )}
+      >
+          <div className="space-y-4">
             <div className="rounded-xl border border-rule bg-sunken p-4">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase tracking-wide">
-                <span className="rounded bg-sunken px-2 py-1 font-bold text-ink">{market.category}</span>
-                {!ownMarket && <span className="rounded bg-info/10 px-2 py-1 font-bold text-info">{market.source}</span>}
-                {!ownMarket && <span className="rounded bg-yes-subtle px-2 py-1 font-bold text-yes">Arc V2 mirrored</span>}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Chip className="capitalize">{market.category}</Chip>
+                {!ownMarket && <Chip tone="info" className="capitalize">{market.source}</Chip>}
               </div>
-              <p className="mt-3 text-sm font-semibold leading-relaxed text-ink">{market.question}</p>
+              <p className="mt-2.5 text-sm font-semibold leading-relaxed text-ink">{market.question}</p>
               <p className="mt-2 text-xs leading-relaxed text-ink-2">
                 {ownMarket
                   ? 'Each share pays 1 USDC if you are right and nothing if you are wrong. The result follows the rules on this page.'
-                  : 'This position is placed on the Arc V2 mirrored market. Final payout follows the Arc V2 oracle settlement, using the committed external source as evidence.'}
+                  : 'This position is placed on the Arc market that mirrors it. Final payout follows the Arc oracle settlement, using the committed external source as evidence.'}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {(['FOLLOW', 'FADE'] as const).map((value) => (
-                <button key={value} type="button" onClick={() => { setSide(value); setError(null); }} className={`min-h-[48px] rounded-xl border px-4 text-sm font-bold transition ${side === value ? `${value === 'FOLLOW' ? 'border-yes bg-yes text-on-yes' : 'border-no bg-no text-on-cta'}` : 'border-rule bg-sunken text-ink-2 hover:text-ink'}`}>
-                  Buy {sideBuysYes(value, market.aiSuggestedSide) ? 'YES' : 'NO'}
-                </button>
-              ))}
-            </div>
-
-            <div className={`rounded-xl border ${accent.border} ${accent.soft} p-4`}>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-ink-2">Buying</span>
-                <strong className={accent.text}>{tokenLabel}</strong>
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs">
-                <div className="rounded-lg border border-rule bg-page p-3">
-                  <span className="block text-ink-2 font-sans">YES reserve</span>
-                  <strong className="text-ink">{reserves ? formatUsdc(reserves.yes) : '…'}</strong>
-                </div>
-                <div className="rounded-lg border border-rule bg-page p-3">
-                  <span className="block text-ink-2 font-sans">NO reserve</span>
-                  <strong className="text-ink">{reserves ? formatUsdc(reserves.no) : '…'}</strong>
-                </div>
-              </div>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Side">
+              {(['YES', 'NO'] as const).map((token) => {
+                const value: PositionSide = sideBuysYes('FOLLOW', market.aiSuggestedSide) === (token === 'YES') ? 'FOLLOW' : 'FADE';
+                const chosen = side === value;
+                return (
+                  <button key={token} type="button" role="radio" aria-checked={chosen} disabled={busy} onClick={() => { setSide(value); setError(null); }}
+                    className={`min-h-[48px] rounded-xl border px-4 text-sm font-bold transition ${chosen ? (token === 'YES' ? 'border-yes bg-yes text-on-yes' : 'border-no bg-no text-on-no') : 'border-rule bg-sunken text-ink-2 hover:text-ink'}`}>
+                    {token} <span className="font-mono num">{centsOf(yesPrice, token) ?? '…'}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="external-position-amount" className="font-mono text-xs font-bold text-ink-2">Amount</label>
+              <label htmlFor="external-position-amount" className="text-[13px] font-medium text-ink-2">Amount</label>
               <div className="flex items-center rounded-xl border border-rule bg-sunken p-3 focus-within:border-ink">
                 <div className="mr-3 flex items-center gap-1.5 rounded border border-rule bg-panel px-2.5 py-1 font-mono text-xs font-bold text-ink"><DollarSign size={13} /> USDC</div>
-                <input id="external-position-amount" value={amount} onChange={(event) => { setAmount(event.target.value); setError(null); }} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-ink outline-none placeholder:text-ink-2/30" />
-                <button type="button" onClick={() => setAmount(formatUnits(spendable(balance), 6))} className="rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-xs font-bold text-ink hover:bg-sunken">MAX</button>
+                <input id="external-position-amount" value={amount} onChange={(event) => { setAmount(event.target.value); setError(null); }} disabled={busy} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-ink outline-none placeholder:text-ink-2/30" />
+                <button type="button" disabled={busy} onClick={() => setAmount(formatUnits(spendable(balance), 6))} className="rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-xs font-bold text-ink hover:bg-sunken">MAX</button>
               </div>
               <div className="flex items-center justify-between text-xs text-ink-2">
-                <span>Wallet: <strong className="text-ink">{erc20Raw === null ? '…' : formatUsdc(balance)}</strong></span>
-                <span>Slippage limit: 2.5%</span>
+                <span>Wallet: <strong className="text-ink">{erc20Raw === null || erc20Raw === undefined ? '…' : formatUsdc(balance)}</strong></span>
+                <span>Slippage limit: {SLIPPAGE_LABEL}</span>
               </div>
               {!v21 && <label className="flex items-start gap-2 text-xs text-ink-2">
                 <input type="checkbox" checked={exactApproval} onChange={(e) => setExactApproval(e.target.checked)} className="mt-0.5" />
@@ -396,13 +388,13 @@ export function ExternalV2PositionModal({
               </label>}
             </div>
 
-            <div className="rounded-xl border border-rule bg-sunken p-4 font-mono text-xs space-y-2">
-              <div className="font-sans text-xs font-bold text-ink-2">Position preview</div>
-              <div className="flex justify-between gap-3"><span className="text-ink-2">Collateral used</span><strong className="text-ink">{formatUsdc(amountRaw)}</strong></div>
-              <div className="flex justify-between gap-3"><span className="text-ink-2">Estimated extra {tokenLabel} from swap</span><strong className={accent.text}>{formatUsdc(quote)}</strong></div>
-              <div className="flex justify-between gap-3 border-t border-rule pt-2"><span className="text-ink">Estimated final {tokenLabel} exposure</span><strong className={accent.text}>{formatUsdc(finalExposure)}</strong></div>
-              {minOut > 0n && <div className="flex justify-between gap-3"><span className="text-ink-2">Minimum swap output</span><strong className="text-ink">{formatUsdc(minOut)}</strong></div>}
-            </div>
+            {amountRaw > 0n && quote > 0n && (
+              <dl className="space-y-2 rounded-xl border border-rule bg-sunken p-4 text-[13px]" aria-live="polite">
+                <div className="flex justify-between gap-3"><dt className="text-ink-2">You pay</dt><dd className="font-mono font-semibold text-ink num">{formatUsdc(amountRaw)}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-ink-2">You get about</dt><dd className={`font-mono font-semibold num ${accent.text}`}>{formatUsdc(finalExposure, `${tokenLabel} shares`)}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-ink-2">Price per share, with fees</dt><dd className="font-mono text-ink num">{centsOf(Number(amountRaw) / Number(finalExposure), 'YES') ?? '—'}</dd></div>
+              </dl>
+            )}
 
             {preview && (
               <PositionPreview
@@ -435,15 +427,7 @@ export function ExternalV2PositionModal({
               <Link href="/portfolio" className="flex min-h-[44px] items-center justify-center rounded-xl border border-rule-strong text-sm font-bold text-ink hover:bg-sunken">See it in your Portfolio</Link>
             )}
           </div>
-
-          <div className="border-t border-rule bg-panel p-5">
-            <button type="button" onClick={() => void placePosition()} disabled={!canSubmit} className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 font-mono text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${accent.bg} ${side === 'FOLLOW' ? 'text-on-yes' : 'text-on-no'}`}>
-              {step !== 'idle' && step !== 'success' ? <Loader2 size={16} className="animate-spin" /> : null}
-              {step === 'signing' ? 'Sign the USDC authorization...' : step === 'approving-usdc' ? 'Approving USDC...' : step === 'minting' ? 'Minting outcome tokens...' : step === 'approving-outcome' ? 'Approving swap...' : step === 'swapping' ? 'Swapping into position...' : step === 'success' ? 'Position placed' : isWrongNetwork ? `Switch to ${arcChain.name} (${arcChain.id})` : copy.submit}
-            </button>
-          </div>
-        </div>
-      </div>
+      </Sheet>
 
       {fundingOpen && FundUSDCModal && (
         <FundUSDCModal

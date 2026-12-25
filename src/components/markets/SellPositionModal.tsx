@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { formatUnits, type Address, type Hash } from 'viem';
-import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { showTxToast } from '@/components/ui/TxToast';
 import { arcChain } from '@/lib/contracts';
@@ -15,7 +15,7 @@ import { routerSellArgs } from '@/lib/v2_1-trade';
 import { PlainError, SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { useAfterTrade } from '@/hooks/usePortfolio';
 import { useWallet } from '@/hooks/useWallet';
-import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
+import Sheet from '@/components/ui/Sheet';
 
 type Token = 'YES' | 'NO';
 type Step = 'idle' | 'approving' | 'swapping' | 'merging' | 'success';
@@ -36,7 +36,6 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   question: string;
   onClose: () => void;
 }) {
-  const dialogRef = useTradingDialog(true, onClose);
   const { address } = useAccount();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: arcChain.id });
@@ -227,17 +226,8 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   const pricePerToken = plan && amountRaw > 0n ? Number(plan.pairs) / Number(amountRaw) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] dark:bg-black/60 p-0 sm:items-center sm:p-4">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="sell-position-title" className="max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl w-full max-w-lg overflow-y-auto border border-rule bg-panel">
-        <div className="flex items-center justify-between border-b border-rule p-5">
-          <div>
-            <div className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-ink">Exit your position</div>
-            <h2 id="sell-position-title" className="mt-1 text-xl font-bold text-ink">Sell for USDC</h2>
-          </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-ink-2 hover:bg-sunken hover:text-ink" aria-label="Close sell dialog"><X size={20} /></button>
-        </div>
-
-        <div className="space-y-4 p-5">
+    <Sheet open onClose={onClose} title="Sell for USDC" description="Turn your shares back into USDC before the result">
+        <div className="space-y-4">
           <p className="text-sm text-ink">{question}</p>
           {loadError ? <p role="alert" className="text-sm text-danger">{loadError}</p> : !chain ? (
             <p role="status" className="animate-pulse text-sm text-ink-2">Reading your position from Arc…</p>
@@ -315,7 +305,6 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
             </a>
           )}
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }
