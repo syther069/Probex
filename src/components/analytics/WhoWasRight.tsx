@@ -2,7 +2,7 @@ import AiValue from '@/components/ui/AiValue';
 import Chip from '@/components/ui/Chip';
 import { cx } from '@/components/ui/cx';
 import { formatPct } from '@/components/ui/format';
-import { Check, X } from './icons';
+import { Check, Cross } from './icons';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import { recordNote, SMALL_SAMPLE, type Analytics, type MarketResult, type Score } from '@/lib/analytics';
 import { InfoTip, MarketLink, PANEL, plural, RowHead } from './parts';
@@ -29,7 +29,7 @@ function Pips({ results, side }: { results: MarketResult[]; side: Side }) {
         return (
           <span key={r.marketId} className={cx('inline-flex h-6 w-6 items-center justify-center rounded-full',
             right === undefined ? 'border border-dashed border-rule-strong' : right ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger')}>
-            {right === undefined ? null : right ? <Check size={14} /> : <X size={14} />}
+            {right === undefined ? null : right ? <Check size={14} /> : <Cross size={14} />}
           </span>
         );
       })}
@@ -66,7 +66,7 @@ function ReadingCell({ result, side, none }: { result: MarketResult; side: Side;
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
         {side === 'ai' ? <AiValue value={reading.yes} size="sm" /> : <span className="num font-mono text-sm font-medium text-ink">{formatPct(reading.yes)}</span>}{' '}
         <span className={cx('inline-flex items-center gap-1 text-xs font-medium', reading.right ? 'text-success' : 'text-danger')}>
-          {reading.right ? <Check aria-hidden size={14} /> : <X aria-hidden size={14} />}
+          {reading.right ? <Check aria-hidden size={14} /> : <Cross aria-hidden size={14} />}
           <span className="sr-only sm:not-sr-only">{reading.right ? 'right' : 'wrong'}</span>
         </span>
       </span>
