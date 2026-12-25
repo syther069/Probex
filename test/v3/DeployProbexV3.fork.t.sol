@@ -86,9 +86,9 @@ contract DeployProbexV3ForkTest is Test {
         c.settlementProposer = proposer;
         c.settlementArbiter = arbiterSafe;
         // Placeholder limits for the rehearsal only. Launch limits are an owner decision (decision 3).
-        c.hardMaxMarketCollateral = 50_000e6;
-        c.hardMaxProtocolCollateral = 500_000e6;
-        c.hardMaxInitialLiquidity = 5_000e6;
+        c.hardMaxMarketCollateral = 5_000e6;
+        c.hardMaxProtocolCollateral = 50_000e6;
+        c.hardMaxInitialLiquidity = 500e6;
         c.maxMarketCollateral = 1_000e6;
         c.maxProtocolCollateral = 5_000e6;
         c.maxInitialLiquidity = 100e6;
