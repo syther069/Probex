@@ -4,8 +4,9 @@ import { formatUsd, usdcUnit } from '@/components/ui/format';
 import { formatSpan, type Analytics } from '@/lib/analytics';
 import { formatDateTime } from '@/lib/format-time';
 import OpenMarkets from './OpenMarkets';
-import { Figure, Fold, plural, Section } from './parts';
+import { Figure, Fold, FoldWithTip, InfoTip, plural, Section } from './parts';
 import Settlements from './Settlements';
+import { TIPS, type Tip } from './tips';
 import Trading from './Trading';
 import WhoWasRight from './WhoWasRight';
 
@@ -25,18 +26,11 @@ function moneyNote({ owedUsdc, checked, total, short }: NonNullable<Analytics['m
   return checked < total ? `${cover}. ${checked} of ${total} markets checked` : cover;
 }
 
-const DEFINITIONS: [string, string][] = [
-  ['Market', 'A current Probex market with a real question, the same list as on the Markets page.'],
-  ['Open', 'It can be traded now. Trading stops a little before the close, and from then on the market is waiting for a result.'],
-  ['From X, Probex pick', 'From X: the question came from a debate on X. Probex pick: it came from an official calendar.'],
-  ['Traded', 'USDC that buyers paid plus USDC that sellers received, from the trade events on Arc. Every trade counts once. Starting liquidity never counts.'],
-  ['Wallets', 'Different wallets that bought or sold. One person can use several.'],
-  ['Held for payouts', 'USDC in the market contracts, against what they would have to pay out. It includes the starting liquidity.'],
-  ['X', 'The share of posts on X that expected YES, read when the market was published. It is missing when there were too few posts.'],
-  ['The market', 'The chance of YES in the price after the last trade before the close. Missing when nobody traded, because the 50% a market starts at is not an opinion.'],
-  ['The AI', 'The median of each AI agent\'s last forecast before trading stopped. It needs two agents.'],
-  ['Right', 'The reading was on the side that won. 50% or more counts as YES. Cancelled markets are left out.'],
-  ['Close to final', 'From the close of the market to the transaction that made the result final, including the time to dispute.'],
+/** The tooltips' own texts, for reading in one place. The first version explains itself in its own fold. */
+const { older, ...COUNTED } = TIPS;
+const DEFINITIONS: Tip[] = [
+  { label: 'Market', text: 'A current Probex market with a real question, the same list as on the Markets page.' },
+  ...Object.values(COUNTED),
 ];
 
 export type AnalyticsViewProps = { data: Analytics; now: number; networkName: string; explorer: string; testnet: boolean };
@@ -52,7 +46,8 @@ export default function AnalyticsView({ data, now, networkName, explorer, testne
         sub="What Probex markets asked, how they ended and who saw it coming."
         actions={(
           <p className="text-[13px] text-ink-3">
-            {indexed ? <>Data from {networkName}, read <time dateTime={indexed.at} title={formatDateTime(indexed.at)}>{formatSpan(Math.max(0, now - Date.parse(indexed.at) / 1000))} ago</time></> : `Data from ${networkName} was not read yet`}
+            {indexed ? <>Data from {networkName}, read <time dateTime={indexed.at} title={formatDateTime(indexed.at)}>{formatSpan(Math.max(0, now - Date.parse(indexed.at) / 1000))} ago</time></> : `Data from ${networkName} was not read yet`}{' '}
+            <InfoTip tip={TIPS.read} />
           </p>
         )}
       />
@@ -61,18 +56,18 @@ export default function AnalyticsView({ data, now, networkName, explorer, testne
         <h2 id="summary" className="sr-only">Summary</h2>
         <p className="max-w-[30ch] text-[24px] font-medium leading-snug tracking-[-0.02em] text-ink sm:max-w-none sm:text-[28px]">{statesSentence(markets)}</p>
         <dl className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <Figure label="Questions from X" value={String(markets.fromX)} note={markets.picks ? `${markets.picks} more ${markets.picks === 1 ? 'is a Probex pick' : 'are Probex picks'}` : undefined} />
-          <Figure label="Disputed results" value={results.length ? `${disputed} of ${results.length}` : 'None yet'} note={results.length ? 'Anyone can dispute a result' : undefined} />
+          <Figure tip={TIPS.fromX} value={String(markets.fromX)} note={markets.picks ? `${markets.picks} more ${markets.picks === 1 ? 'is a Probex pick' : 'are Probex picks'}` : undefined} />
+          <Figure tip={TIPS.disputed} value={results.length ? `${disputed} of ${results.length}` : 'None yet'} note={results.length ? 'Anyone can dispute a result' : undefined} />
           {trading
-            ? <Figure label="Traded" value={formatUsd(trading.usdc)} unit={unit} note={trading.trades ? `${plural(trading.trades, 'trade')} by ${plural(trading.wallets, 'wallet')}` : 'No trades yet'} />
-            : <Figure label="Traded" value="Unknown" note="Trades were not read yet" />}
+            ? <Figure tip={TIPS.traded} value={formatUsd(trading.usdc)} unit={unit} note={trading.trades ? `${plural(trading.trades, 'trade')} by ${plural(trading.wallets, 'wallet')}` : 'No trades yet'} />
+            : <Figure tip={TIPS.traded} value="Unknown" note="Trades were not read yet" />}
           {money
-            ? <Figure label="Held for payouts" value={formatUsd(money.heldUsdc)} unit={unit} note={moneyNote(money)} tone={money.short ? 'danger' : undefined} />
-            : <Figure label="Held for payouts" value="Unknown" note="Balances were not checked yet" />}
+            ? <Figure tip={TIPS.held} value={formatUsd(money.heldUsdc)} unit={unit} note={moneyNote(money)} tone={money.short ? 'danger' : undefined} />
+            : <Figure tip={TIPS.held} value="Unknown" note="Balances were not checked yet" />}
         </dl>
       </section>
 
-      <Section id="who-was-right" title="Who was right?" sub="X, the market and the AI can each give a chance of YES before trading stops. The official result then shows who was on the right side.">
+      <Section id="who-was-right" title={TIPS.right.label} tip={TIPS.right} sub="X, the market and the AI can each give a chance of YES before trading stops. The official result then shows who was on the right side.">
         <WhoWasRight record={data.record} results={results} />
       </Section>
 
@@ -83,27 +78,27 @@ export default function AnalyticsView({ data, now, networkName, explorer, testne
         <Settlements results={results} explorer={explorer} />
       </Section>
 
-      <Section id="open" title="Open markets"><OpenMarkets live={data.live} /></Section>
+      <Section id="open" title={TIPS.open.label} tip={TIPS.open}><OpenMarkets live={data.live} /></Section>
 
       <Section id="trading" title="Trading"><Trading trading={trading} startingLiquidity={data.startingLiquidity} testnet={testnet} /></Section>
 
       <div className="mt-12 divide-y divide-rule border-y border-rule">
         <Fold title="How these numbers are counted" className="py-1">
           <dl className="grid gap-x-8 gap-y-3 pb-3 text-sm sm:grid-cols-[max-content_minmax(0,72ch)]">
-            {DEFINITIONS.map(([term, meaning]) => (
-              <div key={term} className="sm:contents"><dt className="font-medium text-ink">{term}</dt><dd className="leading-relaxed text-ink-2">{meaning}</dd></div>
+            {DEFINITIONS.map(({ label, text, more }) => (
+              <div key={label} className="sm:contents"><dt className="font-medium text-ink">{label}</dt><dd className="leading-relaxed text-ink-2">{text}{more && ` ${more}`}</dd></div>
             ))}
           </dl>
         </Fold>
         {testnet && (
-          <Fold title="First version of Probex (pool markets)" className="py-1">
+          <FoldWithTip title="First version of Probex (pool markets)" tip={older} className="py-1">
             {old ? (
               <p className="max-w-reading pb-3 text-sm leading-relaxed text-ink-2">
                 The first version had {plural(old.totalMarkets, 'pool market')}: {old.resolvedMarkets.toLocaleString('en-US')} ended and {old.openMarkets.toLocaleString('en-US')} never got a result. Their
                 pools add up to {formatUsd(old.poolValueUsdc)} {unit}. That version is paused, and none of it is counted in the numbers above.
               </p>
             ) : <p className="pb-3 text-sm text-ink-2">These totals could not be read just now.</p>}
-          </Fold>
+          </FoldWithTip>
         )}
       </div>
     </PageContainer>

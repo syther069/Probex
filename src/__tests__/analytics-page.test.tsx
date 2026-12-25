@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AnalyticsView from '@/components/analytics/AnalyticsView';
+import { TIPS } from '@/components/analytics/tips';
 import type { Analytics, MarketResult } from '@/lib/analytics';
 
 /** 25 December 2026, 14:00 UTC. */
@@ -33,8 +34,9 @@ const data = (over: Partial<Analytics> = {}): Analytics => ({
 });
 
 const html = (over: Partial<Analytics> = {}, testnet = true) => renderToStaticMarkup(<AnalyticsView data={data(over)} now={NOW} networkName="Arc Testnet" explorer="https://explorer.test" testnet={testnet} />);
-/** What a visitor reads: tags out, spaces single. */
-const words = (over: Partial<Analytics> = {}, testnet = true) => html(over, testnet).replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+const TOOLTIP = /<button type="button" aria-describedby[\s\S]*?<\/button><span role="tooltip"[^>]*>[\s\S]*?<\/span>/g;
+/** What a visitor reads without opening a tooltip: tooltips and tags out, spaces single. */
+const words = (over: Partial<Analytics> = {}, testnet = true) => html(over, testnet).replace(TOOLTIP, ' ').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 
 describe('order and structure', () => {
   it('goes from the summary to who was right, the proof, open markets, trading and the old pools', () => {
@@ -172,5 +174,30 @@ describe('old pools', () => {
   it('shows their totals apart, or that they could not be read', () => {
     expect(words()).toMatch(/1,083/);
     expect(words({ olderPools: null })).toContain('These totals could not be read just now');
+  });
+});
+
+describe('information tooltips', () => {
+  const names = (page: string) => [...page.matchAll(/<button type="button" aria-describedby[\s\S]*?<span class="sr-only">About (.*?)<\/span><\/button>/g)].map((m) => m[1]);
+  const priced = result({ marketId: '0xm2', observed: { provider: 'coingecko', value: '45120.5', at: null } });
+
+  it('sit beside these labels, and the four settlement labels have them on the first market only', () => {
+    expect(names(html({ results: [result(), priced, result({ marketId: '0xm3' })] }))).toEqual([
+      'Last read', 'Questions from X', 'Disputed results', 'Traded', 'Held for payouts', 'Who was right?', 'X', 'The market', 'The AI',
+      'Closed', 'Close to final', 'Time to dispute', 'On Arc', 'Price read', 'Open markets', 'USDC traded per day', 'Wallets', 'First version of Probex',
+    ]);
+  });
+  it('are described by the text the definitions repeat, so nothing exists only in a tooltip', () => {
+    const page = html({ results: [priced] });
+    const list = page.slice(page.indexOf('How these numbers are counted'));
+    for (const { label, text } of Object.values(TIPS)) {
+      const shown = text.replace(/'/g, '&#x27;');
+      expect(page.split(`class="hidden">${shown}</span>`), label).toHaveLength(2);
+      expect(list, label).toContain(shown);
+    }
+  });
+  it('are no part of the name of a heading, a column or a fold', () => {
+    for (const [, inside] of html().matchAll(/<(?:h1|h2|h3|summary)[^>]*>([\s\S]*?)<\/(?:h1|h2|h3|summary)>/g)) expect(inside).not.toContain('role="tooltip"');
+    expect(html()).toMatch(/<th scope="col" class="[^"]*" aria-label="Wallets">/);
   });
 });

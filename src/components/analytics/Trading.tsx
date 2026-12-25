@@ -4,7 +4,8 @@ import { BarSeriesChart } from '@/components/ui/SimpleChart';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import type { Analytics, TradeDay } from '@/lib/analytics';
 import { formatShortDate } from '@/lib/format-time';
-import { Fold, MarketLink, PANEL, plural, RowHead } from './parts';
+import { Fold, InfoTip, MarketLink, PANEL, plural, RowHead } from './parts';
+import { TIPS } from './tips';
 
 const MARKETS = 5;
 
@@ -41,14 +42,17 @@ export default function Trading({ trading, startingLiquidity: seed, testnet }: P
       {trading.trades === 0 ? <p className="text-[15px] text-ink-2">Nobody has traded yet. The first trades appear here.</p> : (
         <div className="grid items-start gap-3 sm:gap-4 lg:grid-cols-2">
           <div className={cx(PANEL, 'min-w-0 p-5 sm:p-6')}>
-            <h3 className="text-[15px] font-semibold text-ink">USDC traded per day</h3>
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-[15px] font-semibold text-ink">{TIPS.daily.label}</h3>
+              <InfoTip tip={TIPS.daily} />
+            </div>
             <Days days={trading.byDay} />
           </div>
           <div className={cx(PANEL, 'min-w-0 overflow-hidden')}>
             <Table>
               <caption className="px-3 pb-1 pt-4 text-left text-[15px] font-semibold text-ink sm:px-5">Most traded markets</caption>
               <thead className="border-b border-rule">
-                <tr><Th className="sm:pl-5">Market</Th><Th numeric>Traded</Th><Th numeric className="hidden sm:table-cell">Trades</Th><Th numeric className="sm:pr-5">Wallets</Th></tr>
+                <tr><Th className="sm:pl-5">Market</Th><Th numeric>Traded</Th><Th numeric className="hidden sm:table-cell">Trades</Th><Th numeric className="sm:pr-5" aria-label={TIPS.wallets.label}>{TIPS.wallets.label}<InfoTip tip={TIPS.wallets} /></Th></tr>
               </thead>
               <tbody>
                 {trading.byMarket.slice(0, MARKETS).map((m) => (

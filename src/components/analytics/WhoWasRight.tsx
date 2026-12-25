@@ -5,14 +5,15 @@ import { formatPct } from '@/components/ui/format';
 import { Check, X } from '@/components/ui/icons';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import { recordNote, SMALL_SAMPLE, type Analytics, type MarketResult, type Score } from '@/lib/analytics';
-import { MarketLink, PANEL, plural, RowHead } from './parts';
+import { InfoTip, MarketLink, PANEL, plural, RowHead } from './parts';
+import { TIPS } from './tips';
 
 type Side = 'x' | 'market' | 'ai';
 
-const SIDES: { side: Side; name: string; what: string; head: string; none: string }[] = [
-  { side: 'x', name: 'X', what: 'What posts on X expected', head: 'X', none: 'No reading' },
-  { side: 'market', name: 'The market', what: 'The price after the last trade', head: 'Market', none: 'No trades' },
-  { side: 'ai', name: 'The AI', what: 'The middle of the AI forecasts', head: 'AI', none: 'No forecast' },
+const SIDES: { side: Side; what: string; head: string; none: string }[] = [
+  { side: 'x', what: 'What posts on X expected', head: 'X', none: 'No reading' },
+  { side: 'market', what: 'The price after the last trade', head: 'Market', none: 'No trades' },
+  { side: 'ai', what: 'The middle of the AI forecasts', head: 'AI', none: 'No forecast' },
 ];
 const PIPS = 20;
 const ROWS = 25;
@@ -36,10 +37,13 @@ function Pips({ results, side }: { results: MarketResult[]; side: Side }) {
   );
 }
 
-function ScoreCard({ name, what, score, side, results }: { name: string; what: string; score: Score | null; side: Side; results: MarketResult[] }) {
+function ScoreCard({ what, score, side, results }: { what: string; score: Score | null; side: Side; results: MarketResult[] }) {
   return (
     <div className={cx(PANEL, 'p-5 sm:p-6')}>
-      <h3 className={cx('text-[15px] font-semibold', side === 'ai' ? 'text-ai' : 'text-ink')}>{name}</h3>
+      <div className="flex items-center gap-1.5">
+        <h3 className={cx('text-[15px] font-semibold', side === 'ai' ? 'text-ai' : 'text-ink')}>{TIPS[side].label}</h3>
+        <InfoTip tip={TIPS[side]} />
+      </div>
       <p className="mt-0.5 text-[13px] text-ink-3">{what}</p>
       {score && score.total > 0 ? (
         <>
@@ -78,7 +82,7 @@ export default function WhoWasRight({ record, results }: { record: Analytics['re
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-        {SIDES.map(({ side, name, what }) => <ScoreCard key={side} name={name} what={what} side={side} score={record[side]} results={ended} />)}
+        {SIDES.map(({ side, what }) => <ScoreCard key={side} what={what} side={side} score={record[side]} results={ended} />)}
       </div>
       <p className="mt-4 max-w-reading text-sm leading-relaxed text-ink-2">
         <strong className="font-semibold text-ink">{recordNote(record.results)}</strong>
