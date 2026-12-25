@@ -494,6 +494,22 @@ contract DeployProbexV3Test is Test {
         script.deploy(c);
     }
 
+    /// Runtime code of a Safe v1.5.0 proxy made by the canonical SafeProxyFactory on Arc mainnet (2026-12-25).
+    bytes internal constant SAFE_PROXY_150_RUNTIME =
+        hex"608060405260005463a619486e60003560e01c14156024578060601b606c5260206060f35b3660008037600080366000845af43d6000803e806040573d6000fd5b3d6000f3fea2646970667358221220e61834ebd2d8cd909d362bf67c47ef58fd665df38e6dd036ce65611101d072e964736f6c63430007060033";
+
+    /// The Safe app makes 1.5.0 Safes on Arc unless another version is chosen.
+    function testMainnetAcceptsSafe150() public {
+        DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
+        assertEq(keccak256(SAFE_PROXY_150_RUNTIME), script.SAFE_PROXY_150_CODEHASH());
+        vm.etch(c.protocolAdmin, SAFE_PROXY_150_RUNTIME);
+        vm.expectRevert(bytes("mainnet admin must be a Safe"));
+        script.deploy(c); // 1.5.0 proxy code with a 1.4.1 singleton is neither
+        vm.etch(0xEdd160fEBBD92E350D4D398fb636302fccd67C7e, SAFE_L2_141.code);
+        vm.store(c.protocolAdmin, bytes32(0), bytes32(uint256(uint160(0xEdd160fEBBD92E350D4D398fb636302fccd67C7e))));
+        script.deploy(c);
+    }
+
     function testMainnetSafesNeedTwoSeparateSigners() public {
         DeployProbexV3.DeploymentConfig memory c = _mainnetConfig();
         c.settlementArbiter = _safe(_owners(makeAddr("x"), makeAddr("y"), makeAddr("z")), 1);

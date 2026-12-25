@@ -32,14 +32,15 @@ interface ISafeSigners {
 ///   forge script script/DeployProbexV3.s.sol --rpc-url <arc rpc> --account probex-deployer \
 ///     --sender $DEPLOYER_ADDRESS --broadcast
 /// A broadcast writes deployments/arc-<chain>-v3.json from the simulation and refuses to overwrite one. The
-/// transaction hashes are in broadcast/DeployProbexV3.s.sol/<chain>/run-latest.json. If the broadcast does not
-/// finish, delete the manifest before trying again.
+/// transaction hashes are in broadcast/DeployProbexV3.s.sol/<chain>/run-latest.json. If a broadcast stops halfway,
+/// continue it with scripts/deploy/deploy-v3.sh --resume, or delete the manifest and start over.
 ///
 /// Checks on every network: the compromised wallets are refused in every role; the deployer holds no role; the
 /// admin is separate from the operators and the arbiter; launch caps are within the hard caps; Arc networks use the
-/// USDC predeploy. Mainnet adds: no wallet used on testnet; admin, arbiter and treasury are Safe 1.4.1 proxies with a
-/// threshold of at least 2 and signers that are not hot wallets; creator, operator and proposer are separate wallets;
-/// proposer and arbiter differ; minimum liveness 2 hours.
+/// USDC predeploy. Mainnet adds: no wallet used on testnet; admin, arbiter and treasury are Safe 1.4.1 or 1.5.0
+/// proxies with a threshold of at least 2 and signers that are not hot wallets; creator, operator and proposer are
+/// separate wallets, and the pause guardian is none of them; proposer and arbiter differ; minimum liveness 2 hours; no
+/// hard cap above 10 times its launch cap.
 ///
 /// Handoff is two-step: ownership of the oracle and the default admin role of every AccessControl contract are
 /// offered to PROTOCOL_ADMIN, who accepts (the admin role after 2 days). Operational roles move at once. The two
@@ -55,6 +56,11 @@ contract DeployProbexV3 is Script {
     /// 2026-12-22; the fork rehearsal checks it). A look-alike that stores a Safe singleton in slot 0 has other code.
     bytes32 public constant SAFE_PROXY_141_CODEHASH =
         0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c;
+    /// Safe v1.5.0, which the Safe app uses on Arc mainnet unless another version is chosen (read on 2026-12-25).
+    address internal constant SAFE_150 = 0xFf51A5898e281Db6DfC7855790607438dF2ca44b;
+    address internal constant SAFE_L2_150 = 0xEdd160fEBBD92E350D4D398fb636302fccd67C7e;
+    bytes32 public constant SAFE_PROXY_150_CODEHASH =
+        0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f;
     /// Start of the Safe module list.
     address internal constant SAFE_SENTINEL = address(0x1);
     uint64 internal constant MAINNET_MIN_LIVENESS = 2 hours;
@@ -252,13 +258,14 @@ contract DeployProbexV3 is Script {
         _requireSafe(c.treasury, "mainnet treasury", c);
     }
 
-    /// A Safe 1.4.1 proxy (its exact code, not just any contract) with a threshold of at least 2 and no modules (a module executes
+    /// A Safe 1.4.1 or 1.5.0 proxy (its exact code, not just any contract) with a threshold of at least 2 and no modules (a module executes
     /// transactions without signatures), whose signers are none of the hot wallets, the compromised wallets or the
     /// testnet wallets.
     function _requireSafe(address safe, string memory label, DeploymentConfig memory c) internal view {
         address singleton = address(uint160(uint256(vm.load(safe, bytes32(0)))));
         require(
-            safe.codehash == SAFE_PROXY_141_CODEHASH && (singleton == SAFE_141 || singleton == SAFE_L2_141),
+            (safe.codehash == SAFE_PROXY_141_CODEHASH && (singleton == SAFE_141 || singleton == SAFE_L2_141))
+                || (safe.codehash == SAFE_PROXY_150_CODEHASH && (singleton == SAFE_150 || singleton == SAFE_L2_150)),
             string.concat(label, " must be a Safe")
         );
         uint256 threshold = ISafeSigners(safe).getThreshold();
