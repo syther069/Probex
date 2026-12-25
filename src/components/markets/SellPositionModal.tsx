@@ -9,10 +9,12 @@ import { showTxToast } from '@/components/ui/TxToast';
 import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { planSell } from '@/lib/v2-market-math';
+import { centsOf } from '@/lib/market-facts';
+import { v2YesProbability } from '@/lib/market-insight';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
 import { planApproval, sellConfirmations } from '@/lib/approval-plan';
 import { routerSellArgs } from '@/lib/v2_1-trade';
-import { PlainError, SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { PlainError, SLIPPAGE_BPS, SLIPPAGE_LABEL, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { useAfterTrade } from '@/hooks/usePortfolio';
 import { useWallet } from '@/hooks/useWallet';
 import Sheet from '@/components/ui/Sheet';
@@ -226,38 +228,67 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   const pricePerToken = plan && amountRaw > 0n ? Number(plan.pairs) / Number(amountRaw) : null;
 
   return (
-    <Sheet open onClose={onClose} title="Sell for USDC" description="Turn your shares back into USDC before the result">
+    <Sheet
+      open
+      onClose={onClose}
+      title="Sell for USDC"
+      description="Turn your shares back into USDC before the result"
+      footer={(chain?.open || error) && (
+        <div className="space-y-3">
+          {(validation || error) && (
+            <div role="alert" className="flex gap-2 rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{error ?? validation}</span>
+            </div>
+          )}
+          {chain?.open && (
+            <button type="button" onClick={() => void run('sell')} disabled={busy || (!isWrongNetwork && (!plan || Boolean(validation) || !walletClient))}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-cta px-4 text-sm font-semibold text-on-cta transition disabled:cursor-not-allowed disabled:opacity-45">
+              {busy ? <Loader2 size={16} className="animate-spin" /> : null}
+              {step === 'approving' ? 'Approve in your wallet…' : step === 'swapping' || step === 'merging' ? 'Confirm in your wallet, then wait for Arc…' : isWrongNetwork ? `Switch to ${arcChain.name}` : `Sell ${token}`}
+            </button>
+          )}
+        </div>
+      )}
+    >
         <div className="space-y-4">
           <p className="text-sm text-ink">{question}</p>
           {loadError ? <p role="alert" className="text-sm text-danger">{loadError}</p> : !chain ? (
             <p role="status" className="animate-pulse text-sm text-ink-2">Reading your position from Arc…</p>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                <div className="rounded-lg border border-rule bg-page p-3"><span className="block font-sans text-ink-2">You hold YES</span><strong className="text-yes">{formatUsdc(chain.balances.yes, 'YES')}</strong></div>
-                <div className="rounded-lg border border-rule bg-page p-3"><span className="block font-sans text-ink-2">You hold NO</span><strong className="text-no">{formatUsdc(chain.balances.no, 'NO')}</strong></div>
-              </div>
+              <dl className="grid grid-cols-2 gap-2 text-[13px]">
+                {(['YES', 'NO'] as const).map((t) => (
+                  <div key={t} className="rounded-xl border border-rule bg-sunken p-3">
+                    <dt className="text-xs text-ink-2">You hold</dt>
+                    <dd className={`mt-0.5 font-mono font-semibold num ${t === 'YES' ? 'text-yes' : 'text-no'}`}>{formatUsdc(t === 'YES' ? chain.balances.yes : chain.balances.no, `${t} shares`)}</dd>
+                  </div>
+                ))}
+              </dl>
 
               {chain.open ? (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Token to sell">
+                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Side to sell">
                     {(['YES', 'NO'] as const).map((t) => {
                       const bal = t === 'YES' ? chain.balances.yes : chain.balances.no;
                       return <button key={t} type="button" role="radio" aria-checked={token === t} disabled={bal === 0n || busy}
                         onClick={() => { setToken(t); setAmount(''); setError(null); }}
-                        className={`min-h-[44px] rounded-xl border text-sm font-bold disabled:opacity-40 ${token === t ? 'border-ink bg-sunken text-ink' : 'border-rule text-ink-2'}`}>Sell {t}</button>;
+                        className={`min-h-[48px] rounded-xl border px-4 text-sm font-bold transition disabled:opacity-40 ${token === t ? (t === 'YES' ? 'border-yes bg-yes text-on-yes' : 'border-no bg-no text-on-no') : 'border-rule bg-sunken text-ink-2 hover:text-ink'}`}>
+                        {t} <span className="font-mono num">{centsOf(v2YesProbability(chain.reserves.yes, chain.reserves.no), t) ?? '…'}</span>
+                      </button>;
                     })}
                   </div>
-                  <label htmlFor="sell-amount" className="block font-mono text-xs font-bold text-ink-2">Tokens to sell</label>
+                  <label htmlFor="sell-amount" className="block text-[13px] font-medium text-ink-2">{token} shares to sell</label>
                   <div className="flex items-center rounded-xl border border-rule bg-sunken p-3 focus-within:border-ink">
                     <input id="sell-amount" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); }} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-ink outline-none placeholder:text-ink-2/30" />
                     <button type="button" onClick={() => setAmount(formatUnits(held, 6))} className="rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-xs font-bold text-ink">MAX</button>
                   </div>
                   {plan ? (
-                    <div className="rounded-xl border border-yes/40 bg-yes-subtle p-3 text-sm" aria-live="polite">
-                      <strong className="text-yes">You get at least ≈ {formatUsdc(plan.pairs)}</strong>
-                      <span className="block text-xs text-ink-2">About {pricePerToken !== null ? (pricePerToken * 100).toFixed(1) : '—'}¢ per {token} token, after fees and a 2.5% price-move cushion. Any small leftover {token === 'YES' ? 'NO' : 'YES'} dust stays in your wallet.</span>
-                    </div>
+                    <dl className="space-y-2 rounded-xl border border-rule bg-sunken p-4 text-[13px]" aria-live="polite">
+                      <div className="flex justify-between gap-3"><dt className="text-ink-2">You sell</dt><dd className="font-mono font-semibold text-ink num">{formatUsdc(amountRaw, `${token} shares`)}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-ink-2">You get at least</dt><dd className="font-mono font-semibold text-success num">{formatUsdc(plan.pairs)}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-ink-2">Per share, with fees</dt><dd className="font-mono text-ink num">{centsOf(pricePerToken, 'YES') ?? '—'}</dd></div>
+                      <p className="border-t border-rule pt-2 text-xs text-ink-2">Includes a {SLIPPAGE_LABEL} cushion for price moves. A tiny leftover of {token === 'YES' ? 'NO' : 'YES'} can stay in your wallet.</p>
+                    </dl>
                   ) : null}
                   <label className="flex items-start gap-2 text-xs text-ink-2">
                     <input type="checkbox" checked={exactApproval} onChange={(e) => setExactApproval(e.target.checked)} disabled={busy} className="mt-0.5" />
@@ -273,32 +304,22 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
                   ) : (
                     <p className="text-xs text-ink-2">Enter an amount to see how many wallet confirmations the sale needs.</p>
                   )}
-                  <button type="button" onClick={() => void run('sell')} disabled={!plan || Boolean(validation) || busy || !walletClient}
-                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-cta px-4 font-mono text-xs font-bold text-on-cta disabled:cursor-not-allowed disabled:opacity-45">
-                    {busy ? <Loader2 size={16} className="animate-spin" /> : null}
-                    {step === 'approving' ? 'Approving…' : step === 'swapping' ? 'Swapping…' : step === 'merging' ? 'Merging into USDC…' : isWrongNetwork ? `Switch to ${arcChain.name}` : `Sell ${token}`}
-                  </button>
                 </div>
               ) : (
                 <p className="rounded-xl border border-rule p-3 text-sm text-ink-2">
-                  Trading is closed, so tokens can no longer be swapped. You can still merge matching YES + NO pairs back into USDC. A one-sided position waits for the result.
+                  Trading is closed, so shares can no longer be sold. You can still turn matching YES and NO shares back into USDC. A one-sided position waits for the result.
                 </p>
               )}
 
               {pairsHeld > 0n ? (
                 <button type="button" onClick={() => void run('merge')} disabled={busy || !walletClient}
-                  className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-rule-strong text-sm font-bold text-ink disabled:opacity-45">
-                  Merge {formatUsdc(pairsHeld, 'YES+NO pairs')} into {formatUsdc(pairsHeld)}
+                  className="flex min-h-[44px] w-full items-center justify-center rounded-full border border-rule-strong px-4 text-sm font-semibold text-ink hover:bg-sunken disabled:opacity-45">
+                  Turn {formatUsdc(pairsHeld, 'YES and NO')} into {formatUsdc(pairsHeld)}
                 </button>
               ) : null}
             </>
           )}
 
-          {(validation || error) && (
-            <div role="alert" className="flex gap-2 rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
-              <AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{error ?? validation}</span>
-            </div>
-          )}
           {txHash && (
             <a href={`${arcChain.blockExplorers.default.url}/tx/${txHash}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-yes/40 bg-yes-subtle p-3 text-sm font-semibold text-yes">
               <CheckCircle2 size={16} /> Done · View transaction
