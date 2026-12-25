@@ -16,7 +16,6 @@ import { arcChain } from '@/lib/contracts';
 import { getIndexedTotals, getIndexedMarkets } from '@/lib/indexed-markets';
 import { getPulseCandidates } from '@/lib/x-pulse';
 import { getEvidenceCandidates } from '@/lib/evidence';
-import { buildMarketAnalytics } from '@/lib/market-analytics';
 
 beforeEach(() => { calls.length = 0; nextRows = []; });
 
@@ -64,19 +63,5 @@ describe('list and queue readers pass the active chain', () => {
   ])('%s', async (_name, read) => {
     await read().catch(() => undefined);
     expect(calls[0]?.values).toContain(arcChain.id);
-  });
-});
-
-describe('analytics headline numbers come from totals when given', () => {
-  it('replaces the 160-row sums with the chain-wide totals', () => {
-    const snapshot = { markets: [], source: 'neon', complete: true, fetchedAt: 0 } as never;
-    const result = buildMarketAnalytics(snapshot, {
-      totalMarkets: 1114, openMarkets: 46, dueMarkets: 3, resolvedMarkets: 1042, cancelledMarkets: 12,
-      followPoolUsdc: 200, fadePoolUsdc: 98.9, poolValueUsdc: 298.9, accuracyEligible: 10, accuracyCorrect: 7,
-    });
-    expect(result.stats).toMatchObject({
-      totalMarkets: 1114, activeMarkets: 46, pendingCount: 46, resolvedCount: 1042, cancelledCount: 12,
-      totalVolume: 298.9, aiAccuracy: 70,
-    });
   });
 });

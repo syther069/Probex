@@ -1,38 +1,28 @@
-import nextDynamic from 'next/dynamic';
-import DataUnavailable from '@/components/DataUnavailable';
-import AnalyticsLoading from './loading';
-import { buildMarketAnalytics } from '@/lib/market-analytics';
-import { getMarketSnapshot } from '@/lib/market-source';
-import { getIndexedTotals } from '@/lib/indexed-markets';
-import { arcChain } from '@/lib/contracts';
 import type { Metadata } from 'next';
+import AnalyticsView from '@/components/analytics/AnalyticsView';
+import DataUnavailable from '@/components/DataUnavailable';
+import { getAnalytics } from '@/lib/analytics-store';
+import { buildScope } from '@/lib/market-scope';
+import { getNetwork } from '@/lib/networks';
 
 export const metadata: Metadata = {
   title: 'Analytics | Probex',
-  description: 'Volume, markets and AI forecast accuracy on Probex, read from the on-chain index.',
+  description: 'How Probex markets ended, who was right (X, the market or the AI), and what was traded, counted from Arc.',
 };
-
-const AnalyticsClient = nextDynamic(() => import('./AnalyticsClient'), {
-  loading: () => <AnalyticsLoading />,
-});
 
 export const dynamic = 'force-dynamic';
 
 export default async function AnalyticsPage() {
-  const analytics = await getMarketSnapshot(160, 0)
-    .then(async (snapshot) => buildMarketAnalytics(
-      snapshot,
-      // Chain-wide totals when the index is the source; the snapshot itself is capped.
-      snapshot.indexFresh ? await getIndexedTotals(arcChain.id).catch(() => null) : null,
-    ))
-    .catch((error) => {
-      console.error('Analytics data unavailable:', error);
+  const scope = buildScope();
+  // In prelaunch nothing is public: NetworkGate shows the prelaunch panel and no data is read.
+  if (!scope.live) return null;
+  const read = scope.enabled
+    ? await getAnalytics(scope.network).catch((error) => {
+      console.error('Analytics unavailable:', error instanceof Error ? error.message : String(error));
       return null;
-    });
-
-  if (!analytics) {
-    return <DataUnavailable />;
-  }
-
-  return <AnalyticsClient {...analytics} />;
+    })
+    : null;
+  if (!read) return <DataUnavailable />;
+  const { name, explorer, testnet } = getNetwork(scope.network);
+  return <AnalyticsView data={read.data} now={read.now} networkName={name} explorer={explorer} testnet={testnet} />;
 }

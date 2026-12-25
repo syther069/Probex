@@ -138,5 +138,8 @@ const forMinute = unstable_cache(
   ['public-analytics-v1'], { revalidate: 60 },
 );
 
-/** The page's figures for one network, at most a minute old. Throws when the index cannot be read. */
-export const getAnalytics = (network: NetworkId): Promise<Analytics> => forMinute(network, Math.floor(Date.now() / 60_000));
+/** The page's figures for one network, at most a minute old, and the time now. Throws when the index cannot be read. */
+export async function getAnalytics(network: NetworkId): Promise<{ data: Analytics; now: number }> {
+  const now = Math.floor(Date.now() / 1000);
+  return { data: await forMinute(network, Math.floor(now / 60)), now };
+}
