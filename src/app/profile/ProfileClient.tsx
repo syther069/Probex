@@ -24,7 +24,7 @@ import { useOwnProfile } from '@/hooks/useOwnProfile';
 import { usePortfolio, useTradingAddress } from '@/hooks/usePortfolio';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { draftOf } from '@/lib/profile-rules';
-import { ProfileSkeleton } from './ProfileSkeleton';
+import { PROFILE_PAGE, ProfileSkeleton } from './ProfileSkeleton';
 
 const SUB = 'Who you are on Probex, what others can see, and your trading record.';
 
@@ -39,7 +39,7 @@ export default function ProfileClient() {
   if (address) return <OwnProfile key={address.toLowerCase()} address={address as Address} usingAccount={usingAccount} />;
   if (!ready || status === 'reconnecting') return <ProfileSkeleton />;
   return (
-    <PageContainer className="pt-8 pb-24 md:pb-16">
+    <PageContainer className={PROFILE_PAGE}>
       <PageHeader title="Profile" sub={SUB} />
       <div className="mx-auto mt-4 flex w-full max-w-[520px] flex-col items-center rounded-2xl border border-rule/80 bg-panel px-6 py-12 text-center shadow-card dark:shadow-none sm:px-10 sm:py-14">
         <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-select text-ink"><Wallet size={24} /></span>
@@ -80,7 +80,7 @@ function OwnProfile({ address, usingAccount }: { address: Address; usingAccount:
   // One change from placeholder to page. Drawing the parts as they arrive would push the trading record down twice.
   if (query.isPending) return <ProfileSkeleton />;
   return (
-    <PageContainer className="pt-8 pb-24 md:pb-16">
+    <PageContainer className={PROFILE_PAGE}>
       <PageHeader
         title="Profile" sub={SUB}
         actions={isPublic ? <Button variant="secondary" href={`/profile/${address}`} icon={<Globe size={16} />}>Open my public page</Button> : undefined}
