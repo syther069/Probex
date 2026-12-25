@@ -26,9 +26,9 @@ const DAY_SECONDS = 86_400;
 export type RouterTrade = { eventName: 'Bought' | 'Sold'; block: number; payload: Record<string, string | boolean> };
 type Piece = { from: number; startedAt: number; trades: RouterTrade[] };
 
-/** A server client for one network. Public RPCs refuse bursts, so it waits and tries again. */
-export const networkClient = (network: NetworkId): PublicClient => createPublicClient({
-  chain: getNetwork(network).chain, transport: http(serverRpcUrl(network), { retryCount: 5, retryDelay: 300, timeout: 10_000 }),
+/** A server client for one network. Public RPCs refuse bursts, so it waits and tries again. `batch`: reads made together travel as one request. */
+export const networkClient = (network: NetworkId, { batch = false }: { batch?: boolean } = {}): PublicClient => createPublicClient({
+  chain: getNetwork(network).chain, transport: http(serverRpcUrl(network), { retryCount: 5, retryDelay: 300, timeout: 10_000, batch: batch && { wait: 20 } }),
 }) as PublicClient;
 
 async function readPiece(client: PublicClient, router: Address, from: bigint, to: bigint): Promise<Piece> {

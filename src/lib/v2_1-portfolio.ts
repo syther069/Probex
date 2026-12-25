@@ -4,6 +4,8 @@
  * claims are simulated and sent from the browser, and the contracts refuse anything the wallet does not hold.
  */
 
+import type { MarketFacts } from './market-facts';
+
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 export const isPortfolioAddress = (value: string): boolean => ADDRESS.test(value);
 
@@ -176,6 +178,8 @@ export type SidePosition = {
   costRaw: string | null;
   /** value minus cost, raw USDC units; null when either is unknown. */
   pnlRaw: string | null;
+  /** V2.1: average price paid per share in millionths; null when unknown. */
+  avgPriceMicro?: string | null;
 };
 
 export type PortfolioPosition = {
@@ -191,6 +195,8 @@ export type PortfolioPosition = {
   no: SidePosition | null;
   /** The redeem the wallet can send right now; null when there is nothing to claim. */
   claim: { kind: Claim['kind']; payoutRaw: string; yesRaw: string; noRaw: string; amountRaw: string } | null;
+  /** V2.1: the market as the Markets page shows it. */
+  facts?: MarketFacts;
 };
 
 /** One market's row, or null when the wallet holds neither token. */
