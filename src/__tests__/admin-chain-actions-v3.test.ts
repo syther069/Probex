@@ -125,6 +125,12 @@ describe('gates', () => {
     expect(await fromPrice()).toMatchObject({ status: 503, message: expect.stringContaining('5042002') });
     expect(wallet.writeContract).not.toHaveBeenCalled();
   });
+  it('keeps the request and the proposal apart on V3: the combined step is refused before any chain read', async () => {
+    client.readContract.mockClear();
+    expect(await act('market.result', { marketId: MARKET_ID, fromPrice: true })).toMatchObject({ status: 400, message: expect.stringContaining('two steps') });
+    expect(client.readContract).not.toHaveBeenCalled();
+    expect(wallet.writeContract).not.toHaveBeenCalled();
+  });
   it('pausing works while the settlement switch is off, through the V3 factory on mainnet', async () => {
     vi.stubEnv('ENABLE_X_INTENTS_SETTLE', '');
     expect(await act('pause', { paused: true })).toMatchObject({ status: 'done' });

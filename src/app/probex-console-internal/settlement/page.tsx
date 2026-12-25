@@ -24,7 +24,7 @@ export default async function ConsoleSettlement({ searchParams }: Props) {
   return <ConsoleShell {...shell}>
     {title}
     {off ? <Notice>{off}</Notice> : null}
-    <Suspense fallback={<Loading what="Reading the markets" />}><Queue base={base} network={network} /></Suspense>
+    <Suspense fallback={<Loading what="Reading the markets" />}><Queue base={base} network={network} off={off !== null} /></Suspense>
     <Section title="Site data">
       <p className="text-xs text-ink-2">The public pages show what was last read from the chain, and nothing updates them by itself. Press this about once a day.</p>
       <UpdateSite base={base} network={network} />

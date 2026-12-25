@@ -80,11 +80,36 @@ describe('what the owner does next', () => {
     expect(html).toMatch(/Propose before <time[^>]*>in 7h 0m<\/time> \(2026-12-25 17:00 UTC\)/);
     expect(html).toMatch(/Can be finalized <time[^>]*>in 1h 30m<\/time>/);
   });
+  it('offers a verified result in one click, for the request and the proposal together', async () => {
+    expect(await page([row(1)])).toMatch(/<button[^>]*>Request and propose YES<\/button>/);
+    expect(await page([row(1, { oracleState: 'REQUESTED' })])).toMatch(/<button[^>]*>Propose YES<\/button>/);
+    h.suggest.mockResolvedValue({ ...yes, answer: 'NO', via: 'source' });
+    expect(await page([event(1)])).toMatch(/<button[^>]*>Request and propose NO<\/button>/);
+  });
+  it('never selects a result that was not verified: the owner chooses, with the source already filled in', async () => {
+    h.suggest.mockResolvedValue(open);
+    const html = await page([event(1)]);
+    expect(html).toContain('<option value="" selected="">Choose</option>');
+    expect(html).toContain('value="https://agency.gov/"');
+    expect(html).not.toMatch(/propose (YES|NO)</);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Request and propose<\/button>/);
+  });
+  it('says how long a result takes to be final: 2 hours for a price, 24 hours for an event', async () => {
+    expect(await page([row(1)])).toMatch(/Final 2 hours after you propose, so at the earliest <time[^>]*>in 2h 0m<\/time>/);
+    expect(await page([event(1)])).toMatch(/Final 24 hours after you propose, so at the earliest <time[^>]*>in 1d 0h<\/time>/);
+  });
+  it('shows the results but no working button while settlement is switched off', async () => {
+    vi.stubEnv('ENABLE_X_INTENTS_SETTLE', '');
+    const html = await page([row(1), row(2, { oracleState: 'PROPOSED', proposed: 'YES', disputeEndsAt: NOW - 1 }), row(3, { voidAfter: NOW })]);
+    expect(html).toContain('ENABLE_X_INTENTS_SETTLE is not true');
+    expect(html).toMatch(/Actual result<\/span><span[^>]*>YES/);
+    for (const label of ['Request and propose YES', 'Finalize result', 'Void and refund both sides']) expect(html).toMatch(new RegExp(`<button[^>]*disabled=""[^>]*>${label}</button>`));
+  });
   it('offers no result for a market that is past its deadline: the contract would refuse it', async () => {
     const html = await page([row(1, { voidAfter: NOW + 24 * HOUR })]);
     expect(html).toContain('Too late for a result');
     expect(html).toMatch(/Can be voided <time[^>]*>in 1d 0h<\/time>/);
-    expect(html).not.toContain('Request resolution');
+    expect(html).not.toMatch(/Request and propose|Propose YES/);
   });
   it('says so when the chain or the database cannot be read', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});

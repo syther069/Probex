@@ -135,3 +135,10 @@ export async function listSettlementQueue(network: NetworkId): Promise<Settlemen
     priceMarket: r.price_market === true, disputeEndsAt: null, proposed: null,
   }));
 }
+
+/** The kind and the named source of a published X Intent market. Null for any other market. */
+export async function marketSource(network: NetworkId, marketId: string): Promise<{ kind: string; sourceUrl: string } | null> {
+  const [row] = await getSql(network)`select kind, source_url from x_intents
+      where chain_id = ${getNetwork(network).chainId} and status = 'published' and lower(published_market_id) = lower(${marketId}) limit 1`;
+  return row ? { kind: String(row.kind), sourceUrl: String(row.source_url) } : null;
+}

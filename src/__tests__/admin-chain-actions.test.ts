@@ -26,6 +26,9 @@ vi.mock('viem/accounts', () => ({ privateKeyToAccount: () => ({ address: '0x0000
 vi.mock('@/lib/v2-creation-target', () => ({ creationTarget: () => ({ generation: 'v2.1', address: '0x00000000000000000000000000000000000000f1' }) }));
 vi.mock('@/lib/x-intents-store', () => store);
 vi.mock('@/lib/admin/price-result', () => prices);
+const official = vi.hoisted(() => ({ marketSource: vi.fn(), readOfficialResult: vi.fn() }));
+vi.mock('@/lib/admin/settlement-queue', () => ({ marketSource: official.marketSource }));
+vi.mock('@/lib/admin/official-result', () => ({ readOfficialResult: official.readOfficialResult }));
 
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
 import { CHAIN_HANDLERS, parseEvidence, readLiveStates, readPauseState } from '@/lib/admin/chain-actions';
@@ -99,6 +102,8 @@ beforeEach(() => {
   store.getIntent.mockReset().mockResolvedValue(intent);
   prices.priceResult.mockReset().mockResolvedValue(null);
   prices.recordPriceProposal.mockReset().mockResolvedValue(undefined);
+  official.marketSource.mockReset().mockResolvedValue({ kind: 'event', sourceUrl: 'https://www.federalreserve.gov/' });
+  official.readOfficialResult.mockReset().mockResolvedValue(null);
   chain();
 });
 afterEach(() => { process.env = { ...env }; });
@@ -319,6 +324,119 @@ describe('propose a price market', () => {
   });
 });
 
+describe('request and propose in one confirmation', () => {
+  const observation = { provider: 'coingecko', symbol: 'BTC', price: 46_613.12, observedAt: Number(NOW) - 100 };
+  const priced = (over: object = {}) => ({
+    symbol: 'BTC', targetPrice: 45_000, sourceUrl: 'https://www.coingecko.com/en/coins/bitcoin', observation, second: { price: 46_600, observedAt: Number(NOW) - 100, sourceUrl: 'https://exchange.coinbase.com/trade/BTC-USD' },
+    stated: 'YES', decision: { action: 'propose', questionResult: 'YES', price: 10n ** 18n, reason: 'above' }, ...over,
+  });
+  const closed = { marketState: 1 };
+  const result = (input: Payload = { fromPrice: true }) => act('market.result', { marketId: MARKET_ID, ...input }) as Promise<{ status: string | number; message: string; payload: Payload; summary: [string, string][] }>;
+  const sentCalls = () => walletClient.writeContract.mock.calls.map(([call]) => call.functionName);
+  /** The request is mined when it is sent, as on Arc, so the next read finds it. */
+  const mines = (after: Record<string, unknown> = {}) => walletClient.writeContract.mockImplementation(async ({ functionName }: { functionName: string }) => {
+    if (functionName === 'batchRequestResolution') { chain({ ...requested, closedEarlyAt: 0n, ...after }); return '0xrequest'; }
+    return '0xproposal';
+  });
+  beforeEach(() => { chain(closed); mines(); prices.priceResult.mockResolvedValue(priced()); });
+
+  it('requests, then proposes the result of the closing price, and says when it can be final', async () => {
+    const r = await result();
+    expect(r).toMatchObject({ status: 'done', message: expect.stringMatching(/Requested in 0xrequest and proposed\. .*finalized in 24 hours/), payload: { result: 'YES', fromPrice: true, requestKey: ZERO_KEY } });
+    expect(Object.fromEntries(r.summary)['Steps']).toBe('Request resolution, then propose YES');
+    expect(sentCalls()).toEqual(['batchRequestResolution', 'proposeOutcome']);
+    expect(walletClient.writeContract.mock.calls[1][0]).toMatchObject({ args: [KEY, 10n ** 18n] });
+    expect(sent.mock.calls).toEqual([['0xrequest'], ['0xproposal']]);
+    expect(prices.recordPriceProposal).toHaveBeenCalledWith(expect.objectContaining({ result: 'YES', txHash: '0xproposal' }));
+  });
+  it('only proposes when resolution was requested before', async () => {
+    chain(requested);
+    const r = await result();
+    expect(r.status).toBe('done');
+    expect(Object.fromEntries(r.summary)['Steps']).toBe('Propose YES');
+    expect(sentCalls()).toEqual(['proposeOutcome']);
+  });
+  it('checks everything the proposal needs before the request is sent', async () => {
+    const refused = async (over: Record<string, unknown>, reason: RegExp, input?: Payload) => {
+      chain({ ...closed, ...over });
+      expect(await result(input)).toMatchObject({ status: expect.any(Number), message: expect.stringMatching(reason) });
+    };
+    await refused({ marketState: 0 }, /still open until/);
+    await refused({ voidAfter: NOW + 3n * DAY - 1n }, /proposal window closed/);
+    await refused({ proposer: '0x00000000000000000000000000000000000000bb' }, /not the oracle proposer/);
+    await refused({ balanceOf: 10n }, /gas reserve/);
+    await refused({ hasRole: false }, /resolution operator role/);
+    await refused({ oracleState: 2, oracleRequestKey: KEY, getRequest: { state: 2, liveness: DAY, proposedAt: NOW, proposedPrice: 0n } }, /already proposed/);
+    await refused({}, /closing price says YES/, { result: 'NO', evidence: EVIDENCE });
+    prices.priceResult.mockResolvedValue(priced({ decision: { action: 'manual-review', reason: 'the two price sources do not agree' } }));
+    await refused({}, /do not agree/);
+    delete process.env.ENABLE_X_INTENTS_SETTLE;
+    await refused({}, /ENABLE_X_INTENTS_SETTLE/);
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+  });
+  it('sends no proposal after a request that failed or was not confirmed', async () => {
+    publicClient.waitForTransactionReceipt.mockResolvedValueOnce({ status: 'reverted', logs: [] });
+    expect(await result()).toMatchObject({ status: 'failed', message: expect.stringMatching(/^Step 1 of 2, the request: The transaction reverted/) });
+    chain(closed);
+    publicClient.waitForTransactionReceipt.mockRejectedValueOnce(new Error('timeout'));
+    expect(await result()).toMatchObject({ status: 'unknown', message: expect.stringMatching(/^Step 1 of 2, the request: Sent, but not confirmed/) });
+    expect(sentCalls()).toEqual(['batchRequestResolution', 'batchRequestResolution']);
+  });
+  it('says that only the request went through when the proposal is refused, and the next press only proposes', async () => {
+    publicClient.simulateContract.mockImplementation(async (req: { functionName: string }) => {
+      if (req.functionName === 'proposeOutcome') throw new Error('TooLateToPropose');
+      return { request: { sim: true, ...req } };
+    });
+    const r = await result();
+    expect(r).toMatchObject({ status: 'failed', message: expect.stringMatching(/^Resolution is requested \(step 1 of 2\), but no result was proposed: .*TooLateToPropose.* Press the button again/) });
+    publicClient.simulateContract.mockImplementation((req: object) => Promise.resolve({ request: { sim: true, ...req } }));
+    expect((await result()).status).toBe('done');
+    expect(sentCalls()).toEqual(['batchRequestResolution', 'proposeOutcome']);
+  });
+  it('is unconfirmed, never failed, once the proposal itself may be out', async () => {
+    publicClient.waitForTransactionReceipt.mockResolvedValueOnce({ status: 'success', logs: [batchLog(true)] }).mockRejectedValueOnce(new Error('timeout'));
+    expect(await result()).toMatchObject({ status: 'unknown', message: expect.stringMatching(/^Step 2 of 2, the proposal: Sent, but not confirmed/) });
+    chain(closed);
+    sent.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('db down'));
+    expect(await result()).toMatchObject({ status: 'unknown' });
+  });
+  it('refuses when someone requested resolution between the confirmation and the run', async () => {
+    const { payload } = await CHAIN_HANDLERS['market.result'].prepare('testnet', { marketId: MARKET_ID, fromPrice: true });
+    chain(requested);
+    await expect(CHAIN_HANDLERS['market.result'].run('testnet', payload, sent)).rejects.toThrow(/changed since you confirmed/);
+    expect(walletClient.writeContract).not.toHaveBeenCalled();
+  });
+
+  describe('for an event', () => {
+    const reading = { answer: 'NO', value: '3.75 to 4 percent', sourceUrl: 'https://www.federalreserve.gov/x.htm', reason: 'Read from the statement' };
+    beforeEach(() => { prices.priceResult.mockResolvedValue(null); });
+    it('takes the result and the evidence from the official source, read by the server from the rule on chain', async () => {
+      official.readOfficialResult.mockResolvedValue(reading);
+      const r = await result({ fromSource: true, result: 'YES', evidence: { url: 'https://evil.example/' } });
+      expect(r).toMatchObject({ status: 'done', payload: { result: 'NO', fromSource: true, evidence: { url: reading.sourceUrl, note: reading.value } } });
+      expect(official.readOfficialResult).toHaveBeenCalledWith({ kind: 'event', sourceUrl: 'https://www.federalreserve.gov/', question: 'Will the Fed cut?', rule: 'YES if it cuts.' });
+      expect(prices.recordPriceProposal).not.toHaveBeenCalled();
+    });
+    it('refuses to use a source that gives no answer', async () => {
+      expect(await result({ fromSource: true })).toMatchObject({ status: 400, message: expect.stringMatching(/choose the result/) });
+      official.readOfficialResult.mockResolvedValue({ ...reading, answer: null, reason: 'The statement is not published yet.' });
+      expect(await result({ fromSource: true })).toMatchObject({ status: 409, message: expect.stringMatching(/not published yet/) });
+      expect(walletClient.writeContract).not.toHaveBeenCalled();
+    });
+    it('by hand: needs a result and its source, and shows what the official source says beside it', async () => {
+      expect((await result({ evidence: EVIDENCE })).status).toBe(400);
+      expect((await result({ result: 'YES' })).status).toBe(400);
+      official.readOfficialResult.mockResolvedValue(reading);
+      const r = await result({ result: 'YES', evidence: EVIDENCE });
+      expect(r.status).toBe('done');
+      expect(Object.fromEntries(r.summary)['The official source says']).toBe('NO: 3.75 to 4 percent');
+      official.readOfficialResult.mockRejectedValue(new Error('timeout'));
+      chain(closed);
+      expect((await result({ result: 'YES', evidence: EVIDENCE })).status).toBe('done');
+    });
+  });
+});
+
 describe('finalize a result', () => {
   const proposed = { marketState: 1, oracleState: 2, oracleRequestKey: KEY, getRequest: { state: 2, liveness: DAY, proposedAt: NOW - DAY, proposedPrice: 10n ** 18n } };
   const settle = () => act('market.settle', { marketId: MARKET_ID });
@@ -432,5 +550,5 @@ describe('pause controls', () => {
 });
 
 it('only a publish or a proposal waits on mainnet: closing, requesting, finalizing, voiding and pausing act at once', () => {
-  expect(Object.entries(CHAIN_HANDLERS).filter(([, h]) => h.waits).map(([kind]) => kind)).toEqual(['market.propose']);
+  expect(Object.entries(CHAIN_HANDLERS).filter(([, h]) => h.waits).map(([kind]) => kind)).toEqual(['market.propose', 'market.result']);
 });

@@ -8,7 +8,7 @@ import { Notice, Section } from '../ConsoleShell';
 import MarketCard from './MarketCard';
 import V3Queue, { wrongProposals } from './V3Queue';
 
-type Props = { base: string; network: NetworkId };
+type Props = { base: string; network: NetworkId; /** Settlement is switched off, so the buttons are too. */ off: boolean };
 
 /** The indexed markets with their states on chain, and the time they were read. */
 async function readQueue(network: NetworkId) {
@@ -19,7 +19,7 @@ async function readQueue(network: NetworkId) {
 }
 
 /** Every unfinished market and its next step. It streams in after the page frame, because it asks the database and then the chain. */
-export default async function Queue({ base, network }: Props) {
+export default async function Queue({ base, network, off }: Props) {
   if (getNetwork(network).markets.version === 'v3') {
     const indexed = await readOrNull('settlement queue', () => listSettlementQueue(network));
     const v3 = await readOrNull('V3 markets', () => readV3Queue(network, indexed ?? []));
@@ -39,7 +39,7 @@ export default async function Queue({ base, network }: Props) {
     {queue.live ? null : <Notice>The chain could not be read, so the list shows the states of the last update.</Notice>}
     {groups.length === 0 ? <EmptyState title="Every market is finished" body="A market appears here when it is open, closed or waiting for its result." /> : null}
     {groups.map((g) => <Section key={g.title} title={`${g.title} (${g.rows.length})`}>
-      {g.rows.map(({ market, stage }) => <MarketCard key={market.marketId} base={base} network={network} market={market} stage={stage} now={queue.now} />)}
+      {g.rows.map(({ market, stage }) => <MarketCard key={market.marketId} base={base} network={network} market={market} stage={stage} now={queue.now} off={off} />)}
     </Section>)}
   </>;
 }
