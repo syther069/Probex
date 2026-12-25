@@ -37,7 +37,8 @@ describe('StatCard', () => {
 describe('Tooltip layout', () => {
   it('takes no layout space until shown, so it cannot widen a phone page', () => {
     const html = renderToStaticMarkup(<StatCard label="Cash" value="1" hint="Long explanation" />);
-    expect(html).toMatch(/role="tooltip"[^>]*class="[^"]*(^|\s)hidden(\s|")/);
-    expect(html).toContain('group-hover/tip:block');
+    expect(html).toMatch(/role="tooltip"[^>]*class="([^"]*\s)?hidden(\s|")/);
+    // The visible bubble is not on the page at all while it is closed.
+    expect(html).not.toContain('w-max');
   });
 });
