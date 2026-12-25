@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { useConnection } from 'wagmi';
-import { isNewWallet } from '@/lib/profile-sign-in';
+import { useEffect } from 'react';
+import { useConfig } from 'wagmi';
+import { onNewWallet } from '@/lib/profile-sign-in';
 import { useProfileSignIn } from './useProfileSignIn';
 
 /**
@@ -11,14 +11,8 @@ import { useProfileSignIn } from './useProfileSignIn';
  * and trading.
  */
 export default function ProfileSignIn() {
-  const { address, status } = useConnection();
+  const config = useConfig();
   const signIn = useProfileSignIn();
-  const last = useRef<Parameters<typeof isNewWallet>[0]>(null);
-  useEffect(() => {
-    const now = { status, address };
-    const isNew = isNewWallet(last.current, now);
-    last.current = now;
-    if (isNew && address) void signIn(address, { auto: true });
-  }, [address, status, signIn]);
+  useEffect(() => onNewWallet(config, (address) => void signIn(address, { auto: true })), [config, signIn]);
   return null;
 }

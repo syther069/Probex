@@ -14,7 +14,6 @@ import ProfileRecord, { RecordSkeleton } from '@/components/profile/ProfileRecor
 import VisibilitySwitches from '@/components/profile/VisibilitySwitches';
 import { useProfileSignIn } from '@/components/profile/useProfileSignIn';
 import Button from '@/components/ui/Button';
-import CopyButton from '@/components/ui/CopyButton';
 import Skeleton from '@/components/ui/Skeleton';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import { usdcUnit } from '@/components/ui/format';
@@ -90,15 +89,11 @@ function OwnProfile({ address, usingAccount }: { address: Address; usingAccount:
           <ProfileCard className="min-h-[196px]">
             <ProfileIdentity
               address={address} username={shown?.username ?? null} bio={shown?.bio ?? ''} avatarUrl={shown?.avatarUrl ?? null}
-              xHandle={shown?.xHandle ?? null} discordName={shown?.discordName ?? null} email={shown?.email}
+              xHandle={shown?.xHandle ?? null} discordName={shown?.discordName ?? null} email={shown?.email} fullAddress
               action={signedIn?.canSave && (
                 <Button variant={profile ? 'secondary' : 'primary'} size="sm" icon={<Pencil size={14} />} onClick={() => setEditing(true)}>{profile ? 'Edit profile' : 'Create profile'}</Button>
               )}
             >
-              <div className="mt-3 flex min-w-0 items-center gap-1.5">
-                <span className="min-w-0 truncate font-mono text-xs text-ink-2" title={address}>{address}</span>
-                <CopyButton value={address} label="address" />
-              </div>
               {query.isPending && <div className="mt-5 space-y-2 border-t border-rule pt-4" role="status" aria-label="Loading your profile"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/2" /></div>}
               {query.isError && <Note>Your profile could not be loaded. <button type="button" onClick={() => void query.refetch()} className="font-medium text-ink underline underline-offset-2">Try again</button></Note>}
               {state?.status === 'off' && <Note>Profiles cannot be edited yet. Everything else on Probex works as usual.</Note>}

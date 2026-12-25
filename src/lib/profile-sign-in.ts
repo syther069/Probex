@@ -3,6 +3,8 @@
  * days, and saving the profile, the photo or a setting never opens the wallet. Browser code.
  */
 import type { Address, Hex } from 'viem';
+import type { Config } from 'wagmi';
+import { watchConnection } from 'wagmi/actions';
 import { isUserCancel } from './user-cancel';
 
 /** `off`: the server has no sign-in set up, so the wallet was never opened. */
@@ -52,11 +54,15 @@ export function signInToProfile(address: Address, sign: (message: string) => Pro
   return run;
 }
 
-type Wallet = { status: 'connected' | 'connecting' | 'reconnecting' | 'disconnected'; address: Address | undefined };
-
-/** The user just connected this wallet or switched to it. A page load that only restores the wallet is neither. */
-export function isNewWallet(before: Wallet | null, now: Wallet): boolean {
-  if (!before || now.status !== 'connected' || !now.address) return false;
-  if (before.status === 'connected') return before.address?.toLowerCase() !== now.address.toLowerCase();
-  return before.status !== 'reconnecting';
+/**
+ * Calls back when the user connects a wallet or switches to another one. A page load that only restores the wallet is neither.
+ * It listens to wagmi itself, because restoring can be over before React draws once. While restoring, wagmi first sets the
+ * address and then `connected`; a wallet the user connects gets both in one step. So a changed address is what tells them apart.
+ */
+export function onNewWallet(config: Config, tell: (address: Address) => void): () => void {
+  return watchConnection(config, {
+    onChange(now, before) {
+      if (now.status === 'connected' && before.address?.toLowerCase() !== now.address.toLowerCase()) tell(now.address);
+    },
+  });
 }

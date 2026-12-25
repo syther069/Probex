@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import CopyButton from '@/components/ui/CopyButton';
 import Identicon from '@/components/ui/Identicon';
 import { cx } from '@/components/ui/cx';
 
@@ -23,10 +24,12 @@ function Detail({ label, value, note }: { label: string; value: string; note: st
 }
 
 /** Who this is. Everything a user typed is written as plain text, never as a link. */
-export default function ProfileIdentity({ address, username, bio, avatarUrl, xHandle, discordName, email, action, children }: {
+export default function ProfileIdentity({ address, username, bio, avatarUrl, xHandle, discordName, email, fullAddress = false, action, children }: {
   address: string; username: string | null; bio: string; avatarUrl: string | null; xHandle: string | null; discordName: string | null;
   /** Given only on the owner's own page. */
   email?: string | null;
+  /** The whole address with a copy button, for the owner. Others get the short one. */
+  fullAddress?: boolean;
   action?: ReactNode;
   children?: ReactNode;
 }) {
@@ -34,15 +37,21 @@ export default function ProfileIdentity({ address, username, bio, avatarUrl, xHa
     <>
       <div className="flex items-start gap-4">
         <ProfilePhoto address={address} avatarUrl={avatarUrl} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
+          <div className="min-w-0 max-w-full">
             <h2 className={cx('min-w-0 break-words text-[20px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[22px]', !username && 'font-mono')}>{username ?? shortAddress(address)}</h2>
-            {username && <p className="mt-1.5 font-mono text-xs text-ink-2">{shortAddress(address)}</p>}
+            {!fullAddress && username && <p className="mt-1.5 font-mono text-xs text-ink-2">{shortAddress(address)}</p>}
+            {fullAddress && (
+              <div className="mt-1.5 flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate font-mono text-xs text-ink-2" title={address}>{address}</span>
+                <CopyButton value={address} label="address" />
+              </div>
+            )}
           </div>
-          {action}
+          {action && <div className="shrink-0">{action}</div>}
         </div>
       </div>
-      {bio && <p className="mt-5 max-w-reading whitespace-pre-line break-words border-t border-rule pt-4 text-[15px] leading-relaxed text-ink">{bio}</p>}
+      {bio && <div className="mt-5 border-t border-rule pt-4"><p className="max-w-reading whitespace-pre-line break-words text-[15px] leading-relaxed text-ink">{bio}</p></div>}
       {(xHandle || discordName || email) && (
         <dl className="mt-4 space-y-1.5 border-t border-rule pt-4">
           {xHandle && <Detail label="X" value={`@${xHandle}`} note="Not verified" />}

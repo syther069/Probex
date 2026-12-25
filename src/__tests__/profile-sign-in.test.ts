@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isNewWallet, signInToProfile } from '@/lib/profile-sign-in';
+import { createConfig, createStorage, http } from 'wagmi';
+import { connect, disconnect, reconnect } from 'wagmi/actions';
+import { mainnet } from 'wagmi/chains';
+import { mock } from 'wagmi/connectors';
+import { onNewWallet, signInToProfile } from '@/lib/profile-sign-in';
 
 const A = '0x1111111111111111111111111111111111111111' as const;
 const B = '0x2222222222222222222222222222222222222222' as const;
@@ -70,17 +74,42 @@ describe('signInToProfile', () => {
   });
 });
 
-describe('isNewWallet', () => {
-  it('is true for a wallet the user just connected or switched to', () => {
-    expect(isNewWallet({ status: 'connecting', address: undefined }, { status: 'connected', address: A })).toBe(true);
-    expect(isNewWallet({ status: 'disconnected', address: undefined }, { status: 'connected', address: A })).toBe(true);
-    expect(isNewWallet({ status: 'connected', address: A }, { status: 'connected', address: B })).toBe(true);
+describe('onNewWallet', () => {
+  const setup = () => {
+    const memory = new Map<string, string>();
+    const config = createConfig({
+      chains: [mainnet], transports: { [mainnet.id]: http('http://localhost:1') }, connectors: [mock({ accounts: [A, B], features: { reconnect: true } })], multiInjectedProviderDiscovery: false,
+      storage: createStorage({ storage: { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => void memory.set(k, v), removeItem: (k) => void memory.delete(k) } }),
+    });
+    const seen: string[] = [];
+    const stop = onNewWallet(config, (address) => { seen.push(address.toLowerCase()); });
+    return { config, seen, stop };
+  };
+
+  it('tells of a wallet the user connects, and of one they switch to', async () => {
+    const { config, seen, stop } = setup();
+    await connect(config, { connector: config.connectors[0] });
+    expect(seen).toEqual([A]);
+    config.connectors[0].emitter.emit('change', { accounts: [B] });
+    expect(seen).toEqual([A, B]);
+    config.connectors[0].emitter.emit('change', { accounts: [B] });
+    config.connectors[0].emitter.emit('change', { chainId: 1 });
+    await disconnect(config);
+    expect(seen).toEqual([A, B]);
+    stop();
   });
 
-  it('is false on a page load that restores the wallet, and when nothing changed', () => {
-    expect(isNewWallet(null, { status: 'connected', address: A })).toBe(false);
-    expect(isNewWallet({ status: 'reconnecting', address: A }, { status: 'connected', address: A })).toBe(false);
-    expect(isNewWallet({ status: 'connected', address: A }, { status: 'connected', address: A.toUpperCase().replace('0X', '0x') as typeof A })).toBe(false);
-    expect(isNewWallet({ status: 'connected', address: A }, { status: 'disconnected', address: undefined })).toBe(false);
+  it('is silent when a page load only restores the wallet, however fast that is', async () => {
+    const { config, seen, stop } = setup();
+    await connect(config, { connector: config.connectors[0] });
+    seen.length = 0;
+    await reconnect(config);
+    expect(config.state.status).toBe('connected');
+    // As this site starts: with server rendering on, wagmi has forgotten which wallet was current and finds it again.
+    config.setState((x) => ({ ...x, connections: new Map(), current: null, status: 'disconnected' }));
+    await reconnect(config);
+    expect(config.state.status).toBe('connected');
+    expect(seen).toEqual([]);
+    stop();
   });
 });
