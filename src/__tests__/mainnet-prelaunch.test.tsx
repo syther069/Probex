@@ -59,7 +59,8 @@ describe('prelaunch gating', () => {
       <NetworkGateView enabled network="mainnet" ready pathname={pathname} status="live" onSwitch={() => {}}>{page}</NetworkGateView>);
     expect(live('/markets')).toBe('<p>TESTNET MARKETS</p>');
     expect(live('/market/0xabc')).toBe('<p>TESTNET MARKETS</p>');
-    for (const path of ['/leaderboard', '/portfolio', '/feed', '/profile', '/transaction/0x1', '/analytics', '/world-cup']) {
+    expect(live('/portfolio')).toBe('<p>TESTNET MARKETS</p>');
+    for (const path of ['/leaderboard', '/feed', '/profile', '/transaction/0x1', '/analytics', '/world-cup']) {
       expect(live(path), path).toContain('This page is not on mainnet yet');
       expect(live(path), path).toMatch(/<div data-only-network="testnet" hidden="">/);
     }

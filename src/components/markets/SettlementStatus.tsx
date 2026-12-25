@@ -9,6 +9,7 @@ import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { OUTCOME_TOKEN_V2_ABI } from '@/lib/contracts-v2';
 import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI, type SettlementRequest } from '@/lib/settlement-oracle-abi';
 import { settlementView, timeLeft, type SettlementView } from '@/lib/settlement-view';
+import { sendDispute, sendFinalize } from '@/lib/market-trade';
 import { formatUsdc, friendlyError } from '@/lib/v2-trade-ui';
 import { useWallet } from '@/hooks/useWallet';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
@@ -103,7 +104,12 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
     if (!walletClient || !address || !publicClient || !adapter || !key) { toast.error('Connect your wallet first.'); return; }
     setBusy(true);
     try {
-      if (kind === 'dispute' && req) {
+      if (trade.version === 'v3') {
+        if (!req) return;
+        const ctx = { trade, market: marketAddress, publicClient, walletClient, account: address };
+        if (kind === 'dispute') { await sendDispute(ctx, req.proposedPrice); toast.success('Dispute filed. The arbiter will decide.'); }
+        else { await sendFinalize(ctx, req.proposedPrice); toast.success('Result finalized.'); }
+      } else if (kind === 'dispute' && req) {
         const token = bondToken as Address;
         const allowance = await publicClient.readContract({ address: token, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [address, adapter as Address] });
         if (allowance < req.bond) {

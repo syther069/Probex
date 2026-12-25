@@ -26,7 +26,7 @@ export default async function ConsoleControls({ searchParams }: Props) {
   const [actions, listed] = await Promise.all([loadActions(network), readOrNull('open markets', () => listMarkets(network, { state: 'OPEN', page }))]);
   // The V2.1 factory is the only one these controls reach; V2 markets are still listed on the Markets page.
   const markets = (listed ?? []).filter((m) => m.isV2_1);
-  const pause = await readOrNull('pause state', () => readPauseState(markets.map((m) => m.marketAddress)));
+  const pause = await readOrNull('pause state', () => readPauseState(network, markets.map((m) => m.marketAddress)));
   const refusal = actionsRefusal(network);
   const toggle = (paused: boolean | null | undefined, marketId?: string) => {
     const shown = { base, network, kind: 'pause' };

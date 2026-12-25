@@ -23,9 +23,12 @@ export async function checkV2SettlementReady(input: {
   env?: Record<string, string | undefined>;
   /** V2.1: the oracle only accepts requests from markets of the factory it is bound to (review M7). */
   requireOracleFactory?: boolean;
+  /** The switch that must be on for these markets to be settled. V3 is settled only from the owner console. */
+  flag?: 'ENABLE_V2_SETTLEMENT' | 'ENABLE_X_INTENTS_SETTLE';
 }): Promise<SettlementReadiness> {
   const env = input.env ?? process.env;
-  if (env.ENABLE_V2_SETTLEMENT !== 'true') return { ready: false, reason: 'ENABLE_V2_SETTLEMENT is not true' };
+  const flag = input.flag ?? 'ENABLE_V2_SETTLEMENT';
+  if (env[flag] !== 'true') return { ready: false, reason: `${flag} is not true` };
   try {
     const registry = await input.client.readContract({ address: input.factory, abi: ARCSIGNAL_FACTORY_V2_ABI, functionName: 'oraclePolicyRegistry' }) as Address;
     const active = await input.client.readContract({ address: registry, abi: ORACLE_POLICY_REGISTRY_V2_ABI, functionName: 'isActive', args: [input.policyId, input.policyVersion] });

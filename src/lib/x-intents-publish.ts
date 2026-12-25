@@ -7,7 +7,8 @@
  */
 import { outcomeWindowProblem } from '@/lib/x-intents-window';
 import { keccak256, stringToHex, toBytes, type Address, type Hash } from 'viem';
-import { ORACLE_POLICY_VERSION, parseCryptoOracleSpec } from '@/lib/oracle-policy';
+import { commitmentHash, priceSpec, stableJson } from '@/lib/market-terms';
+import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
 import { V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
 import { creationTarget, type CreationTarget } from '@/lib/v2-creation-target';
 import { v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
@@ -30,8 +31,6 @@ export const MIN_OPEN_SECONDS_AFTER_CUTOFF = 3_600;
 export const X_INTENT_MARKET_PREFIX = 'XINTENT';
 /** Arc testnet chain id (src/lib/arc-network.ts). Publishing is only ever allowed here (spec §9). */
 export const ARC_TESTNET_CHAIN_ID = 5_042_002;
-/** V2 crypto markets: the settle-v2 job observes the price up to 300 s after close (same as the market job). */
-const PRICE_OBSERVATION_DELAY_SECONDS = 300;
 
 const METADATA_SCHEMA_VERSION = 1;
 const CATEGORY_VERSION = 1;
@@ -125,21 +124,9 @@ export function intentFundingPlan(input: { amount: bigint; marketCount: number; 
   return { ok: true, total, needsApprove: input.allowance < total };
 }
 
-// Same canonical JSON and hashes as the market job (generate/route.ts), so commitments are built one way.
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
 /** The market id of an intent: fixed by its id alone, so a retry can ask the factory before building anything. */
 export const intentMarketId = (intentId: string, generation: Generation = 'v2.1'): Hash =>
   keccak256(toBytes(`${GENERATION[generation].idPrefix}${X_INTENT_MARKET_PREFIX}-${intentId}`));
-const commitmentHash = (value: unknown): Hash => keccak256(toBytes(stableJson(value)));
 
 /**
  * Unix seconds. Price: the exact `deadlineTime`. Event and word_watch: the `deadlineTime` when it falls on the `deadline`
@@ -161,12 +148,16 @@ export function intentCloseTime(intent: Pick<XIntent, 'kind' | 'deadline' | 'dea
 const closesAtRelease = (intent: Pick<XIntent, 'kind' | 'deadline' | 'deadlineTime'>) =>
   intent.kind !== 'price' && intentCloseTime(intent) !== Date.parse(`${intent.deadline}T23:59:59Z`) / 1000;
 
-function resolutionCriteria(intent: XIntent, allowsEarlyClose = false): string {
+/** V3 price markets say how the second source is used (src/lib/price-rule.ts). V2.1 texts stay as they were. */
+const V3_PRICE_CHECK = ' Probex also checks the Chainlink price feed on Arc. If the two clearly disagree, the market is cancelled and every token pays 0.50 USDC.'
+  + ' If the price is too close to the target, or a price is missing, a person decides it from these rules.';
+
+function resolutionCriteria(intent: XIntent, allowsEarlyClose = false, checksChainlink = false): string {
   const release = closesAtRelease(intent)
     ? ' Trading closes at the scheduled release time; the result is read from the source after the release.'
     : '';
   const early = allowsEarlyClose ? ' Trading can be closed early if the result is published before the close time.' : '';
-  return `${intent.rule} If unclear: ${intent.ifUnclear}${release}${early} Source: ${intent.sourceName} (${intent.sourceUrl}).`;
+  return `${intent.rule} If unclear: ${intent.ifUnclear}${release}${early} Source: ${intent.sourceName} (${intent.sourceUrl}).${checksChainlink ? V3_PRICE_CHECK : ''}`;
 }
 
 /** The lean when it came from an adequate sample; null when unknown, thin, unavailable or stale. */
@@ -188,11 +179,7 @@ function intentAnalysis(intent: XIntent, closeTime: number): Record<string, unkn
   };
   if (intent.kind === 'price') {
     // The normal crypto oracle spec, so the settle-v2 job settles it as a crypto market.
-    analysis.oracle = {
-      version: ORACLE_POLICY_VERSION, settlementModel: 'ai-agreement-v1', provider: 'coingecko',
-      symbol: String(intent.symbol ?? '').toUpperCase(), targetPrice: intent.threshold, comparator: 'gte',
-      resolutionTimestamp: closeTime, maxObservationDelaySeconds: PRICE_OBSERVATION_DELAY_SECONDS,
-    };
+    analysis.oracle = priceSpec(String(intent.symbol ?? '').toUpperCase(), intent.threshold as number, closeTime);
   }
   return analysis;
 }
@@ -268,7 +255,7 @@ export function buildIntentMarket(
     const legacyMarketId = `${X_INTENT_MARKET_PREFIX}-${intent.id}`;
     const marketId = intentMarketId(intent.id, target.generation);
     const allowsEarlyClose = v3 && !isPrice;
-    const criteria = resolutionCriteria(intent, allowsEarlyClose);
+    const criteria = resolutionCriteria(intent, allowsEarlyClose, v3 && isPrice);
     const termsHash = commitmentHash({
       marketId, question: intent.question, category: intent.category, resolutionCriteria: criteria,
       resolutionTime: close, protocol: labels.protocol,

@@ -32,9 +32,8 @@ Arc Mainnet leverages native Circle CCTP V2 for secure, burn-and-mint cross-chai
 2. **Partial Transfers:** If a CCTP attestation is delayed during high network congestion, retrieve your transaction hash from the source chain and confirm attestation on Iris or the Circle CCTP relayer before retrying.
 3. **Gas Prerequisite:** All transaction fees on Arc Mainnet are settled in USDC. Keep a small reserve of USDC in your wallet for network operations.
 
-## Protocol Security & Governance
+## Probex on Arc mainnet
 
-- **Release Manifest:** Signed deployments, contract bytecodes, compiler settings, and verification records are published upon broadcast.
-- **Oracle Resolution Policy:** All mainnet event resolution is governed by independent economic assertions and dispute windows. No single admin key can dictate market outcomes.
-- **Exposure Caps:** Factory deployment fixes a maximum of 100,000 USDC of outstanding collateral per market, 1,000,000 USDC across the protocol and 10,000 USDC of initial liquidity per market. Values use six-decimal USDC base units and can only be changed by deploying a new factory; the current contracts do not provide a timelocked increase path.
-- **Separate Testnet Environment:** Arc Testnet remains available for development and testing at [testnet.arc-signal.xyz](https://testnet.arc-signal.xyz) (Chain ID: `5042002`). Testnet history is read-only.
+Probex is not open on Arc mainnet. Its mainnet contracts have not had an external audit and are not deployed yet. An older set of contracts exists there from before. It is paused or empty, and Probex does not use it: do not send funds to it.
+
+[Trading on Arc mainnet](/docs/arc-mainnet) explains how it will work, including who proposes results, who decides disputes, and the limits.

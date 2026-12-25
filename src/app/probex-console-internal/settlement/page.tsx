@@ -4,14 +4,16 @@ import { requireAdminSession } from '@/lib/admin/guard';
 import {
   canCloseEarly, closeToVoid, listSettlementQueue, settlementStage, STAGE_ORDER, STAGE_TITLE, withLiveStates, type SettlementRow, type SettlementStage,
 } from '@/lib/admin/settlement-queue';
+import { readV3Queue } from '@/lib/admin/v3-queue';
 import { consoleNetwork, networkDatabaseReady } from '@/lib/admin/views';
 import { buildNetwork } from '@/lib/network-selection';
-import type { NetworkId } from '@/lib/networks';
+import { getNetwork, type NetworkId } from '@/lib/networks';
 import { ActionButton } from '../ActionConfirm';
 import { ActionList, loadActions, readOrNull } from '../ActionList';
 import { ConsoleShell, ExplorerLink, NotConfigured, Notice, Section, unixTime } from '../ConsoleShell';
 import ProposeForm from './ProposeForm';
 import UpdateSite from './UpdateSite';
+import V3Queue, { wrongProposals } from './V3Queue';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -51,17 +53,27 @@ export default async function ConsoleSettlement({ searchParams }: Props) {
   if (mismatch) return <ConsoleShell {...shell}>{title}<Notice>{mismatch}</Notice></ConsoleShell>;
   const now = Math.floor(Date.now() / 1000);
   const [actions, indexed] = await Promise.all([loadActions(network), readOrNull('settlement queue', () => listSettlementQueue(network))]);
-  const live = indexed?.length ? await readOrNull('live market states', () => readLiveStates(indexed.map((m) => m.marketAddress))) : null;
+  const isV3 = getNetwork(network).markets.version === 'v3';
+  const v3 = isV3 ? await readOrNull('V3 markets', () => readV3Queue(network, indexed ?? [])) : null;
+  const live = !isV3 && indexed?.length ? await readOrNull('live market states', () => readLiveStates(network, indexed.map((m) => m.marketAddress))) : null;
   const markets = indexed && withLiveStates(indexed, live);
   const off = actionsRefusal(network) ?? (process.env.ENABLE_X_INTENTS_SETTLE === 'true' ? null : 'Settlement actions are off: ENABLE_X_INTENTS_SETTLE is not true.');
+  const wrong = v3 && wrongProposals(v3.rows);
   return <ConsoleShell {...shell}>
     {title}
+    {wrong ? <Notice>{wrong}</Notice> : null}
     {off ? <Notice>{off}</Notice> : null}
     <Section title="Site data">
       <p className={note}>The public pages show what was last read from the chain, and nothing updates them by itself. Press this after settling, and about once a day.</p>
       <UpdateSite base={base} network={network} />
     </Section>
     <ActionList base={base} network={network} actions={actions} />
+    {isV3 ? <>
+      <Section title="Who checks proposals">
+        <p className={note}>Nobody is alerted when a result is proposed. A price result can be disputed for 2 hours, an event result for 24 hours. Open this page again in that time: it compares each price result with Chainlink.</p>
+      </Section>
+      {v3 ? <V3Queue base={base} network={network} rows={v3.rows} /> : <Notice>The chain could not be read, so no market is listed. Reload the page.</Notice>}
+    </> : <>
     {markets === null ? <p role="status" className="text-sm text-ink-2">The queue could not be read. Are the market index and migration 014 applied?</p> : null}
     {indexed?.length && !live ? <Notice>The chain could not be read, so the list shows the states of the last update.</Notice> : null}
     {markets?.length === 0 ? <p className="text-sm text-ink-2">Every market is finished.</p> : null}
@@ -81,5 +93,6 @@ export default async function ConsoleSettlement({ searchParams }: Props) {
         </article>)}
       </Section> : null;
     })}
+    </>}
   </ConsoleShell>;
 }

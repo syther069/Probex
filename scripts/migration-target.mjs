@@ -35,3 +35,14 @@ export function migrationTarget(argv, env) {
   }
   throw new Error('DATABASE_URL_TESTNET (or DATABASE_URL) is not set');
 }
+
+/**
+ * The statements of one SQL file. Files with `-- statement` lines are split there, because their functions contain
+ * semicolons; the others are split at each semicolon. Comments are dropped.
+ */
+export function splitStatements(text) {
+  const parts = text.includes('-- statement')
+    ? text.split('-- statement').map((part) => part.replace(/^\s*--.*$/gm, ''))
+    : text.replace(/--.*$/gm, '').split(';');
+  return parts.map((part) => part.trim()).filter(Boolean);
+}

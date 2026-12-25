@@ -1,13 +1,21 @@
-import { createPublicClient, createWalletClient, erc20Abi, hexToString, http, type Address, type Hash, type PublicClient } from 'viem';
+import {
+  createPublicClient, createWalletClient, erc20Abi, hexToString, http, type Abi, type Address, type Chain as ViemChain, type Hash, type Hex, type PublicClient,
+} from 'viem';
 import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
 import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, SETTLEMENT_ORACLE_V2_1_ABI } from '@/lib/contracts-v2_1';
-import type { NetworkId } from '@/lib/networks';
+import { PROBEX_FACTORY_V3_ABI, PROBEX_MARKET_V3_ABI, PROBEX_SETTLEMENT_ORACLE_V3_ABI } from '@/lib/contracts-v3-abis';
+import { commitmentHash, type ChainTerms } from '@/lib/market-terms';
+import { getNetwork, type NetworkId } from '@/lib/networks';
+import { serverRpcUrl } from '@/lib/networks-server';
 import type { CryptoPriceObservation } from '@/lib/oracle-policy';
 import { getSigner, SignerRefused, type SignerRole } from '@/lib/signer';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { creationTarget } from '@/lib/v2-creation-target';
 import { v2MarketStateLabel, v2OracleStateLabel } from '@/lib/v2-indexer-helpers';
+import { MARKET_STATE, REQUEST_STATE } from '@/lib/v3-chain';
+import { marketTerms, priceAdvice, readPrices } from '@/lib/v3-settlement';
+import { coinGeckoPage } from '@/lib/coingecko';
 import { isIntentId } from '@/lib/x-intents-decide';
 import { RECEIPT_TIMEOUT_MS } from '@/lib/x-intents-publish';
 import {
@@ -16,15 +24,15 @@ import {
 } from '@/lib/x-intents-settle';
 import { getIntent } from '@/lib/x-intents-store';
 import { ActionRefused, type ActionHandler, type Payload, type RunOutcome } from './action-types';
-import { priceResult, recordPriceProposal } from './price-result';
+import { keepClosingPrice, priceResult, recordPriceProposal } from './price-result';
 import { assertUnchanged } from './queue-actions';
 
 /**
  * Console actions that send a transaction: close trading early, request resolution, propose a result, finalize it after
  * the dispute window, void an expired market, and pause or resume trading. Nothing settles by itself, so these cover every
- * V2.1 market. Each one reads the chain, checks who may call, simulates, then sends once.
- * Settlement stays behind ENABLE_X_INTENTS_SETTLE and the testnet-only guard (settleGate). Pausing has no such gate:
- * it must work whenever markets are live.
+ * V2.1 and V3 market. Each one reads the chain, checks who may call, simulates, then sends once.
+ * Settlement stays behind ENABLE_X_INTENTS_SETTLE. On V2.1 the testnet-only guard (settleGate) applies too; on V3 the
+ * network must be live. Pausing has no such gate: it must work whenever markets are live.
  */
 const ZERO = /^0x0{40}$/i;
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
@@ -32,17 +40,36 @@ const short = (error: unknown) => (error instanceof Error ? ((error as { shortMe
 const at = (seconds: bigint) => new Date(Number(seconds) * 1000).toISOString();
 
 type Call = { address: Address; abi: unknown; functionName: string; args: unknown[] };
-type Chain = { client: PublicClient; transport: ReturnType<typeof http>; factory: Address };
+type Chain = {
+  client: PublicClient; transport: ReturnType<typeof http>; chain: ViemChain; factory: Address; v3: boolean;
+  abi: { factory: Abi; market: Abi; oracle: Abi };
+};
 
-function connect(): Chain {
+/** The network's own market contracts. V3 is chosen by the network's market version, never by its name. */
+function connect(network: NetworkId): Chain {
+  const { chain, markets, name, status } = getNetwork(network);
+  const open = (rpcUrl: string, viemChain: ViemChain) => {
+    const transport = http(rpcUrl, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
+    return { client: createPublicClient({ chain: viemChain, transport }) as PublicClient, transport, chain: viemChain };
+  };
+  if (markets.version === 'v3') {
+    if (status !== 'live') throw new ActionRefused(`${name} is in prelaunch; nothing can be sent`, 503);
+    if (!markets.factory) throw new ActionRefused(`The ${name} market factory is not configured`, 503);
+    return {
+      ...open(serverRpcUrl(network), chain), factory: markets.factory, v3: true,
+      abi: { factory: PROBEX_FACTORY_V3_ABI as Abi, market: PROBEX_MARKET_V3_ABI as Abi, oracle: PROBEX_SETTLEMENT_ORACLE_V3_ABI as Abi },
+    };
+  }
   const target = creationTarget();
   if (target?.generation !== 'v2.1') throw new ActionRefused('V2.1 is not the creation target', 503);
-  const transport = http(resolveArcRpcUrl(), { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-  return { client: createPublicClient({ chain: arcChain, transport }) as PublicClient, transport, factory: target.address };
+  return {
+    ...open(resolveArcRpcUrl(), arcChain), factory: target.address, v3: false,
+    abi: { factory: ARCSIGNAL_FACTORY_V2_1_ABI as Abi, market: ARCSIGNAL_MARKET_V2_1_ABI as Abi, oracle: SETTLEMENT_ORACLE_V2_1_ABI as Abi },
+  };
 }
 
 const readFactory = (c: Chain, functionName: string, args: unknown[] = []) => c.client.readContract({
-  address: c.factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName, args,
+  address: c.factory, abi: c.abi.factory, functionName, args,
 } as unknown as Parameters<PublicClient['readContract']>[0]) as Promise<unknown>;
 
 /** The market address always comes from the factory, never from the browser. */
@@ -76,8 +103,10 @@ type BatchCall = keyof typeof MARKET_CALL;
  * Gas for the market's own call, made by the factory. The factory catches a failing market call, so its own estimate and
  * simulation succeed when that call runs out of gas or reverts: only this one shows what it needs, and that it works.
  */
-const marketCallGas = (c: Chain, market: Address, batch: BatchCall): Promise<bigint> => c.client.estimateContractGas({
-  account: c.factory, address: market, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: MARKET_CALL[batch] as 'settleResolution',
+const marketCallGas = (c: Chain, market: Address, call: Call): Promise<bigint> => c.client.estimateContractGas({
+  account: c.factory, address: market, abi: c.abi.market, functionName: MARKET_CALL[call.functionName as BatchCall],
+  // A batch takes one list per argument, and these batches hold one market.
+  args: call.args.slice(1).map((list) => (list as unknown[])[0]),
 });
 
 /**
@@ -91,13 +120,13 @@ async function send(
   let simulated: object;
   let marketGas = 0n;
   try {
-    if (market) marketGas = await marketCallGas(c, market, call.functionName as BatchCall);
+    if (market) marketGas = await marketCallGas(c, market, call);
     ({ request: simulated } = await c.client.simulateContract({ account, ...call } as Parameters<PublicClient['simulateContract']>[0]));
   } catch (error) {
     throw new ActionRefused(`The transaction would revert: ${short(error)}`);
   }
   const gas = withGasMargin(marketGas + await c.client.estimateContractGas({ account, ...call } as Parameters<PublicClient['estimateContractGas']>[0]));
-  const wallet = createWalletClient({ chain: arcChain, transport: c.transport, account });
+  const wallet = createWalletClient({ chain: c.chain, transport: c.transport, account });
   let hash: Hash;
   try {
     hash = await wallet.writeContract({ ...simulated, gas } as Parameters<typeof wallet.writeContract>[0]);
@@ -120,6 +149,8 @@ async function send(
 
 async function requireSettlement(c: Chain) {
   if (process.env.ENABLE_X_INTENTS_SETTLE !== 'true') throw new ActionRefused('ENABLE_X_INTENTS_SETTLE is not true', 503);
+  // On V3 `connect` already required the network to be live, and getSigner checks the RPC's chain before any signature.
+  if (c.v3) return;
   const gate = settleGate({
     enabled: process.env.ENABLE_X_INTENTS_SETTLE, networkId: activeArcNetworkId, chainId: arcChain.id,
     rpcChainId: await c.client.getChainId().catch(() => null), allowNetworks: process.env.X_INTENTS_ALLOW_PUBLISH_NETWORKS,
@@ -130,7 +161,7 @@ async function requireSettlement(c: Chain) {
 /** A published event or word-watch intent and its market: the only ones that can close early. */
 async function manualMarket(c: Chain, id: unknown) {
   if (typeof id !== 'string' || !isIntentId(id)) throw new ActionRefused('Invalid intent id', 400);
-  const intent = await getIntent(arcChain.id, id);
+  const intent = await getIntent(c.chain.id, id);
   if (!intent) throw new ActionRefused('Intent not found');
   const kind = settleKindGate(intent.kind);
   if (!kind.ok) throw new ActionRefused(kind.reason, 400);
@@ -141,14 +172,14 @@ async function manualMarket(c: Chain, id: unknown) {
 /** The question and the rule as they are committed on chain, for every kind of market. */
 async function readTerms(c: Chain, market: Address): Promise<{ question: string; rule: string }> {
   const text = (v: unknown, missing: string) => (typeof v === 'string' && v.trim() ? v.trim() : missing);
-  const terms = await (c.client.readContract({ address: market, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'ancillaryData' as 'marketState' }) as Promise<unknown>)
+  const terms = await (c.client.readContract({ address: market, abi: c.abi.market, functionName: 'ancillaryData' }) as Promise<unknown>)
     .then((data) => JSON.parse(hexToString(data as Hash)) as { question?: unknown; resolutionCriteria?: unknown }).catch(() => null);
   return { question: text(terms?.question, 'The question could not be read'), rule: text(terms?.resolutionCriteria, 'The rule could not be read: check the market page') };
 }
 
 async function readSnapshot(c: Chain, market: Address) {
   const read = (functionName: string) => c.client.readContract({
-    address: market, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: functionName as 'marketState',
+    address: market, abi: c.abi.market, functionName,
   }) as Promise<unknown>;
   const [marketState, closeTime, tradingCutoff, closedEarlyAt, oracleState, outcome, voidAfter, liveness, proposerBond, requestKey, adapter, block] =
     await Promise.all([
@@ -163,14 +194,14 @@ async function readSnapshot(c: Chain, market: Address) {
   let requestPrice: bigint | null = null;
   if (!/^0x0{64}$/.test(String(requestKey))) {
     const r = await c.client.readContract({
-      address: oracle, abi: SETTLEMENT_ORACLE_V2_1_ABI, functionName: 'getRequest', args: [requestKey as Hash],
+      address: oracle, abi: c.abi.oracle, functionName: 'getRequest', args: [requestKey as Hash],
     }) as { state: number; liveness: bigint; proposedAt: bigint; proposedPrice: bigint };
     requestState = Number(r.state);
     requestLiveness = BigInt(r.liveness);
     requestProposedAt = BigInt(r.proposedAt);
     requestPrice = BigInt(r.proposedPrice);
   }
-  const proposer = await c.client.readContract({ address: oracle, abi: SETTLEMENT_ORACLE_V2_1_ABI, functionName: 'proposer' })
+  const proposer = await c.client.readContract({ address: oracle, abi: c.abi.oracle, functionName: 'proposer' })
     .catch(() => null) as Address | null;
   const snapshot: MarketSnapshot = {
     // Chain time when readable, so a skewed server clock cannot decide eligibility.
@@ -187,6 +218,38 @@ const RESULT_TEXT: Record<ProposeChoice, string> = { YES: 'YES', NO: 'NO', VOID:
 
 const settleTarget = (p: Payload) => `market:${String(p.marketId).toLowerCase()}`;
 
+/** V3: the terms as the chain proves them, with the price rule of a price market. */
+async function readTermsV3(c: Chain, network: NetworkId, market: Address, closeTime: bigint): Promise<ChainTerms> {
+  const read = (functionName: string) => c.client.readContract({ address: market, abi: c.abi.market, functionName });
+  const [ancillaryData, resolutionSourceHash] = await Promise.all([read('ancillaryData') as Promise<Hex>, read('resolutionSourceHash') as Promise<Hash>]);
+  return marketTerms({ ancillaryData, resolutionSourceHash, closeTime: Number(closeTime) }, getNetwork(network).chainlinkFeeds);
+}
+
+type CloseReason = { text: string; url: string; hash: Hash };
+
+/** V3: why trading stops before the close time. Its hash goes on chain; the text stays in the action record. */
+export function parseCloseReason(marketId: string, value: unknown): CloseReason {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+  if (text.length < 10 || text.length > 500) throw new ActionRefused('Write why trading closes early, in 10 to 500 characters', 400);
+  const url = httpsUrl(raw.url, 'The source of the early result');
+  return { text, url, hash: commitmentHash({ marketId, reason: text, source: url }) };
+}
+
+/** Saves the CoinGecko price at close while it can still be read, and says whether it worked. Never fails the action. */
+async function savedPriceNote(c: Chain, network: NetworkId, marketId: string, market: Address, closeTime: bigint): Promise<string> {
+  try {
+    const terms = await readTermsV3(c, network, market, closeTime);
+    if (terms.kind !== 'price') return '';
+    const { observation, missing } = await keepClosingPrice(marketId, terms.spec);
+    return observation ? ` The CoinGecko price at close is saved: ${terms.spec.symbol} ${usd(observation.price)}.`
+      : ` The CoinGecko price at close is not saved yet: ${missing}. Press "Propose from the closing prices" within a day of close to save it.`;
+  } catch (error) {
+    console.error('The closing price could not be saved:', short(error));
+    return ' The CoinGecko price at close is not saved yet. Press "Propose from the closing prices" within a day of close to save it.';
+  }
+}
+
 /** The factory batch calls differ only in the check, the function and how the market is named. */
 function batchHandler(options: {
   functionName: BatchCall;
@@ -196,18 +259,24 @@ function batchHandler(options: {
   find: (c: Chain, input: Payload) => Promise<{ ref: Payload; title: string; marketId: string; market: Address }>;
 }): ActionHandler {
   const load = async (network: NetworkId, input: Payload) => {
-    const c = connect();
+    const c = connect(network);
     await requireSettlement(c);
     const { ref, title, marketId, market } = await options.find(c, input);
     const { snapshot } = await readSnapshot(c, market);
     const eligible = options.check(snapshot);
     if (!eligible.ok) throw new ActionRefused(eligible.reason);
+    // V3: only a market created to allow it can close early, and the contract takes the hash of the reason.
+    const reason = c.v3 && options.functionName === 'batchCloseEarly' ? parseCloseReason(marketId, input.reason) : null;
+    if (reason && !await c.client.readContract({ address: market, abi: c.abi.market, functionName: 'allowsEarlyClose' })) {
+      throw new ActionRefused('This market was created without early closing, so it closes at its close time');
+    }
     await requireRole(c, 'RESOLUTION_OPERATOR_ROLE', (await signerFor(network, 'resolver', c)).address, 'The operator wallet does not have the resolution operator role');
-    const payload = { ...ref, marketId, market, ...(eligible.result ? { result: eligible.result } : {}) };
+    const payload = { ...ref, marketId, market, ...(eligible.result ? { result: eligible.result } : {}), ...(reason ? { reason } : {}) };
     const summary: [string, string][] = [
       [options.label, title], ...(eligible.result ? [['Final result', RESULT_TEXT[eligible.result]] as [string, string]] : []), ['Market', market], ['State now', PHASE_LABEL[marketPhase(snapshot)]], ['Closes', at(snapshot.closeTime)], ['Voids after', at(snapshot.voidAfter)],
+      ...(reason ? [['Reason', reason.text], ['Source', reason.url], ['Reason hash on chain', reason.hash]] as [string, string][] : []),
     ];
-    return { c, payload, summary, market };
+    return { c, payload, summary, marketId, market, closeTime: snapshot.closeTime, args: reason ? [[market], [reason.hash]] : [[market]] };
   };
   return {
     waits: false,
@@ -217,9 +286,11 @@ function batchHandler(options: {
     },
     target: settleTarget,
     async run(network, payload, sent) {
-      const { c, payload: current, market } = await load(network, payload);
+      const { c, payload: current, marketId, market, closeTime, args } = await load(network, payload);
       assertUnchanged(payload, current, 'The market');
-      return send(network, 'resolver', c, { address: c.factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: options.functionName, args: [[market]] }, sent, market);
+      const outcome = await send(network, 'resolver', c, { address: c.factory, abi: c.abi.factory, functionName: options.functionName, args }, sent, market);
+      if (!c.v3 || options.functionName !== 'batchRequestResolution' || outcome.status !== 'done') return outcome;
+      return { ...outcome, message: `${outcome.message}${await savedPriceNote(c, network, marketId, market, closeTime)}` };
     },
   };
 }
@@ -261,6 +332,62 @@ export function parseEvidence(network: NetworkId, value: unknown): Evidence {
 
 const usd = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 8 })}`;
 
+/** What the closing price says about a price market. */
+type PriceView = {
+  /** The result the price decides by itself, or null when `reason` says why it cannot. */
+  answer: 'YES' | 'NO' | null;
+  reason: string;
+  /** What to do when there is no answer. */
+  advice: string;
+  /** Why the owner may not propose this by hand, or null. */
+  refuses: (choice: ProposeChoice) => string | null;
+  sourceUrl: string;
+  observation: CryptoPriceObservation | null;
+  lines: [string, string][];
+};
+
+/** V2.1: the CoinGecko price at close. */
+async function priceViewV2_1(marketId: string, snapshot: MarketSnapshot): Promise<PriceView | null> {
+  const price = await priceResult(marketId, Number(snapshot.closeTime), Number(snapshot.nowSec));
+  if (!price) return null;
+  const { decision, observation, sourceUrl } = price;
+  const answer = decision.action === 'propose' ? decision.questionResult as 'YES' | 'NO' : null;
+  return {
+    answer, reason: decision.reason, advice: 'If it stays that way, propose by hand with a source, or void.', sourceUrl, observation,
+    refuses: (choice) => (answer && choice !== answer ? `The closing price says ${answer} (${decision.reason})` : null),
+    lines: [['Price at close', observation
+      ? `${price.symbol} ${usd(observation.price)} on CoinGecko at ${at(BigInt(observation.observedAt))}, target ${usd(price.targetPrice)}` : decision.reason]],
+  };
+}
+
+const CHOICE_TEXT: Record<ProposeChoice, string> = { YES: 'YES', NO: 'NO', VOID: 'void' };
+
+/**
+ * V3: CoinGecko and Chainlink at close, through the shared rule (src/lib/price-rule.ts). The rule of the market comes from
+ * the chain, so a changed database or website cannot decide a result.
+ */
+async function priceViewV3(c: Chain, network: NetworkId, marketId: string, market: Address, snapshot: MarketSnapshot): Promise<PriceView | null> {
+  const terms = await readTermsV3(c, network, market, snapshot.closeTime);
+  if (terms.kind === 'event') return null;
+  if (terms.kind === 'unknown') throw new ActionRefused(`No result can be proposed: ${terms.reason}. The market can be voided after ${at(snapshot.voidAfter)}`);
+  const { spec } = terms;
+  const { observation, missing } = await keepClosingPrice(marketId, spec);
+  const readings = await readPrices(c.client, getNetwork(network).chainlinkFeeds, spec, observation)
+    .catch((error) => { throw new ActionRefused(`The Chainlink prices could not be read: ${short(error)}`, 503); });
+  const { decision, allowed, reason } = priceAdvice(readings, Number(snapshot.nowSec));
+  const advice = allowed.length ? `By hand you can propose ${allowed.map((a) => CHOICE_TEXT[a]).join(' or ')}.` : 'Nothing can be proposed yet.';
+  const line = (r: { price: number; updatedAt: number } | null) => (r ? `${usd(r.price)} at ${at(BigInt(r.updatedAt))}` : 'none yet');
+  return {
+    answer: decision.action === 'propose' ? decision.result : null, reason: decision.reason, advice, sourceUrl: coinGeckoPage(spec.symbol), observation,
+    refuses: (choice) => (allowed.includes(choice) ? null : `${advice} ${reason[0].toUpperCase()}${reason.slice(1)}.`),
+    lines: [
+      ['Target', `${spec.symbol} at or above ${usd(spec.targetPrice)}`],
+      ['CoinGecko at close', observation ? line({ price: observation.price, updatedAt: observation.observedAt }) : missing],
+      ['Chainlink before close', line(readings.before)], ['Chainlink after close', line(readings.after)],
+    ],
+  };
+}
+
 /**
  * Two ways to a result. `fromPrice`: the closing price decides, and nothing from the browser is used. By hand: the owner's
  * result and source, which may not contradict a closing price that can be read.
@@ -269,7 +396,7 @@ async function loadProposal(network: NetworkId, input: Payload) {
   const fromPrice = input.fromPrice === true;
   if (!fromPrice && !Object.hasOwn(RESULT_TEXT, String(input.result))) throw new ActionRefused('result must be YES, NO or VOID', 400);
   const given = fromPrice ? null : { result: input.result as ProposeChoice, evidence: parseEvidence(network, input.evidence) };
-  const c = connect();
+  const c = connect(network);
   await requireSettlement(c);
   const market = await marketOf(c, input.marketId);
   const marketId = String(input.marketId);
@@ -282,14 +409,14 @@ async function loadProposal(network: NetworkId, input: Payload) {
   const early = eligible(given?.result ?? 'YES');
   if (!early.ok) throw new ActionRefused(early.reason);
   const closeTime = Number(snapshot.closeTime);
-  const price = await priceResult(marketId, closeTime, Number(snapshot.nowSec));
-  const answer = price?.decision.action === 'propose' ? price.decision.questionResult as 'YES' | 'NO' : null;
+  const price = await (c.v3 ? priceViewV3(c, network, marketId, market, snapshot) : priceViewV2_1(marketId, snapshot));
   if (fromPrice && !price) throw new ActionRefused('A price does not decide this market: choose the result and give its source', 400);
-  if (fromPrice && !answer) throw new ActionRefused(`${price!.decision.reason}. If it stays that way, propose by hand with a source, or void.`);
-  if (given && answer && given.result !== answer) throw new ActionRefused(`The closing price says ${answer} (${price!.decision.reason})`);
-  const result = given?.result ?? answer!;
+  if (fromPrice && !price!.answer) throw new ActionRefused(`${price!.reason[0].toUpperCase()}${price!.reason.slice(1)}. ${price!.advice}`);
+  const refused = given && price?.refuses(given.result);
+  if (refused) throw new ActionRefused(refused);
+  const result = given?.result ?? price!.answer!;
   const observation = fromPrice ? price!.observation : null;
-  const evidence: Evidence = given?.evidence ?? { url: price!.sourceUrl, archiveUrl: null, archiveHash: null, note: null };
+  const evidence: Evidence = given?.evidence ?? { url: price!.sourceUrl, archiveUrl: null, archiveHash: null, note: c.v3 ? price!.reason : null };
   const check = eligible(result);
   if (!check.ok) throw new ActionRefused(check.reason);
   return {
@@ -299,9 +426,7 @@ async function loadProposal(network: NetworkId, input: Payload) {
     } as Payload,
     summary: [
       ['Propose', RESULT_TEXT[result]], ['Question', terms.question], ['Rule', terms.rule],
-      ...(price ? [['Price at close', price.observation
-        ? `${price.symbol} ${usd(price.observation.price)} on CoinGecko at ${at(BigInt(price.observation.observedAt))}, target ${usd(price.targetPrice)}`
-        : price.decision.reason] as [string, string]] : []),
+      ...(price?.lines ?? []),
       [fromPrice ? 'Source' : 'Your evidence', evidence.url],
       ...(evidence.archiveUrl ? [['Archived copy', evidence.archiveUrl] as [string, string]] : []),
       ...(evidence.archiveHash ? [['Archive SHA-256', evidence.archiveHash] as [string, string]] : []),
@@ -325,7 +450,7 @@ const propose: ActionHandler = {
     assertUnchanged(payload, payload.fromPrice ? { ...current, observation: payload.observation } : current, 'The market or its request');
     let txHash: string | null = null;
     const outcome = await send(network, 'proposer', c, {
-      address: oracle, abi: SETTLEMENT_ORACLE_V2_1_ABI, functionName: 'proposeOutcome', args: [snapshot.requestKey, check.price],
+      address: oracle, abi: c.abi.oracle, functionName: 'proposeOutcome', args: [snapshot.requestKey, check.price],
     }, (hash) => { txHash = hash; return sent(hash); }, null);
     if (outcome.status === 'done' && payload.fromPrice) {
       // The proposal is on chain whatever happens here.
@@ -337,20 +462,50 @@ const propose: ActionHandler = {
   },
 };
 
+/**
+ * V3: a market was cancelled while a dispute was still open. This closes the request, so the arbiter can decide who gets
+ * the bond; if the arbiter does not, the disputer can take it back 30 days later. Anyone may call it.
+ */
+const release: ActionHandler = {
+  waits: false,
+  async prepare(network, input) {
+    const c = connect(network);
+    if (!c.v3) throw new ActionRefused('Only V3 markets have this step', 400);
+    await requireSettlement(c);
+    const market = await marketOf(c, input.marketId);
+    const [{ snapshot, oracle }, terms] = await Promise.all([readSnapshot(c, market), readTerms(c, market)]);
+    if (snapshot.marketState !== MARKET_STATE.voided || snapshot.requestState !== REQUEST_STATE.disputed) {
+      throw new ActionRefused('This is only for a cancelled market whose dispute was never decided');
+    }
+    return {
+      payload: { marketId: String(input.marketId), market, oracle, requestKey: snapshot.requestKey },
+      summary: [['Close the open dispute of', terms.question], ['Market', market],
+        ['Effect', 'The arbiter can then decide who gets the bond. If nobody decides, the disputer can take it back after 30 days.']],
+    };
+  },
+  target: settleTarget,
+  async run(network, payload, sent) {
+    const { payload: current } = await release.prepare(network, payload);
+    assertUnchanged(payload, current, 'The market or its request');
+    const c = connect(network);
+    return send(network, 'resolver', c, { address: current.oracle as Address, abi: c.abi.oracle, functionName: 'closeVoided', args: [current.requestKey] }, sent, null);
+  },
+};
+
 // ---------------------------------------------------------------------------------------------------------------
 // Live states for the settlement queue
 
 export type LiveState = { state: string; oracleState: string; /** When a proposal can be finalized, in seconds. */ disputeEndsAt: number | null };
 
 /** What the chain says about each market now, by lower-case address. A market that cannot be read is left out. */
-export async function readLiveStates(markets: string[]): Promise<Map<string, LiveState>> {
+export async function readLiveStates(network: NetworkId, markets: string[]): Promise<Map<string, LiveState>> {
   const live = new Map<string, LiveState>();
   if (!markets.length) return live;
-  const c = connect();
+  const c = connect(network);
   const read = ['marketState', 'oracleState', 'oracleRequestKey', 'oracleAdapter'] as const;
   const results = await c.client.multicall({
     allowFailure: true,
-    contracts: markets.flatMap((m) => read.map((functionName) => ({ address: m as Address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName }))),
+    contracts: markets.flatMap((m) => read.map((functionName) => ({ address: m as Address, abi: c.abi.market, functionName }))),
   });
   const proposed: { market: string; key: Hash; oracle: Address }[] = [];
   markets.forEach((m, i) => {
@@ -364,7 +519,7 @@ export async function readLiveStates(markets: string[]): Promise<Map<string, Liv
   if (!proposed.length) return live;
   const requests = await c.client.multicall({
     allowFailure: true,
-    contracts: proposed.map((p) => ({ address: p.oracle, abi: SETTLEMENT_ORACLE_V2_1_ABI, functionName: 'getRequest' as const, args: [p.key] as const })),
+    contracts: proposed.map((p) => ({ address: p.oracle, abi: c.abi.oracle, functionName: 'getRequest', args: [p.key] })),
   });
   proposed.forEach((p, i) => {
     const r = requests[i];
@@ -382,7 +537,7 @@ const pause: ActionHandler = {
   waits: false,
   async prepare(network, input) {
     if (typeof input.paused !== 'boolean') throw new ActionRefused('paused must be true or false', 400);
-    const c = connect();
+    const c = connect(network);
     const one = input.marketId !== undefined && input.marketId !== null;
     const market = one ? await marketOf(c, input.marketId) : null;
     const account = await signerFor(network, 'guardian', c);
@@ -404,24 +559,24 @@ const pause: ActionHandler = {
   async run(network, payload, sent) {
     const { payload: current } = await pause.prepare(network, payload);
     assertUnchanged(payload, current, 'The pause state');
-    const c = connect();
+    const c = connect(network);
     const call = payload.market
       ? { functionName: 'setMarketExposurePaused', args: [payload.market, payload.paused] }
       : { functionName: 'setGlobalExposurePaused', args: [payload.paused] };
-    return send(network, 'guardian', c, { address: c.factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, ...call }, sent, null);
+    return send(network, 'guardian', c, { address: c.factory, abi: c.abi.factory, ...call }, sent, null);
   },
 };
 
 export type PauseState = { global: boolean | null; markets: Map<string, boolean | null> };
 
 /** Pause flags for the controls page. A read that fails is null, shown as unknown. */
-export async function readPauseState(marketAddresses: string[]): Promise<PauseState> {
-  const c = connect();
+export async function readPauseState(network: NetworkId, marketAddresses: string[]): Promise<PauseState> {
+  const c = connect(network);
   const [global, flags] = await Promise.all([
     readFactory(c, 'globalExposurePaused').then(Boolean, () => null),
     marketAddresses.length ? c.client.multicall({
       allowFailure: true,
-      contracts: marketAddresses.map((m) => ({ address: c.factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'marketExposurePaused' as const, args: [m as Address] as const })),
+      contracts: marketAddresses.map((m) => ({ address: c.factory, abi: c.abi.factory, functionName: 'marketExposurePaused', args: [m as Address] })),
     }).catch(() => []) : [],
   ]);
   return { global, markets: new Map(marketAddresses.map((m, i) => [m, flags[i]?.status === 'success' ? Boolean(flags[i].result) : null])) };
@@ -433,5 +588,6 @@ export const CHAIN_HANDLERS: Record<string, ActionHandler> = {
   'market.propose': propose,
   'market.settle': batchHandler({ functionName: 'batchSettleResolution', label: 'Finalize result', check: settleEligibility, find: byMarket }),
   'market.void': batchHandler({ functionName: 'batchVoidExpired', label: 'Void and refund both sides', check: voidEligibility, find: byMarket }),
+  'market.release': release,
   pause,
 };

@@ -1,4 +1,5 @@
-import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import type { NeonQueryFunction } from '@neondatabase/serverless';
+import { openDatabase } from './open-database';
 
 let cachedSql: NeonQueryFunction<false, false> | null = null;
 
@@ -7,6 +8,6 @@ export function getAccountsSql(): NeonQueryFunction<false, false> {
   if (cachedSql) return cachedSql;
   const url = process.env.DATABASE_URL_ACCOUNTS?.trim();
   if (!url) throw new Error('Accounts database is not configured. Set DATABASE_URL_ACCOUNTS.');
-  cachedSql = neon(url);
+  cachedSql = openDatabase(url, 'accounts');
   return cachedSql;
 }

@@ -14,7 +14,7 @@ type MarkdownSegment =
   | { type: 'definitions'; items: DefinitionItem[] }
   | { type: 'address'; label: string; address: string };
 
-const extensionPattern = /^:::(testnet|important|security|implemented|planned|technical|definitions|address)(?:\s+([^\n]+))?\n([\s\S]*?)\n:::\s*$/gm;
+const extensionPattern = /^:::(testnet|important|security|implemented|planned|technical|definitions|address)(?:[ \t]+([^\n]+))?\r?\n([\s\S]*?)\n:::\s*$/gm;
 
 function parseSegments(markdown: string): MarkdownSegment[] {
   const segments: MarkdownSegment[] = [];

@@ -21,10 +21,10 @@ export function priceLabel(price: bigint): 'YES' | 'NO' | 'VOID' {
 export function settlementView(req: { state: number; proposedAt: bigint; liveness: bigint; proposedPrice: bigint; settledPrice: bigint } | null, now: number, singleOperator = false, arbiterMultisig = false): SettlementView {
   const stage = req ? SETTLEMENT_REQUEST_STATE[req.state] ?? 'NONE' : 'NONE';
   if (!req || stage === 'NONE') {
-    return { stage: 'not-requested', headline: 'Result not requested yet', detail: 'The result is requested automatically shortly after the market closes.', proposed: null, disputeUntil: null, canDispute: false, canFinalize: false };
+    return { stage: 'not-requested', headline: 'Result not requested yet', detail: 'After the market closes, the operator requests the result and then proposes it.', proposed: null, disputeUntil: null, canDispute: false, canFinalize: false };
   }
   if (stage === 'REQUESTED') {
-    return { stage: 'waiting', headline: 'Waiting for the result', detail: 'The operator proposes the result from the stated source, usually within minutes of closing.', proposed: null, disputeUntil: null, canDispute: false, canFinalize: false };
+    return { stage: 'waiting', headline: 'Waiting for the result', detail: 'The operator proposes the result from the stated source. This can take a day or longer.', proposed: null, disputeUntil: null, canDispute: false, canFinalize: false };
   }
   const proposed = priceLabel(req.proposedPrice);
   const until = Number(req.proposedAt + req.liveness);

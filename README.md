@@ -13,6 +13,23 @@ position, and resolved pools settle pari-mutually on-chain.
 > Testnet software. The contracts are unaudited and must not be used with
 > real-value funds.
 
+## Two networks
+
+| | Arc Testnet (`5042002`) | Arc mainnet (`5042`) |
+|---|---|---|
+| Status | Open, test USDC | Built and tested, **not open**. No external audit yet, contracts not deployed |
+| Contracts | V2.1 YES/NO markets, and the older Follow/Fade contract | V3 YES/NO markets |
+| Buy | From 1 USDC | 1 to 100 USDC, 500 USDC per wallet in 24 hours |
+
+One site serves both. Mainnet stays in `prelaunch` in `src/lib/networks.ts` until the launch gates are met, and opening
+it is a reviewed code change. Start with the [mainnet guide](docs/mainnet/README.md).
+
+## Admin console (owner only)
+
+The owner creates markets, proposes results and pauses trading in a private console. It is off unless its settings are
+present, it needs a registered passkey, and every action asks for that passkey again and is written to a log. Its address
+is not published. Nothing runs on a schedule: the owner settles markets by hand.
+
 ![Probex dashboard](public/screenshots/dashboard.png)
 
 ## Documentation
@@ -22,6 +39,8 @@ position, and resolved pools settle pari-mutually on-chain.
 - [Privacy policy](PRIVACY.md)
 - [Terms](TERMS.md)
 - [Operations and maintenance scripts](scripts/README.md)
+- Mainnet: [guide](docs/mainnet/README.md), [launch runbook](docs/mainnet/launch-runbook.md),
+  [incident runbook](docs/mainnet/incident-runbook.md), [claim without the website](docs/mainnet/claim-from-the-contract.md)
 
 ## Current capabilities
 
@@ -34,8 +53,8 @@ position, and resolved pools settle pari-mutually on-chain.
 - Responsive market, portfolio, leaderboard, feed, and analytics interfaces
 
 Market generation and resolution are currently owner-controlled testnet
-operations. Decentralized resolution and Arc Mainnet support are roadmap items,
-not current production claims.
+operations. Decentralized resolution is a roadmap item. Arc mainnet support is
+built but not open.
 
 ## Repository layout
 

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getNetwork } from '@/lib/networks';
 import { createPublicClient, createWalletClient, http, type Address, type Hash } from 'viem';
 import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
@@ -54,6 +55,10 @@ function factories() {
 async function maintainV2(request: Request) {
   const authorization = authorizeCronRequest(request, { signing: true });
   if (!authorization.ok) return authorization.response;
+  // V3 markets are in the same tables but follow their own rule, and only the owner console settles them.
+  if (getNetwork(authorization.network).markets.version === 'v3') {
+    return NextResponse.json({ skipped: true, reason: 'This network runs V3, which is settled from the owner console' });
+  }
   const targets = factories();
   if (targets.length === 0) {
     return NextResponse.json({ maintained: false, skipped: true, reason: 'Probex V2 is not deployed/configured' });

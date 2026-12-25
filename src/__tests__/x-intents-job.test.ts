@@ -288,6 +288,16 @@ describe('ladders', () => {
     expect(out.overflow.map((c) => c.threshold)).toEqual([60000]);
   });
 
+  it('stops at two steps on mainnet, where a third market does not fit in the transaction', async () => {
+    const scans = { markets: scan('markets', [price(50000), price(45000), price(55000)]) };
+    for (const [network, steps] of [['testnet', 3], ['mainnet', 2]] as const) {
+      const { deps, inserted } = harness({ scans });
+      const result = await runXIntents({ ...deps, network });
+      expect(inserted.filter((d) => d.ladderId).length, network).toBe(steps);
+      expect(result.rejected.filter((r) => r.reasons.includes('ladder has more than 2 steps')).length, network).toBe(3 - steps);
+    }
+  });
+
   it('keeps price levels with different settlement times out of one ladder', () => {
     let n = 0;
     const later = { ...price(50000), deadlineTime: '2026-12-12T16:00:00Z' };

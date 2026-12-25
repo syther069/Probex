@@ -8,6 +8,7 @@ import V21Positions from './V21Positions';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, arcChain } from '@/lib/contracts';
 import type { Market } from '@/lib/types';
 import { positionLabel } from '@/lib/market-display';
@@ -83,7 +84,42 @@ function writePortfolioCache(address: string, positions: Position[]) {
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
+/** The portfolio of the page's network. V3 has no pool stakes from the first version, and only the connected wallet trades. */
 export default function PortfolioClient() {
+  return useTradeNetwork().version === 'v3' ? <V3Portfolio /> : <BuildPortfolio />;
+}
+
+function V3Portfolio() {
+  const { address } = useAccount();
+  const { chain } = useTradeNetwork();
+  return (
+    <PageContainer className="pt-8 pb-24 md:pb-16">
+      <PortfolioHeader address={address} network={chain.name} />
+      {address ? <V21Positions key={address} /> : <SignedOut />}
+    </PageContainer>
+  );
+}
+
+function PortfolioHeader({ address, network }: { address?: string; network: string }) {
+  return (
+    <PageHeader
+      title="Portfolio"
+      sub={address ? <>Positions held by <span className="font-mono text-[14px] text-ink">{`${address.slice(0, 6)}…${address.slice(-4)}`}</span> on {network}.</> : `Your positions on ${network}.`}
+      actions={address ? <Button variant="secondary" href="/markets">Browse markets</Button> : undefined}
+    />
+  );
+}
+
+const SignedOut = () => (
+  <EmptyState
+    icon={<Wallet size={22} />}
+    title="Sign in to see your portfolio"
+    body="Your positions, what they are worth and anything ready to claim appear here."
+    action={<ConnectWalletButton />}
+  />
+);
+
+function BuildPortfolio() {
   const { address: walletAddress } = useAccount();
   // With Probex accounts on, the portfolio is the signed-in account's.
   const probexAccount = useProbexAccount();
@@ -425,22 +461,12 @@ export default function PortfolioClient() {
   });
 
   // ─── Render ─────────────────────────────────────────────────────────────────
-  const shortAddress = address ? `${address.slice(0, 6)}…${address.slice(-4)}` : null;
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
-      <PageHeader
-        title="Portfolio"
-        sub={shortAddress ? <>Positions held by <span className="font-mono text-[14px] text-ink">{shortAddress}</span> on {activeArcNetwork.name}.</> : `Your positions on ${activeArcNetwork.name}.`}
-        actions={address ? <Button variant="secondary" href="/markets">Browse markets</Button> : undefined}
-      />
+      <PortfolioHeader address={address} network={activeArcNetwork.name} />
 
       {!address ? (
-        <EmptyState
-          icon={<Wallet size={22} />}
-          title="Sign in to see your portfolio"
-          body="Your positions, what they are worth and anything ready to claim appear here."
-          action={<ConnectWalletButton />}
-        />
+        <SignedOut />
       ) : (
         <div className="space-y-10">
           <V21Positions key={address} />

@@ -201,7 +201,10 @@ export function buildPosition(input: {
   no: bigint;
   reserves: { yes: bigint; no: bigint } | null;
   disputeDeadline: number | null;
-  events: EventRow[];
+  /** Null when some trades could not be read: cost and profit are then unknown, not understated. */
+  events: EventRow[] | null;
+  /** V3: a cancelled market's tokens count at the half USDC each one pays. V2.1 rows leave their value and profit out. */
+  valueVoided?: boolean;
   nowSec: number;
 }): PortfolioPosition | null {
   const { market, yes, no } = input;
@@ -217,10 +220,10 @@ export function buildPosition(input: {
     disputeDeadline: input.disputeDeadline,
   });
   const price = input.reserves ? yesPriceMicro(input.reserves.yes, input.reserves.no) : null;
-  const basis = costBasis(input.wallet, market.marketAddress, input.events);
+  const basis = input.events ? costBasis(input.wallet, market.marketAddress, input.events) : { YES: null, NO: null };
   const side = (name: 'YES' | 'NO', tokens: bigint): SidePosition | null => {
     if (tokens <= 0n) return null;
-    const value = positionValueRaw(name, tokens, price, stage);
+    const value = input.valueVoided && stage.stage === 'voided' ? tokens / 2n : positionValueRaw(name, tokens, price, stage);
     const cost = basis[name];
     return {
       tokensRaw: tokens.toString(),

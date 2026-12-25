@@ -97,7 +97,7 @@ describe('summarizeResolution', () => {
   it('uses singular units and hides raw hashes', () => {
     const s = summarizeResolution({ isV2: true, category: 'crypto', livenessSeconds: 3600, resolutionSource: 'Committed source 0x6f7c0a45abcdef' });
     expect(s.disputeWindow).toContain('1 hour after');
-    expect(s.source).toBe('CoinGecko / Binance prices (exact source is committed on-chain)');
+    expect(s.source).toBe('CoinGecko price at close (exact source is committed on-chain)');
   });
   it('falls back to a sensible source', () => {
     expect(summarizeResolution({ isV2: false, category: 'football' }).source).toBe('API-Football');
@@ -181,7 +181,13 @@ describe('summarizeResolution: X Intent named source', () => {
     expect(s.source).not.toMatch(/CoinGecko/);
   });
 
+  it('a V3 price market says the price is checked against Chainlink, and what happens when they disagree', () => {
+    const who = (checksChainlink: boolean) => summarizeResolution({ isV2: true, category: 'crypto', settlementLive: true, checksChainlink }).who;
+    expect(who(true)).toMatch(/Chainlink feed on Arc: if the two clearly disagree, the market is cancelled and every YES or NO token pays 0\.50 USDC/);
+    expect(who(false)).not.toContain('Chainlink');
+  });
+
   it('keeps the price feed copy without an intent source', () => {
-    expect(summarizeResolution({ isV2: true, category: 'crypto' }).source).toBe('CoinGecko / Binance prices');
+    expect(summarizeResolution({ isV2: true, category: 'crypto' }).source).toBe('CoinGecko price at close');
   });
 });

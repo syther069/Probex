@@ -1,8 +1,9 @@
 import { erc20Abi, parseAbi, parseEventLogs, parseSignature, type Abi, type Address, type Hash, type Hex, type Log, type PublicClient, type WalletClient } from 'viem';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, PREDICTION_MARKET_AMM_V2_1_ABI } from './contracts-v2_1';
-import { MIN_TRADE_TEXT, MIN_TRADE_USDC } from './trade-limits';
+import { buyProblem, type BuyCheck } from './trade-limits';
 import type { TradeNetwork } from './trade-network';
 import { claimFor, type Claim } from './v2_1-portfolio';
+import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI } from './settlement-oracle-abi';
 import { ARC_USDC_ADDRESS, TRADE_DEADLINE_SECONDS, randomNonce, receiveAuthorizationTypedData } from './v2_1-trade';
 import { planSell } from './v2-market-math';
 import { PlainError, minAfterSlippage } from './v2-trade-ui';
@@ -166,12 +167,22 @@ async function approveExact(ctx: TradeContext, token: Address, spender: Address,
   await sendCall(ctx, { address: token, abi: erc20Abi as Abi, functionName: 'approve', args: [spender, amount] }, () => onStep?.('waiting'));
 }
 
-/** Buys YES or NO with `usdcIn`. `minTokensOut` comes from the quote the user agreed to, never from a newer one. */
-export async function sendBuy(ctx: TradeContext, input: { buyYes: boolean; usdcIn: bigint; minTokensOut: bigint; onStep?: (step: TradeStep) => void }) {
-  const { buyYes, usdcIn, minTokensOut, onStep } = input;
-  if (usdcIn < MIN_TRADE_USDC) throw new PlainError(MIN_TRADE_TEXT);
+/**
+ * Buys YES or NO with `usdcIn`. `minTokensOut` comes from the quote the user agreed to, never from a newer one. `check`
+ * says what this wallet may still buy today (buy-check.ts); without an answer nothing is sent. Only buys ask it.
+ */
+export async function sendBuy(ctx: TradeContext, input: {
+  buyYes: boolean; usdcIn: bigint; minTokensOut: bigint; check: () => Promise<BuyCheck>; onStep?: (step: TradeStep) => void;
+}) {
+  const { buyYes, usdcIn, minTokensOut, check, onStep } = input;
+  const wrongAmount = buyProblem(usdcIn, null);
+  if (wrongAmount) throw new PlainError(wrongAmount);
   if (minTokensOut <= 0n) throw new PlainError('There is no price for this trade right now. Try again in a moment.');
   onStep?.('checking');
+  await assertWritable(ctx);
+  const limits = await check().catch(() => { throw new PlainError('The limits for this wallet could not be checked, so nothing was sent. Try again in a moment. You can still sell and claim.'); });
+  const overLimit = buyProblem(usdcIn, limits);
+  if (overLimit) throw new PlainError(overLimit);
   const { live, router, deadline, nowSec } = await ready(ctx);
   if (!live.open) throw new PlainError('Trading on this market is closed or paused, so nothing was sent.');
   if (live.balances.usdc < usdcIn) throw new PlainError('Insufficient USDC balance for this trade.');
@@ -231,4 +242,50 @@ export async function sendMarketClaim(ctx: TradeContext, onStep?: (step: TradeSt
     : { address: ctx.market, abi: MARKET as Abi, functionName: 'redeemVoided', args: [claim.yes, claim.no, ctx.account] }, () => onStep?.('waiting'));
   eventOf(logs, ctx.market, MARKET as Abi, claim.kind === 'winning' ? 'WinningsRedeemed' : 'VoidRedemption');
   return { hash, usdcOut: claim.payout };
+}
+export const ORACLE = [...SETTLEMENT_ORACLE_V2_ABI, ...parseAbi([
+  'event OutcomeDisputed(bytes32 indexed requestKey, address indexed disputer, uint128 bond)',
+  'event RequestSettled(bytes32 indexed requestKey, address indexed market, int256 price)',
+])] as Abi;
+const PROPOSED = 2;
+
+/** The proposed result as it is on chain now, from the market's own oracle. Refuses when it is not the one the user saw. */
+async function proposal(ctx: TradeContext, seenPrice: bigint) {
+  await ready(ctx);
+  const m = { address: ctx.market, abi: MARKET_SETTLEMENT_ABI } as const;
+  const [oracle, key, block] = await Promise.all([
+    ctx.publicClient.readContract({ ...m, functionName: 'oracleAdapter' }), ctx.publicClient.readContract({ ...m, functionName: 'oracleRequestKey' }), ctx.publicClient.getBlock(),
+  ]);
+  const request = await ctx.publicClient.readContract({ address: oracle, abi: ORACLE, functionName: 'getRequest', args: [key] }) as
+    { state: number; bond: bigint; proposedAt: bigint; liveness: bigint; proposedPrice: bigint };
+  if (Number(request.state) !== PROPOSED) throw new PlainError('This result was already disputed or finalized. Reload the page.');
+  if (request.proposedPrice !== seenPrice) throw new PlainError('The proposed result has changed, so nothing was sent. Reload the page.');
+  return { oracle, key, bond: request.bond, windowOpen: block.timestamp < request.proposedAt + request.liveness };
+}
+
+/** Disputes a proposed result. Approves exactly the bond, and only to the oracle of this market. */
+export async function sendDispute(ctx: TradeContext, seenPrice: bigint, onStep?: (step: TradeStep) => void) {
+  onStep?.('checking');
+  const { oracle, key, bond, windowOpen } = await proposal(ctx, seenPrice);
+  if (!windowOpen) throw new PlainError('The time to dispute this result is over.');
+  const bondToken = await ctx.publicClient.readContract({ address: oracle, abi: ORACLE, functionName: 'bondToken' }) as Address;
+  if (bondToken.toLowerCase() !== ARC_USDC_ADDRESS.toLowerCase()) throw new PlainError('The bond of this market is not in USDC, so nothing was sent.');
+  const balance = await ctx.publicClient.readContract({ address: ARC_USDC_ADDRESS, abi: erc20Abi, functionName: 'balanceOf', args: [ctx.account] });
+  if (balance < bond) throw new PlainError(`You need ${Number(bond) / 1e6} USDC for the bond.`);
+  await approveExact(ctx, ARC_USDC_ADDRESS, oracle, bond, onStep);
+  onStep?.('confirming');
+  const { hash, logs } = await sendCall(ctx, { address: oracle, abi: ORACLE, functionName: 'disputeOutcome', args: [key] }, () => onStep?.('waiting'));
+  eventOf(logs, oracle, ORACLE, 'OutcomeDisputed');
+  return { hash, bond };
+}
+
+/** Makes an undisputed result final once its dispute window is over. Anyone may do this. */
+export async function sendFinalize(ctx: TradeContext, seenPrice: bigint, onStep?: (step: TradeStep) => void) {
+  onStep?.('checking');
+  const { oracle, windowOpen } = await proposal(ctx, seenPrice);
+  if (windowOpen) throw new PlainError('This result can still be disputed, so it cannot be finalized yet.');
+  onStep?.('confirming');
+  const { hash, logs } = await sendCall(ctx, { address: ctx.market, abi: MARKET_SETTLEMENT_ABI as Abi, functionName: 'settleResolution', args: [] }, () => onStep?.('waiting'));
+  eventOf(logs, oracle, ORACLE, 'RequestSettled');
+  return { hash };
 }

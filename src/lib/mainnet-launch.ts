@@ -3,7 +3,7 @@
  * code, not settings, so raising one is a reviewed change. The owner approved the caps and the seed range on
  * 2026-12-23, and the limits per approval and per day after that.
  */
-import { v2_1Timing, V2_1_EVENT_LIVENESS_SECONDS } from '@/lib/contracts-v2_1';
+import { v2_1Timing, V2_1_EVENT_LIVENESS_SECONDS, V2_1_PROPOSAL_WINDOW_SECONDS } from '@/lib/contracts-v2_1';
 import { getNetwork } from '@/lib/networks';
 import { intentCloseTime, intentInitialLiquidity, type PublishTarget } from '@/lib/x-intents-publish';
 import { sourceAllowed } from '@/lib/x-intents-rules';
@@ -18,8 +18,14 @@ export const MAINNET_LIMITS = {
   /** The factory's live caps may be lower than these, never higher. */
   marketCap: 1_000n * USDC,
   protocolCap: 10_000n * USDC,
-  /** One approval is one transaction: a single market, or a ladder of at most 3 steps. */
-  marketsPerAction: 3,
+  /**
+   * One approval is one transaction: a single market, or a ladder of 2 steps. The owner approved 3, but Arc refuses any
+   * transaction above txGas, and one market takes 6.3M to 8.8M gas depending on the length of its terms.
+   */
+  marketsPerAction: 2,
+  txGas: 16_777_216n,
+  /** Kept free per market for adding the seed, about 0.33M gas. */
+  seedGas: 400_000n,
   /** Rolling 24 hours. */
   marketsPerDay: 5,
   seedPerDay: 300n * USDC,
@@ -31,13 +37,20 @@ export const MAINNET_CREATION_FLAG = 'ENABLE_MAINNET_MARKET_CREATION';
 export const MAINNET_SEED_SETTING = 'X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET';
 export const MAINNET_CONSOLE_ONLY = 'Mainnet markets are created only from the owner console, from approved X Intents';
 
-/** Crypto and event timings are V2.1's: V3 keeps the same cutoff bounds and arbitration window. 2 h is the mainnet minimum. */
+/**
+ * How long after close the result of a V3 price market can still be proposed. V2.1 has 6 h, which is too short here: the
+ * first Chainlink price after close can take a day, and an unclear price then waits for the owner.
+ */
+const V3_PRICE_PROPOSAL_WINDOW_SECONDS = 172_800n;
+
+/** Cutoffs, event timing and the arbitration window are V2.1's. 2 h is the mainnet minimum liveness. */
 export const V3_TARGET: PublishTarget = {
   generation: 'v3',
   timing: (closeTime, kind, options) => {
     const liveness = options?.liveness ?? (kind === 'event' ? V2_1_EVENT_LIVENESS_SECONDS : 7_200n);
     const t = v2_1Timing({ closeTime, liveness, kind });
-    return { liveness, voidAfter: t.voidAfter, extraParams: { tradingCutoff: t.tradingCutoff } };
+    const extra = kind === 'crypto' ? V3_PRICE_PROPOSAL_WINDOW_SECONDS - V2_1_PROPOSAL_WINDOW_SECONDS.crypto : 0n;
+    return { liveness, voidAfter: t.voidAfter + extra, extraParams: { tradingCutoff: t.tradingCutoff } };
   },
 };
 
