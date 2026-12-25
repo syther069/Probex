@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import React, { useState } from 'react';
 import type { CatchUpReport } from '@/lib/market-indexer';
 import type { NetworkId } from '@/lib/networks';
+import { updateSite } from '@/lib/site-update';
 import { button, post } from '../ActionConfirm';
 
 /** Brings the site's market data up to the chain. One request works for about 40 seconds, so this repeats until it is complete. */
@@ -15,14 +16,7 @@ export default function UpdateSite({ base, network }: { base: string; network: N
     setBusy(true);
     setMessage('Reading the chain. Keep this page open.');
     try {
-      for (let left = Infinity; ;) {
-        const { sync } = await post<{ sync: CatchUpReport }>(`${base}/actions/sync`, { network });
-        if (sync.error) throw new Error(sync.error);
-        if (sync.complete) break;
-        if (sync.blocksLeft === null || sync.blocksLeft >= left) throw new Error('It made no progress. Try again in a few minutes.');
-        left = sync.blocksLeft;
-        setMessage(`${left.toLocaleString('en-US')} blocks left. Keep this page open.`);
-      }
+      await updateSite(async () => (await post<{ sync: CatchUpReport }>(`${base}/actions/sync`, { network })).sync, setMessage);
       setMessage('The site is up to date.');
     } catch (error) {
       setMessage(`Not finished: ${error instanceof Error ? error.message : 'failed'}`);

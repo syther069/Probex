@@ -43,6 +43,17 @@ describe('catching the site up with the chain', () => {
     expect(await result).toEqual({ complete: false, blocksLeft: 100, error: 'down' });
     expect(step).toHaveBeenCalledTimes(4);
   });
+  it('waits out the request limit of the RPC: same step size, and never counted as a failure', async () => {
+    const limited = (): IndexReport => ({ error: 'refused', throttled: true });
+    const { step, wait, result } = run([part(100, 200), limited(), limited(), limited(), limited(), part(200, 200)]);
+    expect(await result).toEqual({ complete: true, blocksLeft: 0, error: null });
+    expect(new Set(step.mock.calls.map((c) => c[1])).size).toBe(1);
+    expect(wait).toHaveBeenCalledTimes(4);
+  });
+  it('says so when its time ran out while waiting for the request limit', async () => {
+    const { result } = run([{ error: 'refused', throttled: true }], { budgetMs: 500 });
+    expect(await result).toEqual({ complete: false, blocksLeft: null, error: null, throttled: true });
+  });
   it('does not run beside another update', async () => {
     expect(await run([{ indexed: false, skipped: true, reason: 'lease is held' }]).result).toEqual({ complete: false, blocksLeft: null, error: expect.stringMatching(/already running/) });
   });

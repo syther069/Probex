@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
+  BaseError,
   createPublicClient,
   decodeEventLog,
   getAddress,
@@ -11,6 +12,7 @@ import {
   type Hash,
   type Log,
   type PublicClient,
+  type Transport,
 } from 'viem';
 import { authorizeCronRequest } from '@/lib/cron-auth';
 import { chainMismatch } from '@/lib/v2-settlement-readiness';
@@ -58,6 +60,8 @@ export type IndexerTarget = {
 };
 
 const CHUNK_SIZE = 2_000n;
+/** Arc's public RPC refuses a log query over more contracts than this (20 passed and 25 did not, 2026-12-25), however few blocks it covers. */
+const LOG_CONTRACTS = 20;
 const LEASE_SECONDS = 55;
 
 type StoredAddress = {
@@ -134,12 +138,6 @@ function readCount(value: string | undefined, fallback: number) {
   return parsed;
 }
 
-function groups<T>(values: T[], size: number) {
-  const result: T[][] = [];
-  for (let i = 0; i < values.length; i += size) result.push(values.slice(i, i + size));
-  return result;
-}
-
 function decodeLog(log: Log, abi: Abi) {
   const decoded = decodeEventLog({ abi, data: log.data, topics: log.topics, strict: true });
   if (!log.transactionHash || log.blockNumber === null || !log.blockHash) throw new Error('V2 RPC log lacks block metadata');
@@ -159,40 +157,37 @@ function decodeLog(log: Log, abi: Abi) {
 
 /** Every function read here is the same in V2.1 and V3 (contracts-v3.test.ts), so the V2.1 ABI types both. */
 async function hydrateMarket(client: PublicClient, address: Address, blockNumber: bigint, createdBlock: bigint): Promise<HydratedMarket> {
-  const values = await client.multicall({
-    allowFailure: false,
-    blockNumber,
-    contracts: [
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'marketId' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'PROTOCOL_VERSION' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'metadataSchemaVersion' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'categoryId' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'categoryVersion' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oraclePolicyId' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oraclePolicyVersion' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'feeVersion' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'closeTime' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'liveness' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'voidAfter' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'termsHash' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'resolutionSourceHash' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'ancillaryDataHash' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'metadataURI' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'marketState' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oracleState' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'outcome' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oracleRequestKey' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'resolutionRequestedAt' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'collateralLiability' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'yesToken' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'noToken' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'collateral' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oracleAdapter' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'amm' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'tradingCutoff' },
-      { address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'closedEarlyAt' },
-    ],
-  });
+  // Reads made together travel as one request (the client's multicall batching), across all markets of the step.
+  const values = await Promise.all([
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'marketId', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'PROTOCOL_VERSION', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'metadataSchemaVersion', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'categoryId', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'categoryVersion', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oraclePolicyId', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oraclePolicyVersion', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'feeVersion', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'closeTime', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'liveness', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'voidAfter', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'termsHash', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'resolutionSourceHash', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'ancillaryDataHash', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'metadataURI', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'marketState', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oracleState', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'outcome', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oracleRequestKey', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'resolutionRequestedAt', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'collateralLiability', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'yesToken', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'noToken', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'collateral', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'oracleAdapter', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'amm', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'tradingCutoff', blockNumber }),
+    client.readContract({ address, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName: 'closedEarlyAt', blockNumber }),
+  ]);
   const collateralAddress = values[23];
   const collateralBalance = await client.readContract({
     address: collateralAddress,
@@ -240,7 +235,33 @@ async function hydrateMarket(client: PublicClient, address: Address, blockNumber
 export type IndexReport = {
   indexed?: boolean; skipped?: boolean; reorgReset?: boolean; complete?: boolean; reason?: string; error?: string; message?: string;
   fromBlock?: string; toBlock?: string; finalizedBlock?: string; events?: number; marketsHydrated?: number;
+  /** The RPC refused because of its request limit. Nothing is wrong: the same step works after a pause. */
+  throttled?: boolean;
 };
+
+function isThrottled(error: unknown): boolean {
+  const limited = (e: unknown) => (e as { status?: number })?.status === 429 || (e instanceof Error && /rate limit|too many requests/i.test(e.message));
+  return limited(error) || (error instanceof BaseError && error.walk(limited) !== null);
+}
+
+/** Repeats a failed request twice, except after a rate refusal: asking again at once only uses up more of the limit. */
+function indexTransport(url: string): Transport {
+  return (options) => {
+    const transport = http(url, { retryCount: 0, timeout: 8_000 })(options);
+    const request = (async (args: never) => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await transport.request(args);
+        } catch (error) {
+          const code = (error as { code?: number }).code;
+          if (attempt === 2 || isThrottled(error) || code === -32600 || code === -32601 || code === -32602) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+        }
+      }
+    }) as typeof transport.request;
+    return { ...transport, request };
+  };
+}
 
 /** The cron routes: the job password, then one step. `target` is null when this generation is not configured here; `off` says why. */
 export async function syncMarkets(request: Request, target: IndexerTarget | null, off: string) {
@@ -254,12 +275,17 @@ export async function syncMarkets(request: Request, target: IndexerTarget | null
 /** Public RPCs allow at most 10,000 blocks in one log query. */
 const CATCH_UP_CHUNK_SIZE = 10_000n;
 
-export type CatchUpReport = { complete: boolean; blocksLeft: number | null; error: string | null };
+/** How long to leave the RPC alone after a rate refusal. It accepted requests again within about 5 seconds when measured. */
+const RATE_PAUSE_MS = 10_000;
+
+/** `throttled`: the last step was refused by the request limit, so the time ran out while waiting. */
+export type CatchUpReport = { complete: boolean; blocksLeft: number | null; error: string | null; throttled?: boolean };
 
 /**
  * The owner console's "Update site": steps until the newest block or the end of the time budget. Large steps first, because
  * days can lie between two updates. A public RPC refuses a call now and then: after a failure it pauses and goes on in
- * small steps, and it gives up after three failures in a row.
+ * small steps, and it gives up after three failures in a row. The request limit is not a failure: it waits, for as long as
+ * its time allows, and repeats the step in the same size, because smaller steps need more requests.
  */
 export async function catchUpIndex(target: IndexerTarget, options: {
   budgetMs: number; now?: () => number; wait?: (ms: number) => Promise<unknown>; step?: (target: IndexerTarget, chunkSize: bigint) => Promise<{ body: IndexReport; status: number }>;
@@ -269,8 +295,14 @@ export async function catchUpIndex(target: IndexerTarget, options: {
   let chunk = CATCH_UP_CHUNK_SIZE;
   let blocksLeft: number | null = null;
   let failures = 0;
+  let throttled = false;
   do {
     const { body } = await step(target, chunk);
+    throttled = body.throttled === true;
+    if (throttled) {
+      await wait(RATE_PAUSE_MS);
+      continue;
+    }
     failures = body.error ? failures + 1 : 0;
     if (body.error) {
       if (failures === 3) return { complete: false, blocksLeft, error: body.error };
@@ -283,7 +315,7 @@ export async function catchUpIndex(target: IndexerTarget, options: {
       blocksLeft = Number(body.finalizedBlock) - Number(body.toBlock);
     }
   } while (now() - started < budgetMs);
-  return { complete: false, blocksLeft, error: null };
+  return { complete: false, blocksLeft, error: null, ...(throttled ? { throttled } : {}) };
 }
 
 /** Projects the next `chunkSize` blocks (V2_INDEX_CHUNK_SIZE wins) into the index, in one transaction under a lease. */
@@ -292,7 +324,8 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
   const chainId = BigInt(target.chain.id);
   const client = createPublicClient({
     chain: target.chain,
-    transport: http(target.rpcUrl, { retryCount: 2, retryDelay: 250, timeout: 8_000 }),
+    transport: indexTransport(target.rpcUrl),
+    batch: { multicall: true },
   }) as PublicClient;
   // Refuse to index if the RPC is a different network than configured. On 2026-11-20 six testnet
   // markets were found stored as mainnet (chain 5042) rows, showing dead markets on the live site.
@@ -368,70 +401,36 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
           and e.event_name = ${target.createdEvent} and lower(e.payload ->> 'market') = lower(markets_v2.market_address)))
     ` as StoredAddress[];
     const knownCreatedBlocks = new Map(knownRows.map((row) => [row.market_address.toLowerCase(), BigInt(row.created_block)]));
-    const marketAddresses = new Set<Address>(knownRows.map((row) => row.market_address as Address));
-    const ammAddresses = new Set<Address>(knownRows.map((row) => row.amm_address as Address));
-    const oracleAdapterAddresses = new Set<Address>(knownRows.map((row) => row.oracle_adapter_address as Address));
     const outcomeTokenMarkets = new Map<string, Hash>();
-    for (const row of knownRows) {
-      outcomeTokenMarkets.set(row.yes_token_address.toLowerCase(), row.market_id as Hash);
-      outcomeTokenMarkets.set(row.no_token_address.toLowerCase(), row.market_id as Hash);
-    }
-    const factoryLogs = await client.getLogs({ address: factory, fromBlock, toBlock });
     const prepared: PreparedLog[] = [];
+    const outcomeTransfers: OutcomeTransfer[] = [];
     // Checksummed: logs carry lower-case addresses, and the same market in two spellings would be read and written twice.
     const affected = new Set<Address>();
 
-    for (const log of factoryLogs) {
-      const decoded = decodeLog(log, target.abis.factory);
-      prepared.push(decoded);
-      if (decoded.eventName === target.createdEvent) {
-        const market = decoded.args.market as Address;
-        const amm = decoded.args.amm as Address;
-        marketAddresses.add(market);
-        ammAddresses.add(amm);
-        affected.add(getAddress(market));
-        knownCreatedBlocks.set(market.toLowerCase(), decoded.blockNumber);
+    // Every contract is asked for its logs once, up to LOG_CONTRACTS in one query. A log can announce more contracts (a new
+    // market, then its tokens): they join the queue and are read for the same blocks.
+    const readers = new Map<string, (log: Log) => void>();
+    const waiting: Address[] = [];
+    const watch = (address: Address, onLog: (log: Log) => void) => {
+      if (readers.has(address.toLowerCase())) return;
+      readers.set(address.toLowerCase(), onLog);
+      waiting.push(address);
+    };
+    const readWaiting = async () => {
+      while (waiting.length > 0) {
+        const logs = await client.getLogs({ address: waiting.splice(0, LOG_CONTRACTS), fromBlock, toBlock });
+        for (const log of logs) readers.get(log.address.toLowerCase())?.(log);
       }
-    }
-
-    for (const addressGroup of groups([...marketAddresses], 50)) {
-      const logs = await client.getLogs({ address: addressGroup, fromBlock, toBlock });
-      for (const log of logs) {
-        const decoded = decodeLog(log, target.abis.market);
-        prepared.push(decoded);
-        affected.add(getAddress(log.address));
-        if (decoded.eventName === 'MarketInitialized') {
-          const marketId = decoded.args.marketId as Hash;
-          outcomeTokenMarkets.set(String(decoded.args.yesToken).toLowerCase(), marketId);
-          outcomeTokenMarkets.set(String(decoded.args.noToken).toLowerCase(), marketId);
-        }
-      }
-    }
-    for (const addressGroup of groups([...ammAddresses], 50)) {
-      const logs = await client.getLogs({ address: addressGroup, fromBlock, toBlock });
-      for (const log of logs) prepared.push(decodeLog(log, PREDICTION_MARKET_AMM_V2_1_ABI as Abi));
-    }
-    // Router Bought and Sold feed the Portfolio cost basis. Skipped when the router is not configured; other router
-    // logs are ignored rather than stored.
-    if (router) {
-      const routerLogs = await client.getLogs({ address: router, fromBlock, toBlock });
-      for (const log of routerLogs) {
-        let decoded: ReturnType<typeof decodeLog>;
-        try {
-          decoded = decodeLog(log, ARCSIGNAL_ROUTER_V2_1_ABI as Abi);
-        } catch {
-          continue;
-        }
-        if (decoded.eventName === 'Bought' || decoded.eventName === 'Sold') prepared.push(decoded);
-      }
-    }
-    const outcomeTransfers: OutcomeTransfer[] = [];
-    for (const addressGroup of groups([...outcomeTokenMarkets.keys()] as Address[], 50)) {
-      const logs = await client.getLogs({ address: addressGroup, fromBlock, toBlock });
-      for (const log of logs) {
+    };
+    const store = (abi: Abi) => (log: Log) => { prepared.push(decodeLog(log, abi)); };
+    const watchAmm = (address: Address) => watch(address, store(PREDICTION_MARKET_AMM_V2_1_ABI as Abi));
+    const watchOracle = (address: Address) => watch(address, store(target.abis.oracle));
+    const watchToken = (address: Address, marketId: Hash) => {
+      outcomeTokenMarkets.set(address.toLowerCase(), marketId);
+      watch(address, (log) => {
         const decoded = decodeLog(log, OUTCOME_TOKEN_V2_1_ABI as Abi);
         prepared.push(decoded);
-        if (decoded.eventName !== 'Transfer') continue;
+        if (decoded.eventName !== 'Transfer') return;
         outcomeTransfers.push({
           marketId: outcomeTokenMarkets.get(log.address.toLowerCase()) as Hash,
           tokenAddress: log.address,
@@ -442,38 +441,69 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
           to: decoded.args.to as Address,
           amount: decoded.args.value as bigint,
         });
+      });
+    };
+    const watchMarket = (address: Address) => watch(address, (log) => {
+      const decoded = decodeLog(log, target.abis.market);
+      prepared.push(decoded);
+      affected.add(getAddress(log.address));
+      if (decoded.eventName === 'MarketInitialized') {
+        watchToken(decoded.args.yesToken as Address, decoded.args.marketId as Hash);
+        watchToken(decoded.args.noToken as Address, decoded.args.marketId as Hash);
       }
+    });
+
+    watch(factory, (log) => {
+      const decoded = decodeLog(log, target.abis.factory);
+      prepared.push(decoded);
+      if (decoded.eventName === target.createdEvent) {
+        const market = decoded.args.market as Address;
+        affected.add(getAddress(market));
+        knownCreatedBlocks.set(market.toLowerCase(), decoded.blockNumber);
+        watchMarket(market);
+        watchAmm(decoded.args.amm as Address);
+      }
+    });
+    // Router Bought and Sold feed the Portfolio cost basis. Skipped when the router is not configured; other router
+    // logs are ignored rather than stored.
+    if (router) watch(router, (log) => {
+      let decoded: ReturnType<typeof decodeLog>;
+      try {
+        decoded = decodeLog(log, ARCSIGNAL_ROUTER_V2_1_ABI as Abi);
+      } catch {
+        return;
+      }
+      if (decoded.eventName === 'Bought' || decoded.eventName === 'Sold') prepared.push(decoded);
+    });
+    const [categoryRegistry, oraclePolicyRegistry, feeController] = await Promise.all([
+      client.readContract({ address: factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'categoryRegistry', blockNumber: toBlock }),
+      client.readContract({ address: factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'oraclePolicyRegistry', blockNumber: toBlock }),
+      client.readContract({ address: factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'feeController', blockNumber: toBlock }),
+    ]);
+    watch(categoryRegistry, store(CATEGORY_REGISTRY_V2_1_ABI as Abi));
+    watch(oraclePolicyRegistry, store(ORACLE_POLICY_REGISTRY_V2_1_ABI as Abi));
+    watch(feeController, store(FEE_CONTROLLER_V2_1_ABI as Abi));
+    for (const row of knownRows) {
+      watchMarket(row.market_address as Address);
+      watchAmm(row.amm_address as Address);
+      watchToken(row.yes_token_address as Address, row.market_id as Hash);
+      watchToken(row.no_token_address as Address, row.market_id as Hash);
+      watchOracle(row.oracle_adapter_address as Address);
     }
+    await readWaiting();
+
     for (const row of knownRows.filter((item) => item.market_state === 'OPEN' || item.market_state === 'CLOSED').slice(0, 25)) {
       affected.add(getAddress(row.market_address));
     }
-
     const hydrated = await Promise.all([...affected].map((address) => hydrateMarket(
       client,
       address,
       toBlock,
       knownCreatedBlocks.get(address.toLowerCase()) ?? toBlock,
     )));
-    for (const market of hydrated) oracleAdapterAddresses.add(market.oracleAdapterAddress);
+    for (const market of hydrated) watchOracle(market.oracleAdapterAddress);
+    await readWaiting();
 
-    for (const addressGroup of groups([...oracleAdapterAddresses], 50)) {
-      const logs = await client.getLogs({ address: addressGroup, fromBlock, toBlock });
-      for (const log of logs) prepared.push(decodeLog(log, target.abis.oracle));
-    }
-    const [categoryRegistry, oraclePolicyRegistry, feeController] = await Promise.all([
-      client.readContract({ address: factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'categoryRegistry', blockNumber: toBlock }),
-      client.readContract({ address: factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'oraclePolicyRegistry', blockNumber: toBlock }),
-      client.readContract({ address: factory, abi: ARCSIGNAL_FACTORY_V2_1_ABI, functionName: 'feeController', blockNumber: toBlock }),
-    ]);
-    const protocolEventSources = [
-      { address: categoryRegistry, abi: CATEGORY_REGISTRY_V2_1_ABI as Abi },
-      { address: oraclePolicyRegistry, abi: ORACLE_POLICY_REGISTRY_V2_1_ABI as Abi },
-      { address: feeController, abi: FEE_CONTROLLER_V2_1_ABI as Abi },
-    ];
-    for (const source of protocolEventSources) {
-      const logs = await client.getLogs({ address: source.address, fromBlock, toBlock });
-      for (const log of logs) prepared.push(decodeLog(log, source.abi));
-    }
     const queries = prepared.map((event) => sql`
       insert into indexed_events_v2 (
         chain_id, contract_address, transaction_hash, log_index, block_number, block_hash, event_name, payload
@@ -583,7 +613,7 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
     };
   } catch (error) {
     console.error(`${label} indexer failed:`, error);
-    return { body: { error: `${label} indexer failed`, message: error instanceof Error ? error.message : String(error) }, status: 500 };
+    return { body: { error: `${label} indexer failed`, message: error instanceof Error ? error.message : String(error), ...(isThrottled(error) ? { throttled: true } : {}) }, status: 500 };
   } finally {
     if (leaseAcquired) {
       await sql`
