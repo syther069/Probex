@@ -2,10 +2,11 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { buttonClasses } from '@/components/ui/Button';
 import { consolePost, createPasskey, signWithPasskey } from '@/lib/admin/webauthn-browser';
 
 const input = 'w-full rounded-xl border border-rule bg-sunken px-3 py-2 text-sm outline-none focus:border-ink';
-const button = 'rounded-xl border border-ink-3 px-4 py-2 text-sm font-bold text-ink disabled:opacity-50';
+const button = buttonClasses('secondary', 'md');
 
 function Message({ text }: { text: string }) {
   return text ? <p role="status" className="text-sm text-ink-2">{text}</p> : null;

@@ -52,7 +52,8 @@ function connect(network: NetworkId): Chain {
   const { chain, markets, name, status } = getNetwork(network);
   const open = (rpcUrl: string, viemChain: ViemChain) => {
     const transport = http(rpcUrl, { retryCount: 2, retryDelay: 250, timeout: 8_000 });
-    return { client: createPublicClient({ chain: viemChain, transport }) as PublicClient, transport, chain: viemChain };
+    // Reads made together travel as one request: a check of one market makes about 15, and Arc's public RPC limits requests.
+    return { client: createPublicClient({ chain: viemChain, transport, batch: { multicall: true } }) as PublicClient, transport, chain: viemChain };
   };
   if (markets.version === 'v3') {
     if (status !== 'live') throw new ActionRefused(`${name} is in prelaunch; nothing can be sent`, 503);
@@ -192,28 +193,20 @@ async function readSnapshot(c: Chain, market: Address) {
       c.client.getBlock().catch(() => null),
     ]);
   const oracle = adapter as Address;
-  let requestState: number | null = null;
-  let requestLiveness: bigint | null = null;
-  let requestProposedAt: bigint | null = null;
-  let requestPrice: bigint | null = null;
-  if (!/^0x0{64}$/.test(String(requestKey))) {
-    const r = await c.client.readContract({
+  const [request, proposer] = await Promise.all([
+    /^0x0{64}$/.test(String(requestKey)) ? null : c.client.readContract({
       address: oracle, abi: c.abi.oracle, functionName: 'getRequest', args: [requestKey as Hash],
-    }) as { state: number; liveness: bigint; proposedAt: bigint; proposedPrice: bigint };
-    requestState = Number(r.state);
-    requestLiveness = BigInt(r.liveness);
-    requestProposedAt = BigInt(r.proposedAt);
-    requestPrice = BigInt(r.proposedPrice);
-  }
-  const proposer = await c.client.readContract({ address: oracle, abi: c.abi.oracle, functionName: 'proposer' })
-    .catch(() => null) as Address | null;
+    }) as Promise<unknown> as Promise<{ state: number; liveness: bigint; proposedAt: bigint; proposedPrice: bigint }>,
+    c.client.readContract({ address: oracle, abi: c.abi.oracle, functionName: 'proposer' }).catch(() => null) as Promise<Address | null>,
+  ]);
   const snapshot: MarketSnapshot = {
     // Chain time when readable, so a skewed server clock cannot decide eligibility.
     nowSec: block ? BigInt((block as { timestamp: bigint }).timestamp) : BigInt(Math.floor(Date.now() / 1000)),
     marketState: Number(marketState), closeTime: BigInt(closeTime as bigint), tradingCutoff: BigInt(tradingCutoff as bigint),
     closedEarlyAt: BigInt(closedEarlyAt as bigint), oracleState: Number(oracleState), outcome: Number(outcome),
     voidAfter: BigInt(voidAfter as bigint), liveness: BigInt(liveness as bigint), proposerBond: BigInt(proposerBond as bigint),
-    requestKey: requestKey as Hash, requestState, requestLiveness, requestProposedAt, requestPrice,
+    requestKey: requestKey as Hash, requestState: request && Number(request.state), requestLiveness: request && BigInt(request.liveness),
+    requestProposedAt: request && BigInt(request.proposedAt), requestPrice: request && BigInt(request.proposedPrice),
   };
   return { snapshot, oracle, proposer };
 }

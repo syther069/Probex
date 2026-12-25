@@ -14,9 +14,11 @@ const memory = vi.hoisted(() => ({ store: null as unknown }));
 const db = vi.hoisted(() => ({
   calls: [] as { network: string | undefined; text: string; values: unknown[] }[],
   failAudit: false,
+  answer: null as null | ((text: string) => Promise<unknown[]>),
 }));
 
-vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; } }));
+vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; }, useRouter: () => ({ refresh() {} }) }));
+vi.mock('@/lib/trend-drafts', async (original) => ({ ...(await original<object>()), livePriceMap: async () => ({}) }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => (cookieJar.value ? { value: cookieJar.value } : undefined) }),
 }));
@@ -29,11 +31,12 @@ vi.mock('@/lib/db', () => ({
     const text = strings.join('?');
     db.calls.push({ network, text, values });
     if (db.failAudit && text.includes('insert into admin_audit')) return Promise.reject(new Error('relation "admin_audit" does not exist'));
-    return Promise.resolve([]);
+    return db.answer ? db.answer(text) : Promise.resolve([]);
   },
 }));
 
 import { memoryAdminStore } from './helpers/admin-console';
+import { streamedHtml } from './helpers/server-tree';
 import { createSession } from '@/lib/admin/session';
 import {
   addressParam, addressSearch, consoleNetwork, getUserDetail, listMarkets, listTrades, listUsers, marketStateParam,
@@ -77,6 +80,7 @@ beforeEach(() => {
   cookieJar.value = undefined;
   db.calls = [];
   db.failAudit = false;
+  db.answer = null;
   vi.stubEnv('ADMIN_CONSOLE_PATH', SLUG);
   vi.stubEnv('ADMIN_RP_ID', 'probex.test');
   vi.stubEnv('SITE_URL', ORIGIN);
@@ -115,6 +119,63 @@ describe('console views need a session', () => {
     await signIn();
     const mod = await load(page);
     await expect(mod.default(props({ net: 'testnet' }))).resolves.toBeTruthy();
+  });
+});
+
+describe('a slow or broken read', () => {
+  /** The user page is left out: its audit row must be written before anything shows. */
+  const STREAMED = VIEW_PAGES.filter((p) => p !== 'users/[address]/page');
+  const testnet = () => { vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); vi.stubEnv('DATABASE_URL', 'postgres://testnet.example/db'); };
+  const html = async (page: (typeof VIEW_PAGES)[number]) => streamedHtml(await (await load(page)).default(props({ net: 'testnet' })) as never);
+
+  it.each(STREAMED)('%s shows its frame at once, whatever the database takes', async (page) => {
+    await signIn();
+    testnet();
+    db.answer = () => new Promise(() => {});
+    await expect((await load(page)).default(props({ net: 'testnet' }))).resolves.toBeTruthy();
+  });
+
+  it.each(STREAMED)('%s says calmly what could not be read, without the reason', async (page) => {
+    await signIn();
+    testnet();
+    db.answer = () => Promise.reject(new Error('relation "secret_table" does not exist'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await html(page);
+    log.mockRestore();
+    expect(out).toMatch(/could not be read|unavailable right now|is not applied, so nothing is recorded/);
+    expect(out).not.toContain('secret_table');
+    expect(out).toContain('aria-label="Console views"');
+  });
+
+  it('the creation page does not ask for a promotion table that is not there, logs nothing and offers no button for it', async () => {
+    await signIn();
+    testnet();
+    db.answer = async (text) => (text.includes('to_regclass') ? [{ ok: text.includes('admin_actions') }] : []);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await html('creation/page');
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+    expect(out).toContain('Venue promotions are not set up on this network');
+    expect(out).not.toContain('Refresh from venues');
+    expect(db.calls.some((c) => /from promotion_candidates/.test(c.text))).toBe(false);
+  });
+
+  it('the creation page offers the paid Grok call only when its key is set', async () => {
+    await signIn();
+    testnet();
+    vi.stubEnv('XAI_API_KEY', '');
+    expect(await html('creation/page')).toMatch(/<button[^>]*disabled=""[^>]*>Ask Grok for ideas \(paid\)<\/button>/);
+    vi.stubEnv('XAI_API_KEY', 'test-value');
+    expect(await html('creation/page')).not.toMatch(/disabled=""[^>]*>Ask Grok for ideas/);
+  });
+
+  it('trading can always be paused, also while the pause state cannot be read', async () => {
+    await signIn();
+    testnet();
+    db.answer = () => Promise.reject(new Error('down'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await html('controls/page')).toMatch(/Pause all trading<\/button>/);
+    log.mockRestore();
   });
 });
 

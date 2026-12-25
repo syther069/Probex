@@ -1,23 +1,15 @@
 import EmptyState from '@/components/ui/EmptyState';
-import { readLiveStates } from '@/lib/admin/chain-actions';
-import { groupQueue, listSettlementQueue, siteBehind, withLiveStates } from '@/lib/admin/settlement-queue';
+import { groupQueue, listSettlementQueue } from '@/lib/admin/settlement-queue';
 import { readV3Queue } from '@/lib/admin/v3-queue';
 import { getNetwork, type NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
 import { Notice, Section } from '../ConsoleShell';
 import MarketCard from './MarketCard';
+import { readQueue } from './read-queue';
 import ShowOnSite from './ShowOnSite';
 import V3Queue, { wrongProposals } from './V3Queue';
 
 type Props = { base: string; network: NetworkId; /** Settlement is switched off, so the buttons are too. */ off: boolean };
-
-/** The indexed markets with their states on chain, and the time they were read. */
-async function readQueue(network: NetworkId) {
-  const indexed = await readOrNull('settlement queue', () => listSettlementQueue(network));
-  if (!indexed) return null;
-  const live = indexed.length ? await readOrNull('live market states', () => readLiveStates(network, indexed.map((m) => m.marketAddress))) : new Map();
-  return { live, rows: withLiveStates(indexed, live), behind: siteBehind(indexed, live), now: Math.floor(Date.now() / 1000) };
-}
 
 /** Every unfinished market and its next step. It streams in after the page frame, because it asks the database and then the chain. */
 export default async function Queue({ base, network, off }: Props) {

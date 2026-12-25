@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { queueMismatch } from '@/lib/admin/action-gate';
 import { requireAdminSession } from '@/lib/admin/guard';
 import { consoleNetwork, networkDatabaseReady } from '@/lib/admin/views';
@@ -7,12 +8,18 @@ import { buildNetwork } from '@/lib/network-selection';
 import { buildIntentReport } from '@/lib/x-intents-report';
 import { loadReportInput } from '@/lib/x-intents-report-store';
 import { readOrNull } from '../ActionList';
-import { ConsoleShell, NotConfigured, Notice } from '../ConsoleShell';
+import { ConsoleShell, Loading, NotConfigured, Notice } from '../ConsoleShell';
+import NavLink from '../NavLink';
 import ReportBody from './ReportBody';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 const WINDOWS = [7, 30, 90];
+
+async function Report({ days }: { days: number }) {
+  const report = await readOrNull('X Intents report', async () => buildIntentReport(await loadReportInput(arcChain.id, activeArcNetwork.testnet, days)));
+  return report ? <ReportBody report={report} /> : <p role="status" className="text-sm text-ink-2">The report is unavailable right now.</p>;
+}
 
 /** X Intents performance. Read-only. */
 export default async function ConsoleReport({ searchParams }: Props) {
@@ -26,13 +33,11 @@ export default async function ConsoleReport({ searchParams }: Props) {
   const mismatch = queueMismatch(network);
   if (mismatch) return <ConsoleShell {...shell}>{title}<Notice>{mismatch}</Notice></ConsoleShell>;
   const days = WINDOWS.includes(Number(search.days)) ? Number(search.days) : 30;
-  const report = await readOrNull('X Intents report', async () => buildIntentReport(await loadReportInput(arcChain.id, activeArcNetwork.testnet, days)));
   return <ConsoleShell {...shell}>
     {title}
-    <nav aria-label="Window" className="flex gap-3 text-sm">
-      {WINDOWS.map((d) => <a key={d} href={`${base}/report?net=${network}&days=${d}`} aria-current={d === days ? 'page' : undefined}
-        className={d === days ? 'font-bold underline' : 'text-ink-2'}>Last {d} days</a>)}
+    <nav aria-label="Window" className="flex flex-wrap gap-2">
+      {WINDOWS.map((d) => <NavLink key={d} href={`${base}/report?net=${network}&days=${d}`} current={d === days}>Last {d} days</NavLink>)}
     </nav>
-    {report ? <ReportBody report={report} /> : <p role="status" className="text-sm text-ink-2">The report is unavailable right now.</p>}
+    <Suspense key={days} fallback={<Loading what="Building the report" />}><Report days={days} /></Suspense>
   </ConsoleShell>;
 }

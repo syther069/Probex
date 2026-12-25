@@ -25,6 +25,12 @@ export function networkDatabaseReady(network: NetworkId): boolean {
   return Boolean(networkEnv('DATABASE_URL', network));
 }
 
+/** A migration that is not applied is a fact to show, not an error to log. */
+export async function tableExists(network: NetworkId, table: string): Promise<boolean> {
+  const [row] = await getSql(network)`select to_regclass(${table}) is not null as ok`;
+  return Boolean(row?.ok);
+}
+
 type Search = Record<string, string | string[] | undefined>;
 const one = (value: string | string[] | undefined): string => (Array.isArray(value) ? value[0] ?? '' : value ?? '').trim();
 

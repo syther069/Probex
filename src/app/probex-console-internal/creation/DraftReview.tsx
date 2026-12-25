@@ -22,15 +22,16 @@ export function priceDrift(reference: number, live: number | undefined): number 
   return Math.round(((live - reference) / reference) * 1000) / 10;
 }
 
-export default function DraftReview({ base, network, drafts, prices }: { base: string; network: NetworkId; drafts: Draft[]; prices: Record<string, number> }) {
+export default function DraftReview({ base, network, drafts, prices, canAsk = true }: { base: string; network: NetworkId; drafts: Draft[]; prices: Record<string, number>; /** The xAI key is set. */ canAsk?: boolean }) {
   const expiredCount = drafts.filter((d) => d.expired).length;
   const action = { base, network };
 
   return <div className="space-y-4">
     <div className="flex flex-wrap gap-2">
-      <ActionButton {...action} kind="draft.generate" input={{}} label="Ask Grok for ideas (paid)" />
+      <ActionButton {...action} kind="draft.generate" input={{}} label="Ask Grok for ideas (paid)" disabled={!canAsk} />
       {expiredCount ? <ActionButton {...action} kind="draft.reject-expired" input={{}} label={`Reject ${expiredCount} expired`} /> : null}
     </div>
+    {canAsk ? null : <p className="text-xs text-ink-2">Asking Grok is off: XAI_API_KEY is not set on this deployment.</p>}
     {drafts.length === 0 ? <p className="text-sm text-ink-2">No drafts yet.</p> : null}
     {drafts.map((d) => {
       const drift = priceDrift(d.referencePrice, prices[d.symbol]);
