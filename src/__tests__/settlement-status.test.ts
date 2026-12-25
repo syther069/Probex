@@ -60,3 +60,16 @@ describe('single-operator honesty', () => {
     expect(settlementView(req(3), NOW, true).detail).toContain('operator will review the dispute');
   });
 });
+
+describe('while the chain is still being read', () => {
+  it('says it is reading, and claims nothing about the result', () => {
+    const view = settlementView(undefined, 1_000);
+    expect(view.stage).toBe('checking');
+    expect(`${view.headline} ${view.detail}`).toMatch(/reading/i);
+    expect(`${view.headline} ${view.detail}`).not.toMatch(/not requested|waiting for the result/i);
+    expect([view.canDispute, view.canFinalize]).toEqual([false, false]);
+  });
+  it('a market with no request on chain still says so', () => {
+    expect(settlementView(null, 1_000).headline).toBe('Result not requested yet');
+  });
+});

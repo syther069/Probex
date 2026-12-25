@@ -71,7 +71,9 @@ export default function SettlementStatus({ marketAddress, onChange }: { marketAd
 
   const now = Math.floor(Date.now() / 1000);
   const req = hasKey && request ? request as unknown as SettlementRequest : null;
-  const view = settlementView(req, now, trade.settlement.singleOperator, trade.settlement.arbiterMultisig);
+  // Undefined until Arc has answered: no key yet, or a key whose request is still loading.
+  const known = key === ZERO_KEY || req !== null;
+  const view = settlementView(known ? req : undefined, now, trade.settlement.singleOperator, trade.settlement.arbiterMultisig);
 
   async function send(label: string, fn: () => Promise<Hash>) {
     const hash = await fn();

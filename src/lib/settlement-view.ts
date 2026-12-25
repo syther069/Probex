@@ -3,7 +3,7 @@ import { arbiterMode, arbiterSentence } from '@/lib/market-honesty';
 import { ORACLE_NO_PRICE, ORACLE_YES_PRICE, SETTLEMENT_REQUEST_STATE } from '@/lib/settlement-oracle-abi';
 
 export type SettlementView = {
-  stage: 'not-requested' | 'waiting' | 'proposed' | 'disputed' | 'settled';
+  stage: 'checking' | 'not-requested' | 'waiting' | 'proposed' | 'disputed' | 'settled';
   headline: string;
   detail: string;
   proposed: 'YES' | 'NO' | 'VOID' | null;
@@ -18,7 +18,11 @@ export function priceLabel(price: bigint): 'YES' | 'NO' | 'VOID' {
   return price === ORACLE_YES_PRICE ? 'YES' : price === ORACLE_NO_PRICE ? 'NO' : 'VOID';
 }
 
-export function settlementView(req: { state: number; proposedAt: bigint; liveness: bigint; proposedPrice: bigint; settledPrice: bigint } | null, now: number, singleOperator = false, arbiterMultisig = false): SettlementView {
+export function settlementView(req: { state: number; proposedAt: bigint; liveness: bigint; proposedPrice: bigint; settledPrice: bigint } | null | undefined, now: number, singleOperator = false, arbiterMultisig = false): SettlementView {
+  // Not read yet: say so, never that no result was requested.
+  if (req === undefined) {
+    return { stage: 'checking', headline: 'Reading the settlement', detail: 'Reading the current state from Arc.', proposed: null, disputeUntil: null, canDispute: false, canFinalize: false };
+  }
   const stage = req ? SETTLEMENT_REQUEST_STATE[req.state] ?? 'NONE' : 'NONE';
   if (!req || stage === 'NONE') {
     return { stage: 'not-requested', headline: 'Result not requested yet', detail: 'After the market closes, the operator requests the result and then proposes it.', proposed: null, disputeUntil: null, canDispute: false, canFinalize: false };
