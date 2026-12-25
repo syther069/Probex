@@ -7,6 +7,8 @@ import { gapBadge, isCooling } from '@/lib/x-intents-rules';
 import type { ActivityState, HeatFlag, IntentCitation, IntentKind, LeanState, VenueMatch } from '@/lib/x-intents-types';
 
 export type XIntentDisplay = {
+  /** 'calendar': the idea came from an official calendar, not from a debate on X. Older markets have no origin and came from X. */
+  origin: 'x' | 'calendar';
   kind: IntentKind | null;
   rule: string | null;
   ifUnclear: string | null;
@@ -32,7 +34,7 @@ export type XIntentLive = {
   activityState?: ActivityState | null;
 };
 
-export type XIntentBadge = { key: 'from-x' | 'first' | 'venue' | 'coordinated' | 'cooling' | 'awaiting'; label: string; href?: string };
+export type XIntentBadge = { key: 'from-x' | 'pick' | 'first' | 'venue' | 'coordinated' | 'cooling' | 'awaiting'; label: string; href?: string };
 
 const KINDS = new Set<IntentKind>(['price', 'event', 'word_watch']);
 const HEAT_FLAGS = new Set<HeatFlag>(['coordinated', 'new_accounts', 'spike', 'thin_sample', 'single_thread']);
@@ -116,6 +118,7 @@ export function parseXIntentDisplay(analysis: unknown): XIntentDisplay | null {
   const raw = (a as { xIntent?: unknown }).xIntent;
   const x = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   return {
+    origin: x.origin === 'calendar' ? 'calendar' : 'x',
     kind: typeof x.kind === 'string' && KINDS.has(x.kind as IntentKind) ? x.kind as IntentKind : null,
     rule: text(x.rule),
     ifUnclear: text(x.ifUnclear),
@@ -149,9 +152,12 @@ export function gapSummary(v: { x: number | null; market: number | null; ai: num
   return { gap: true, text: `Gap: ${SIDE_NAMES[a]} and ${SIDE_NAMES[b]} differ by ${Math.round(g.largest * 100)} points` };
 }
 
+/** What the market is called on cards and pages. */
+export const xIntentLabel = (intent: Pick<XIntentDisplay, 'origin'>) => (intent.origin === 'calendar' ? 'Probex pick' : 'X Intent');
+
 /** Ideas 5, 6 and 8: which badges show. Coordinated and Cooling need the live read. */
 export function xIntentBadges(intent: XIntentDisplay, live: XIntentLive | null): XIntentBadge[] {
-  const badges: XIntentBadge[] = [{ key: 'from-x', label: 'From X' }];
+  const badges: XIntentBadge[] = [intent.origin === 'calendar' ? { key: 'pick', label: 'Probex pick' } : { key: 'from-x', label: 'From X' }];
   if (intent.venue === null) badges.push({ key: 'first', label: 'First on Probex' });
   else if (intent.venue) {
     const name = VENUE_NAMES[intent.venue.venue];

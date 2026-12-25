@@ -3,7 +3,7 @@ import { createPublicClient, createWalletClient, http, type Abi, type PublicClie
 import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { activeArcNetworkId, resolveArcRpcUrl } from '@/lib/arc-network';
-import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
+import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, V2_1_NEW_EVENT_POLICY, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
 import { creationTarget } from '@/lib/v2-creation-target';
 import { checkV2SettlementReady, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import { chainPublishDeps, fundUnit, type PublisherChain } from '@/lib/market-publisher';
@@ -89,7 +89,7 @@ async function run(request: Request) {
     // Readiness once per oracle policy: price intents use policy 1, event and word_watch policy 2 (spec §7).
     const policies = {
       crypto: { id: V2_1_ORACLE_POLICY.crypto.id, version: v2OraclePolicyVersion() },
-      event: { id: V2_1_ORACLE_POLICY.event.id, version: V2_1_ORACLE_POLICY.event.version },
+      event: { id: V2_1_ORACLE_POLICY.event.id, version: V2_1_NEW_EVENT_POLICY.version },
     } as const;
     const readiness = new Map<'crypto' | 'event', Awaited<ReturnType<typeof checkV2SettlementReady>>>();
     const ready = async (kind: 'crypto' | 'event') => {

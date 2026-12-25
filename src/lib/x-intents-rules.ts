@@ -61,6 +61,9 @@ const OFFICIAL_HOSTS = [
   'spacex.com', 'meta.com', 'amazon.com', 'rockstargames.com', 'nintendo.com', 'playstation.com', 'xbox.com',
 ];
 
+/** Single public pages that are the record themselves: a benchmark's own ranking and Bitcoin's difficulty history. Not the rest of the site. */
+const OFFICIAL_PAGES = [{ host: 'arena.ai', path: '/leaderboard/' }, { host: 'mempool.space', path: '/graphs/mining/hashrate-difficulty' }];
+
 export const hostMatches = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
 function extraHosts(env: Record<string, string | undefined>): string[] {
@@ -78,6 +81,7 @@ export function sourceAllowed(url: string, env: Record<string, string | undefine
   if (parsed.protocol !== 'https:') return false;
   const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
   if (OFFICIAL_SUFFIXES.some((re) => re.test(host))) return true;
+  if (OFFICIAL_PAGES.some((p) => host === p.host && parsed.pathname.startsWith(p.path))) return true;
   return [...OFFICIAL_HOSTS, ...extraHosts(env)].some((d) => hostMatches(host, d));
 }
 

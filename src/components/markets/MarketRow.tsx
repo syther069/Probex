@@ -9,7 +9,7 @@ import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { aiForecastYes, aiPickLabel, followSideOf, hasArcSignalForecast, priceDisplay, sideForToken, tradeButton, winningToken, X_INTENT_SOURCE } from '@/lib/market-display';
 import { aiPicksYes } from '@/lib/market-insight';
 import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-summary';
-import { parseXIntentDisplay } from '@/lib/x-intent-display';
+import { parseXIntentDisplay, xIntentLabel } from '@/lib/x-intent-display';
 import { closesInLabel } from '@/lib/market-scale';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
 import { cx } from '@/components/ui/cx';
@@ -129,7 +129,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
         {/* Market */}
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            {xIntent && <Chip tone="ai">X Intent</Chip>}
+            {xIntent && <Chip tone="ai">{xIntentLabel(xIntent)}</Chip>}
             <Chip className="capitalize">{market.category.toLowerCase()}</Chip>
             {timeframe && <Chip>{timeframe}</Chip>}
             {status && <Chip tone={status.tone}>{status.label}</Chip>}

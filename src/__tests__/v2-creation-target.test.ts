@@ -37,12 +37,12 @@ describe('creationTarget: which factory new markets go to', () => {
     expect(t.timing(1_000_000n, 'mirrored').extraParams).toEqual({ tradingCutoff: 3_600n });
   });
 
-  it('V2.1 event markets (X Intents): 24 h liveness by default, 60 min cutoff, 7-day proposal window', async () => {
+  it('V2.1 event markets (X Intents): 6 h liveness by default (policy 2 version 2), 60 min cutoff, 7-day proposal window', async () => {
     env(true);
     const { creationTarget } = await import('@/lib/v2-creation-target');
     const t = creationTarget()!;
     expect(t.timing(1_000_000n, 'event')).toEqual({
-      liveness: 86_400n, voidAfter: 1_000_000n + 604_800n + 86_400n + 172_800n + 7_200n, extraParams: { tradingCutoff: 3_600n },
+      liveness: 21_600n, voidAfter: 1_000_000n + 604_800n + 21_600n + 172_800n + 7_200n, extraParams: { tradingCutoff: 3_600n },
     });
   });
 

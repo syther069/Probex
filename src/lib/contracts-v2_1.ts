@@ -40,7 +40,7 @@ export const V2_1_VOID_GRACE_SECONDS = 7_200n;
  * Event (X Intents): the named official source may publish late, so 7 days.
  */
 export const V2_1_PROPOSAL_WINDOW_SECONDS = { crypto: 21_600n, mirrored: 1_209_600n, event: 604_800n } as const;
-/** X Intent event markets: 24 h liveness, the minimum of oracle policy 2 (script/DeployArcSignalV2_1.s.sol). */
+/** Event markets under oracle policy 2 version 1 (V3, and V2.1 markets made before 2026-12-25): 24 h liveness. */
 export const V2_1_EVENT_LIVENESS_SECONDS = 86_400n;
 /**
  * Oracle policies registered by script/DeployArcSignalV2_1.s.sol: 1 for crypto and mirrored markets, 2 for X Intent
@@ -50,6 +50,12 @@ export const V2_1_ORACLE_POLICY = {
   crypto: { id: 1, version: 1 },
   event: { id: 2, version: 1, minBond: 50_000_000n },
 } as const;
+
+/**
+ * New V2.1 event markets on testnet (owner's decision, 2026-12-25): policy 2 version 2, 6 h to dispute, so a result can be
+ * final within a day. Registered on Arc testnet that day; rules at /oracle-rules-event-v2.json. V3 stays on version 1.
+ */
+export const V2_1_NEW_EVENT_POLICY = { version: 2, livenessSeconds: 21_600n } as const;
 
 export type V2_1MarketKind = keyof typeof V2_1_TRADING_CUTOFF_SECONDS;
 

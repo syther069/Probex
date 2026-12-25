@@ -1,7 +1,7 @@
 import type { Address } from 'viem';
 import { ARCSIGNAL_FACTORY_V2_ABI, ARCSIGNAL_V2_ENABLED, ARCSIGNAL_V2_FACTORY_ADDRESS } from '@/lib/contracts-v2';
 import {
-  ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_V2_1_ENABLED, ARCSIGNAL_V2_1_FACTORY_ADDRESS, V2_1_EVENT_LIVENESS_SECONDS, v2_1Timing,
+  ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_V2_1_ENABLED, ARCSIGNAL_V2_1_FACTORY_ADDRESS, V2_1_NEW_EVENT_POLICY, v2_1Timing,
   type V2_1MarketKind,
 } from '@/lib/contracts-v2_1';
 
@@ -17,7 +17,7 @@ export type CreationTarget = {
   createdEvent: 'MarketCreatedV2' | 'MarketCreatedV2_1';
   /**
    * `kind: 'event'` is for X Intent markets (V2.1 only; oracle policy 2). `options.liveness` overrides the default
-   * liveness for the kind (V2.1: 2 h crypto and mirrored, 24 h event); it must stay inside the oracle policy's bounds.
+   * liveness for the kind (V2.1: 2 h crypto and mirrored, 6 h event); it must stay inside the oracle policy's bounds.
    */
   timing: (closeTime: bigint, kind: V2_1MarketKind, options?: { liveness?: bigint }) => {
     liveness: bigint;
@@ -39,7 +39,7 @@ export function creationTarget(): CreationTarget | null {
       abi: ARCSIGNAL_FACTORY_V2_1_ABI as unknown as typeof ARCSIGNAL_FACTORY_V2_ABI,
       createdEvent: 'MarketCreatedV2_1',
       timing: (closeTime, kind, options) => {
-        const liveness = options?.liveness ?? (kind === 'event' ? V2_1_EVENT_LIVENESS_SECONDS : V2_1_LIVENESS_SECONDS);
+        const liveness = options?.liveness ?? (kind === 'event' ? V2_1_NEW_EVENT_POLICY.livenessSeconds : V2_1_LIVENESS_SECONDS);
         const t = v2_1Timing({ closeTime, liveness, kind });
         return { liveness, voidAfter: t.voidAfter, extraParams: { tradingCutoff: t.tradingCutoff } };
       },

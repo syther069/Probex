@@ -24,6 +24,7 @@ type ViewProps = {
 
 const BADGE_STYLE: Record<XIntentBadge['key'], string> = {
   'from-x': 'border-rule-strong bg-sunken text-ink',
+  pick: 'border-rule-strong bg-sunken text-ink',
   first: 'border-info/40 bg-info/10 text-info',
   venue: 'border-rule bg-sunken text-ink-2',
   coordinated: 'border-warning/40 bg-warning/10 text-warning',

@@ -16,7 +16,7 @@ const nowSec = Math.floor(NOW.getTime() / 1000);
 const target: PublishTarget = {
   generation: 'v2.1',
   timing: (closeTime, kind, options) => {
-    const liveness = options?.liveness ?? (kind === 'event' ? 86_400n : 7_200n);
+    const liveness = options?.liveness ?? (kind === 'event' ? 21_600n : 7_200n);
     const cutoff = kind === 'crypto' ? 900n : 3_600n;
     const window = kind === 'event' ? 604_800n : kind === 'crypto' ? 21_600n : 1_209_600n;
     return { liveness, voidAfter: closeTime + window + liveness + 172_800n + 7_200n, extraParams: { tradingCutoff: cutoff } };
@@ -105,22 +105,28 @@ describe('scheduled release close', () => {
     expect(intentCloseTime(fomc({ deadlineTime: '2026-12-17T01:00:00Z' }))).toBe(eod);
   });
 
-  it('the criteria say trading ends at the release and the operator reads the result afterwards', () => {
-    expect(build(fomc()).resolutionCriteria).toMatch(/after the (scheduled )?release/i);
-    expect(build(intent()).resolutionCriteria).not.toMatch(/scheduled release/i);
+  it('the criteria say trading ends before the event or release and the operator reads the result afterwards', () => {
+    expect(build(fomc()).resolutionCriteria).toMatch(/Trading closes before the scheduled event or release\. The result is read from the source afterwards\./);
+    expect(build(intent()).resolutionCriteria).not.toMatch(/scheduled event or release/i);
   });
 });
 
 describe('buildIntentMarket', () => {
-  it('event intents: policy 2, event timing (60 min cutoff, 24 h liveness, 7-day window), 50 USDC bond minimum', () => {
+  it('says whether the idea came from X or from an official calendar', () => {
+    const origin = (i: XIntent) => JSON.parse(build(i).analysisJson).xIntent.origin;
+    expect(origin(intent())).toBe('x');
+    expect(origin(intent({ model: 'calendar' }))).toBe('calendar');
+  });
+
+  it('event intents: policy 2 version 2, event timing (60 min cutoff, 6 h liveness, 7-day window), 50 USDC bond minimum', () => {
     const m = build(intent());
     const close = BigInt(Date.parse('2026-12-16T23:59:59Z') / 1000);
     expect(m.closeTime).toBe(close);
     expect(m.oraclePolicyId).toBe(2);
-    expect(m.oraclePolicyVersion).toBe(1);
-    expect(m.liveness).toBe(86_400n);
+    expect(m.oraclePolicyVersion).toBe(2);
+    expect(m.liveness).toBe(21_600n);
     expect(m.tradingCutoff).toBe(3_600n);
-    expect(m.voidAfter).toBe(close + 604_800n + 86_400n + 172_800n + 7_200n);
+    expect(m.voidAfter).toBe(close + 604_800n + 21_600n + 172_800n + 7_200n);
     expect(m.proposerBond).toBe(50_000_000n);
     expect(build(intent(), { disputeBond: 80_000_000n }).proposerBond).toBe(80_000_000n);
     expect(build(intent({ kind: 'word_watch', watchWord: 'ceasefire' })).oraclePolicyId).toBe(2);
@@ -162,7 +168,7 @@ describe('buildIntentMarket', () => {
     expect(a.source).toBe('x-intent');
     expect(a.oracle).toBeUndefined();
     expect(a.xIntent).toEqual({
-      id: '11111111-2222-3333-4444-555555555555', kind: 'event', rule: 'YES if the official communique contains "ceasefire".',
+      id: '11111111-2222-3333-4444-555555555555', origin: 'x', kind: 'event', rule: 'YES if the official communique contains "ceasefire".',
       ifUnclear: 'NO', sourceName: 'G20 host site', sourceUrl: 'https://g20.org', watchWord: null, xLean: 0.4, xLeanState: 'available',
       counterCase: 'Communiques avoid the word.', venue: { venue: 'kalshi', url: 'https://kalshi.com/x', title: 't', yesPrice: 0.3 },
       ladderId: 'L1', ladderStep: 2, heatAtPublish: 62, group: 'world',

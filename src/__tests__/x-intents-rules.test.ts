@@ -340,3 +340,8 @@ describe('review fix pass', () => {
     expect(reasons(doge, { env: { TREND_EXTRA_SYMBOLS: 'true' } })).toEqual([]);
   });
 });
+
+it('approves only the exact public pages of a benchmark ranking and a blockchain explorer', () => {
+  for (const url of ['https://arena.ai/leaderboard/text/overall', 'https://arena.ai/leaderboard/code/webdev', 'https://mempool.space/graphs/mining/hashrate-difficulty']) expect(sourceAllowed(url, {}), url).toBe(true);
+  for (const url of ['https://arena.ai/blog/post', 'https://arena.ai/leaderboardx', 'https://evil.arena.ai/leaderboard/text', 'https://mempool.space/tx/1', 'http://arena.ai/leaderboard/text']) expect(sourceAllowed(url, {}), url).toBe(false);
+});

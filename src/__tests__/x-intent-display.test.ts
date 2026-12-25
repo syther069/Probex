@@ -10,7 +10,7 @@ import {
   xIntentBadges,
   xIntentOwnSource,
   type XIntentDisplay,
-  type XIntentLive,
+  type XIntentLive, xIntentLabel
 } from '@/lib/x-intent-display';
 import { XIntentPanelView } from '@/components/markets/XIntentPanel';
 
@@ -285,5 +285,21 @@ describe('xIntentOwnSource: the named settlement source of event and word_watch 
   it('drops a source URL that is not http(s), so it is never used as a link (review)', () => {
     const bad = { source: 'x-intent', xIntent: { kind: 'event', sourceName: 'X', sourceUrl: 'javascript:alert(1)' } };
     expect(xIntentOwnSource(parseXIntentDisplay(bad))).toEqual({ name: 'X', url: null });
+  });
+});
+
+describe('markets that did not come from X', () => {
+  const analysis = (origin?: string) => ({ source: 'x-intent', xIntent: { kind: 'event', venue: undefined, ...(origin ? { origin } : {}) } });
+  it('are called a Probex pick, never From X', () => {
+    const pick = parseXIntentDisplay(analysis('calendar'))!;
+    expect(xIntentLabel(pick)).toBe('Probex pick');
+    expect(xIntentBadges(pick, null).map((b) => b.label)).toEqual(['Probex pick']);
+  });
+  it('older markets and markets from X keep their label', () => {
+    for (const a of [analysis(), analysis('x')]) {
+      const x = parseXIntentDisplay(a)!;
+      expect(xIntentLabel(x)).toBe('X Intent');
+      expect(xIntentBadges(x, null)[0].label).toBe('From X');
+    }
   });
 });

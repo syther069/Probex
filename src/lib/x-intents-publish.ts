@@ -9,7 +9,7 @@ import { outcomeWindowProblem } from '@/lib/x-intents-window';
 import { keccak256, stringToHex, toBytes, type Address, type Hash } from 'viem';
 import { commitmentHash, priceSpec, stableJson } from '@/lib/market-terms';
 import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
-import { V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
+import { V2_1_NEW_EVENT_POLICY, V2_1_ORACLE_POLICY } from '@/lib/contracts-v2_1';
 import { creationTarget, type CreationTarget } from '@/lib/v2-creation-target';
 import { v2DisputeBond, v2OraclePolicyVersion } from '@/lib/v2-settlement-readiness';
 import type { ArcNetworkId } from '@/lib/arc-network';
@@ -29,6 +29,8 @@ export const X_INTENTS_PUBLISH_PAGE = 12;
 export const MIN_OPEN_SECONDS_AFTER_CUTOFF = 3_600;
 /** Legacy id prefix: X Intent markets are recognisable in metadataURI and logs. */
 export const X_INTENT_MARKET_PREFIX = 'XINTENT';
+/** Stored as the `model` of a market idea taken from an official calendar, with no debate found on X: shown as a Probex pick. */
+export const CALENDAR_ORIGIN = 'calendar';
 /** Arc testnet chain id (src/lib/arc-network.ts). Publishing is only ever allowed here (spec §9). */
 export const ARC_TESTNET_CHAIN_ID = 5_042_002;
 
@@ -154,7 +156,7 @@ const V3_PRICE_CHECK = ' Probex also checks the Chainlink price feed on Arc. If 
 
 function resolutionCriteria(intent: XIntent, allowsEarlyClose = false, checksChainlink = false): string {
   const release = closesAtRelease(intent)
-    ? ' Trading closes at the scheduled release time; the result is read from the source after the release.'
+    ? ' Trading closes before the scheduled event or release. The result is read from the source afterwards.'
     : '';
   const early = allowsEarlyClose ? ' Trading can be closed early if the result is published before the close time.' : '';
   return `${intent.rule} If unclear: ${intent.ifUnclear}${release}${early} Source: ${intent.sourceName} (${intent.sourceUrl}).${checksChainlink ? V3_PRICE_CHECK : ''}`;
@@ -169,7 +171,7 @@ function intentAnalysis(intent: XIntent, closeTime: number): Record<string, unkn
   const analysis: Record<string, unknown> = {
     source: 'x-intent',
     xIntent: {
-      id: intent.id, kind: intent.kind, rule: intent.rule, ifUnclear: intent.ifUnclear, sourceName: intent.sourceName,
+      id: intent.id, origin: intent.model === CALENDAR_ORIGIN ? 'calendar' : 'x', kind: intent.kind, rule: intent.rule, ifUnclear: intent.ifUnclear, sourceName: intent.sourceName,
       // The lean only as a number when it is trustworthy; xLeanState says why it is missing (never a made-up 0.5).
       sourceUrl: intent.sourceUrl, watchWord: intent.watchWord, xLean: trustedLean(intent), xLeanState: intent.xLeanState,
       counterCase: intent.counterCase,
@@ -246,10 +248,10 @@ export function buildIntentMarket(
     }
 
     const disputeBond = options.disputeBond ?? v2DisputeBond();
-    // V3 registers the same policy ids as V2.1, both at version 1 (script/DeployProbexV3.s.sol _registerPolicies).
+    // V3 registers the same policy ids as V2.1, both at version 1. New V2.1 event markets use version 2 (6 h to dispute). (script/DeployProbexV3.s.sol _registerPolicies).
     const policy = isPrice
       ? { id: V2_1_ORACLE_POLICY.crypto.id, version: v3 ? V2_1_ORACLE_POLICY.crypto.version : options.cryptoPolicyVersion ?? v2OraclePolicyVersion() }
-      : { id: V2_1_ORACLE_POLICY.event.id, version: V2_1_ORACLE_POLICY.event.version };
+      : { id: V2_1_ORACLE_POLICY.event.id, version: v3 ? V2_1_ORACLE_POLICY.event.version : V2_1_NEW_EVENT_POLICY.version };
     const proposerBond = isPrice || disputeBond >= V2_1_ORACLE_POLICY.event.minBond ? disputeBond : V2_1_ORACLE_POLICY.event.minBond;
 
     const legacyMarketId = `${X_INTENT_MARKET_PREFIX}-${intent.id}`;

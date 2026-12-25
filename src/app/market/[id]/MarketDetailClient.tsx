@@ -92,7 +92,7 @@ import { tradingStatus } from '@/lib/v2_1-trade';
 import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
 import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
 import { XIntentOrigin, XIntentOtherSide } from '@/components/markets/XIntentPanel';
-import { xIntentOwnSource, type XIntentDisplay } from '@/lib/x-intent-display';
+import { xIntentLabel, xIntentOwnSource, type XIntentDisplay } from '@/lib/x-intent-display';
 import type { ResolutionEvidence } from '@/lib/oracle-evidence';
 import {
   formatMarketDetailUSDC,
@@ -837,7 +837,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   status={{ label: statusLabel, tone: statusTone }}
                   chips={
                     <>
-                      {xIntent && <Chip tone="ai">X Intent</Chip>}
+                      {xIntent && <Chip tone="ai">{xIntentLabel(xIntent)}</Chip>}
                       {timeframe && <Chip>{timeframe}</Chip>}
                     </>
                   }
