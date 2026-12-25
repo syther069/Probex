@@ -27,7 +27,7 @@ async function Trades({ base, network, filter, page, href }: { base: string; net
 
 /** Every router trade on the network, filterable by market, wallet, side, size and age. */
 export default async function ConsoleTrades({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/trades', searchParams);
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;

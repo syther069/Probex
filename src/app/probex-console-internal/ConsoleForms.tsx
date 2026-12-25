@@ -12,7 +12,8 @@ function Message({ text }: { text: string }) {
   return text ? <p role="status" className="text-sm text-ink-2">{text}</p> : null;
 }
 
-export function LoginForm({ base }: { base: string }) {
+/** `to`: the console page to open after the sign-in. The server has checked it (return-path.ts). */
+export function LoginForm({ base, to }: { base: string; to: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -23,7 +24,7 @@ export function LoginForm({ base }: { base: string }) {
       const options = await consolePost<Parameters<typeof signWithPasskey>[0]>(`${base}/auth/login-options`, {});
       const response = await signWithPasskey(options);
       await consolePost(`${base}/auth/login`, { response });
-      router.replace(base);
+      router.replace(to);
       router.refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Sign-in failed');

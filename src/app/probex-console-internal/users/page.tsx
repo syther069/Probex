@@ -22,7 +22,7 @@ async function Wallets({ base, network, query, page, href }: { base: string; net
 
 /** Wallets seen on this network, searchable by address. Shared accounts and usernames arrive with PR 5. */
 export default async function ConsoleUsers({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/users', searchParams);
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;

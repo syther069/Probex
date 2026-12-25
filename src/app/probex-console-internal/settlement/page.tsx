@@ -12,7 +12,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 
 /** Every unfinished market, what its sources say and its next step. Nothing here happens by itself. Each action checks the chain again. */
 export default async function ConsoleSettlement({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/settlement', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
   const shell = { base, network, view: '/settlement' };

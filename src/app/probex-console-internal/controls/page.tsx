@@ -52,7 +52,7 @@ async function OneMarket({ base, network, page }: Shown & { page: number }) {
 
 /** Pause or resume trading on every market or one market, through the pause guardian key. */
 export default async function ConsoleControls({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/controls', searchParams);
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;

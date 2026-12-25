@@ -17,7 +17,7 @@ const db = vi.hoisted(() => ({
   answer: null as null | ((text: string) => Promise<unknown[]>),
 }));
 
-vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; }, useRouter: () => ({ refresh() {} }) }));
+vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; }, redirect: (to: string) => { throw { redirect: to }; }, useRouter: () => ({ refresh() {} }) }));
 vi.mock('@/lib/trend-drafts', async (original) => ({ ...(await original<object>()), livePriceMap: async () => ({}) }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => (cookieJar.value ? { value: cookieJar.value } : undefined) }),
@@ -37,6 +37,7 @@ vi.mock('@/lib/db', () => ({
 
 import { memoryAdminStore } from './helpers/admin-console';
 import { streamedHtml } from './helpers/server-tree';
+import { returnPath } from '@/lib/admin/return-path';
 import { createSession } from '@/lib/admin/session';
 import {
   addressParam, addressSearch, consoleNetwork, getUserDetail, listMarkets, listTrades, listUsers, marketStateParam,
@@ -105,20 +106,45 @@ describe('console views need a session', () => {
     const pages = pageFiles(CONSOLE_DIR).map((p) => p.slice(CONSOLE_DIR.length + 1, -'.tsx'.length)).sort();
     expect(pages).toEqual([...VIEW_PAGES, 'login/page', 'setup/page'].sort());
     for (const page of VIEW_PAGES) {
-      expect(readFileSync(`${CONSOLE_DIR}/${page}.tsx`, 'utf8')).toMatch(/await requireAdminSession\(\)/);
+      expect(readFileSync(`${CONSOLE_DIR}/${page}.tsx`, 'utf8')).toMatch(/await requireAdminSession\(/);
     }
   });
 
-  it.each(VIEW_PAGES)('%s is a 404 without a session and reads nothing', async (page) => {
+  const PATH: Record<string, string> = { page: '', 'users/[address]/page': `/users/${USER}` };
+  it.each(VIEW_PAGES)('%s asks for a sign-in without a session, reads nothing, and is where the owner comes back to', async (page) => {
     const mod = await load(page);
-    await expect(mod.default(props({ net: 'testnet' }))).rejects.toBe(notFoundError);
+    const wanted = `${PATH[page] ?? `/${page.replace(/\/page$/, '')}`}?net=testnet`;
+    await expect(mod.default(props({ net: 'testnet' }))).rejects.toEqual({ redirect: `/${SLUG}/login?${new URLSearchParams({ next: wanted })}` });
     expect(db.calls).toEqual([]);
+    expect(returnPath(wanted)).toBe(wanted);
+  });
+
+  it.each(VIEW_PAGES)('%s is a 404 while the console is off', async (page) => {
+    vi.stubEnv('ADMIN_CONSOLE_PATH', '');
+    await expect((await load(page)).default(props({ net: 'testnet' }))).rejects.toBe(notFoundError);
   });
 
   it.each(VIEW_PAGES)('%s renders with a live session', async (page) => {
     await signIn();
     const mod = await load(page);
     await expect(mod.default(props({ net: 'testnet' }))).resolves.toBeTruthy();
+  });
+});
+
+describe('where a sign-in leads back to', () => {
+  it('keeps the filters of the page', () => {
+    expect(returnPath('/trades?net=testnet&side=YES&min=2.5')).toBe('/trades?net=testnet&side=YES&min=2.5');
+    expect(returnPath(`/users/${USER}?net=testnet`)).toBe(`/users/${USER}?net=testnet`);
+  });
+  it('is the console home for anything that is not a console page', () => {
+    for (const bad of [
+      undefined, ['/audit'], 'https://evil.test', '//evil.test', '/\\evil.test', '.evil.test', '@evil.test', ':80/', '/settlement/../../markets', '/settlement/', '/settlement#x', '/settlement\n', '/login', '/setup',
+      '/auth/logout-all', '/actions/run', '/users/0x12', '/%2f/evil.test', 'javascript:alert(1)', `/audit?${'a'.repeat(600)}`,
+    ]) expect(returnPath(bad)).toBe('');
+  });
+  it('cannot leave the console through the query either', () => {
+    const back = new URL(`${ORIGIN}/${SLUG}${returnPath('/audit?x=//evil.test#//evil.test&next=https://evil.test')}`);
+    expect([back.origin, back.pathname, back.hash]).toEqual([ORIGIN, `/${SLUG}/audit`, '']);
   });
 });
 
@@ -200,8 +226,9 @@ describe('user detail', () => {
   });
 
   it('is a 404 for something that is not an address', async () => {
-    await signIn();
     const mod = await load('users/[address]/page');
+    await expect(mod.default(props({ net: 'testnet' }, '0x1234'))).rejects.toBe(notFoundError);
+    await signIn();
     await expect(mod.default(props({ net: 'testnet' }, '0x1234'))).rejects.toBe(notFoundError);
     expect(db.calls).toEqual([]);
   });

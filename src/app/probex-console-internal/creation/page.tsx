@@ -44,7 +44,7 @@ async function Promotions(shown: Shown) {
  * itself. On mainnet approving an X Intent creates its market after the 10 minute wait, and only X Intents are offered.
  */
 export default async function ConsoleCreation({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/creation', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
   const shell = { base, network, view: '/creation' };

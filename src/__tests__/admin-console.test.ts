@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { isValidElement, type ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-// RF5 (mainnet plan): the console is hidden (404 without a session), never indexed, and same-origin POST only.
+// RF5 (mainnet plan): the console is hidden behind its private path, asks for a sign-in there, is never indexed, and takes same-origin POST only.
 const SLUG = 'owner-console-0123456789';
 const ORIGIN = 'https://probex.test';
 
@@ -10,7 +12,7 @@ const notFoundError = new Error('NEXT_NOT_FOUND');
 const cookieJar = vi.hoisted(() => ({ value: undefined as string | undefined }));
 const memory = vi.hoisted(() => ({ store: null as unknown }));
 
-vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; } }));
+vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; }, redirect: (to: string) => { throw { redirect: to }; }, useRouter: () => ({}) }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => (cookieJar.value ? { value: cookieJar.value } : undefined) }),
 }));
@@ -126,19 +128,17 @@ describe('console pages (RF5)', () => {
     return page.default({ searchParams: Promise.resolve({}) });
   }
 
-  it('is a 404 without a session', async () => {
-    await expect(home()).rejects.toBe(notFoundError);
+  it('sends a visit without a session to the sign-in page of the same private path', async () => {
+    await expect(home()).rejects.toEqual({ redirect: `/${SLUG}/login` });
   });
 
-  it('is a 404 with an unknown session token', async () => {
-    cookieJar.value = 'made-up-token';
-    await expect(home()).rejects.toBe(notFoundError);
-  });
-
-  it('is a 404 with an expired session', async () => {
-    const { token } = await createSession(mem.store, 'pk1', new Date(Date.now() - 2 * SESSION_IDLE_MS));
+  it('says that the session ended when the browser still has its cookie, and never extends it', async () => {
+    const { token } = await createSession(mem.store, 'pk1', new Date(Date.now() - SESSION_IDLE_MS - 1_000));
     cookieJar.value = token;
-    await expect(home()).rejects.toBe(notFoundError);
+    await expect(home()).rejects.toEqual({ redirect: `/${SLUG}/login?expired=1` });
+    await expect(home()).rejects.toEqual({ redirect: `/${SLUG}/login?expired=1` });
+    cookieJar.value = 'made-up-token';
+    await expect(home()).rejects.toEqual({ redirect: `/${SLUG}/login?expired=1` });
   });
 
   it('is a 404 when the console is off, even with a valid session', async () => {
@@ -152,6 +152,26 @@ describe('console pages (RF5)', () => {
     const { token } = await createSession(mem.store, 'pk1', new Date());
     cookieJar.value = token;
     await expect(home()).resolves.toBeTruthy();
+  });
+
+  async function login(search: Record<string, string | string[]>) {
+    const page = await import('@/app/probex-console-internal/login/page');
+    const element = await page.default({ searchParams: Promise.resolve(search) }) as ReactElement<{ children: unknown[] }>;
+    const form = element.props.children.find((c): c is ReactElement<{ to: string }> => isValidElement(c) && typeof c.type === 'function');
+    return { html: renderToStaticMarkup(element), to: form?.props.to };
+  }
+  it('the sign-in page says why the owner is there, only after a session ended', async () => {
+    expect((await login({ expired: '1' })).html).toContain('You were signed out after 30 minutes');
+    expect((await login({})).html).not.toContain('signed out');
+  });
+  it('the sign-in leads back to the wanted console page, and never to an outside address', async () => {
+    expect((await login({ next: '/settlement?net=testnet' })).to).toBe(`/${SLUG}/settlement?net=testnet`);
+    for (const next of ['https://evil.test', '//evil.test', '/../markets', ['/audit', '/users']]) expect((await login({ next })).to).toBe(`/${SLUG}`);
+    expect((await login({})).to).toBe(`/${SLUG}`);
+  });
+  it('the sign-in page is a 404 while the console is off', async () => {
+    vi.stubEnv('ADMIN_CONSOLE_PATH', '');
+    await expect(login({})).rejects.toBe(notFoundError);
   });
 
   it('keeps setup a 404 once registration is closed', async () => {

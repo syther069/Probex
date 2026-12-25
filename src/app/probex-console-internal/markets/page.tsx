@@ -27,7 +27,7 @@ async function Markets({ network, state, page, link }: { network: NetworkId; sta
 
 /** Indexed markets with their state, liability and trading so far. */
 export default async function ConsoleMarkets({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/markets', searchParams);
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;

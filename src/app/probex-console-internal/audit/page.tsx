@@ -24,7 +24,7 @@ async function Entries({ base, network, page }: { base: string; network: Network
 
 /** Who did what on this network: the append-only log (migration 018). */
 export default async function ConsoleAudit({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/audit', searchParams);
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;

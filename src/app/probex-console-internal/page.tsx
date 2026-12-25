@@ -64,9 +64,9 @@ async function SignIns({ store, passkeyId, until }: { store: AdminStore; passkey
   </>;
 }
 
-/** Console home: what waits for the owner, how old the site data is, the network overview and sign-in activity. Without a valid session this is the site's normal 404. */
+/** Console home: what waits for the owner, how old the site data is, the network overview and sign-in activity. */
 export default async function ConsoleHome({ searchParams }: Props) {
-  const { session, config, store } = await requireAdminSession();
+  const { session, config, store } = await requireAdminSession('', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
   const ready = networkDatabaseReady(network);

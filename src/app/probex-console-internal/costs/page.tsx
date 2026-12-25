@@ -38,7 +38,7 @@ async function Costs({ network }: { network: NetworkId }) {
 
 /** AI provider spend recorded in this network's database (migration 017), this UTC month per feature. */
 export default async function ConsoleCosts({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/costs', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
   return <ConsoleShell base={base} network={network} view="/costs">

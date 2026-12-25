@@ -23,7 +23,7 @@ async function Report({ days }: { days: number }) {
 
 /** X Intents performance. Read-only. */
 export default async function ConsoleReport({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/report', searchParams);
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;
