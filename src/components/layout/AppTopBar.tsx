@@ -19,6 +19,7 @@ import MoreMenu from './MoreMenu';
 import LandingHeader from './LandingHeader';
 import { AppTopBarView, NAV_PRIMARY, topBarVariant } from './AppTopBarView';
 import { usdcUnit } from '@/components/ui/format';
+import { receivedAmount, type OwnedBalance } from '@/lib/received-amount';
 
 export function TopBarActions() {
   const { address, isConnected } = useAccount();
@@ -30,18 +31,16 @@ export function TopBarActions() {
   const [fundingOpen, setFundingOpen] = useState(false);
   const { FundUSDCModal, loadFundUSDCModal } = useFundUSDCModalLoader();
 
-  const previous = useRef<number | null>(null);
-  // A change of network is not a payment.
-  useEffect(() => { previous.current = null; }, [walletNet.id]);
+  const previous = useRef<OwnedBalance | null>(null);
   useEffect(() => {
     if (usdcBalance == null) return;
-    const current = parseFloat(usdcBalance);
-    if (!Number.isFinite(current)) return;
-    if (previous.current !== null && current - previous.current > 0.01) {
-      toast.success(`Received ${(current - previous.current).toFixed(2)} ${usdcUnit(walletNet.testnet)}`);
-    }
+    const amount = parseFloat(usdcBalance);
+    if (!Number.isFinite(amount)) return;
+    const current = { owner: `${walletNet.id}:${address ?? ''}`, amount };
+    const received = receivedAmount(previous.current, current);
+    if (received !== null) toast.success(`Received ${received.toFixed(2)} ${usdcUnit(walletNet.testnet)}`);
     previous.current = current;
-  }, [usdcBalance, walletNet.testnet]);
+  }, [usdcBalance, address, walletNet.id, walletNet.testnet]);
 
   return (
     <>
