@@ -181,3 +181,26 @@ export function buildHistory(input: HistoryInput): HistoryEntry | null {
     })),
   };
 }
+
+const dollars = (raw: string) => `$${(Number(raw) / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** What claims and refunds paid, in raw USDC. A claim's own event says it, so it is known even when the cost is not. */
+export const claimedRaw = (entry: Pick<HistoryEntry, 'trades'>): string =>
+  entry.trades.reduce((sum, trade) => (trade.kind === 'claim' || trade.kind === 'refund' ? sum + BigInt(trade.usdcRaw ?? '0') : sum), 0n).toString();
+
+export const HISTORY_LABEL: Record<HistoryStatus, string> = {
+  open: 'Open', waiting: 'Waiting for result', won: 'Won', claimed: 'Claimed', lost: 'Lost', refund: 'Refund ready', refunded: 'Refunded', sold: 'Sold',
+};
+
+/** How a market went for this wallet, in one sentence. Null while it is open: the page shows the time left instead. */
+export function historyText(entry: Pick<HistoryEntry, 'status' | 'result' | 'side' | 'valueRaw' | 'trades'>): string | null {
+  switch (entry.status) {
+    case 'open': return null;
+    case 'waiting': return 'Trading has closed. The result is not recorded yet.';
+    case 'won': return `You won: the result is ${entry.result}. ${dollars(entry.valueRaw ?? '0')} is ready to claim.`;
+    case 'claimed': return `You won and claimed ${dollars(claimedRaw(entry))}.`;
+    case 'lost': return `You lost: the result is ${entry.result}, so ${entry.side === 'BOTH' ? 'the shares you still hold' : `your ${entry.side} shares`} pay nothing.`;
+    case 'refund': return `This market was cancelled. Each share pays $0.50, so ${dollars(entry.valueRaw ?? '0')} is ready to claim.`;
+    case 'refunded': return `This market was cancelled and you got ${dollars(claimedRaw(entry))} back.`;
+    case 'sold': return `You sold your shares before the result${entry.result === 'YES' || entry.result === 'NO' ? `, which was ${entry.result}` : entry.result ? '. The market was then cancelled' : ''}.`;
+  }
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { formatUnits, parseSignature, parseUnits, type Address, type Hash } from 'viem';
 import { AlertCircle, ArrowRight, CheckCircle2, DollarSign, Loader2, X } from 'lucide-react';
@@ -12,10 +13,12 @@ import { USDC_ABI, USDC_ADDRESS } from '@/lib/usdc';
 import { ARCSIGNAL_MARKET_V2_ABI, OUTCOME_TOKEN_V2_ABI, PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { quoteV2ExactInput } from '@/lib/v2-market-math';
 import { positionPreview, sideBuysYes, v2PoolUnfunded } from '@/lib/market-insight';
-import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { PlainError, SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { spendable } from '@/lib/account/reserve';
 import { MIN_TRADE_TEXT, MIN_TRADE_USDC } from '@/lib/trade-limits';
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
+import { useAfterTrade } from '@/hooks/usePortfolio';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
@@ -70,6 +73,9 @@ export function ExternalV2PositionModal({
   const { isWrongNetwork, switchChain } = useWallet();
   const { erc20Raw, refetch: refetchWalletUsdc } = useArcUsdcBalance(address);
   const { FundUSDCModal, loadFundUSDCModal } = useFundUSDCModalLoader();
+  const afterTrade = useAfterTrade();
+  // Probex's own market, not one mirrored from another venue.
+  const ownMarket = market.source === 'internal';
 
   const marketAddress = market.arcSettlement?.marketAddress;
   const ammAddress = market.arcSettlement?.ammAddress;
@@ -167,7 +173,7 @@ export function ExternalV2PositionModal({
     : { text: 'text-no', bg: 'bg-no', soft: 'bg-no-subtle', border: 'border-no/40' };
 
   async function placePosition() {
-    let confirmedHash: string | null = null;
+    let confirmedHash: Hash | null = null;
     if (isWrongNetwork) {
       switchChain?.({ chainId: arcChain.id });
       return;
@@ -219,9 +225,14 @@ export function ExternalV2PositionModal({
             v: Number(v ?? 27n + BigInt(yParity ?? 0)), r, s: sigS,
           }],
         });
-        const buyReceipt = await publicClient.waitForTransactionReceipt({ hash: buyHash });
-        if (buyReceipt.status !== 'success') throw new Error('Router buy failed on-chain.');
+        // From here the trade can go through whatever happens to this window, so it must never read as "nothing happened".
+        afterTrade.sent(buyHash);
+        const buyReceipt = await publicClient.waitForTransactionReceipt({ hash: buyHash }).catch(() => {
+          throw new PlainError('Your trade was sent, but Arc has not confirmed it here yet. Check your Portfolio before you try again, so you do not pay twice.');
+        });
+        if (buyReceipt.status !== 'success') throw new PlainError('The trade failed on Arc, so nothing was bought. Try again.');
         setTxHash(buyHash);
+        confirmedHash = buyHash;
       } else if (bytecode && bytecode !== '0x' && mAddr && aAddr) {
         const usdcAllowance = await publicClient.readContract({
           address: USDC_ADDRESS,
@@ -306,8 +317,8 @@ export function ExternalV2PositionModal({
       }
 
       setStep('success');
-      await refetchWalletUsdc();
-      showTxToast({ title: copy.toast, hash: confirmedHash });
+      void afterTrade.confirmed(confirmedHash);
+      showTxToast({ title: copy.toast, detail: 'It is in your Portfolio now.', hash: confirmedHash });
     } catch (err) {
       const message = friendlyError(err);
       setError(message);
@@ -322,7 +333,7 @@ export function ExternalV2PositionModal({
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="external-v2-position-title" className="max-h-[92dvh] rounded-t-2xl sm:max-h-[calc(100dvh-32px)] sm:rounded-xl w-full max-w-xl overflow-hidden border border-rule bg-panel">
           <div className="flex items-center justify-between border-b border-rule p-5">
             <div>
-              <div className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-ink">External market · Arc V2 position</div>
+              <div className="font-mono text-xs font-bold uppercase tracking-[0.08em] text-ink">{ownMarket ? arcChain.name : 'External market · Arc V2 position'}</div>
               <h2 id="external-v2-position-title" className="mt-1 text-xl font-bold text-ink">Place a position</h2>
             </div>
             <button type="button" onClick={onClose} className="rounded-lg p-2 text-ink-2 hover:bg-sunken hover:text-ink" aria-label="Close position modal"><X size={20} /></button>
@@ -332,11 +343,15 @@ export function ExternalV2PositionModal({
             <div className="rounded-xl border border-rule bg-sunken p-4">
               <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase tracking-wide">
                 <span className="rounded bg-sunken px-2 py-1 font-bold text-ink">{market.category}</span>
-                <span className="rounded bg-info/10 px-2 py-1 font-bold text-info">{market.source}</span>
-                <span className="rounded bg-yes-subtle px-2 py-1 font-bold text-yes">Arc V2 mirrored</span>
+                {!ownMarket && <span className="rounded bg-info/10 px-2 py-1 font-bold text-info">{market.source}</span>}
+                {!ownMarket && <span className="rounded bg-yes-subtle px-2 py-1 font-bold text-yes">Arc V2 mirrored</span>}
               </div>
               <p className="mt-3 text-sm font-semibold leading-relaxed text-ink">{market.question}</p>
-              <p className="mt-2 text-xs leading-relaxed text-ink-2">This position is placed on the Arc V2 mirrored market. Final payout follows the Arc V2 oracle settlement, using the committed external source as evidence.</p>
+              <p className="mt-2 text-xs leading-relaxed text-ink-2">
+                {ownMarket
+                  ? 'Each share pays 1 USDC if you are right and nothing if you are wrong. The result follows the rules on this page.'
+                  : 'This position is placed on the Arc V2 mirrored market. Final payout follows the Arc V2 oracle settlement, using the committed external source as evidence.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -369,16 +384,16 @@ export function ExternalV2PositionModal({
               <div className="flex items-center rounded-xl border border-rule bg-sunken p-3 focus-within:border-ink">
                 <div className="mr-3 flex items-center gap-1.5 rounded border border-rule bg-panel px-2.5 py-1 font-mono text-xs font-bold text-ink"><DollarSign size={13} /> USDC</div>
                 <input id="external-position-amount" value={amount} onChange={(event) => { setAmount(event.target.value); setError(null); }} type="number" min="0" step="0.01" placeholder="0.00" className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-ink outline-none placeholder:text-ink-2/30" />
-                <button type="button" onClick={() => setAmount(formatUnits(balance, 6))} className="rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-xs font-bold text-ink hover:bg-sunken">MAX</button>
+                <button type="button" onClick={() => setAmount(formatUnits(spendable(balance), 6))} className="rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-xs font-bold text-ink hover:bg-sunken">MAX</button>
               </div>
               <div className="flex items-center justify-between text-xs text-ink-2">
                 <span>Wallet: <strong className="text-ink">{erc20Raw === null ? '…' : formatUsdc(balance)}</strong></span>
                 <span>Slippage limit: 2.5%</span>
               </div>
-              <label className="flex items-start gap-2 text-xs text-ink-2">
+              {!v21 && <label className="flex items-start gap-2 text-xs text-ink-2">
                 <input type="checkbox" checked={exactApproval} onChange={(e) => setExactApproval(e.target.checked)} className="mt-0.5" />
                 <span>Approve this exact amount only. By default the app asks once for up to 5× this trade, so your next trades need fewer wallet confirmations.</span>
-              </label>
+              </label>}
             </div>
 
             <div className="rounded-xl border border-rule bg-sunken p-4 font-mono text-xs space-y-2">
@@ -415,6 +430,9 @@ export function ExternalV2PositionModal({
               <a href={`${arcChain.blockExplorers.default.url}/tx/${txHash}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl border border-yes/40 bg-yes-subtle p-3 text-sm font-semibold text-yes hover:bg-yes/15">
                 <CheckCircle2 size={16} /> Position confirmed · View transaction
               </a>
+            )}
+            {step === 'success' && (
+              <Link href="/portfolio" className="flex min-h-[44px] items-center justify-center rounded-xl border border-rule-strong text-sm font-bold text-ink hover:bg-sunken">See it in your Portfolio</Link>
             )}
           </div>
 

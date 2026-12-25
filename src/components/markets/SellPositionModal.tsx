@@ -12,7 +12,8 @@ import { planSell } from '@/lib/v2-market-math';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
 import { planApproval, sellConfirmations } from '@/lib/approval-plan';
 import { routerSellArgs } from '@/lib/v2_1-trade';
-import { SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { PlainError, SLIPPAGE_BPS, formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import { useAfterTrade } from '@/hooks/usePortfolio';
 import { useWallet } from '@/hooks/useWallet';
 import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
 
@@ -48,6 +49,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<Hash | null>(null);
   const [exactApproval, setExactApproval] = useState(false);
+  const afterTrade = useAfterTrade();
 
   // Read everything from chain: indexed status can lag, and prices must be live.
   const load = useCallback(async () => {
@@ -116,11 +118,23 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
   const confirmations = chain ? sellConfirmations({ v21: chain.v21, needsApproval: approvalNeeded }) : 0;
   const busy = step !== 'idle' && step !== 'success';
 
-  async function send(write: () => Promise<Hash>, failMessage: string) {
+  async function send(write: () => Promise<Hash>, failMessage: string, movesMoney = false) {
     const hash = await write();
-    const receipt = await publicClient!.waitForTransactionReceipt({ hash });
+    if (movesMoney) afterTrade.sent(hash);
+    const receipt = await publicClient!.waitForTransactionReceipt({ hash }).catch(() => {
+      throw new PlainError('Your transaction was sent, but Arc has not confirmed it here yet. Check your Portfolio before you try again.');
+    });
     if (receipt.status !== 'success') throw new Error(failMessage);
     return hash;
+  }
+
+  /** The last transaction of a sale or a merge is on chain: show it everywhere and have it saved. */
+  async function done(hash: Hash) {
+    setTxHash(hash);
+    setStep('success');
+    setAmount('');
+    void afterTrade.confirmed(hash);
+    await load();
   }
 
   async function run(action: 'sell' | 'merge') {
@@ -138,7 +152,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
         lastHash = await send(() => walletClient.writeContract({
           account: address, chain: arcChain, address: marketAddress, abi: ARCSIGNAL_MARKET_V2_ABI,
           functionName: 'redeemPairs', args: [pairs, address],
-        }), 'Merge failed on-chain.');
+        }), 'Merge failed on-chain.', true);
         showTxToast({ title: `Merged ${formatUsdc(pairs, 'pairs')} into ${formatUsdc(pairs)}.`, hash: lastHash });
       } else {
         if (!live.open) throw new Error('MarketUnavailable');
@@ -175,12 +189,9 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
               market: marketAddress, isYes: sellYes, tokensIn: amountRaw, swapIn: fresh.swapIn, quotedSwapOut,
               recipient: address, nowSec: Math.floor(Date.now() / 1000),
             }),
-          }), 'Router sell failed on-chain.');
+          }), 'Router sell failed on-chain.', true);
           showTxToast({ title: `Sold for about ${formatUsdc(fresh.pairs)}.`, hash: lastHash });
-          setTxHash(lastHash);
-          setStep('success');
-          setAmount('');
-          await load();
+          await done(lastHash);
           return;
         }
         const allowance = await publicClient.readContract({ address: heldToken, abi: OUTCOME_TOKEN_V2_ABI, functionName: 'allowance', args: [address, ammAddress] });
@@ -204,10 +215,7 @@ export function SellPositionModal({ marketAddress, ammAddress, question, onClose
         }), 'Merge into USDC failed on-chain. Your tokens are safe; try "Merge" again.');
         showTxToast({ title: `Sold for ${formatUsdc(fresh.pairs)}.`, hash: lastHash });
       }
-      setTxHash(lastHash);
-      setStep('success');
-      setAmount('');
-      await load();
+      await done(lastHash);
     } catch (err) {
       const message = friendlyError(err);
       setError(message);

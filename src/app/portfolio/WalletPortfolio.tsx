@@ -1,0 +1,140 @@
+'use client';
+
+import { useCallback, useState } from 'react';
+import toast from 'react-hot-toast';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import Button from '@/components/ui/Button';
+import EmptyState from '@/components/ui/EmptyState';
+import Segmented from '@/components/ui/Segmented';
+import Skeleton from '@/components/ui/Skeleton';
+import { StatCard } from '@/components/ui/StatCard';
+import { formatUsd, formatUsdc } from '@/components/ui/format';
+import { Coins, Trend, Trophy, Wallet } from '@/components/ui/icons';
+import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
+import { useGlobalTime } from '@/hooks/useGlobalTime';
+import { useMarketClaim } from '@/hooks/useMarketClaim';
+import { usePortfolio } from '@/hooks/usePortfolio';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import { runClaimAll, type ClaimItem } from '@/lib/v2_1-claim';
+import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
+import HistoryList from './HistoryList';
+import PositionsTable from './PositionsTable';
+
+type View = 'positions' | 'history';
+
+/** The sum of the known amounts, or null when none is known. */
+function total(amounts: (string | null | undefined)[]): number | null {
+  const known = amounts.filter((raw): raw is string => typeof raw === 'string');
+  return known.length ? Number(known.reduce((sum, raw) => sum + BigInt(raw), 0n)) / 1e6 : null;
+}
+const sidesOf = (p: PortfolioPosition) => [p.yes, p.no].filter((side) => side !== null);
+/** Lost shares stay in the wallet for ever and pay nothing: the History says so, the open positions leave them out. */
+const isLost = (p: PortfolioPosition) => p.stage === 'resolved' && p.claim === null;
+
+/** Positions, claims and history of one wallet on the page's network. */
+export default function WalletPortfolio() {
+  const trade = useTradeNetwork();
+  const now = useGlobalTime();
+  const claims = useMarketClaim();
+  const { address, usingAccount } = claims;
+  const { balance } = useProbexAccount();
+  const walletUsdc = useArcUsdcBalance(address).erc20Raw;
+  const { data, error, isPending, refetch, isFetching } = usePortfolio(address, { live: true });
+  const [view, setView] = useState<View>('positions');
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  // Claimed a moment ago. The button goes at once; the row follows when the new data is here.
+  const [claimedIds, setClaimedIds] = useState<ReadonlySet<string>>(new Set());
+  const [progress, setProgress] = useState<{ index: number; total: number } | null>(null);
+
+  const { claim, send } = claims;
+  const claimOne = useCallback(async (item: ClaimItem) => {
+    setBusyIds((ids) => new Set(ids).add(item.marketId));
+    if (await claim(item)) setClaimedIds((ids) => new Set(ids).add(item.marketId));
+    setBusyIds((ids) => { const next = new Set(ids); next.delete(item.marketId); return next; });
+  }, [claim]);
+
+  const items = new Map((data?.positions ?? []).flatMap((p): [string, ClaimItem][] => (p.claim && !claimedIds.has(p.marketId)
+    ? [[p.marketId, { marketId: p.marketId, marketAddress: p.marketAddress, claim: p.claim }]] : [])));
+  const claimable = [...items.values()];
+  const claimableTotal = total(claimable.map((item) => item.claim.payoutRaw)) ?? 0;
+
+  const claimAll = async () => {
+    const id = toast.loading(`Claiming 1 of ${claimable.length}. Confirm in your wallet.`);
+    const result = await runClaimAll(claimable, async (item) => {
+      if (await send(item)) setClaimedIds((ids) => new Set(ids).add(item.marketId));
+    }, (p) => {
+      setProgress(p);
+      toast.loading(`Claiming ${p.index} of ${p.total}. Confirm in your wallet.`, { id });
+    });
+    setProgress(null);
+    const left = result.skipped.length + (result.stoppedByUser ? 1 : 0);
+    const said = [`${result.claimed.length} claimed`, result.failed.length ? `${result.failed.length} failed` : '', left ? `${left} not claimed` : ''].filter(Boolean).join(', ');
+    if (result.failed.length) toast.error(said, { id });
+    else if (result.stoppedByUser) toast(said, { id });
+    else toast.success(said, { id });
+  };
+
+  if (!address || (data && !data.enabled)) return null;
+
+  const usdc = (n: number | null) => formatUsdc(n, { test: trade.testnet });
+  const history = data?.history ?? null;
+  const positions = (data?.positions ?? []).filter((p) => (history === null || !isLost(p)) && !(p.claim && claimedIds.has(p.marketId)));
+  const pnl = history ? total(history.map((entry) => entry.pnlRaw)) : total(positions.flatMap(sidesOf).map((side) => side.pnlRaw));
+  const unknown = history?.some((entry) => entry.pnlRaw === null) ?? false;
+  const cash = usingAccount ? balance : walletUsdc;
+  const shared = {
+    now, onClaim: (item: ClaimItem) => void claimOne(item), claimOf: (id: string) => items.get(id) ?? null,
+    busy: (id: string) => busyIds.has(id), ready: claims.ready && progress === null,
+  };
+
+  return (
+    <section className="space-y-5" aria-label="Your positions and history">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <StatCard icon={<Trend size={18} />} label="Positions value" value={data ? usdc(total(positions.flatMap(sidesOf).map((side) => side.valueRaw)) ?? 0) : '—'} hint="What your YES and NO shares are worth at the market price now, or what they pay once the result is in." />
+        <StatCard icon={<Wallet size={18} />} label="Cash" value={usdc(cash === null || cash === undefined ? null : Number(cash) / 1e6)} hint={`USDC in your ${usingAccount ? 'Probex account' : 'wallet'}. Claims are paid into it.`} />
+        <StatCard
+          icon={<Coins size={18} />} label="Profit and loss" tone={!pnl ? 'neutral' : pnl > 0 ? 'success' : 'danger'}
+          value={pnl === null ? '—' : `${pnl > 0 ? '+' : ''}${usdc(pnl)}`}
+          hint={`${history ? 'Over every market you traded' : 'Over your positions'}: what you got back and what you still hold, minus what you paid.${unknown ? ' Markets with unknown amounts are left out.' : ''}`}
+        />
+        <StatCard icon={<Trophy size={18} />} label="Ready to claim" value={data ? usdc(claimableTotal) : '—'} tone={claimable.length ? 'success' : 'neutral'} hint="Wins and refunds you have not claimed yet." />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        {history ? (
+          <Segmented
+            label="Show" value={view} onChange={setView}
+            items={[{ id: 'positions', label: `Positions ${positions.length}` }, { id: 'history', label: `History ${history.length}` }]}
+          />
+        ) : <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-ink">Positions</h2>}
+        {claimable.length > 0 && claims.wrongNetwork && <Button onClick={claims.switchNetwork}>Switch your wallet to {claims.networkName} to claim</Button>}
+        {claimable.length > 1 && !claims.wrongNetwork && (
+          <Button onClick={() => void claimAll()} disabled={!claims.ready || progress !== null || busyIds.size > 0} loading={progress !== null}>
+            {progress ? `Claiming ${progress.index} of ${progress.total}` : `Claim all ${claimable.length}: ${formatUsd(claimableTotal)}`}
+          </Button>
+        )}
+      </div>
+
+      {data && data.source === 'index' && (
+        <p role="status" className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-ink">Arc could not be read just now, so this is from the last site update. Claims show again as soon as Arc answers.</p>
+      )}
+      {data && data.source !== 'index' && !data.complete && (
+        <p role="status" className="text-[13px] text-ink-3">Some markets could not be read just now, so a position may be missing. It is tried again every minute.</p>
+      )}
+      {error && (
+        <div role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-ink">
+          {error.message}{' '}
+          <button type="button" onClick={() => void refetch()} disabled={isFetching} className="font-medium underline underline-offset-2">Try again</button>
+        </div>
+      )}
+      {isPending && !error && <div className="space-y-2" role="status" aria-label="Loading your positions"><Skeleton className="h-14" /><Skeleton className="h-14" /><Skeleton className="h-14" /></div>}
+
+      {data && view === 'history' && history && <HistoryList entries={history} explorer={trade.explorer} {...shared} />}
+      {data && (view === 'positions' || !history) && (positions.length > 0
+        ? <PositionsTable positions={positions} {...shared} />
+        : history?.length
+          ? <EmptyState title="No open positions" body="The markets you finished are in your history, with their results." action={<Button variant="secondary" onClick={() => setView('history')}>Show history</Button>} />
+          : <EmptyState title="No positions yet" body="Buy YES or NO on a market and it shows up here." action={<Button variant="secondary" href="/markets">Browse markets</Button>} />)}
+    </section>
+  );
+}

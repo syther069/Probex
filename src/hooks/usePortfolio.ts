@@ -1,0 +1,83 @@
+'use client';
+
+import { useCallback, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Hash } from 'viem';
+import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { networkPath } from '@/lib/network-selection';
+import type { NetworkId } from '@/lib/networks';
+import { pendingTrades, rememberTrade, saveTradeNow } from '@/lib/pending-trades';
+import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
+import type { WalletHistoryEntry } from '@/lib/wallet-portfolio';
+
+export type Portfolio = {
+  enabled: boolean;
+  source: string;
+  complete: boolean;
+  positions: PortfolioPosition[];
+  /** Null on a V3 network, which has no history yet. */
+  history: WalletHistoryEntry[] | null;
+  unsaved: Hash[];
+};
+
+async function fetchPortfolio(network: NetworkId, address: string): Promise<Portfolio> {
+  const query = new URLSearchParams({ address });
+  // Trades nobody has saved yet: the server reads them from Arc, so they show at once.
+  const unsaved = pendingTrades(network).slice(-5);
+  if (unsaved.length) query.set('tx', unsaved.join(','));
+  const response = await fetch(networkPath(`/api/portfolio/v2_1?${query}`, network), { cache: 'no-store' });
+  const body = await response.json().catch(() => null) as (Partial<Portfolio> & { error?: string }) | null;
+  if (!response.ok || !body) throw new Error(body?.error ?? 'Your positions are unavailable right now.');
+  return {
+    enabled: body.enabled !== false, source: body.source ?? 'none', complete: body.complete !== false,
+    positions: body.positions ?? [], history: body.history ?? null, unsaved: body.unsaved ?? [],
+  };
+}
+
+/**
+ * What a wallet holds and what it did, shared by the Portfolio and the market page, so both always show the same. `live`
+ * reads it again every minute while the page is visible, for a result that is recorded in the meantime.
+ */
+export function usePortfolio(address: string | undefined, { enabled = true, live = false }: { enabled?: boolean; live?: boolean } = {}) {
+  const { id } = useTradeNetwork();
+  const query = useQuery({
+    queryKey: ['portfolio', id, address?.toLowerCase()],
+    queryFn: () => fetchPortfolio(id, address!),
+    enabled: !!address && enabled,
+    staleTime: 5_000,
+    refetchInterval: live ? 60_000 : false,
+    refetchOnWindowFocus: 'always',
+    retry: 1,
+  });
+
+  // Trades that are only on chain so far: ask for them to be saved, also when they were made on another device.
+  const unsaved = query.data?.unsaved;
+  useEffect(() => {
+    if (!unsaved) return;
+    for (const hash of new Set([...unsaved, ...pendingTrades(id)])) void saveTradeNow(id, hash);
+  }, [unsaved, id]);
+
+  return query;
+}
+
+/** What a trade changes: the USDC balance, the portfolio, and the prices and tokens the page reads from Arc. */
+const CHANGED = new Set(['arc-usdc-balance', 'portfolio', 'readContract', 'readContracts']);
+
+/**
+ * Call after every confirmed buy, sale, merge or claim. Shows it everywhere without a reload, and has it saved on the
+ * server right away. `sent` is for the moment the wallet returns the hash: from then on the trade cannot get lost.
+ */
+export function useAfterTrade() {
+  const client = useQueryClient();
+  const { id } = useTradeNetwork();
+  const refresh = useCallback(() => client.invalidateQueries({ predicate: (query) => CHANGED.has(String(query.queryKey[0])) }), [client]);
+  const sent = useCallback((hash: Hash) => rememberTrade(id, hash), [id]);
+  const confirmed = useCallback(async (hash: Hash | null) => {
+    if (hash) rememberTrade(id, hash);
+    void refresh();
+    if (hash) await saveTradeNow(id, hash);
+    // Arc's nodes are not all equally fast. By now the server has seen the receipt, so this read has the new balances.
+    await refresh();
+  }, [id, refresh]);
+  return { sent, confirmed };
+}
