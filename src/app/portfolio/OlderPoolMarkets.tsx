@@ -11,6 +11,7 @@ import Chip, { type ChipTone } from '@/components/ui/Chip';
 import { cx } from '@/components/ui/cx';
 import { formatUsdc } from '@/components/ui/format';
 import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
+import { poolClaimable, type PoolPosition } from '@/hooks/useOlderPools';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, arcChain } from '@/lib/contracts';
 import { formatDateTime } from '@/lib/format-time';
@@ -18,23 +19,6 @@ import { positionLabel } from '@/lib/market-display';
 import { ARCHIVED_NOTE_V1 } from '@/lib/public-markets';
 
 const testnet = activeArcNetworkId === 'testnet';
-
-/** One stake in a market of the first Probex version, as GET /api/portfolio returns it. */
-export type PoolPosition = {
-  marketId: string;
-  /** 0 = follow, 1 = fade. */
-  side: 0 | 1;
-  stakeUsdc: number;
-  claimed: boolean;
-  isResolved: boolean;
-  outcome: number;
-  userWon: boolean | null;
-  payout: number;
-  refundable?: boolean;
-  market: { category: string; question: string; resolutionTime: number; followPool: string; fadePool: string; followToken?: 'YES' | 'NO'; aiPick?: 'YES' | 'NO' | null };
-};
-
-const claimable = (p: PoolPosition) => p.isResolved && (p.userWon === true || p.refundable === true) && !p.claimed;
 
 const REASONS: [string, string][] = [
   ['user rejected', 'You rejected the transaction in your wallet.'],
@@ -88,8 +72,8 @@ export default function OlderPoolMarkets({ positions, usingAccount, onClaimed }:
     }
   }, [usingAccount, walletClient, publicClient, address, positions, refreshBalance, onClaimed]);
 
-  const ready = positions.filter((p) => claimable(p) && !claimTx[p.marketId]).length;
-  const ordered = [...positions].sort((a, b) => Number(claimable(b)) - Number(claimable(a)) || b.market.resolutionTime - a.market.resolutionTime);
+  const ready = positions.filter((p) => poolClaimable(p) && !claimTx[p.marketId]).length;
+  const ordered = [...positions].sort((a, b) => Number(poolClaimable(b)) - Number(poolClaimable(a)) || b.market.resolutionTime - a.market.resolutionTime);
   return (
     <details className="group rounded-2xl border border-rule/80 bg-panel/60" open={ready > 0 || undefined}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta [&::-webkit-details-marker]:hidden">
@@ -130,7 +114,7 @@ const PositionCard = React.memo(function PositionCard({ pos, onClaim, claiming, 
   const sidePool  = isFollow ? followPoolUsdc : fadePoolUsdc;
   const odds      = sidePool > 0 && totalPool > 0 ? `${(totalPool / sidePool).toFixed(2)}×` : '—';
 
-  const canClaim = claimable(pos);
+  const canClaim = poolClaimable(pos);
   const awaitingResolution = !pos.isResolved && Math.floor(Date.now() / 1000) >= pos.market.resolutionTime;
   const status = STATUS[
     isCancelled ? (pos.refundable ? 'refund' : pos.claimed ? 'refunded' : 'cancelled')

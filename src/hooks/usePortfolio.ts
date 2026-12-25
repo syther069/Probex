@@ -3,7 +3,9 @@
 import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Hash } from 'viem';
+import { useAccount } from 'wagmi';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
+import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { networkPath } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
 import { pendingTrades, rememberTrade, saveTradeNow } from '@/lib/pending-trades';
@@ -34,18 +36,26 @@ async function fetchPortfolio(network: NetworkId, address: string): Promise<Port
   };
 }
 
+/** Whose positions the site shows: the signed-in Probex account's when accounts are on, else the connected wallet's. */
+export function useTradingAddress(): { address: string | undefined; usingAccount: boolean } {
+  const { accounts } = useTradeNetwork();
+  const { address: wallet } = useAccount();
+  const { address: account } = useProbexAccount();
+  return accounts && account !== null ? { address: account, usingAccount: true } : { address: wallet, usingAccount: false };
+}
+
 /**
- * What a wallet holds and what it did, shared by the Portfolio and the market page, so both always show the same. `live`
- * reads it again every minute while the page is visible, for a result that is recorded in the meantime.
+ * What a wallet holds and what it did, shared by the Portfolio, the market page and the menu, so they always show the same.
+ * `refreshMs` reads it again that often while the page is visible, for a result that is recorded in the meantime.
  */
-export function usePortfolio(address: string | undefined, { enabled = true, live = false }: { enabled?: boolean; live?: boolean } = {}) {
+export function usePortfolio(address: string | undefined, { enabled = true, refreshMs }: { enabled?: boolean; refreshMs?: number } = {}) {
   const { id } = useTradeNetwork();
   const query = useQuery({
     queryKey: ['portfolio', id, address?.toLowerCase()],
     queryFn: () => fetchPortfolio(id, address!),
     enabled: !!address && enabled,
     staleTime: 5_000,
-    refetchInterval: live ? 60_000 : false,
+    refetchInterval: refreshMs ?? false,
     refetchOnWindowFocus: 'always',
     retry: 1,
   });

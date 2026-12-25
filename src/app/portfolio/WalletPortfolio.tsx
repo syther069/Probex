@@ -39,7 +39,7 @@ export default function WalletPortfolio() {
   const { address, usingAccount } = claims;
   const { balance } = useProbexAccount();
   const walletUsdc = useArcUsdcBalance(address).erc20Raw;
-  const { data, error, isPending, refetch, isFetching } = usePortfolio(address, { live: true });
+  const { data, error, isPending, refetch, isFetching } = usePortfolio(address, { refreshMs: 60_000 });
   const [view, setView] = useState<View>('positions');
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   // Claimed a moment ago. The button goes at once; the row follows when the new data is here.
