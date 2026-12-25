@@ -14,7 +14,6 @@ import ProfileRecord, { RecordSkeleton } from '@/components/profile/ProfileRecor
 import VisibilitySwitches from '@/components/profile/VisibilitySwitches';
 import { useProfileSignIn } from '@/components/profile/useProfileSignIn';
 import Button from '@/components/ui/Button';
-import Skeleton from '@/components/ui/Skeleton';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import { usdcUnit } from '@/components/ui/format';
 import { Globe, Pencil, Wallet } from '@/components/ui/icons';
@@ -78,6 +77,8 @@ function OwnProfile({ address, usingAccount }: { address: Address; usingAccount:
     else if (result === 'ok' && usingAccount) void query.refetch();
   };
 
+  // One change from placeholder to page. Drawing the parts as they arrive would push the trading record down twice.
+  if (query.isPending) return <ProfileSkeleton />;
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
       <PageHeader
@@ -94,7 +95,6 @@ function OwnProfile({ address, usingAccount }: { address: Address; usingAccount:
                 <Button variant={profile ? 'secondary' : 'primary'} size="sm" icon={<Pencil size={14} />} onClick={() => setEditing(true)}>{profile ? 'Edit profile' : 'Create profile'}</Button>
               )}
             >
-              {query.isPending && <div className="mt-5 space-y-2 border-t border-rule pt-4" role="status" aria-label="Loading your profile"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/2" /></div>}
               {query.isError && <Note>Your profile could not be loaded. <button type="button" onClick={() => void query.refetch()} className="font-medium text-ink underline underline-offset-2">Try again</button></Note>}
               {state?.status === 'off' && <Note>Profiles cannot be edited yet. Everything else on Probex works as usual.</Note>}
               {signedIn && !signedIn.canSave && <Note>Profiles cannot be saved right now. Everything else on Probex works as usual.</Note>}

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/hooks/useMarketClaim', () => ({ claimLabel: () => 'Claim' }));
+import { ARCSIGNAL_ABI } from '@/lib/contracts';
 import { factsOf } from '@/lib/market-facts';
 import { draftOf, emptyDraft, NOTHING_PUBLIC } from '@/lib/profile-rules';
 import type { SerializableMarket } from '@/lib/types';
@@ -109,5 +110,11 @@ describe('nothing asks the wallet or keeps polling', () => {
     const code = readFileSync(file, 'utf8');
     expect(code).not.toMatch(/useWriteContract|writeContract|sendTransaction|signMessage|setProfileCalls|\.send\(/);
     expect(code).not.toMatch(/setInterval|refetchInterval|refreshMs/);
+  });
+});
+
+describe('the first contract', () => {
+  it('keeps its profile event in the ABI: /api/cron/index decodes every log and stops at one it does not know', () => {
+    expect(ARCSIGNAL_ABI.some((item) => item.type === 'event' && item.name === 'ProfileUpdated')).toBe(true);
   });
 });
