@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { sideTokens, type AnalysisLike } from '@/lib/market-display';
 import { getSql } from '@/lib/db';
 import { publicClient, ARCSIGNAL_ADDRESS, ARCSIGNAL_ABI, CANCELLATION_REFUNDS_ENABLED, arcChain } from '@/lib/contracts';
-import { decodeEventLog, formatUnits, type Address } from 'viem';
+import { formatUnits, type Address } from 'viem';
 import { calculateParimutuelPnL, deriveMarketStatus, mapCategory } from '@/lib/parimutuel-math';
 import { getChainMarketSnapshot } from '@/lib/market-source';
 import { getMarketIndexHealth, isMarketIndexUsable } from '@/lib/indexed-markets';
@@ -85,84 +85,63 @@ function positionFromChain(
   };
 }
 
-async function readPositionFromTransaction(txHash: string, address: string) {
-  const receipt = await publicClient.getTransactionReceipt({ hash: txHash as `0x${string}` });
-  if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) {
-    throw new Error('The stake transaction was not finalized successfully on the Probex contract.');
-  }
+/** Bytes in one request to Arc. The default of 1,024 split this read into about 80 requests. */
+const MULTICALL_BYTES = 30_000;
+/** Markets of one wallet read one by one, newest first. */
+const OWN_MARKETS = 200;
 
-  const stakedLog = receipt.logs.find((log) => {
-    if (log.address.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) return false;
-    try {
-      const decoded = decodeEventLog({ abi: ARCSIGNAL_ABI, data: log.data, topics: log.topics });
-      if (decoded.eventName !== 'Staked') return false;
-      const args = decoded.args as { marketId?: string; user?: string };
-      return args.user?.toLowerCase() === address.toLowerCase();
-    } catch {
-      return false;
-    }
+/** Markets as the contract has them now; null for one that could not be read. */
+async function readMarkets(marketIds: string[]): Promise<(ChainMarket | null)[]> {
+  if (marketIds.length === 0) return [];
+  const reads = await publicClient.multicall({
+    allowFailure: true,
+    batchSize: MULTICALL_BYTES,
+    contracts: marketIds.map((marketId) => ({ address: ARCSIGNAL_ADDRESS, abi: ARCSIGNAL_ABI, functionName: 'getMarket' as const, args: [marketId] as const })),
   });
-
-  if (!stakedLog) throw new Error('No matching stake event was found in the transaction.');
-
-  const decoded = decodeEventLog({ abi: ARCSIGNAL_ABI, data: stakedLog.data, topics: stakedLog.topics });
-  const args = decoded.args as { marketId: string; user: Address; side: number; amount: bigint };
-  const rawMarket = await publicClient.readContract({
-    address: ARCSIGNAL_ADDRESS,
-    abi: ARCSIGNAL_ABI,
-    functionName: 'getMarket',
-    args: [args.marketId],
-  }) as Omit<ChainMarket, 'followToken' | 'aiPick'> & { analysisJson?: string };
-  let storedAnalysis: AnalysisLike = null;
-  try {
-    storedAnalysis = rawMarket.analysisJson ? JSON.parse(rawMarket.analysisJson) as AnalysisLike : null;
-  } catch {
-    storedAnalysis = null;
-  }
-  const market: ChainMarket = { ...rawMarket, ...sideTokens(storedAnalysis) };
-  const side = Number(args.side) as 0 | 1;
-  const claimed = market.resolved
-    ? await publicClient.readContract({
-        address: ARCSIGNAL_ADDRESS,
-        abi: ARCSIGNAL_ABI,
-        functionName: 'claimed',
-        args: [args.marketId, address as Address],
-      }) as boolean
-    : false;
-
-  return positionFromChain(market, side, args.amount, claimed);
+  return reads.map((read) => {
+    if (read.status !== 'success') return null;
+    const { analysisJson, ...market } = read.result as Omit<ChainMarket, 'followToken' | 'aiPick'> & { analysisJson: string };
+    let analysis: AnalysisLike = null;
+    try {
+      analysis = JSON.parse(analysisJson) as AnalysisLike;
+    } catch {
+      // Without it there is no AI pick to show, and follow counts as YES, as everywhere else.
+    }
+    return { ...market, ...sideTokens(analysis) };
+  });
 }
 
-async function readPositionsFromChainSnapshot(address: string) {
-  const snapshot = await getChainMarketSnapshot();
-  const contracts = snapshot.markets.flatMap((market) => [
-    {
-      address: ARCSIGNAL_ADDRESS,
-      abi: ARCSIGNAL_ABI,
-      functionName: 'followStakes' as const,
-      args: [market.marketId, address as Address] as const,
-    },
-    {
-      address: ARCSIGNAL_ADDRESS,
-      abi: ARCSIGNAL_ABI,
-      functionName: 'fadeStakes' as const,
-      args: [market.marketId, address as Address] as const,
-    },
-    {
-      address: ARCSIGNAL_ADDRESS,
-      abi: ARCSIGNAL_ABI,
-      functionName: 'claimed' as const,
-      args: [market.marketId, address as Address] as const,
-    },
-  ]);
-  const reads = await publicClient.multicall({
-    contracts,
-    allowFailure: true,
+/**
+ * Stakes straight from Arc, while the index is out of date. The newest markets come from the shared snapshot. `ownIds` are
+ * the markets the index knows this wallet staked in: a win never expires, so they are read too, however old they are.
+ */
+async function readPositionsFromChain(address: string, ownIds: string[]) {
+  const snapshot = await getChainMarketSnapshot().catch((error: unknown) => {
+    if (ownIds.length === 0) throw error;
+    return null;
   });
+  const recent = (snapshot?.markets ?? []).map((market): ChainMarket => ({
+    marketId: market.marketId,
+    category: market.category,
+    question: market.question ?? market.marketId,
+    resolutionTime: BigInt(market.resolutionTime),
+    followPool: market.followPool,
+    fadePool: market.fadePool,
+    resolved: market.resolved,
+    outcome: market.outcome === 'FOLLOW' ? 1 : market.outcome === 'FADE' ? 2 : 0,
+    ...sideTokens(market.analysis as AnalysisLike),
+  }));
+  const covered = new Set(recent.map((market) => market.marketId));
+  const own = await readMarkets(ownIds.filter((id) => !covered.has(id)).slice(0, OWN_MARKETS));
+  const markets = [...recent, ...own.filter((market): market is ChainMarket => market !== null)];
+  const contracts = markets.flatMap((market) => (['followStakes', 'fadeStakes', 'claimed'] as const).map((functionName) => ({
+    address: ARCSIGNAL_ADDRESS, abi: ARCSIGNAL_ABI, functionName, args: [market.marketId, address as Address] as const,
+  })));
+  const reads = await publicClient.multicall({ contracts, allowFailure: true, batchSize: MULTICALL_BYTES });
 
   const positions: ReturnType<typeof positionFromChain>[] = [];
-  let failedMarkets = 0;
-  for (let index = 0; index < snapshot.markets.length; index += 1) {
+  let failedMarkets = own.filter((market) => market === null).length;
+  for (let index = 0; index < markets.length; index += 1) {
     const followResult = reads[index * 3];
     const fadeResult = reads[index * 3 + 1];
     const claimedResult = reads[index * 3 + 2];
@@ -175,22 +154,10 @@ async function readPositionsFromChainSnapshot(address: string) {
       continue;
     }
 
-    const market = snapshot.markets[index];
+    const chainMarket = markets[index];
     const followStake = followResult.result as bigint;
     const fadeStake = fadeResult.result as bigint;
     const claimed = claimedResult.result as boolean;
-    const chainMarket: ChainMarket = {
-      marketId: market.marketId,
-      category: market.category,
-      question: market.question ?? market.marketId,
-      resolutionTime: BigInt(market.resolutionTime),
-      followPool: market.followPool,
-      fadePool: market.fadePool,
-      resolved: market.resolved,
-      outcome: market.outcome === 'FOLLOW' ? 1 : market.outcome === 'FADE' ? 2 : 0,
-      ...sideTokens(market.analysis as AnalysisLike),
-    };
-
     const refundStake = followStake + fadeStake;
     if (followStake > 0n) {
       positions.push(positionFromChain(chainMarket, 0, followStake, claimed, refundStake, true));
@@ -202,44 +169,18 @@ async function readPositionsFromChainSnapshot(address: string) {
 
   return {
     positions,
-    complete: snapshot.complete && failedMarkets === 0,
+    complete: snapshot?.complete === true && failedMarkets === 0,
     failedMarkets,
-    coveredMarkets: snapshot.markets.length,
-    fetchedAt: snapshot.fetchedAt,
+    coveredMarkets: markets.length,
+    fetchedAt: snapshot?.fetchedAt ?? new Date().toISOString(),
   };
 }
 
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const address = url.searchParams.get('address') ?? '';
+  const address = new URL(req.url).searchParams.get('address') ?? '';
   if (!isAddress(address)) return NextResponse.json({ error: 'Valid wallet address is required' }, { status: 400 });
 
-  // A freshly finalized trade can arrive before Neon/background indexing. Read
-  // the receipt directly when the client supplies the transaction hash so the
-  // portfolio does not briefly show a false empty state.
-  const txHash = url.searchParams.get('txHash')?.trim();
-  if (txHash) {
-    if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
-      return NextResponse.json({ error: 'Valid transaction hash is required' }, { status: 400 });
-    }
-    try {
-      const position = await readPositionFromTransaction(txHash, address);
-      return NextResponse.json(
-        { source: 'onchain', complete: true, positions: [position], txHash },
-        { headers: { 'Cache-Control': 'private, no-store' } },
-      );
-    } catch (error) {
-      return NextResponse.json({
-        source: 'onchain',
-        complete: false,
-        error: error instanceof Error ? error.message : 'Trade is not available yet',
-      }, {
-        status: 409,
-        headers: { 'Cache-Control': 'private, no-store' },
-      });
-    }
-  }
-
+  let ownIds: string[] = [];
   try {
     const sql = getSql();
     const [rows, indexHealth, latestBlock] = await Promise.all([sql`
@@ -271,6 +212,7 @@ export async function GET(req: Request) {
       where lower(p.wallet_address) = lower(${address}) and p.amount > 0 and m.chain_id = ${arcChain.id}
       order by p.last_staked_block desc nulls last
     `, getMarketIndexHealth(), publicClient.getBlockNumber()]);
+    ownIds = [...new Set(rows.map((row) => String(row.market_id)))];
     if (!indexHealth || !isMarketIndexUsable(indexHealth, latestBlock)) {
       throw new Error('Portfolio index is stale');
     }
@@ -343,9 +285,9 @@ export async function GET(req: Request) {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   } catch (error) {
-    console.error('Portfolio index unavailable:', error);
+    console.warn('Portfolio reads Arc instead of the index:', error instanceof Error ? error.message : 'unknown');
     try {
-      const fallback = await readPositionsFromChainSnapshot(address);
+      const fallback = await readPositionsFromChain(address, ownIds);
       return NextResponse.json({
         source: 'arc-chain',
         complete: fallback.complete,

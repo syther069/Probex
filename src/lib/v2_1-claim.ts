@@ -1,5 +1,4 @@
-import type { Address, Hash, PublicClient, WalletClient } from 'viem';
-import { ARCSIGNAL_MARKET_V2_1_ABI } from './contracts-v2_1';
+import type { Address } from 'viem';
 import { isUserCancel } from './user-cancel';
 import type { PortfolioPosition } from './v2_1-portfolio';
 
@@ -18,35 +17,6 @@ export function claimArgs(claim: ClaimInfo, recipient: Address) {
   const no = BigInt(claim.noRaw);
   if (BigInt(claim.payoutRaw) <= 0n || yes + no <= 0n) throw new Error('Nothing to redeem for this market.');
   return { functionName: 'redeemVoided' as const, args: [yes, no, recipient] as const };
-}
-
-
-/**
- * Simulate, send and confirm one market's claim. The simulation runs first so a claim that would revert never reaches
- * the wallet. Throws on a failed simulation, a rejected prompt or a failed receipt; returns the transaction hash.
- */
-export async function sendClaim(input: {
-  publicClient: PublicClient;
-  walletClient: WalletClient;
-  account: Address;
-  item: ClaimItem;
-}): Promise<Hash> {
-  const { publicClient, walletClient, account, item } = input;
-  const { functionName, args } = claimArgs(item.claim, account);
-  const marketAddress = item.marketAddress as Address;
-  const { request } = await publicClient.simulateContract({
-    account,
-    address: marketAddress,
-    abi: ARCSIGNAL_MARKET_V2_1_ABI,
-    functionName,
-    args,
-  } as Parameters<PublicClient['simulateContract']>[0]);
-  const hash = await walletClient.writeContract(request as Parameters<WalletClient['writeContract']>[0]);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== 'success' || receipt.to?.toLowerCase() !== marketAddress.toLowerCase()) {
-    throw new Error('The redemption was not finalized successfully on Probex.');
-  }
-  return hash;
 }
 
 export type ClaimAllProgress = { index: number; total: number; marketId: string };

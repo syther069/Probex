@@ -438,17 +438,6 @@ export function StakeModal({
         }),
       });
 
-      try {
-        const pending = JSON.parse(localStorage.getItem('arcsignal:portfolio:pending-stakes') ?? '[]') as Array<Record<string, string>>;
-        const next = [
-          ...pending.filter((item) => item.txHash !== stakeHash),
-          { address: address.toLowerCase(), marketId: market.marketId, txHash: stakeHash, createdAt: String(Date.now()) },
-        ].slice(-5);
-        localStorage.setItem('arcsignal:portfolio:pending-stakes', JSON.stringify(next));
-      } catch {
-        // Local storage is a fast local fallback; contract remains authoritative
-      }
-
       if (!voteResponse.ok) {
         console.warn('Immediate portfolio indexing response was not successful:', await voteResponse.text());
       }
