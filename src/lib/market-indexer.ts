@@ -263,6 +263,14 @@ function indexTransport(url: string): Transport {
   };
 }
 
+const indexClient = (target: IndexerTarget) => createPublicClient({
+  chain: target.chain,
+  transport: indexTransport(target.rpcUrl),
+  batch: { multicall: true },
+}) as PublicClient;
+
+const readConfirmations = () => BigInt(readCount(process.env.V2_INDEX_CONFIRMATIONS, 1));
+
 /** The cron routes: the job password, then one step. `target` is null when this generation is not configured here; `off` says why. */
 export async function syncMarkets(request: Request, target: IndexerTarget | null, off: string) {
   const authorization = authorizeCronRequest(request);
@@ -318,15 +326,52 @@ export async function catchUpIndex(target: IndexerTarget, options: {
   return { complete: false, blocksLeft, error: null, ...(throttled ? { throttled } : {}) };
 }
 
+/** The markets of this generation that the index has. */
+async function readKnownMarkets(sql: ReturnType<typeof getSql>, { label, createdEvent, chain }: IndexerTarget): Promise<StoredAddress[]> {
+  return await sql`
+    select market_id, market_address, amm_address, yes_token_address, no_token_address,
+      oracle_adapter_address, created_block, market_state
+    from markets_v2 where chain_id = ${BigInt(chain.id)} and (to_jsonb(markets_v2.*) ->> 'trading_cutoff') is not null
+      -- V3 rows also have a cutoff: read only the markets this factory made, so V2.1 and V3 can share a chain.
+      and (${label}::text = 'V2.1' or exists (select 1 from indexed_events_v2 e where e.chain_id = markets_v2.chain_id
+        and e.event_name = ${createdEvent} and lower(e.payload ->> 'market') = lower(markets_v2.market_address)))
+  ` as StoredAddress[];
+}
+
+const isUnfinished = (row: StoredAddress) => row.market_state === 'OPEN' || row.market_state === 'CLOSED';
+
+/** Every market read at one block costs about 30 calls in a batch, so one refresh takes at most this many. */
+const REFRESH_LIMIT = 50;
+
+/**
+ * Brings the stored state of markets up to the chain without reading any event, so the public pages show a result at once
+ * and do not wait for the index to get there. With an action: its market, at the block of its transaction. Without one:
+ * every unfinished market, at the newest block. It only updates rows the index has, and only from an older block; trades and
+ * other events still come from the index steps. Throws when the chain or the database cannot be read.
+ */
+export async function refreshMarkets(target: IndexerTarget, action?: { market: string; txHash: string }): Promise<{ known: boolean; updated: number }> {
+  const client = indexClient(target);
+  const mismatch = chainMismatch(await client.getChainId(), target.chain.id);
+  if (mismatch) throw new Error(mismatch);
+  const sql = target.sql();
+  const stored = await readKnownMarkets(sql, target);
+  const rows = action ? stored.filter((r) => r.market_address.toLowerCase() === action.market.toLowerCase()) : stored.filter(isUnfinished).slice(0, REFRESH_LIMIT);
+  if (rows.length === 0) return { known: !action, updated: 0 };
+  const block = action ? (await client.getTransactionReceipt({ hash: action.txHash as Hash })).blockNumber : await client.getBlockNumber() - readConfirmations();
+  const markets = await Promise.all(rows.map((r) => hydrateMarket(client, getAddress(r.market_address), block, BigInt(r.created_block))));
+  const written = await Promise.all(markets.map((m) => sql`
+    update markets_v2 set market_state = ${m.marketState}, oracle_state = ${m.oracleState}, outcome = ${m.outcome}, oracle_request_key = ${m.oracleRequestKey},
+      resolution_requested_at = ${m.resolutionRequestedAt}, collateral_liability = ${m.collateralLiability},
+      closed_early_at = ${m.closedEarlyAt === 0n ? null : m.closedEarlyAt}, updated_block = ${block}, updated_at = now()
+    where chain_id = ${BigInt(target.chain.id)} and market_id = ${m.marketId} and updated_block < ${block} returning market_id`));
+  return { known: true, updated: written.filter((r) => r.length > 0).length };
+}
+
 /** Projects the next `chunkSize` blocks (V2_INDEX_CHUNK_SIZE wins) into the index, in one transaction under a lease. */
 export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint): Promise<{ body: IndexReport; status: number }> {
   const { label, factory, router, syncId } = target;
   const chainId = BigInt(target.chain.id);
-  const client = createPublicClient({
-    chain: target.chain,
-    transport: indexTransport(target.rpcUrl),
-    batch: { multicall: true },
-  }) as PublicClient;
+  const client = indexClient(target);
   // Refuse to index if the RPC is a different network than configured. On 2026-11-20 six testnet
   // markets were found stored as mainnet (chain 5042) rows, showing dead markets on the live site.
   const mismatch = chainMismatch(await client.getChainId().catch(() => null), Number(chainId));
@@ -340,7 +385,7 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
     return { body: { indexed: false, error: `The ${label} index database is not configured` }, status: 503 };
   }
   const leaseToken = randomUUID();
-  const confirmations = BigInt(readCount(process.env.V2_INDEX_CONFIRMATIONS, 1));
+  const confirmations = readConfirmations();
   const startBlock = target.deploymentBlock;
   let leaseAcquired = false;
 
@@ -392,14 +437,7 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
 
     const fromBlock = lastBlock + 1n;
     const toBlock = v2ChunkEnd(fromBlock, finalized, BigInt(readCount(process.env.V2_INDEX_CHUNK_SIZE, Number(chunkSize))));
-    const knownRows = await sql`
-      select market_id, market_address, amm_address, yes_token_address, no_token_address,
-        oracle_adapter_address, created_block, market_state
-      from markets_v2 where chain_id = ${chainId} and (to_jsonb(markets_v2.*) ->> 'trading_cutoff') is not null
-        -- V3 rows also have a cutoff: read only the markets this factory made, so V2.1 and V3 can share a chain.
-        and (${label}::text = 'V2.1' or exists (select 1 from indexed_events_v2 e where e.chain_id = markets_v2.chain_id
-          and e.event_name = ${target.createdEvent} and lower(e.payload ->> 'market') = lower(markets_v2.market_address)))
-    ` as StoredAddress[];
+    const knownRows = await readKnownMarkets(sql, target);
     const knownCreatedBlocks = new Map(knownRows.map((row) => [row.market_address.toLowerCase(), BigInt(row.created_block)]));
     const outcomeTokenMarkets = new Map<string, Hash>();
     const prepared: PreparedLog[] = [];
@@ -492,7 +530,7 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
     }
     await readWaiting();
 
-    for (const row of knownRows.filter((item) => item.market_state === 'OPEN' || item.market_state === 'CLOSED').slice(0, 25)) {
+    for (const row of knownRows.filter(isUnfinished).slice(0, 25)) {
       affected.add(getAddress(row.market_address));
     }
     const hydrated = await Promise.all([...affected].map((address) => hydrateMarket(
@@ -549,6 +587,8 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
           resolution_requested_at = excluded.resolution_requested_at,
           collateral_liability = excluded.collateral_liability,
           updated_block = excluded.updated_block, updated_at = now()
+        -- refreshMarkets can write a newer state before the index gets there. An older step must not take it back.
+        where markets_v2.updated_block <= excluded.updated_block
       `);
       // Event forecasts: queue an AI forecast job for an open market. The job table references the markets_index display
       // row, so enqueue only when that row exists (operations.ts backfills the rest). Mirrored venue markets are skipped.

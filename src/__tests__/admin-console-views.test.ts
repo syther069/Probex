@@ -14,9 +14,11 @@ const memory = vi.hoisted(() => ({ store: null as unknown }));
 const db = vi.hoisted(() => ({
   calls: [] as { network: string | undefined; text: string; values: unknown[] }[],
   failAudit: false,
+  answer: null as null | ((text: string) => Promise<unknown[]>),
 }));
 
-vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; } }));
+vi.mock('next/navigation', () => ({ notFound: () => { throw notFoundError; }, redirect: (to: string) => { throw { redirect: to }; }, useRouter: () => ({ refresh() {} }) }));
+vi.mock('@/lib/trend-drafts', async (original) => ({ ...(await original<object>()), livePriceMap: async () => ({}) }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => (cookieJar.value ? { value: cookieJar.value } : undefined) }),
 }));
@@ -29,11 +31,13 @@ vi.mock('@/lib/db', () => ({
     const text = strings.join('?');
     db.calls.push({ network, text, values });
     if (db.failAudit && text.includes('insert into admin_audit')) return Promise.reject(new Error('relation "admin_audit" does not exist'));
-    return Promise.resolve([]);
+    return db.answer ? db.answer(text) : Promise.resolve([]);
   },
 }));
 
 import { memoryAdminStore } from './helpers/admin-console';
+import { streamedHtml } from './helpers/server-tree';
+import { returnPath } from '@/lib/admin/return-path';
 import { createSession } from '@/lib/admin/session';
 import {
   addressParam, addressSearch, consoleNetwork, getUserDetail, listMarkets, listTrades, listUsers, marketStateParam,
@@ -77,6 +81,7 @@ beforeEach(() => {
   cookieJar.value = undefined;
   db.calls = [];
   db.failAudit = false;
+  db.answer = null;
   vi.stubEnv('ADMIN_CONSOLE_PATH', SLUG);
   vi.stubEnv('ADMIN_RP_ID', 'probex.test');
   vi.stubEnv('SITE_URL', ORIGIN);
@@ -101,14 +106,22 @@ describe('console views need a session', () => {
     const pages = pageFiles(CONSOLE_DIR).map((p) => p.slice(CONSOLE_DIR.length + 1, -'.tsx'.length)).sort();
     expect(pages).toEqual([...VIEW_PAGES, 'login/page', 'setup/page'].sort());
     for (const page of VIEW_PAGES) {
-      expect(readFileSync(`${CONSOLE_DIR}/${page}.tsx`, 'utf8')).toMatch(/await requireAdminSession\(\)/);
+      expect(readFileSync(`${CONSOLE_DIR}/${page}.tsx`, 'utf8')).toMatch(/await requireAdminSession\(/);
     }
   });
 
-  it.each(VIEW_PAGES)('%s is a 404 without a session and reads nothing', async (page) => {
+  const PATH: Record<string, string> = { page: '', 'users/[address]/page': `/users/${USER}` };
+  it.each(VIEW_PAGES)('%s asks for a sign-in without a session, reads nothing, and is where the owner comes back to', async (page) => {
     const mod = await load(page);
-    await expect(mod.default(props({ net: 'testnet' }))).rejects.toBe(notFoundError);
+    const wanted = `${PATH[page] ?? `/${page.replace(/\/page$/, '')}`}?net=testnet`;
+    await expect(mod.default(props({ net: 'testnet' }))).rejects.toEqual({ redirect: `/${SLUG}/login?${new URLSearchParams({ next: wanted })}` });
     expect(db.calls).toEqual([]);
+    expect(returnPath(wanted)).toBe(wanted);
+  });
+
+  it.each(VIEW_PAGES)('%s is a 404 while the console is off', async (page) => {
+    vi.stubEnv('ADMIN_CONSOLE_PATH', '');
+    await expect((await load(page)).default(props({ net: 'testnet' }))).rejects.toBe(notFoundError);
   });
 
   it.each(VIEW_PAGES)('%s renders with a live session', async (page) => {
@@ -116,6 +129,91 @@ describe('console views need a session', () => {
     const mod = await load(page);
     await expect(mod.default(props({ net: 'testnet' }))).resolves.toBeTruthy();
   });
+});
+
+describe('where a sign-in leads back to', () => {
+  it('keeps the filters of the page', () => {
+    expect(returnPath('/trades?net=testnet&side=YES&min=2.5')).toBe('/trades?net=testnet&side=YES&min=2.5');
+    expect(returnPath(`/users/${USER}?net=testnet`)).toBe(`/users/${USER}?net=testnet`);
+  });
+  it('is the console home for anything that is not a console page', () => {
+    for (const bad of [
+      undefined, ['/audit'], 'https://evil.test', '//evil.test', '/\\evil.test', '.evil.test', '@evil.test', ':80/', '/settlement/../../markets', '/settlement/', '/settlement#x', '/settlement\n', '/login', '/setup',
+      '/auth/logout-all', '/actions/run', '/users/0x12', '/%2f/evil.test', 'javascript:alert(1)', `/audit?${'a'.repeat(600)}`,
+    ]) expect(returnPath(bad)).toBe('');
+  });
+  it('cannot leave the console through the query either', () => {
+    const back = new URL(`${ORIGIN}/${SLUG}${returnPath('/audit?x=//evil.test#//evil.test&next=https://evil.test')}`);
+    expect([back.origin, back.pathname, back.hash]).toEqual([ORIGIN, `/${SLUG}/audit`, '']);
+  });
+});
+
+describe('a slow or broken read', () => {
+  /** The user page is left out: its audit row must be written before anything shows. */
+  const STREAMED = VIEW_PAGES.filter((p) => p !== 'users/[address]/page');
+  const testnet = () => { vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); vi.stubEnv('DATABASE_URL', 'postgres://testnet.example/db'); };
+  const html = async (page: (typeof VIEW_PAGES)[number]) => streamedHtml(await (await load(page)).default(props({ net: 'testnet' })) as never);
+
+  it.each(STREAMED)('%s shows its frame at once, whatever the database takes', async (page) => {
+    await signIn();
+    testnet();
+    db.answer = () => new Promise(() => {});
+    await expect((await load(page)).default(props({ net: 'testnet' }))).resolves.toBeTruthy();
+  });
+
+  it.each(STREAMED)('%s says calmly what could not be read, without the reason', async (page) => {
+    await signIn();
+    testnet();
+    db.answer = () => Promise.reject(new Error('relation "secret_table" does not exist'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await html(page);
+    log.mockRestore();
+    expect(out).toMatch(/could not be read|unavailable right now|is not applied, so nothing is recorded/);
+    expect(out).not.toContain('secret_table');
+    expect(out).toContain('aria-label="Console views"');
+  });
+
+  it('the creation page does not ask for a promotion table that is not there, logs nothing and offers no button for it', async () => {
+    await signIn();
+    testnet();
+    db.answer = async (text) => (text.includes('to_regclass') ? [{ ok: text.includes('admin_actions') }] : []);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await html('creation/page');
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+    expect(out).toContain('Venue promotions are not set up on this network');
+    expect(out).not.toContain('Refresh from venues');
+    expect(db.calls.some((c) => /from promotion_candidates/.test(c.text))).toBe(false);
+  });
+
+  it('the creation page offers the paid Grok call only when its key is set', async () => {
+    await signIn();
+    testnet();
+    vi.stubEnv('XAI_API_KEY', '');
+    expect(await html('creation/page')).toMatch(/<button[^>]*disabled=""[^>]*>Ask Grok for ideas \(paid\)<\/button>/);
+    vi.stubEnv('XAI_API_KEY', 'test-value');
+    expect(await html('creation/page')).not.toMatch(/disabled=""[^>]*>Ask Grok for ideas/);
+  });
+
+  it('trading can always be paused, also while the pause state cannot be read', async () => {
+    await signIn();
+    testnet();
+    db.answer = () => Promise.reject(new Error('down'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await html('controls/page')).toMatch(/Pause all trading<\/button>/);
+    log.mockRestore();
+  });
+});
+
+it('every console table scrolls in its own box, so a phone never scrolls the page sideways', () => {
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? files(path) : path.endsWith('.tsx') ? [path] : [];
+  });
+  for (const file of files(CONSOLE_DIR)) {
+    const source = readFileSync(file, 'utf8');
+    expect([file, (source.match(/<div className="overflow-x-auto">\s*<table/g) ?? []).length]).toEqual([file, (source.match(/<table/g) ?? []).length]);
+  }
 });
 
 describe('user detail', () => {
@@ -139,8 +237,9 @@ describe('user detail', () => {
   });
 
   it('is a 404 for something that is not an address', async () => {
-    await signIn();
     const mod = await load('users/[address]/page');
+    await expect(mod.default(props({ net: 'testnet' }, '0x1234'))).rejects.toBe(notFoundError);
+    await signIn();
     await expect(mod.default(props({ net: 'testnet' }, '0x1234'))).rejects.toBe(notFoundError);
     expect(db.calls).toEqual([]);
   });

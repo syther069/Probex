@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
+import { buttonClasses } from '@/components/ui/Button';
 import { signWithPasskey } from '@/lib/admin/webauthn-browser';
 import type { NetworkId } from '@/lib/networks';
 
@@ -10,10 +12,8 @@ type Report = { status: 'done' | 'failed' | 'unknown'; message: string; txHash: 
 type Confirmed = { id: string; waitSeconds: number; report: Report | null };
 type Tone = 'primary' | 'plain' | 'danger';
 
-const TONE: Record<Tone, string> = {
-  primary: 'border-ink-3 text-ink', plain: 'border-rule text-ink-2', danger: 'border-danger/50 text-danger',
-};
-export const button = (tone: Tone) => `rounded-lg border px-3 py-1.5 text-xs font-bold disabled:opacity-40 ${TONE[tone]}`;
+const VARIANT = { primary: 'primary', plain: 'secondary', danger: 'danger' } as const;
+export const button = (tone: Tone) => buttonClasses(VARIANT[tone], 'sm');
 
 export async function post<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
@@ -23,6 +23,8 @@ export async function post<T>(url: string, body: unknown): Promise<T> {
 }
 
 const RESULT = { done: 'Done', failed: 'Not done', unknown: 'Unconfirmed' } as const;
+/** A settled market moves to another part of the page, and its button goes with it. The toast keeps the result in view. */
+const announce = (r: Report) => (r.status === 'done' ? toast.success(r.message, { duration: 10_000 }) : toast.error(`${RESULT[r.status]}: ${r.message}`, { duration: 20_000 }));
 const resultText = (r: Report) => `${RESULT[r.status]}: ${r.message}${r.txHash ? ` ${r.txHash}` : ''}`;
 
 /**
@@ -50,6 +52,7 @@ export function ActionButton({ base, network, kind, input, label, tone = 'plain'
     const response = await signWithPasskey(p.options);
     const { report, waitSeconds } = await post<Confirmed>(`${base}/actions/confirm`, { network, kind, payload: p.payload, response });
     setPrepared(null);
+    if (report) announce(report);
     setMessage(report ? resultText(report)
       : waitSeconds ? `Confirmed. After ${waitSeconds / 60} minutes, press Run now under Actions: it does not start by itself. You can cancel it there until then.` : 'Confirmed. Its result is under Actions.');
     router.refresh();
@@ -65,8 +68,9 @@ export function ActionButton({ base, network, kind, input, label, tone = 'plain'
         <button type="button" className={button('primary')} disabled={busy} onClick={() => void confirm(prepared)}>{busy ? 'Working' : 'Confirm with passkey'}</button>
         <button type="button" className={button('plain')} disabled={busy} onClick={() => setPrepared(null)}>Back</button>
       </div>
+      {busy ? <p role="status" className="text-ink-2">Sending and waiting for the chain. This can take up to a minute; keep the page open.</p> : null}
     </div> : <button type="button" className={button(tone)} disabled={busy || disabled} onClick={() => void prepare()}>{busy ? 'Checking' : label}</button>}
-    {message ? <p role="status" className="break-all text-xs text-ink">{message}</p> : null}
+    {message ? <p role="status" className="text-xs text-ink [overflow-wrap:anywhere]">{message}</p> : null}
   </div>;
 }
 
@@ -86,11 +90,15 @@ export function WaitingButtons({ base, network, id, waitMs }: { base: string; ne
     setBusy(false);
     router.refresh();
   }
-  const run = () => send(async () => resultText((await post<{ report: Report }>(`${base}/actions/run`, { network, id })).report));
+  const run = () => send(async () => {
+    const { report } = await post<{ report: Report }>(`${base}/actions/run`, { network, id });
+    announce(report);
+    return resultText(report);
+  });
   const cancel = () => send(async () => { await post(`${base}/actions/cancel`, { network, id }); return 'Cancelled'; });
   return <span className="flex flex-wrap items-center gap-2">
     {due ? <button type="button" className={button('primary')} disabled={busy} onClick={() => void run()}>{busy ? 'Working' : 'Run now'}</button> : null}
     <button type="button" className={button('danger')} disabled={busy} onClick={() => void cancel()}>Cancel</button>
-    {message ? <span role="status" className="break-all text-xs">{message}</span> : null}
+    {message ? <span role="status" className="text-xs [overflow-wrap:anywhere]">{message}</span> : null}
   </span>;
 }

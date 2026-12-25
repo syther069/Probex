@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react';
+import Skeleton from '@/components/ui/Skeleton';
 import { formatUsdc, shortAddress } from '@/lib/account/format';
 import { getNetwork, NETWORK_IDS, type NetworkId } from '@/lib/networks';
+import NavLink from './NavLink';
 
 /** Server-only pieces shared by the console views (mainnet plan 6.7, PR 8). */
 
 const VIEWS = [
   ['', 'Overview'],
-  ['/users', 'Users'],
+  ['/settlement', 'Settlement'],
+  ['/creation', 'Creation'],
   ['/markets', 'Markets'],
   ['/trades', 'Trades'],
-  ['/creation', 'Creation queue'],
-  ['/settlement', 'Settlement queue'],
+  ['/users', 'Users'],
   ['/controls', 'Controls'],
   ['/report', 'X Intents report'],
   ['/costs', 'Costs'],
@@ -23,16 +25,14 @@ export function ConsoleShell({ base, network, view, children }: { base: string; 
   const tone = config.testnet ? 'border-warning' : 'border-success';
   return <>
     <header className={`space-y-3 border-l-4 pl-4 ${tone}`}>
-      <p className="text-xs uppercase tracking-wider">Owner console · {config.name}</p>
-      <nav aria-label="Network" className="flex gap-2 text-sm">
-        {NETWORK_IDS.map((id) => <a key={id} href={`${base}${view}?net=${id}`} aria-current={id === network ? 'page' : undefined}
-          className={`rounded-full border px-3 py-1 ${id === network ? 'border-ink font-bold' : 'border-rule text-ink-2'}`}>
-          {getNetwork(id).name}
-        </a>)}
-      </nav>
-      <nav aria-label="Console views" className="flex flex-wrap gap-4 text-sm">
-        {VIEWS.map(([path, label]) => <a key={path} href={`${base}${path}?net=${network}`} aria-current={path === view ? 'page' : undefined}
-          className={path === view ? 'font-bold underline' : 'text-ink-2'}>{label}</a>)}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs uppercase tracking-wider">Owner console · {config.name}</p>
+        <nav aria-label="Network" className="flex gap-2">
+          {NETWORK_IDS.map((id) => <NavLink key={id} href={`${base}${view}?net=${id}`} current={id === network}>{getNetwork(id).name}</NavLink>)}
+        </nav>
+      </div>
+      <nav aria-label="Console views" className="flex flex-wrap gap-2">
+        {VIEWS.map(([path, label]) => <NavLink key={path} href={`${base}${path}?net=${network}`} current={path === view}>{label}</NavLink>)}
       </nav>
     </header>
     {children}
@@ -45,8 +45,21 @@ export function NotConfigured({ network }: { network: NetworkId }) {
   </p>;
 }
 
+/** A section whose read failed. The reason is in the log, never on the page. */
+export function Unread({ what }: { what: string }) {
+  return <p role="status" className="rounded-2xl border border-rule bg-panel p-4 text-sm text-ink-2">{what} could not be read. Reload the page in a minute.</p>;
+}
+
 export function Notice({ children }: { children: ReactNode }) {
   return <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">{children}</p>;
+}
+
+/** Holds the place of a section that is still being read, so the page frame shows at once. */
+export function Loading({ what }: { what: string }) {
+  return <div role="status" className="space-y-3 rounded-2xl border border-rule bg-panel p-4">
+    <p className="text-sm text-ink-2">{what}</p>
+    <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" /><Skeleton className="h-4 w-3/5" />
+  </div>;
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -60,9 +73,9 @@ export function Table({ head, rows, empty }: { head: string[]; rows: ReactNode[]
   if (rows.length === 0) return <p className="text-sm text-ink-2">{empty}</p>;
   return <div className="overflow-x-auto">
     <table className="w-full text-left text-sm">
-      <thead className="text-ink-2"><tr>{head.map((h) => <th key={h} className="py-1 pr-3 font-normal">{h}</th>)}</tr></thead>
+      <thead className="text-ink-2"><tr>{head.map((h, i) => <th key={`${h}-${i}`} scope="col" className="whitespace-nowrap py-1 pr-3 font-normal">{h}</th>)}</tr></thead>
       <tbody>{rows.map((cells, i) => <tr key={i} className="border-t border-rule">
-        {cells.map((cell, j) => <td key={j} className="py-1 pr-3 align-top">{cell}</td>)}
+        {cells.map((cell, j) => <td key={j} className="min-w-20 py-1.5 pr-3 align-top">{cell}</td>)}
       </tr>)}</tbody>
     </table>
   </div>;
@@ -74,7 +87,7 @@ export const when = (at: string | null) => (at ? at.slice(0, 16).replace('T', ' 
 export const unixTime = (seconds: number) => (seconds > 0 ? new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ') : '');
 
 export function AddressLink({ base, network, address }: { base: string; network: NetworkId; address: string }) {
-  return <a className="font-mono underline" href={`${base}/users/${address}?net=${network}`}>{shortAddress(address)}</a>;
+  return <NavLink className="font-mono underline" href={`${base}/users/${address}?net=${network}`}>{shortAddress(address)}</NavLink>;
 }
 
 export function ExplorerLink({ network, kind, value, label }: { network: NetworkId; kind: 'address' | 'tx'; value: string; label?: string }) {
@@ -86,8 +99,8 @@ export function ExplorerLink({ network, kind, value, label }: { network: Network
 /** Links to the previous and next page, keeping the other filters. */
 export function Pager({ href, page, full }: { href: (page: number) => string; page: number; full: boolean }) {
   return <nav aria-label="Pages" className="flex gap-4 text-sm">
-    {page > 1 ? <a className="underline" href={href(page - 1)}>Previous</a> : null}
+    {page > 1 ? <NavLink className="underline" href={href(page - 1)}>Previous</NavLink> : null}
     <span className="text-ink-2">Page {page}</span>
-    {full ? <a className="underline" href={href(page + 1)}>Next</a> : null}
+    {full ? <NavLink className="underline" href={href(page + 1)}>Next</NavLink> : null}
   </nav>;
 }

@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import type { CatchUpReport } from '@/lib/market-indexer';
 import type { NetworkId } from '@/lib/networks';
 import { updateSite } from '@/lib/site-update';
-import { button, post } from '../ActionConfirm';
+import { button, post } from './ActionConfirm';
 
 /** Brings the site's market data up to the chain. One request works for about 40 seconds, so this repeats until it is complete. */
 export default function UpdateSite({ base, network }: { base: string; network: NetworkId }) {

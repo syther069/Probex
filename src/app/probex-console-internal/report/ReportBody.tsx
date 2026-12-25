@@ -67,12 +67,12 @@ export default function ReportBody({ report }: { report: IntentReport }) {
     </Card>
 
     <Card title="By category">
-      {report.byCategory.length ? <table className="w-full text-left text-sm">
-        <thead className="text-xs text-ink-2"><tr><th className="py-1">Category</th><th>Drafts</th><th>Approved</th><th>Rejected</th><th>Published</th></tr></thead>
+      {report.byCategory.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+        <thead className="text-xs text-ink-2"><tr><th className="whitespace-nowrap py-1 pr-3">Category</th><th className="whitespace-nowrap pr-3">Drafts</th><th className="whitespace-nowrap pr-3">Approved</th><th className="whitespace-nowrap pr-3">Rejected</th><th className="whitespace-nowrap pr-3">Published</th></tr></thead>
         <tbody>{report.byCategory.map((r) => <tr key={r.category} className="border-t border-rule">
-          <td className="py-1">{r.category}</td><td>{r.drafts}</td><td>{r.approved}</td><td>{r.rejected}</td><td>{r.published}</td>
+          <td className="py-1 pr-3">{r.category}</td><td className="pr-3">{r.drafts}</td><td className="pr-3">{r.approved}</td><td className="pr-3">{r.rejected}</td><td className="pr-3">{r.published}</td>
         </tr>)}</tbody>
-      </table> : <p className="text-sm text-ink-2">No drafts in this window.</p>}
+      </table></div> : <p className="text-sm text-ink-2">No drafts in this window.</p>}
     </Card>
 
     <Card title="Trading on published markets">
@@ -82,16 +82,16 @@ export default function ReportBody({ report }: { report: IntentReport }) {
       <Row label="No trades" value={t.summary.zeroTrades} />
       <Row label="Median trades per market" value={t.summary.medianTrades ?? 'n/a'} />
       <Row label="Median volume" value={t.summary.medianVolumeUsdc === null ? 'not recorded' : `${t.summary.medianVolumeUsdc.toFixed(2)} USDC`} />
-      {t.markets.length ? <table className="w-full text-left text-xs">
-        <thead className="text-ink-2"><tr><th className="py-1">Question</th><th>State</th><th>Trades</th><th>Both ways</th><th>Volume (USDC)</th><th>Traders</th></tr></thead>
+      {t.markets.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs">
+        <thead className="text-ink-2"><tr><th className="whitespace-nowrap py-1 pr-3">Question</th><th className="whitespace-nowrap pr-3">State</th><th className="whitespace-nowrap pr-3">Trades</th><th className="whitespace-nowrap pr-3">Both ways</th><th className="whitespace-nowrap pr-3">Volume (USDC)</th><th className="whitespace-nowrap pr-3">Traders</th></tr></thead>
         <tbody>{t.markets.map((m) => <tr key={m.intentId} className="border-t border-rule">
           <td className="py-1 pr-2">{m.question}</td>
           {m.trades === null
             ? <td colSpan={5} className="text-ink-2">Not in the market index yet</td>
-            : <><td>{m.marketState}</td><td>{m.trades}</td><td>{m.bothDirections ? 'yes' : 'no'}</td>
-              <td>{m.volumeUsdc === null ? 'not recorded' : m.volumeUsdc.toFixed(2)}</td><td>{m.traders ?? 'not recorded'}</td></>}
+            : <><td className="pr-3">{m.marketState}</td><td className="pr-3">{m.trades}</td><td className="pr-3">{m.bothDirections ? 'yes' : 'no'}</td>
+              <td className="pr-3">{m.volumeUsdc === null ? 'not recorded' : m.volumeUsdc.toFixed(2)}</td><td className="pr-3">{m.traders ?? 'not recorded'}</td></>}
         </tr>)}</tbody>
-      </table> : <p className="text-sm text-ink-2">No published markets in this window.</p>}
+      </table></div> : <p className="text-sm text-ink-2">No published markets in this window.</p>}
       <p className="text-xs text-ink-2">A trade is one swap in the market&apos;s pool: every buy or sell makes one, adding liquidity makes none.
         {t.router === 'not_indexed'
           ? ' USDC volume and unique traders are not recorded: the index holds no router buys or sells on this network yet.'

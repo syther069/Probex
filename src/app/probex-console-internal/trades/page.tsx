@@ -1,16 +1,33 @@
+import { Suspense } from 'react';
+import { buttonClasses } from '@/components/ui/Button';
 import { requireAdminSession } from '@/lib/admin/guard';
-import { addressParam, consoleNetwork, listTrades, networkDatabaseReady, pageParam, PAGE_SIZE, usdcParam } from '@/lib/admin/views';
+import { addressParam, consoleNetwork, listTrades, networkDatabaseReady, pageParam, PAGE_SIZE, usdcParam, type TradeFilter } from '@/lib/admin/views';
 import { buildNetwork } from '@/lib/network-selection';
-import { AddressLink, ConsoleShell, ExplorerLink, NotConfigured, Pager, Section, shares, Table, usdc, when } from '../ConsoleShell';
+import type { NetworkId } from '@/lib/networks';
+import { readOrNull } from '../ActionList';
+import { AddressLink, ConsoleShell, ExplorerLink, Loading, NotConfigured, Pager, Section, shares, Table, Unread, usdc, when } from '../ConsoleShell';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 const field = 'rounded-xl border border-rule bg-sunken px-3 py-2 text-sm';
 const DAYS = [1, 7, 30] as const;
 
+async function Trades({ base, network, filter, page, href }: { base: string; network: NetworkId; filter: TradeFilter; page: number; href: (page: number) => string }) {
+  const trades = await readOrNull('trades', () => listTrades(network, { ...filter, page }));
+  if (!trades) return <Unread what="The trades" />;
+  return <Section title="Trades, newest first">
+    <Table head={['Time (UTC)', 'Trade', 'Side', 'USDC', 'Shares', 'Wallet', 'Market', 'Transaction']} empty="No trades match."
+      rows={trades.map((t) => [when(t.at), t.kind, t.side ?? '', usdc(t.usdcRaw), shares(t.tokensRaw),
+        <AddressLink key="w" base={base} network={network} address={t.trader} />,
+        <span key="m" className="block min-w-56">{t.question ?? <ExplorerLink network={network} kind="address" value={t.market} />}</span>,
+        <ExplorerLink key="t" network={network} kind="tx" value={t.txHash} />])} />
+    <Pager href={href} page={page} full={trades.length === PAGE_SIZE} />
+  </Section>;
+}
+
 /** Every router trade on the network, filterable by market, wallet, side, size and age. */
 export default async function ConsoleTrades({ searchParams }: Props) {
-  const { config } = await requireAdminSession();
+  const { config } = await requireAdminSession('/trades', searchParams);
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;
@@ -21,7 +38,6 @@ export default async function ConsoleTrades({ searchParams }: Props) {
   const minUsdcRaw = usdcParam(search.min);
   const daysValue = Number(search.days);
   const days = (DAYS as readonly number[]).includes(daysValue) ? daysValue : null;
-  const trades = networkDatabaseReady(network) ? await listTrades(network, { market, trader, side, minUsdcRaw, days, page }) : null;
   const keep = new URLSearchParams({ net: network });
   if (market) keep.set('market', market);
   if (trader) keep.set('trader', trader);
@@ -42,15 +58,10 @@ export default async function ConsoleTrades({ searchParams }: Props) {
       <select name="days" defaultValue={days ? String(days) : ''} aria-label="Age" className={field}>
         <option value="">Any time</option>{DAYS.map((d) => <option key={d} value={d}>Last {d === 1 ? '24 hours' : `${d} days`}</option>)}
       </select>
-      <button className="rounded-xl border border-ink-3 px-4 py-2 text-sm font-bold">Filter</button>
+      <button className={buttonClasses('secondary', 'md')}>Filter</button>
     </form>
-    {trades ? <Section title="Trades, newest first">
-      <Table head={['Time (UTC)', 'Trade', 'Side', 'USDC', 'Shares', 'Wallet', 'Market', 'Transaction']} empty="No trades match."
-        rows={trades.map((t) => [when(t.at), t.kind, t.side ?? '', usdc(t.usdcRaw), shares(t.tokensRaw),
-          <AddressLink key="w" base={base} network={network} address={t.trader} />,
-          t.question ?? <ExplorerLink key="m" network={network} kind="address" value={t.market} />,
-          <ExplorerLink key="t" network={network} kind="tx" value={t.txHash} />])} />
-      <Pager href={href} page={page} full={trades.length === PAGE_SIZE} />
-    </Section> : <NotConfigured network={network} />}
+    {networkDatabaseReady(network) ? <Suspense key={href(page)} fallback={<Loading what="Reading the trades" />}>
+      <Trades base={base} network={network} filter={{ market, trader, side, minUsdcRaw, days }} page={page} href={href} />
+    </Suspense> : <NotConfigured network={network} />}
   </ConsoleShell>;
 }

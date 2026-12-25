@@ -1,5 +1,3 @@
-import { renderToStaticMarkup } from 'react-dom/server';
-import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ loadReportInput: vi.fn(), session: vi.fn() }));
@@ -7,11 +5,12 @@ vi.mock('@/lib/x-intents-report-store', () => ({ loadReportInput: h.loadReportIn
 vi.mock('@/lib/admin/guard', () => ({ requireAdminSession: h.session }));
 
 import ReportPage from '@/app/probex-console-internal/report/page';
+import { streamedHtml } from './helpers/server-tree';
 
 const DB = 'postgres://testnet.example/db';
 const EMPTY = { chainId: 5042002, testnet: true, windowDays: 30, generatedAt: '2026-12-14T00:00:00.000Z', intents: [], runs: [], markets: [], swaps: [], routerTrades: null, indexUpdatedAt: null, spend: null };
 const html = async (search: Record<string, string> = {}) =>
-  renderToStaticMarkup(await ReportPage({ searchParams: Promise.resolve({ net: 'testnet', ...search }) }) as ReactElement).replace(/<!-- -->/g, '');
+  streamedHtml(await ReportPage({ searchParams: Promise.resolve({ net: 'testnet', ...search }) }));
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');

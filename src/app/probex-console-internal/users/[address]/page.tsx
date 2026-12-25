@@ -15,9 +15,9 @@ type Props = {
  * cannot be written, the page fails instead of showing the data.
  */
 export default async function ConsoleUser({ params, searchParams }: Props) {
-  const { session, config } = await requireAdminSession();
   const address = addressParam((await params).address);
   if (!address) notFound();
+  const { session, config } = await requireAdminSession(`/users/${address}`, searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
   if (!networkDatabaseReady(network)) {
