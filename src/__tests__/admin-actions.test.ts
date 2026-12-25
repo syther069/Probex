@@ -12,9 +12,10 @@ let mem: ReturnType<typeof memoryActionStore>;
 let log: [string, string, string, unknown, string | null | undefined][];
 let handler: Omit<ActionHandler, 'run'> & { run: Mock };
 let failAudit: string | null;
+let refresh: Mock;
 
 const over = () => ({
-  store: mem.store, handlers: { publish: handler as ActionHandler, quick: { ...handler, waits: false } as ActionHandler }, refusal: () => null, now: () => new Date(clock.now),
+  store: mem.store, handlers: { publish: handler as ActionHandler, 'market.settle': { ...handler, waits: false } as ActionHandler, quick: { ...handler, waits: false } as ActionHandler }, refusal: () => null, now: () => new Date(clock.now), refresh,
   audit: async (network: string, actor: string, action: string, detail: unknown, tx?: string | null) => {
     if (failAudit === action) throw new Error('audit down');
     log.push([network, actor, action, detail, tx]);
@@ -27,6 +28,7 @@ beforeEach(() => {
   mem = memoryActionStore(clock);
   log = [];
   failAudit = null;
+  refresh = vi.fn(async () => 'The public pages show it within a minute.');
   handler = { waits: true, prepare: async () => ({ payload: {}, summary: [] }), target: (p) => `x:${String(p.id)}`, run: vi.fn(async () => ({ status: 'done', message: 'ok' })) };
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -70,6 +72,36 @@ describe('the 10 minute wait', () => {
     await expect(cancelAction('mainnet', id, 'pk1', over())).rejects.toThrow('audit down');
     clock.now += 60 * MINUTE;
     expect(await runAction('mainnet', id, over())).toBeNull();
+  });
+});
+
+describe('the site after an action', () => {
+  const MARKET = `0x${'b1'.repeat(20)}`;
+  const settle = async (payload: Record<string, unknown> = { id: 'a', market: MARKET }) => runAction('testnet', (await schedule('testnet', 'market.settle', payload)).id, over());
+  const sends = (outcome: object) => handler.run.mockImplementation(async (_n: string, _p: unknown, sent: (h: string) => Promise<void>) => { await sent('0xhash'); return outcome; });
+  it('brings the market up to date after its transaction, and says so', async () => {
+    sends({ status: 'done', message: 'Confirmed on chain.' });
+    expect(await settle()).toMatchObject({ status: 'done', message: 'Confirmed on chain. The public pages show it within a minute.' });
+    expect(refresh).toHaveBeenCalledWith('testnet', MARKET, '0xhash');
+  });
+  it('does so after a step that stopped halfway, because its first transaction changed the market', async () => {
+    sends({ status: 'failed', message: 'Step 1 of 2 only.' });
+    expect(await settle()).toMatchObject({ status: 'failed' });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  it('never changes the result of the action, which is stored first', async () => {
+    sends({ status: 'done', message: 'Confirmed on chain.' });
+    refresh.mockImplementation(async () => { expect([...mem.rows.values()][0].status).toBe('done'); throw new Error('rpc down'); });
+    expect(await settle()).toMatchObject({ status: 'done', message: expect.stringMatching(/^Confirmed on chain\. .*press Update site/) });
+    expect(log.map((l) => l[2])).toEqual(['action_confirmed', 'action_done']);
+  });
+  it('reads nothing when no transaction was sent, or for an action that changes no market', async () => {
+    handler.run.mockResolvedValue({ status: 'failed', message: 'refused' });
+    await settle();
+    sends({ status: 'done', message: 'ok' });
+    await runAction('testnet', (await schedule('testnet', 'quick', { id: 'q', market: MARKET })).id, over());
+    await settle({ id: 'c', market: null });
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 
@@ -175,7 +207,7 @@ describe('audit and refusals', () => {
 
   it('waits for exactly the actions that publish or propose', () => {
     expect(Object.entries(ACTION_HANDLERS).filter(([, h]) => h.waits).map(([k]) => k).sort())
-      .toEqual(['draft.approve', 'intent.approve', 'intent.publish', 'market.propose', 'promotion.approve', 'promotion.retry']);
+      .toEqual(['draft.approve', 'intent.approve', 'intent.publish', 'market.propose', 'market.result', 'promotion.approve', 'promotion.retry']);
   });
 });
 

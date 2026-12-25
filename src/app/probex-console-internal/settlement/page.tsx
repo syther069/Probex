@@ -4,9 +4,9 @@ import { requireAdminSession } from '@/lib/admin/guard';
 import { consoleNetwork, networkDatabaseReady } from '@/lib/admin/views';
 import { buildNetwork } from '@/lib/network-selection';
 import { LatestActions } from '../ActionList';
-import { ConsoleShell, Loading, NotConfigured, Notice, Section } from '../ConsoleShell';
+import { ConsoleShell, Loading, NotConfigured, Notice } from '../ConsoleShell';
+import SiteData from '../SiteData';
 import Queue from './Queue';
-import UpdateSite from './UpdateSite';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -25,10 +25,7 @@ export default async function ConsoleSettlement({ searchParams }: Props) {
     {title}
     {off ? <Notice>{off}</Notice> : null}
     <Suspense fallback={<Loading what="Reading the markets" />}><Queue base={base} network={network} off={off !== null} /></Suspense>
-    <Section title="Site data">
-      <p className="text-xs text-ink-2">The public pages show what was last read from the chain, and nothing updates them by itself. Press this about once a day.</p>
-      <UpdateSite base={base} network={network} />
-    </Section>
+    <SiteData base={base} network={network} />
     <Suspense fallback={<Loading what="Reading the latest actions" />}><LatestActions base={base} network={network} /></Suspense>
   </ConsoleShell>;
 }

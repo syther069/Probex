@@ -5,6 +5,7 @@ import { actionsRefusal } from './action-gate';
 import { sqlActionStore, type ActionStore, type AdminAction, type FinalStatus } from './action-store';
 import { ActionRefused, type ActionHandler, type Payload } from './action-types';
 import { audit } from './audit-log';
+import { showOnSite } from './site-refresh';
 import { canonicalJson } from './webauthn';
 
 /**
@@ -27,11 +28,13 @@ export type ActionDeps = {
   audit: typeof audit;
   refusal: (network: NetworkId) => string | null;
   now: () => Date;
+  /** Brings the market of a settlement action up to date on the public pages, and says how that went. */
+  refresh: (network: NetworkId, market: string, txHash: string) => Promise<string>;
 };
 
 function deps(network: NetworkId, over: Partial<ActionDeps>): ActionDeps {
   return { store: over.store ?? sqlActionStore(network), handlers: over.handlers ?? ACTION_HANDLERS, audit: over.audit ?? audit,
-    refusal: over.refusal ?? actionsRefusal, now: over.now ?? (() => new Date()) };
+    refusal: over.refusal ?? actionsRefusal, now: over.now ?? (() => new Date()), refresh: over.refresh ?? showOnSite };
 }
 
 export function handlerFor(kind: string, handlers: Record<string, ActionHandler> = ACTION_HANDLERS): ActionHandler {
@@ -121,7 +124,11 @@ export async function runAction(network: NetworkId, id: string, over: Partial<Ac
     message = text(error);
   }
   await finish(network, d, action, status, message, txHash);
-  return { id, kind: action.kind, status, message, txHash };
+  // The result is stored by now, so nothing the refresh does can change it or leave the action running.
+  const market = action.kind.startsWith('market.') ? action.payload.market : null;
+  const site = txHash && typeof market === 'string'
+    ? ` ${await d.refresh(network, market, txHash).catch(() => 'The public pages could not be updated: press Update site.')}` : '';
+  return { id, kind: action.kind, status, message: `${message}${site}`, txHash };
 }
 
 /**

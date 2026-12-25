@@ -1,11 +1,12 @@
 import EmptyState from '@/components/ui/EmptyState';
 import { readLiveStates } from '@/lib/admin/chain-actions';
-import { groupQueue, listSettlementQueue, withLiveStates } from '@/lib/admin/settlement-queue';
+import { groupQueue, listSettlementQueue, siteBehind, withLiveStates } from '@/lib/admin/settlement-queue';
 import { readV3Queue } from '@/lib/admin/v3-queue';
 import { getNetwork, type NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
 import { Notice, Section } from '../ConsoleShell';
 import MarketCard from './MarketCard';
+import ShowOnSite from './ShowOnSite';
 import V3Queue, { wrongProposals } from './V3Queue';
 
 type Props = { base: string; network: NetworkId; /** Settlement is switched off, so the buttons are too. */ off: boolean };
@@ -15,7 +16,7 @@ async function readQueue(network: NetworkId) {
   const indexed = await readOrNull('settlement queue', () => listSettlementQueue(network));
   if (!indexed) return null;
   const live = indexed.length ? await readOrNull('live market states', () => readLiveStates(network, indexed.map((m) => m.marketAddress))) : new Map();
-  return { live, rows: withLiveStates(indexed, live), now: Math.floor(Date.now() / 1000) };
+  return { live, rows: withLiveStates(indexed, live), behind: siteBehind(indexed, live), now: Math.floor(Date.now() / 1000) };
 }
 
 /** Every unfinished market and its next step. It streams in after the page frame, because it asks the database and then the chain. */
@@ -37,6 +38,7 @@ export default async function Queue({ base, network, off }: Props) {
   const groups = groupQueue(queue.rows, queue.now);
   return <>
     {queue.live ? null : <Notice>The chain could not be read, so the list shows the states of the last update.</Notice>}
+    <ShowOnSite base={base} network={network} {...queue.behind} />
     {groups.length === 0 ? <EmptyState title="Every market is finished" body="A market appears here when it is open, closed or waiting for its result." /> : null}
     {groups.map((g) => <Section key={g.title} title={`${g.title} (${g.rows.length})`}>
       {g.rows.map(({ market, stage }) => <MarketCard key={market.marketId} base={base} network={network} market={market} stage={stage} now={queue.now} off={off} />)}

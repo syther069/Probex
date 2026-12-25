@@ -9,13 +9,13 @@ const SLUG = 'owner-console-0123456789';
 const ORIGIN = 'https://probex.test';
 const DB = 'postgres://testnet.example/db';
 const m = vi.hoisted(() => ({
-  admin: null as unknown, actions: null as unknown, ready: true, audit: vi.fn(), run: vi.fn(), prepare: vi.fn(), catchUp: vi.fn(), target: {} as object | null,
+  admin: null as unknown, actions: null as unknown, ready: true, audit: vi.fn(), run: vi.fn(), prepare: vi.fn(), catchUp: vi.fn(), refresh: vi.fn(), target: {} as object | null,
 }));
 
 vi.mock('@/lib/admin/store', async (original) => ({ ...(await original<object>()), sqlAdminStore: () => m.admin }));
 vi.mock('@/lib/admin/action-store', () => ({ sqlActionStore: () => m.actions, actionTablesReady: async () => m.ready }));
 vi.mock('@/lib/admin/audit-log', () => ({ audit: m.audit }));
-vi.mock('@/lib/market-indexer', () => ({ catchUpIndex: m.catchUp }));
+vi.mock('@/lib/market-indexer', () => ({ catchUpIndex: m.catchUp, refreshMarkets: m.refresh }));
 vi.mock('@/lib/market-index-targets', () => ({ indexTarget: () => m.target }));
 vi.mock('@/lib/admin/action-handlers', () => {
   const base = { prepare: m.prepare, run: m.run, target: (p: { id: string }) => `t:${p.id}` };
@@ -77,7 +77,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('who gets an answer', () => {
   it('is a 404 without a session, from another origin, for GET and for an unknown step', async () => {
-    for (const step of ['prepare', 'confirm', 'cancel', 'run', 'sync']) {
+    for (const step of ['prepare', 'confirm', 'cancel', 'run', 'sync', 'states']) {
       expect((await post(step, ask, { origin: ORIGIN })).status).toBe(404);
       expect((await post(step, ask, { origin: 'https://evil.test', cookie })).status).toBe(404);
     }
@@ -89,11 +89,26 @@ describe('who gets an answer', () => {
 
 describe('update the site from the chain', () => {
   const report = { complete: false, blocksLeft: 900, error: null };
-  beforeEach(() => { m.target = { label: 'V2.1' }; m.catchUp.mockReset().mockResolvedValue(report); });
+  beforeEach(() => { m.target = { label: 'V2.1' }; m.catchUp.mockReset().mockResolvedValue(report); m.refresh.mockReset().mockResolvedValue({ known: true, updated: 4 }); });
   it('needs a session only, because it reads the chain and moves nothing, and works before the action tables exist', async () => {
     m.ready = false;
     expect(await post('sync', { network: 'testnet' })).toEqual({ status: 200, body: { sync: report } });
     expect(m.catchUp).toHaveBeenCalledWith(m.target, { budgetMs: expect.any(Number) });
+  });
+  it('writes the market states first, so results show before the rest is read, and goes on when that fails', async () => {
+    const order: string[] = [];
+    m.refresh.mockImplementation(async () => { order.push('states'); throw new Error('rpc'); });
+    m.catchUp.mockImplementation(async () => { order.push('blocks'); return report; });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await post('sync', { network: 'testnet' })).toEqual({ status: 200, body: { sync: report } });
+    log.mockRestore();
+    expect(order).toEqual(['states', 'blocks']);
+  });
+  it('can bring only the market states up to date, in one quick request', async () => {
+    expect(await post('states', { network: 'testnet' })).toEqual({ status: 200, body: { updated: 4 } });
+    expect(m.refresh).toHaveBeenCalledWith(m.target);
+    expect(m.catchUp).not.toHaveBeenCalled();
+    expect((await post('states', { network: 'mainnet' })).status).toBe(503);
   });
   it('never writes one network into another network\'s database, and says when there is nothing to read', async () => {
     expect((await post('sync', { network: 'mainnet' })).status).toBe(503);

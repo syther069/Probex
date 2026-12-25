@@ -112,7 +112,16 @@ type Live = Pick<SettlementRow, 'state' | 'oracleState' | 'disputeEndsAt' | 'pro
 
 /** The chain wins over the index: finished markets leave the list. A market the chain read missed keeps its indexed state. */
 export function withLiveStates(rows: SettlementRow[], live: Map<string, Live> | null): SettlementRow[] {
-  return rows.map((r) => ({ ...r, ...live?.get(r.marketAddress.toLowerCase()) })).filter((r) => r.state === 'OPEN' || r.state === 'CLOSED');
+  return rows.map((r) => ({ ...r, ...live?.get(r.marketAddress.toLowerCase()) })).filter((r) => !isFinished(r.state));
+}
+
+const isFinished = (state: string) => state !== 'OPEN' && state !== 'CLOSED';
+
+/** How many of the listed markets the public pages show in an older state than the chain. Reaching the close time alone does not count: the pages know the time. */
+export function siteBehind(rows: SettlementRow[], live: Map<string, Live> | null): { finished: number; moved: number } {
+  const now = rows.flatMap((r) => { const l = live?.get(r.marketAddress.toLowerCase()); return l ? [{ r, l }] : []; });
+  const finished = now.filter(({ l }) => isFinished(l.state)).length;
+  return { finished, moved: now.filter(({ r, l }) => !isFinished(l.state) && r.oracleState !== l.oracleState).length };
 }
 
 const textOrNull = (v: unknown) => (v === null || v === undefined ? null : String(v));

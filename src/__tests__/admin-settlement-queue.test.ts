@@ -10,7 +10,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { sqlActionStore } from '@/lib/admin/action-store';
-import { canCloseEarly, groupQueue, listSettlementQueue, proposeBy, settlementStage, STAGE_TITLE, stageTimes, withLiveStates, type SettlementRow } from '@/lib/admin/settlement-queue';
+import { canCloseEarly, groupQueue, listSettlementQueue, proposeBy, settlementStage, siteBehind, STAGE_TITLE, stageTimes, withLiveStates, type SettlementRow } from '@/lib/admin/settlement-queue';
 import { decideCandidate } from '@/lib/markets/promotion-queue';
 import { getNetwork } from '@/lib/networks';
 
@@ -93,6 +93,14 @@ describe('settlement stages', () => {
     const rows = withLiveStates([row('0xA'), row('0xB'), row('0xC'), row('0xD')], live);
     expect(rows.map((r) => [r.marketAddress, r.state, r.oracleState])).toEqual([['0xA', 'CLOSED', 'PROPOSED'], ['0xD', 'OPEN', 'NONE']]);
     expect(withLiveStates([row('0xA')], null)[0].state).toBe('OPEN');
+  });
+
+  it('counts what the public pages do not show yet, but not a market that only reached its close time', () => {
+    const row = (marketAddress: string, over: object = {}) => ({ ...market(over), marketAddress }) as unknown as SettlementRow;
+    const at = (state: string, oracleState: string) => ({ state, oracleState, disputeEndsAt: null, proposed: null });
+    const live = new Map([['0xa', at('RESOLVED', 'SETTLED')], ['0xb', at('VOIDED', 'NONE')], ['0xc', at('CLOSED', 'PROPOSED')], ['0xd', at('CLOSED', 'NONE')], ['0xe', at('OPEN', 'NONE')]]);
+    expect(siteBehind(['0xA', '0xB', '0xC', '0xD', '0xE', '0xF'].map((a) => row(a)), live)).toEqual({ finished: 2, moved: 1 });
+    expect(siteBehind([row('0xA')], null)).toEqual({ finished: 0, moved: 0 });
   });
 
   it('lists every unfinished market, open ones too: nothing settles by itself, so the owner must see what closes next', async () => {

@@ -2,9 +2,10 @@ import {
   decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, getAddress, multicall3Abi, numberToHex, pad, toFunctionSelector,
   type Abi, type AbiEvent, type AbiFunction, type Address, type Hex,
 } from 'viem';
+import { readFileSync } from 'node:fs';
 import { arcTestnet } from 'viem/chains';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { indexNextBlocks, type IndexerTarget } from '@/lib/market-indexer';
+import { indexNextBlocks, refreshMarkets, type IndexerTarget } from '@/lib/market-indexer';
 import { ARCSIGNAL_FACTORY_V2_1_ABI, ARCSIGNAL_MARKET_V2_1_ABI, SETTLEMENT_ORACLE_V2_1_ABI } from '@/lib/contracts-v2_1';
 import { USDC_ABI } from '@/lib/contracts';
 
@@ -21,6 +22,9 @@ let requests: { method: string; addresses: string[] }[];
 let logs: Log[];
 let refuse: ((method: string) => { code: number; message: string } | null) | null;
 let committed: string[];
+let updates: { text: string; values: unknown[] }[];
+let callBlocks: string[];
+let receiptBlock: number | null;
 
 const functions = [...ARCSIGNAL_MARKET_V2_1_ABI, ...ARCSIGNAL_FACTORY_V2_1_ABI, ...USDC_ABI] as unknown as Abi;
 const bySelector = new Map(functions.filter((x): x is AbiFunction => x.type === 'function').map((f) => [toFunctionSelector(f), f]));
@@ -42,7 +46,11 @@ function answer(method: string, params: never[]): unknown {
   if (method === 'eth_chainId') return numberToHex(arcTestnet.id);
   if (method === 'eth_blockNumber') return numberToHex(1_000_001);
   if (method === 'eth_getBlockByNumber') return { number: params[0], hash: pad('0xb', { size: 32 }), timestamp: '0x1', transactions: [] };
+  if (method === 'eth_getTransactionReceipt') {
+    return receiptBlock === null ? null : { transactionHash: params[0], blockNumber: numberToHex(receiptBlock), blockHash: pad('0xb', { size: 32 }), status: '0x1', logs: [], transactionIndex: '0x0', gasUsed: '0x1', cumulativeGasUsed: '0x1', effectiveGasPrice: '0x1', type: '0x2' };
+  }
   if (method === 'eth_call') {
+    callBlocks.push(String(params[1]));
     const { to, data } = params[0] as { to: Address; data: Hex };
     if (getAddress(to) !== MULTICALL) return read(getAddress(to), data);
     const { args } = decodeFunctionData({ abi: multicall3Abi, data });
@@ -59,7 +67,7 @@ function answer(method: string, params: never[]): unknown {
 }
 
 beforeEach(() => {
-  requests = []; logs = []; refuse = null; committed = [];
+  requests = []; logs = []; refuse = null; committed = []; updates = []; callBlocks = []; receiptBlock = 900_500;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
     const { id, method, params } = JSON.parse(init.body);
@@ -79,6 +87,10 @@ function target(known: number): IndexerTarget {
   }));
   const sql = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?');
+    if (text.trim().startsWith('update markets_v2')) {
+      updates.push({ text: text.replace(/\s+/g, ' ').trim(), values });
+      return Promise.resolve([{ market_id: values.find((v) => typeof v === 'string' && v.length === 66) }]);
+    }
     const result = text.includes('insert into sync_state') ? [{ last_block: '900000' }] : text.includes('from markets_v2') ? rows : [];
     return Object.assign(Promise.resolve(result), { text, values });
   }, {
@@ -148,5 +160,45 @@ describe('how many requests one step of the market index makes', () => {
   it('does not call any other refusal a request limit', async () => {
     refuse = (method) => (method === 'eth_getLogs' ? { code: -32602, message: 'requested range too large' } : null);
     expect((await indexNextBlocks(target(1), 10_000n)).body.throttled).toBeFalsy();
+  });
+});
+
+describe('bringing single markets up to date', () => {
+  const TX = pad('0x7', { size: 32 });
+  it('writes the state one market has at the block of the action, with no log query', async () => {
+    const report = await refreshMarkets(target(3), { market: market(1).market.toLowerCase(), txHash: TX });
+    expect(report).toEqual({ known: true, updated: 1 });
+    expect(requests.some((r) => r.method === 'eth_getLogs')).toBe(false);
+    expect(requests.length).toBeLessThanOrEqual(5);
+    expect(new Set(callBlocks)).toEqual(new Set([numberToHex(900_500)]));
+    expect(updates).toHaveLength(1);
+    expect(updates[0].values).toEqual(expect.arrayContaining([market(1).id, 'OPEN', 900_500n]));
+  });
+  it('never overwrites a newer state: the row must be from an older block', async () => {
+    await refreshMarkets(target(1), { market: market(0).market, txHash: TX });
+    expect(updates[0].text).toMatch(/where chain_id = \? and market_id = \? and updated_block < \? returning market_id$/);
+    expect(updates[0].text).toMatch(/market_state = \?, oracle_state = \?, outcome = \?/);
+  });
+  it('without an action it reads every unfinished market at the newest block', async () => {
+    expect(await refreshMarkets(target(4))).toEqual({ known: true, updated: 4 });
+    expect(new Set(callBlocks)).toEqual(new Set([numberToHex(1_000_000)]));
+    expect(requests.length).toBeLessThanOrEqual(6);
+  });
+  it('says when the site does not know the market yet, and writes nothing', async () => {
+    expect(await refreshMarkets(target(1), { market: addr(0x9999), txHash: TX })).toEqual({ known: false, updated: 0 });
+    expect(updates).toEqual([]);
+  });
+  it('fails instead of writing a state from another chain, or from before the action', async () => {
+    receiptBlock = null;
+    await expect(refreshMarkets(target(1), { market: market(0).market, txHash: TX })).rejects.toThrow();
+    receiptBlock = 900_500;
+    const other = target(1);
+    await expect(refreshMarkets({ ...other, chain: { ...other.chain, id: 1 } }, { market: market(0).market, txHash: TX })).rejects.toThrow(/chain/i);
+    expect(updates).toEqual([]);
+  });
+  it('an index step does not overwrite a row that a later block already wrote', () => {
+    const source = readFileSync('src/lib/market-indexer.ts', 'utf8');
+    const upsert = source.slice(source.indexOf('on conflict (chain_id, market_id) do update set'));
+    expect(upsert.slice(0, upsert.indexOf('`'))).toMatch(/where markets_v2\.updated_block <= excluded\.updated_block\s*$/);
   });
 });

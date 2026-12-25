@@ -6,7 +6,7 @@ import { cancelAction, handlerFor, runAction, runNow, scheduleAction, waitSecond
 import { consoleRequestContext, notFoundResponse, refusalResponse } from '@/lib/admin/guard';
 import { ADMIN_COOKIE, readSession } from '@/lib/admin/session';
 import { beginActionConfirmation, ConsoleRefused, requireFreshPasskey } from '@/lib/admin/webauthn';
-import { catchUpIndex } from '@/lib/market-indexer';
+import { catchUpIndex, refreshMarkets } from '@/lib/market-indexer';
 import { indexTarget } from '@/lib/market-index-targets';
 import { isNetworkId, type NetworkId } from '@/lib/networks';
 
@@ -19,8 +19,9 @@ import { isNetworkId, type NetworkId } from '@/lib/networks';
  *            did not build itself can never pass. Then the action is queued, and run at once when it has no wait.
  *   cancel   stops a waiting action. A session is enough: stopping must be quick, and it can move nothing.
  *   run      starts a waiting action once its wait is over. A session is enough: the passkey confirmed it already.
- *   sync     brings the site's market data up to the chain, for a while. The page repeats it until it is complete. A session
- *            is enough: it reads the chain and moves nothing.
+ *   states   brings the state and result of every unfinished market up to the chain, in one quick request.
+ *   sync     the same, and then the events since the last update, for a while. The page repeats it until it is complete.
+ *            For both a session is enough: they read the chain and move nothing.
  */
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -47,12 +48,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const network = body.network;
     if (typeof network !== 'string' || !isNetworkId(network)) throw new ActionRefused('Unknown network', 400);
-    if (step === 'sync') {
+    if (step === 'sync' || step === 'states') {
       // The indexer writes to the build network's database only.
       const mismatch = queueMismatch(network);
       if (mismatch) throw new ActionRefused(mismatch, 503);
       const target = indexTarget(network);
       if (!target) throw new ActionRefused('No market contracts are configured on this network', 503);
+      if (step === 'states') return json({ updated: (await refreshMarkets(target)).updated });
+      // Results first: the events can take many rounds. The rest goes on when this fails.
+      await refreshMarkets(target).catch((error) => console.error('Market states could not be refreshed:', error instanceof Error ? error.message : String(error)));
       return json({ sync: await catchUpIndex(target, { budgetMs: SYNC_BUDGET_MS }) });
     }
     if (step === 'cancel' || step === 'run') {

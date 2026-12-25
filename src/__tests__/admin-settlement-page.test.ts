@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The settlement page as the owner sees it: what each closed market's sources say, and its one next step. */
-const h = vi.hoisted(() => ({ session: vi.fn(), queue: vi.fn(), live: vi.fn(), suggest: vi.fn(), actions: vi.fn() }));
+const h = vi.hoisted(() => ({ session: vi.fn(), queue: vi.fn(), live: vi.fn(), suggest: vi.fn(), actions: vi.fn(), siteTime: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {} }) }));
 vi.mock('@/lib/admin/guard', () => ({ requireAdminSession: h.session }));
 vi.mock('@/lib/admin/chain-actions', () => ({ readLiveStates: h.live }));
+vi.mock('@/lib/admin/site-refresh', () => ({ siteDataTime: h.siteTime }));
 vi.mock('@/lib/admin/suggested-result', () => ({ suggestResult: h.suggest }));
 vi.mock('@/lib/admin/settlement-queue', async (original) => ({ ...(await original<object>()), listSettlementQueue: h.queue }));
 vi.mock('@/lib/admin/action-store', () => ({ actionTablesReady: async () => true, sqlActionStore: () => ({ recent: h.actions }) }));
@@ -36,6 +37,7 @@ beforeEach(() => {
   h.live.mockReset().mockResolvedValue(new Map());
   h.suggest.mockReset().mockResolvedValue(yes);
   h.actions.mockReset().mockResolvedValue([]);
+  h.siteTime.mockReset().mockResolvedValue(NOW - 3 * HOUR);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
@@ -122,5 +124,28 @@ describe('what the owner does next', () => {
   });
   it('is calm when everything is finished', async () => {
     expect(await page([])).toContain('Every market is finished');
+  });
+});
+
+describe('how far the public pages are behind', () => {
+  it('says that finished markets still show as waiting, and offers to show them', async () => {
+    h.live.mockResolvedValue(new Map([[row(1).marketAddress, { state: 'RESOLVED', oracleState: 'SETTLED', disputeEndsAt: null, proposed: null }]]));
+    const html = await page([row(1)]);
+    expect(html).toContain('1 market is final on chain, but the site still shows it as waiting');
+    expect(html).toMatch(/<button[^>]*>Show it on the site<\/button>/);
+    expect(html).toContain('Every market is finished');
+  });
+  it('is silent when the site shows what the chain says', async () => {
+    h.live.mockResolvedValue(new Map([[row(1).marketAddress, { state: 'CLOSED', oracleState: 'NONE', disputeEndsAt: null, proposed: null }]]));
+    expect(await page([row(1)])).not.toContain('on the site</button>');
+  });
+  it('gives the age of the site data beside Update site, and warns after a day', async () => {
+    expect(await page([])).toMatch(/up to 2026-12-25 07:00 UTC, 3 hours ago/);
+    h.siteTime.mockResolvedValue(NOW - 50 * HOUR);
+    expect(await page([])).toMatch(/text-warning[^>]*>[^<]*2 days ago/);
+    h.siteTime.mockRejectedValue(new Error('rpc'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await page([])).toMatch(/could not be read.*Update site<\/button>/);
+    log.mockRestore();
   });
 });
