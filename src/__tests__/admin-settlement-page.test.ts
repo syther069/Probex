@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The settlement page as the owner sees it: what each closed market's sources say, and its one next step. */
@@ -11,6 +13,7 @@ vi.mock('@/lib/admin/settlement-queue', async (original) => ({ ...(await origina
 vi.mock('@/lib/admin/action-store', () => ({ actionTablesReady: async () => true, sqlActionStore: () => ({ recent: h.actions }) }));
 
 import SettlementPage from '@/app/probex-console-internal/settlement/page';
+import Until from '@/app/probex-console-internal/settlement/Until';
 import type { SettlementRow } from '@/lib/admin/settlement-queue';
 import { streamedHtml } from './helpers/server-tree';
 
@@ -124,6 +127,16 @@ describe('what the owner does next', () => {
   });
   it('is calm when everything is finished', async () => {
     expect(await page([])).toContain('Every market is finished');
+  });
+});
+
+describe('a countdown that reached its end', () => {
+  const until = (at: number, asks: boolean) => streamedHtml(createElement(Until, { at, now: NOW, changesStage: asks }));
+  it('offers the next step with a click, and never reloads by itself: that would keep an unattended page signed in', async () => {
+    expect(await until(NOW, true)).toMatch(/>now<\/time> <button[^>]*>Show the next step<\/button>/);
+    expect(await until(NOW + 60, true)).not.toContain('<button');
+    expect(await until(NOW, false)).not.toContain('<button');
+    expect(readFileSync('src/app/probex-console-internal/settlement/Until.tsx', 'utf8')).not.toMatch(/setTimeout|useEffect/);
   });
 });
 

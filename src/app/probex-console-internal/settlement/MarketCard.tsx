@@ -66,7 +66,7 @@ export default function MarketCard(props: Props) {
       <h3 className="font-semibold">{m.question ?? 'Question not indexed'}</h3>
     </div>
     <ul className={`space-y-0.5 ${note}`}>
-      {stageTimes(m, stage, now).map((t) => <li key={t.text}>{t.text} <Until at={t.at} now={now} refresh={t.changesStage} /> ({unixTime(t.at)} UTC)</li>)}
+      {stageTimes(m, stage, now).map((t) => <li key={t.text}>{t.text} <Until at={t.at} now={now} changesStage={t.changesStage} /> ({unixTime(t.at)} UTC)</li>)}
     </ul>
     {m.rule ? <p className="text-xs">{m.rule}</p> : null}
     <p className={note}>

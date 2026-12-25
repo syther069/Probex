@@ -31,7 +31,7 @@ async function Age({ network }: { network: NetworkId }) {
 export default function SiteData({ base, network }: { base: string; network: NetworkId }) {
   return <Section title="Site data">
     <Suspense fallback={<Skeleton className="h-5 w-72 max-w-full" />}><Age network={network} /></Suspense>
-    <p className="text-xs text-ink-2">Trades and new markets reach the public pages only when you press this. Results you settle here show by themselves.</p>
+    <p className="text-xs text-ink-2">New markets, trades and the event history of a market reach the public pages only when you press this. The state and result of a market you settle here show by themselves.</p>
     <UpdateSite base={base} network={network} />
   </Section>;
 }
