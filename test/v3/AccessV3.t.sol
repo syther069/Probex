@@ -211,3 +211,118 @@ contract EmptyPoolV3Test is SettlementFixtureV3 {
         assertLe(no - market.noToken().balanceOf(address(this)), 0.06e6);
     }
 }
+
+/// The remaining paths: refusals at creation, cancelled changes, and what the app reads.
+contract SmallPathsV3Test is SettlementFixtureV3 {
+    ProbexMarketV3 private market;
+    ProbexProtocolFeeControllerV3 private fees;
+
+    function setUp() public {
+        _deploy();
+        market = _createEarlyClose("small");
+        fees = factory.feeController();
+    }
+
+    function testBatchesReportAMarketTheFactoryNeverMade() public {
+        address[] memory list = new address[](2);
+        (list[0], list[1]) = (makeAddr("not a market"), address(market));
+        bytes32[] memory reasons = new bytes32[](2);
+        (reasons[0], reasons[1]) = (keccak256("a"), keccak256("b"));
+        bytes4 selector = ProbexMarketV3.closeEarly.selector;
+        vm.expectEmit(address(factory));
+        emit ProbexFactoryV3.BatchResolutionAction(list[0], selector, false, bytes("UNREGISTERED_MARKET"));
+        factory.batchCloseEarly(list, reasons);
+        assertGt(market.closedEarlyAt(), 0);
+        factory.batchRequestResolution(list);
+        assertTrue(market.oracleRequestKey() != bytes32(0));
+    }
+
+    function testCreationRefusesAPauseAndUnknownVersions() public {
+        MarketCreationParams[] memory list = new MarketCreationParams[](1);
+        list[0] = _params("refused");
+        factory.setGlobalExposurePaused(true);
+        vm.expectRevert(ProbexFactoryV3.ExposurePaused.selector);
+        factory.createMarkets(list);
+        factory.setGlobalExposurePaused(false);
+        list[0].categoryVersion = 2;
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        factory.createMarkets(list);
+        list[0] = _params("refused");
+        list[0].initialLiquidity = 1_000;
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        factory.createMarkets(list);
+        list[0].initialLiquidity = 0;
+        factory.createMarkets(list);
+        assertEq(factory.allMarkets().length, 2);
+        assertEq(factory.marketAt(0), address(market));
+    }
+
+    function testConstructorsRefuseMissingAddresses() public {
+        address f = address(factory);
+        vm.expectRevert(ProbexSettlementOracleV3.ZeroAddress.selector);
+        new ProbexSettlementOracleV3(owner, proposer, arbiter, address(usdc), address(0));
+        vm.expectRevert(ProbexPredictionMarketAMMV3.InvalidConfiguration.selector);
+        new ProbexPredictionMarketAMMV3(address(market), address(fees), 5_000, 5_000, f);
+        address[4] memory a =
+            [address(factory.categoryRegistry()), address(policies), address(fees), address(factory.marketDeployer())];
+        address d = address(factory.ammDeployer());
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        new ProbexFactoryV3(address(this), address(0), a[0], a[1], a[2], a[3], d, 1e6, 1e6, 0);
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        new ProbexFactoryV3(address(this), makeAddr("no code"), a[0], a[1], a[2], a[3], d, 1e6, 1e6, 0);
+        vm.expectRevert(ProbexFactoryV3.InvalidConfiguration.selector);
+        new ProbexFactoryV3(address(this), address(usdc), a[0], a[1], a[2], a[3], d, 2e6, 1e6, 0);
+    }
+
+    function testAScheduledChangeCanBeCancelled() public {
+        fees.proposeFeeVersion(100, 100);
+        fees.cancelFeeVersionProposal();
+        fees.proposeTreasury(alice);
+        fees.cancelTreasuryChange();
+        vm.startPrank(owner);
+        oracle.proposeTreasury(alice);
+        oracle.cancelTreasuryChange();
+        oracle.setArbiter(alice);
+        vm.stopPrank();
+        assertEq(oracle.arbiter(), alice);
+        vm.warp(block.timestamp + 30 days);
+        vm.expectRevert(ProbexProtocolFeeControllerV3.InvalidFee.selector);
+        fees.activateFeeVersion();
+        vm.startPrank(alice);
+        vm.expectRevert(ProbexProtocolFeeControllerV3.InvalidTreasury.selector);
+        fees.acceptTreasury();
+        vm.expectRevert(ProbexSettlementOracleV3.Unauthorized.selector);
+        oracle.acceptTreasury();
+        vm.stopPrank();
+    }
+
+    /// The factory always sets this fee to 0. If a pool had one, it would reach the fee controller and not the traders.
+    function testAPoolFeeGoesToTheFeeController() public {
+        ProbexPredictionMarketAMMV3 pool =
+            new ProbexPredictionMarketAMMV3(address(market), address(fees), 100, 100, address(this));
+        usdc.approve(address(market), type(uint256).max);
+        market.mintPositions(200e6, address(this));
+        market.yesToken().approve(address(pool), type(uint256).max);
+        market.noToken().approve(address(pool), type(uint256).max);
+        pool.addLiquidity(100e6, 100e6, 0, address(this));
+        pool.swapExactYesForNo(10e6, 0, address(this));
+        pool.swapExactNoForYes(5e6, 0, address(this));
+        pool.collectProtocolFees();
+        assertEq(fees.accruedFees(address(market.yesToken())), 0.1e6);
+        assertEq(fees.accruedFees(address(market.noToken())), 0.05e6);
+        assertEq(pool.protocolFeesYes() + pool.protocolFeesNo(), 0);
+    }
+
+    function testWhatTheAppReads() public {
+        assertEq(market.yesToken().decimals(), 6);
+        assertEq(ProbexPredictionMarketAMMV3(market.amm()).decimals(), 6);
+        assertTrue(market.marketStateIsOpen());
+        assertEq(factory.categoryRegistry().getVersion(1, 1).nameHash, keccak256("CRYPTO"));
+        assertTrue(oracle.isValidPrice(UNDETERMINED));
+        assertFalse(oracle.isValidPrice(1));
+        vm.warp(market.closeTime());
+        bytes32 key = market.requestResolution();
+        assertEq(oracle.getRequest(key).market, address(market));
+        assertEq(oracle.getRequest(key).bond, BOND);
+    }
+}
