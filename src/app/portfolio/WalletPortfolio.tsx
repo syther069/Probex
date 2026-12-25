@@ -18,6 +18,7 @@ import { usePortfolio } from '@/hooks/usePortfolio';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { runClaimAll, type ClaimItem } from '@/lib/v2_1-claim';
 import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
+import { NotAllRead, NoTrades } from './EmptyPortfolio';
 import HistoryList from './HistoryList';
 import PositionsTable from './PositionsTable';
 
@@ -87,6 +88,11 @@ export default function WalletPortfolio() {
   const pnl = history ? total(history.map((entry) => entry.pnlRaw)) : total(positions.flatMap(sidesOf).map((side) => side.pnlRaw));
   const unknown = history?.some((entry) => entry.pnlRaw === null) ?? false;
   const cash = usingAccount ? balance : walletUsdc;
+  const showHistory = view === 'history' && history !== null;
+  // "Nothing" is only a fact when every market was read. Until then an empty list is unknown: no zero, and no "no trades".
+  const allRead = data !== undefined && data.complete && data.source !== 'index';
+  const nothing = data !== undefined && (showHistory ? history : positions).length === 0;
+  const count = (n: number) => (allRead || n > 0 ? ` ${n}` : '');
   const shared = {
     now, onClaim: (item: ClaimItem) => void claimOne(item), claimOf: (id: string) => items.get(id) ?? null,
     busy: (id: string) => busyIds.has(id), ready: claims.ready && progress === null,
@@ -95,21 +101,21 @@ export default function WalletPortfolio() {
   return (
     <section className="space-y-5" aria-label="Your positions and history">
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <StatCard icon={<Trend size={18} />} label="Positions value" value={data ? usdc(total(positions.flatMap(sidesOf).map((side) => side.valueRaw)) ?? 0) : '—'} hint="What your YES and NO shares are worth at the market price now, or what they pay once the result is in." />
+        <StatCard icon={<Trend size={18} />} label="Positions value" value={allRead || positions.length ? usdc(total(positions.flatMap(sidesOf).map((side) => side.valueRaw)) ?? 0) : '—'} hint="What your YES and NO shares are worth at the market price now, or what they pay once the result is in." />
         <StatCard icon={<Wallet size={18} />} label="Cash" value={usdc(cash === null || cash === undefined ? null : Number(cash) / 1e6)} hint={`USDC in your ${usingAccount ? 'Probex account' : 'wallet'}. Claims are paid into it.`} />
         <StatCard
           icon={<Coins size={18} />} label="Profit and loss" tone={!pnl ? 'neutral' : pnl > 0 ? 'success' : 'danger'}
           value={pnl === null ? '—' : `${pnl > 0 ? '+' : ''}${usdc(pnl)}`}
           hint={`${history ? 'Over every market you traded' : 'Over your positions'}: what you got back and what you still hold, minus what you paid.${unknown ? ' Markets with unknown amounts are left out.' : ''}`}
         />
-        <StatCard icon={<Trophy size={18} />} label="Ready to claim" value={data ? usdc(claimableTotal + poolPayout) : '—'} tone={claimable.length || poolPayout > 0 ? 'success' : 'neutral'} hint={`Wins and refunds you have not claimed yet.${poolPayout > 0 ? ` ${formatUsd(poolPayout)} of it is in older pool markets, at the bottom of this page.` : ''}`} />
+        <StatCard icon={<Trophy size={18} />} label="Ready to claim" value={allRead || claimableTotal + poolPayout > 0 ? usdc(claimableTotal + poolPayout) : '—'} tone={claimable.length || poolPayout > 0 ? 'success' : 'neutral'} hint={`Wins and refunds you have not claimed yet.${poolPayout > 0 ? ` ${formatUsd(poolPayout)} of it is in older pool markets, at the bottom of this page.` : ''}`} />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         {history ? (
           <Segmented
             label="Show" value={view} onChange={setView}
-            items={[{ id: 'positions', label: `Positions ${positions.length}` }, { id: 'history', label: `History ${history.length}` }]}
+            items={[{ id: 'positions', label: `Positions${count(positions.length)}` }, { id: 'history', label: `History${count(history.length)}` }]}
           />
         ) : <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-ink">Positions</h2>}
         {claimable.length > 0 && claims.wrongNetwork && <Button onClick={claims.switchNetwork}>Switch your wallet to {claims.networkName} to claim</Button>}
@@ -120,10 +126,10 @@ export default function WalletPortfolio() {
         )}
       </div>
 
-      {data && data.source === 'index' && (
+      {data && !nothing && data.source === 'index' && (
         <p role="status" className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-ink">Arc could not be read just now, so this is from the last site update. Claims show again as soon as Arc answers.</p>
       )}
-      {data && data.source !== 'index' && !data.complete && (
+      {data && !nothing && data.source !== 'index' && !data.complete && (
         <p role="status" className="text-[13px] text-ink-3">Some markets could not be read just now, so a position may be missing. It is tried again every minute.</p>
       )}
       {error && (
@@ -134,12 +140,15 @@ export default function WalletPortfolio() {
       )}
       {isPending && !error && <div className="space-y-2" role="status" aria-label="Loading your positions"><Skeleton className="h-14" /><Skeleton className="h-14" /><Skeleton className="h-14" /></div>}
 
-      {data && view === 'history' && history && <HistoryList entries={history} explorer={trade.explorer} {...shared} />}
-      {data && (view === 'positions' || !history) && (positions.length > 0
-        ? <PositionsTable positions={positions} {...shared} />
+      {data && !nothing && (showHistory
+        ? <HistoryList entries={history} explorer={trade.explorer} {...shared} />
+        : <PositionsTable positions={positions} {...shared} />)}
+      {/* After a failed read the message above already has "Try again", and an older empty answer proves nothing. */}
+      {nothing && !error && (!allRead
+        ? <NotAllRead address={address} onRetry={() => void refetch()} busy={isFetching} />
         : history?.length
           ? <EmptyState title="No open positions" body="The markets you finished are in your history, with their results." action={<Button variant="secondary" onClick={() => setView('history')}>Show history</Button>} />
-          : <EmptyState title="No positions yet" body="Buy YES or NO on a market and it shows up here." action={<Button variant="secondary" href="/markets">Browse markets</Button>} />)}
+          : <NoTrades address={address} network={trade.chain.name} usingAccount={usingAccount} hasHistory={history !== null} olderPools={trade.version === 'v3' ? 0 : pools?.length ?? null} />)}
     </section>
   );
 }

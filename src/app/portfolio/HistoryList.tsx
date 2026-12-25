@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
-import EmptyState from '@/components/ui/EmptyState';
 import InkLink from '@/components/ui/InkLink';
 import { cx } from '@/components/ui/cx';
 import { formatUsd } from '@/components/ui/format';
@@ -117,14 +116,11 @@ export function HistoryRow({ entry, explorer, now, claim, action }: {
   );
 }
 
-/** Every market the wallet traded, newest activity first. */
+/** Every market the wallet traded, newest activity first. A wallet with none gets EmptyPortfolio.tsx instead. */
 export default function HistoryList({ entries, explorer, now, claimOf, onClaim, busy, ready }: {
   entries: WalletHistoryEntry[]; explorer: string; now: number;
   claimOf: (marketId: string) => ClaimItem | null; onClaim: (item: ClaimItem) => void; busy: (marketId: string) => boolean; ready: boolean;
 }) {
-  if (entries.length === 0) {
-    return <EmptyState title="No trades yet" body="Every market you trade stays here, with its result and your profit or loss." action={<Button variant="secondary" href="/markets">Browse markets</Button>} />;
-  }
   return (
     <ul className="divide-y divide-rule overflow-hidden rounded-2xl border border-rule/80 bg-panel shadow-card dark:shadow-none">
       {entries.map((entry) => {
