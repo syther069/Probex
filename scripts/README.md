@@ -1,30 +1,37 @@
-# Project scripts
+# Scripts
 
-Run commands from the repository root.
+Run them from the repository root. Anything that writes to a database or sends a transaction only tries it out unless you ask for more, and needs the owner's OK on a live system.
 
-## Supported commands
+## Checks
 
-| Command | Purpose |
-| --- | --- |
-| `npm run generate` | Invoke the authenticated market-generation route locally |
-| `npm run resolve` | Invoke the authenticated market-resolution route locally |
-| `npm run db:migrate` | Apply the development database schema |
-| `node scripts/setup-empty-database.mjs --network mainnet` | Try, then with `--apply --yes` make, all tables in a new, empty database. Refuses one that already has tables |
-| `npm run check:bundles` | Enforce frontend bundle budgets |
-| `npm run audit:baseline` | Enforce the production dependency-audit ceiling |
-| `npm run ops:check-markets` | Read current and historical ARC market counts |
-| `npm run ops:check-owner` | Read the deployed ArcSignal contract owner |
-| `npm run ops:check-v2` | Verify V2 bytecode, dependencies, USDC, version, and role assignments |
-| `npm run contracts:build` | Compile contracts and enforce deployable bytecode-size limits |
-| `npm run contracts:test` | Run legacy and V2 Foundry unit/fuzz tests |
-| `npm run ops:scheduler` | Run one external-data scheduler diagnostic |
+| Command | What it does |
+|---|---|
+| `npm run audit:baseline` | Fails when a dependency has a known problem that nobody has reviewed |
+| `npm run check:bundles` | Fails when a page has grown past its size limit. Run it after a build |
 
-## Deployment utilities
+## Database
 
-`deploy/legacy/` contains manual contract deployment helpers retained for recovery.
-They are not part of CI or normal application deployment. Build Foundry artifacts
-before using the Foundry helper, and provide deployment credentials through the
-environment rather than source files or command arguments.
+| Command | What it does |
+|---|---|
+| `npm run db:setup -- --network testnet` | Tries out the tables for a new, empty database. See [db/README.md](../db/README.md) |
+| `node scripts/apply-migration.mjs` | Applies one migration file to an existing database |
+| `node scripts/migrate-signals.mjs` | The tables for AI forecasts, on an existing database. This one writes at once |
+| `npx tsx scripts/backfill-market-chains.mts` | One-time repair of old market rows. Kept because migrations 010 and 011 refer to it |
 
-The currently deployed contract is the source of truth. Never replace it merely
-because these historical helpers exist.
+## Forecasts
+
+| Command | What it does |
+|---|---|
+| `npx tsx scripts/regenerate-event-forecast.mts` | Shows what making a forecast again would replace. With `--apply --yes` it does it, and that costs money at the AI provider |
+
+## Contracts
+
+| Command | What it does |
+|---|---|
+| `npm run contracts:build`, `npm run contracts:test` | Builds and tests the contracts with Foundry |
+| `bash scripts/deploy/deploy-testnet-v2_1.sh` | Simulates the deployment that is live on Arc Testnet |
+| `bash scripts/deploy/deploy-v3.sh` | Simulates the version 3 deployment. Read [the launch runbook](../docs/mainnet/launch-runbook.md) first |
+| `node scripts/export-v2_1-abis.mjs`, `node scripts/export-v3-abis.mjs` | Writes the contract interfaces to `src/lib` after a contract build |
+| `npx tsx scripts/write-v2-manifest.mts` | Writes the record of the unused mainnet version 2 in `deployments/` |
+
+`setup-empty-database.mjs` and `migration-target.mjs` are used by the commands above.

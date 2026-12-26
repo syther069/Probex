@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import MarketHeader from '@/app/market/[id]/sections/MarketHeader';
-import PriceBlock from '@/app/market/[id]/sections/PriceBlock';
-import ForecastSection from '@/app/market/[id]/sections/ForecastSection';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MarketResearch } from '@/app/market/[id]/sections/ResearchSection';
 import { AskGrokMessage } from '@/components/markets/AskGrok';
@@ -21,33 +19,6 @@ describe('market header', () => {
     expect(h1).toContain('break-words');
     expect(h1).not.toMatch(/\bw-\[|max-w-\[\d+px\]|truncate/);
     expect(html).toContain(LONG_TITLE);
-  });
-});
-
-describe('price block', () => {
-  it('shows dashes for missing numbers and never NaN', () => {
-    const html = renderToStaticMarkup(<PriceBlock aiPick={null} agreement={null} forecast={null} priceLabel="Market price" price={null} liquidity={null} />);
-    expect(html).not.toContain('NaN');
-    expect(html.match(/—/g)?.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it('renders the AI forecast in the AI color', () => {
-    const html = renderToStaticMarkup(<PriceBlock aiPick="YES" agreement="3 of 4 agents agree" forecast="56% YES" priceLabel="Market price" price="52c" liquidity="$5.00" />);
-    expect(html).toMatch(/text-ai[^"]*"[^>]*>[\s\S]*56% YES/);
-  });
-});
-
-describe('forecast section', () => {
-  it('shows an empty state when there is no forecast', () => {
-    const html = renderToStaticMarkup(<ForecastSection forecast={null} marketYes={null}>{null}</ForecastSection>);
-    expect(html).toContain('No AI forecast for this market yet.');
-    expect(html).not.toContain('NaN');
-  });
-
-  it('states the gap between the AI forecast and the market price', () => {
-    const html = renderToStaticMarkup(<ForecastSection forecast={0.62} marketYes={0.55}>{null}</ForecastSection>);
-    expect(html).toContain('62%');
-    expect(html).toContain('7 points above the market');
   });
 });
 

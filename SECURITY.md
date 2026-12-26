@@ -1,6 +1,6 @@
 # Security
 
-Probex is experimental Arc Testnet software. No professional audit report is included, and the default deployed contract is a legacy version that does not contain every protection in the checked-in `src/contracts/ArcSignal.sol` revision.
+Probex is experimental software on Arc Testnet. The contracts have not had an external audit. The live ones are in `src/contracts/v2_1`, with their addresses in `deployments/arc-5042002-v2_1.json`.
 
 ## Reporting a vulnerability
 

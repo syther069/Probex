@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/syther069/Probex/blob/main/SECURITY.md
+    about: Please report it in private, not as an issue.
+  - name: Question about using Probex
+    url: https://theprobex.xyz/docs/faq
+    about: Short answers to what people ask most.

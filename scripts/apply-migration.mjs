@@ -1,5 +1,5 @@
 /**
- * Apply ONE reviewed migration file to one Neon database (HANDOFF rule 4: never re-run all migrations).
+ * Apply ONE reviewed migration file to one Neon database (never re-run all of them: some change data).
  *
  * Target (mainnet plan 5.3, see scripts/migration-target.mjs):
  *   (default) or --network testnet   the testnet database: DATABASE_URL_TESTNET, else the live DATABASE_URL

@@ -141,6 +141,8 @@ The full record, with roles, limits and bytecode hashes, is in [`deployments/arc
 
 ## Run it locally
 
+Want to look at the data first? After `npm ci`, `npm run example:markets` lists every live market straight from Arc, with no key and no setup. See [examples](examples/README.md).
+
 You need Node.js 24 and npm. [Foundry](https://getfoundry.sh) is only needed for the contracts.
 
 ```bash
@@ -151,7 +153,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). [`.env.example`](.env.example) explains each setting; fill in only what you need. Never commit private keys, tokens or a filled-in environment file.
+Open [localhost:3000](http://localhost:3000). The home page and the docs work right away. The Markets page is empty until you connect a database, which [db/README.md](db/README.md) explains. [`.env.example`](.env.example) explains each setting; fill in only what you need. Never commit private keys, tokens or a filled-in environment file.
 
 ### Checks
 
@@ -170,6 +172,8 @@ forge test               # contract tests
 ### Repository
 
 ```text
+examples/           Small scripts that read Probex from Arc
+content/docs/       The public documentation
 src/app/            Pages and API routes
 src/components/     Interface components
 src/lib/            Markets, trading, forecasts, settlement and chain access
@@ -188,8 +192,12 @@ docs/mainnet/       Mainnet guide and runbooks
 - **Using Probex:** [Documentation](https://theprobex.xyz/docs), [first trade](https://theprobex.xyz/docs/first-trade), [rules](https://theprobex.xyz/docs/rules), [roadmap](https://theprobex.xyz/docs/roadmap), [Privacy](PRIVACY.md), [Terms](TERMS.md)
 - **Settlement:** [Event market rules](public/oracle-rules-event-v2.json)
 - **Mainnet:** [Guide](docs/mainnet/README.md), [launch runbook](docs/mainnet/launch-runbook.md), [incident runbook](docs/mainnet/incident-runbook.md), [claim without the website](docs/mainnet/claim-from-the-contract.md)
-- **Development:** [Scripts](scripts/README.md)
+- **Development:** [Contributing](CONTRIBUTING.md), [examples](examples/README.md), [database](db/README.md), [scripts](scripts/README.md)
 - **Background:** [Whitepaper](WHITEPAPER.md), which describes the original Follow/Fade design
+
+## Contributing
+
+Ideas, bug reports and small fixes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks, and the [issue forms](https://github.com/syther069/Probex/issues/new/choose) ask for what we need.
 
 ## Security
 

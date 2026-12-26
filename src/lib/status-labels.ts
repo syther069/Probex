@@ -3,7 +3,7 @@
  * they can be unit tested.
  */
 
-/** Wallets known to be compromised (HANDOFF.md, security incident 2026-11-20). Lowercase. */
+/** Wallets known to be compromised (incident 2026-11-20). Lowercase. */
 export const COMPROMISED_WALLETS: readonly string[] = [
   '0x93c55fdc841835fb61b944c6970f334ad4a2a5d6',
   '0xa53ad24909d9e5f4ee015b90eaa0fba5c0b9a9a5',

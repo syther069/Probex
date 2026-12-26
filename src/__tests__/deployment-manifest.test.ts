@@ -6,7 +6,7 @@ import { COMPROMISED_WALLETS } from '@/lib/status-labels';
 /**
  * Guards the committed mainnet V2 deployment manifest (deployments/arc-5042-v2.json), written from on-chain reads
  * by scripts/write-v2-manifest.mts. Checks the rules of docs/deployment-manifest.schema.json directly
- * (the repo has no JSON-schema library) plus the facts recorded in HANDOFF.md for the 2026-11-21 deployment.
+ * (the repo has no JSON-schema library) plus the facts recorded for the 2026-11-21 deployment.
  */
 const root = process.cwd();
 const manifest = JSON.parse(readFileSync(join(root, 'deployments', 'arc-5042-v2.json'), 'utf8'));
@@ -14,7 +14,7 @@ const schema = JSON.parse(readFileSync(join(root, 'docs', 'deployment-manifest.s
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const HASH = /^0x[a-fA-F0-9]{64}$/;
-const HANDOFF = {
+const RECORDED = {
   factory: '0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2',
   settlementOracle: '0xF3c02435b3d643CcEeBE29AF45A8E4679E92CE10',
   categoryRegistry: '0xf555b4787a6e46a0884664cbe079C7947fA840a6',
@@ -23,7 +23,7 @@ const HANDOFF = {
   marketDeployer: '0xAd3954114552a584839FD0397765E430DFc9Bd4b',
   ammDeployer: '0x1D55F3edA31E8853572E41852F00182eC045e1ef',
 };
-// HANDOFF.md "New wallets": admin owns V2 and is treasury and pauser; the operator creates and resolves markets.
+// Admin owns V2 and is treasury and pauser; the operator creates and resolves markets.
 const ROLES = {
   protocolAdmin: '0x6a9daC65A1F05B766D448360EaE885F76391FC8c',
   pauseGuardian: '0x6a9daC65A1F05B766D448360EaE885F76391FC8c',
@@ -46,13 +46,13 @@ describe('mainnet V2 deployment manifest', () => {
     expect(manifest.deploymentBlock).toBe('32234352');
     expect(manifest.gitCommit).toMatch(/^[a-f0-9]{40}$/);
     expect(manifest.deploymentTransactionHash).toMatch(HASH);
-    for (const [name, address] of Object.entries(HANDOFF)) expect(lower(manifest.contracts[name]), name).toBe(lower(address));
+    for (const [name, address] of Object.entries(RECORDED)) expect(lower(manifest.contracts[name]), name).toBe(lower(address));
     expect(lower(manifest.contracts.usdc)).toBe('0x3600000000000000000000000000000000000000');
   });
 
   it('points the oracle adapter and optimistic oracle at the settlement oracle (one contract does both)', () => {
-    expect(lower(manifest.contracts.oracleAdapter)).toBe(lower(HANDOFF.settlementOracle));
-    expect(lower(manifest.contracts.optimisticOracle)).toBe(lower(HANDOFF.settlementOracle));
+    expect(lower(manifest.contracts.oracleAdapter)).toBe(lower(RECORDED.settlementOracle));
+    expect(lower(manifest.contracts.optimisticOracle)).toBe(lower(RECORDED.settlementOracle));
   });
 
   it('lists every required contract and role as a valid address', () => {
@@ -62,7 +62,7 @@ describe('mainnet V2 deployment manifest', () => {
     for (const value of Object.values(manifest.roles)) expect(value).toMatch(ADDRESS);
   });
 
-  it('names the role holders recorded in HANDOFF, and the factory CREATE transaction and source commit', () => {
+  it('names the role holders of the deployment, and the factory CREATE transaction and source commit', () => {
     expect(Object.keys(manifest.roles).sort()).toEqual(Object.keys(ROLES).sort());
     for (const [role, holder] of Object.entries(ROLES)) expect(lower(manifest.roles[role]), role).toBe(lower(holder));
     expect(manifest.deploymentTransactionHash).toBe('0x590e984755b3621ac853c3b350e43b5f0a8d07dc040948f13ed12ad48d39007e');

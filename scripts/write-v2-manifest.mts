@@ -24,7 +24,7 @@ for (const file of ['.env.local', '.env']) if (existsSync(file)) process.loadEnv
 const RPC = process.env.NEXT_PUBLIC_ARC_RPC_URL?.trim() || 'https://rpc.mainnet.arc.io';
 const CHAIN_ID = 5042;
 const USDC = '0x3600000000000000000000000000000000000000';
-// Configured index start for this deployment (HANDOFF.md, NEXT_PUBLIC_ARCSIGNAL_V2_DEPLOYMENT_BLOCK).
+// Configured index start for this deployment (NEXT_PUBLIC_ARCSIGNAL_V2_DEPLOYMENT_BLOCK).
 const DEPLOYMENT_BLOCK = process.env.NEXT_PUBLIC_ARCSIGNAL_V2_DEPLOYMENT_BLOCK?.trim() || '32234352';
 // Last commit that changed src/contracts/v2 before the 2026-11-21 deployment; contracts are unchanged since.
 const SOURCE_COMMIT = '4c94f7112016cb8fd15fb5938234b824e3d356b2';

@@ -1,0 +1,31 @@
+name: Problem with a market
+description: An unclear question, a wrong source or unfair trading
+labels: [market]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do you think a proposed result is wrong?** Dispute it on the market page while the time is running. An issue does not stop the clock."
+  - type: input
+    id: market
+    attributes:
+      label: Link to the market
+      placeholder: https://theprobex.xyz/market/0x...
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is the problem?
+      options:
+        - The question or the rule is unclear
+        - The source is wrong, broken or missing
+        - Someone can decide or already knows the answer
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Explain, with a link to the source if you have one
+    validations:
+      required: true

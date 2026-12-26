@@ -22,3 +22,9 @@ artifacts/
 
 # DeployProbexV3 dry runs (simulated addresses, never a live deployment)
 deployments/dry-run/
+
+# Local editor and agent settings
+.claude/
+.vscode/
+.idea/
+.DS_Store

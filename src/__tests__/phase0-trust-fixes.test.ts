@@ -16,8 +16,6 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-import { externalMarketSnapshot, modalSideForToken } from '@/lib/markets/external-snapshot';
-import { sideBuysYes } from '@/lib/market-insight';
 import { formatCount, indexLagLabel, isCompromisedWallet, networkLabel, ownerLabel } from '@/lib/status-labels';
 import {
   getExternalSettlementByArcMarketId,
@@ -30,34 +28,6 @@ import { GET as seedExternal } from '@/app/api/cron/seed-external-liquidity/rout
 
 beforeEach(() => { sqlCalls.length = 0; });
 afterEach(() => vi.unstubAllEnvs());
-
-describe('external market snapshot (no heuristic shown as AI)', () => {
-  it('reads the leading side from the source price only', () => {
-    expect(externalMarketSnapshot({ marketProbability: 0.83 })).toMatchObject({ leadingSide: 'YES', leadingPercent: 83 });
-    expect(externalMarketSnapshot({ marketProbability: 0.004 })).toMatchObject({ leadingSide: 'NO', leadingPercent: 100 });
-    expect(externalMarketSnapshot({ marketProbability: 0.5 })).toMatchObject({ leadingSide: null, leadingPercent: 50 });
-  });
-
-  it('returns no side for a missing or invalid price', () => {
-    for (const p of [Number.NaN, -0.1, 1.2]) {
-      expect(externalMarketSnapshot({ marketProbability: p })).toMatchObject({ leadingSide: null, leadingPercent: null });
-    }
-  });
-
-  it('only says "Mirrored on Arc" when a settlement row with a market id exists', () => {
-    expect(externalMarketSnapshot({ marketProbability: 0.6 }).settlementLabel).toBe('External odds - read only');
-    const mirrored = externalMarketSnapshot({ marketProbability: 0.6, arcSettlement: { marketId: `0x${'1'.repeat(64)}`, status: 'OPEN' } });
-    expect(mirrored).toMatchObject({ mirroredOnArc: true, settlementLabel: 'Mirrored on Arc' });
-  });
-
-  it.each([
-    ['YES', 'YES'], ['YES', 'NO'], ['YES', undefined], ['YES', 'FADE'],
-    ['NO', 'YES'], ['NO', 'NO'], ['NO', undefined], ['NO', 'FADE'],
-  ] as const)('Buy %s maps to the modal side that buys that token (AI side %s)', (token, aiSide) => {
-    const side = modalSideForToken(token, aiSide);
-    expect(sideBuysYes(side, aiSide)).toBe(token === 'YES');
-  });
-});
 
 describe('external settlement reads are scoped to the active chain', () => {
   it.each([

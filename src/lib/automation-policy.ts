@@ -5,7 +5,7 @@ export function isMarketAutomationEnabled(value: string | undefined) {
 /**
  * Whether any cron job may sign a transaction against the legacy V1 contract.
  *
- * V1 is paused and its owner keys are compromised (HANDOFF.md, incident 2026-11-20), so V1 writes
+ * V1 is paused and its owner keys are compromised (incident 2026-11-20), so V1 writes
  * are never allowed on mainnet, and on testnet only when ENABLE_V1_WRITES is explicitly true.
  * Fails closed for any other value.
  */

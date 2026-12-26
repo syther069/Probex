@@ -1,0 +1,28 @@
+name: Something is broken
+description: A page, a trade or a number that is wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Everyone can read this. Please leave out keys, seed phrases and private details.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see?
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Link to the page or market
+      placeholder: https://theprobex.xyz/market/0x...
+  - type: input
+    id: device
+    attributes:
+      label: Browser and device
+      placeholder: Chrome on Windows, Safari on iPhone
+  - type: input
+    id: tx
+    attributes:
+      label: Transaction on Arc, if there was one

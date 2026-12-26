@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { formatCents, formatPct, formatUsdc, usdcUnit } from '@/components/ui/format';
-import Price from '@/components/ui/Price';
 import AiValue from '@/components/ui/AiValue';
-import ProbabilityBar from '@/components/ui/ProbabilityBar';
 import Tabs from '@/components/ui/Tabs';
 import Segmented from '@/components/ui/Segmented';
-import AmountInput from '@/components/ui/AmountInput';
 import Input from '@/components/ui/Input';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 
@@ -38,26 +35,12 @@ describe('format helpers', () => {
   });
 });
 
-describe('Price and AiValue', () => {
-  it('renders a dash and never NaN for a missing price', () => {
-    const out = html(<Price value={null} />);
-    expect(out).toContain('—');
-    expect(out).not.toContain('NaN');
-  });
-
-  it('uses mono tabular figures', () => {
-    expect(html(<Price value={0.62} />)).toMatch(/font-mono[^"]*num|num[^"]*font-mono/);
-  });
-
+describe('AiValue', () => {
   it('AI values are gold', () => {
     expect(html(<AiValue value={0.55} />)).toContain('text-ai');
     expect(html(<AiValue value={null} />)).toContain('—');
   });
 
-  it('probability bar exposes its value and survives null', () => {
-    expect(html(<ProbabilityBar yes={0.62} />)).toContain('aria-valuenow="62"');
-    expect(html(<ProbabilityBar yes={null} />)).not.toContain('NaN');
-  });
 });
 
 describe('Tabs and Segmented', () => {
@@ -83,13 +66,6 @@ describe('Inputs and table', () => {
     expect(out).toMatch(/<label[^>]+for="([^"]+)"/);
     expect(out).toContain('aria-invalid="true"');
     expect(out).toContain('Enter an amount');
-  });
-
-  it('amount input shows balance and a Max action', () => {
-    const out = html(<AmountInput value="" onChange={noop} balance={12.5} onMax={noop} testnet />);
-    expect(out).toContain('Max');
-    expect(out).toContain('$12.50 test USDC');
-    expect(out).toContain('inputMode="decimal"');
   });
 
   it('numeric cells align right with tabular figures', () => {

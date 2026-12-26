@@ -8,8 +8,24 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# Project handoff
+# Working on Probex
 
-Read `HANDOFF.md` before doing anything else. It has the current state, contract addresses, open work and the hard
-rules: never print or commit keys, never use the compromised wallets listed there, and ask before any mainnet
-transaction, production env change, database migration or push.
+For people and coding agents. [README.md](README.md) says what Probex is, [CONTRIBUTING.md](CONTRIBUTING.md) how to set it up and check a change.
+
+## Where things are
+
+- `src/app` pages and API routes, `src/components` interface, `src/lib` everything else: markets, trading, forecasts, settlement.
+- `src/contracts/v2_1` is live on Arc Testnet. `src/contracts/v3` is for a future mainnet and is not deployed. `v2` and `ArcSignal.sol` are the first versions; people can still claim from them.
+- `deployments/arc-5042002-v2_1.json` has the live addresses. `content/docs` is the public documentation, and `src/__tests__/docs-site.test.tsx` compares it with the code.
+- Probex was called ArcSignal. Contract names, some variables and some environment names keep the old name on purpose.
+
+## Rules
+
+1. Never print, paste or commit a private key, a password or a filled-in environment file.
+2. Never use the wallets in `COMPROMISED_WALLETS` in `src/lib/status-labels.ts`.
+3. Ask the owner before a mainnet transaction, a change to production settings, a database migration or a push to `main`.
+4. Never change a file in `public/oracle-rules-*.json`. Its hash is stored on-chain, so a new rule needs a new file.
+5. Arc uses USDC for network fees: 18 decimals as the native balance, 6 decimals as a token. It is one balance, not two.
+6. Never show made-up numbers. When something cannot be read, say so on the page.
+7. Write the failing test first. Before you finish, run the checks in CONTRIBUTING.md.
+8. New features that write, spend or publish are off by default, behind a setting in `.env.example`.
