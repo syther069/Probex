@@ -1,3 +1,5 @@
+import { X_URL } from '@/lib/links';
+
 /**
  * Maintenance mode: every page request gets one standalone notice page (no app shell, no wallet code).
  * API routes, Next.js assets and public files are left alone so scheduled jobs and the logo keep working.
@@ -55,7 +57,7 @@ export const MAINTENANCE_HTML = `<!DOCTYPE html>
   <p>Thank you for your patience. We will share the launch date when it is ready.</p>
   <div class="card">
     <p>For updates, or questions about anything you used on Probex, follow and message
-      <a href="https://x.com/ArcSignal_" rel="noopener noreferrer">@ArcSignal_ on X</a>.</p>
+      <a href="${X_URL}" rel="noopener noreferrer">@${X_URL.split('/').pop()} on X</a>.</p>
   </div>
   <footer>Probex is built on Arc and is not an official Arc or Circle product.</footer>
 </main>

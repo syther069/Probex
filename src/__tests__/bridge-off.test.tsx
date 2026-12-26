@@ -29,14 +29,19 @@ describe('support, footer and markets list', () => {
   it('the support page gives real ways to get help', () => {
     const html = renderToStaticMarkup(<SupportPage />);
     expect(html).not.toMatch(/coming soon/i);
-    for (const href of ['https://github.com/syther069/Probex/issues', 'https://x.com/ArcSignal_', '/docs/faq', '/docs/disputes-and-voids', '/docs/fair-play']) expect(html).toContain(`href="${href}"`);
+    for (const href of ['https://github.com/syther069/Probex/issues', 'https://x.com/theprobex', '/docs/faq', '/docs/disputes-and-voids', '/docs/fair-play']) expect(html).toContain(`href="${href}"`);
     expect(html).toMatch(/seed phrase/);
   });
 
   it('the footer leads to the rules, not to the paper about the first version', () => {
     const html = renderToStaticMarkup(<Footer />);
     expect(html).toContain('href="/docs/rules"');
+    expect(html).toContain('href="https://x.com/theprobex"');
     expect(html).not.toContain('/whitepaper');
+  });
+
+  it('no page names the old X account', () => {
+    for (const [file, code] of files) expect(code, file).not.toMatch(/x\.com\/ArcSignal|@ArcSignal_/i);
   });
 
   it('the markets list has no second search box beside the one in the header', () => {
