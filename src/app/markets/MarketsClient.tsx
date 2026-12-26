@@ -23,7 +23,6 @@ import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
 import type { SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { toUiMarket } from '@/lib/ui-market';
-import { useDebounce } from '@/hooks/useDebounce';
 import { PREDICTION_MARKET_AMM_V2_ABI } from '@/lib/contracts-v2';
 import { availableCategories, marketTopic, probexMarketCategory, type MarketCategoryKey } from '@/lib/market-categories';
 
@@ -62,7 +61,6 @@ interface EnrichedMarket extends SerializableMarket {
   totalLiquidityNum: number;
   /** V1 YES-side pool share (0–1); null for V2 or empty pools. */
   yesShare: number | null;
-  searchString: string;
   source: MarketSource;
   topic: MarketCategoryKey;
 }
@@ -143,8 +141,6 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
   const [selectedTimeframe, setSelectedTimeframe] = useState<string | null>(null);
   const [selectedView, setSelectedView] = useState<MarketView>('live');
   const [sortBy, setSortBy] = useState<MarketSort>('disagreement');
-  const [searchQuery, setSearchQuery] = useState('');
-  const debouncedSearchQuery = useDebounce(searchQuery, 150);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -175,7 +171,6 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     setSelectedTimeframe(null);
     setSelectedView('live');
     setSortBy('disagreement');
-    setSearchQuery('');
   }, []);
 
   const handleOpenPosition = useCallback((market: SerializableMarket, side: StakeSide) => {
@@ -214,7 +209,6 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
         ...m,
         totalLiquidityNum: total,
         yesShare: marketYesShare({ ...m, totalLiquidityNum: total }),
-        searchString: `${m.question || ''} ${m.marketId} ${m.category}`.toLowerCase(),
         source: probexMarketCategory(m) === 'x-intents' ? 'x-intents' : 'probex',
         topic: marketTopic(m.category),
       };
@@ -271,16 +265,14 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
   const showTimeframes = timeframes.length > 0 && (selectedCategory === 'all' || selectedCategory === 'crypto');
 
   const filteredMarkets = useMemo(() => {
-    const q = debouncedSearchQuery.trim().toLowerCase();
     return enrichedMarkets.filter((m) => {
       if (m.source !== activeSource) return false;
       if (!inView(m, selectedView)) return false;
       if (selectedCategory !== 'all' && m.topic !== selectedCategory) return false;
       if (selectedTimeframe && !m.marketId.includes(`-PRICE-${selectedTimeframe}-`)) return false;
-      if (q && !m.searchString.includes(q)) return false;
       return true;
     });
-  }, [activeSource, enrichedMarkets, inView, selectedView, selectedCategory, selectedTimeframe, debouncedSearchQuery]);
+  }, [activeSource, enrichedMarkets, inView, selectedView, selectedCategory, selectedTimeframe]);
 
   // Live V2 prices for the open V2 rows, read from the AMM reserves in one batched call.
   const v2Amms = useMemo(() => filteredMarkets
@@ -308,9 +300,9 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     return [...filteredMarkets].sort(compareMarkets(sortBy, livePrice));
   }, [filteredMarkets, sortBy, v2Prices]);
 
-  const filtersActive = Boolean(debouncedSearchQuery.trim() || selectedTimeframe || selectedCategory !== 'all');
+  const filtersActive = Boolean(selectedTimeframe || selectedCategory !== 'all');
   const emptyStateContent = filtersActive
-    ? { title: 'No markets found', message: 'No markets match your filters or search. Try changing them.' }
+    ? { title: 'No markets found', message: 'No markets match your filters. Try changing them.' }
     : selectedView === 'closingSoon'
       ? { title: 'No markets closing soon', message: 'No markets close in the next hour.' }
       : selectedView === 'resolved'
@@ -357,19 +349,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                   <h2 className="text-sm font-medium text-ink">{SOURCE_LABELS[activeSource]}</h2>
                 )}
 
-                <div className="flex flex-1 items-center justify-end gap-2 lg:max-w-xl">
-                  <div className="relative flex-1">
-                    <label htmlFor="markets-filter" className="sr-only">Filter markets</label>
-                    <Search aria-hidden size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
-                    <input
-                      id="markets-filter"
-                      type="search"
-                      placeholder="Filter by question or asset"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-rule-strong bg-sunken pl-9 pr-3 text-sm text-ink placeholder:text-ink-3 focus:border-cta focus:outline-none focus:ring-2 focus:ring-cta/30"
-                    />
-                  </div>
+                <div className="flex items-center justify-end gap-2">
                   <Select
                     label="Status"
                     hideLabel

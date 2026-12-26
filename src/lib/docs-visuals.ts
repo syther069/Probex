@@ -6,7 +6,7 @@ export type FlowIcon = 'search' | 'draft' | 'check' | 'compare' | 'person' | 'ch
 export type FlowStep = { icon: FlowIcon; title: string; who: string; text: string };
 export type Flow = { label: string; steps: FlowStep[] };
 
-export const DOCS_FLOWS: Record<'market' | 'x-intents' | 'forecast' | 'settlement' | 'circle', Flow> = {
+export const DOCS_FLOWS: Record<'market' | 'x-intents' | 'forecast' | 'settlement' | 'rule' | 'circle', Flow> = {
   market: {
     label: 'The life of a market',
     steps: [
@@ -49,11 +49,22 @@ export const DOCS_FLOWS: Record<'market' | 'x-intents' | 'forecast' | 'settlemen
       { icon: 'claim', title: 'Claim', who: 'You', text: 'Winning shares pay 1 USDC each. There is no deadline.' },
     ],
   },
+  rule: {
+    label: 'From a rule to a result',
+    steps: [
+      { icon: 'draft', title: 'Written', who: 'Before the market opens', text: 'One question, one exact rule, one official source and one deadline.' },
+      { icon: 'chain', title: 'Locked', who: 'The market contract', text: 'A fingerprint of the terms is stored on Arc. Nobody can change them after that.' },
+      { icon: 'closed', title: 'Trading stops', who: 'The contract', text: 'Buying and selling end before the deadline.' },
+      { icon: 'source', title: 'Read', who: 'A person', text: 'We open the named source and apply the rule word by word.' },
+      { icon: 'clock', title: 'Challenge', who: 'Anyone', text: 'The proposed result can be disputed for a fixed time.' },
+      { icon: 'final', title: 'Final', who: 'The contract', text: 'YES or NO pays 1 USDC a share. No clear answer pays 0.50 USDC a share.' },
+    ],
+  },
   circle: {
     label: 'Where each Circle and Arc tool is used',
     steps: [
       { icon: 'passkey', title: 'Sign in', who: 'Circle Modular Wallets', text: 'A passkey creates a smart account that you own.' },
-      { icon: 'usdc', title: 'Add USDC', who: 'Circle Faucet, Bridge Kit, CCTP', text: 'Free test USDC, or USDC moved to Arc from another chain.' },
+      { icon: 'usdc', title: 'Add USDC', who: 'Circle Faucet', text: 'Free test USDC, sent to your account on Arc.' },
       { icon: 'trade', title: 'Trade', who: 'USDC on Arc', text: 'You pay in USDC, and the network fee is in USDC too.' },
       { icon: 'source', title: 'Settle', who: 'Contracts on Arc', text: 'The result and the time to dispute it are recorded on Arc.' },
       { icon: 'claim', title: 'Claim', who: 'USDC on Arc', text: 'The market contract pays you in USDC. Arc Explorer shows the transaction.' },

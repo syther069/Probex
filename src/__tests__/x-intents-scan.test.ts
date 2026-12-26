@@ -64,6 +64,18 @@ describe('scheduled release time', () => {
     expect(parse({ ifUnclear: '' }).ifUnclear).toBe(DEFAULT_IF_UNCLEAR);
   });
 
+  it('says what an unclear result pays, never that it is refunded', () => {
+    const release = parse({ ifUnclear: '', releaseTime: '2026-12-09T19:00:00Z' }).ifUnclear;
+    for (const s of [DEFAULT_IF_UNCLEAR, release]) {
+      expect(s).toContain('every token pays 0.50 USDC');
+      expect(s).not.toMatch(/refund/i);
+    }
+    const prompt = scanPrompt('markets', '2026-12-05');
+    expect(prompt).not.toMatch(/refund|press page/i);
+    expect(prompt).toContain('every token pays 0.50 USDC');
+    expect(prompt).toMatch(/one company or a few insiders/);
+  });
+
   it('ignores releaseTime for price intents (they already have an exact time)', () => {
     const c = parse({ kind: 'price', deadline: '2026-12-31', deadlineTime: '2026-12-31T00:00:00Z', releaseTime: '2026-12-09T19:00:00Z' });
     expect(c.deadlineTime).toBe('2026-12-31T00:00:00Z');

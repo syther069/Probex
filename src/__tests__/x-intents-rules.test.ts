@@ -225,12 +225,13 @@ describe('review fix pass', () => {
   it('2. event sources come from an allowlist: government TLDs, a curated list, and env extras', () => {
     for (const url of ['https://www.federalreserve.gov/x', 'https://www.gov.uk/x', 'https://www.mea.gov.in/x', 'https://www.nato.int/x',
       'https://www.ecb.europa.eu/x', 'https://www.defense.mil/x', 'https://www.bankofengland.co.uk/x', 'https://www.nfl.com/news',
-      'https://nvidianews.nvidia.com/news', 'https://www.rockstargames.com/newswire', 'https://www.nasdaq.com/x',
-      'https://thegameawards.com/', 'https://www.collegefootballplayoff.com/rankings', 'https://www.ncaa.com/x', 'https://www.oscars.org/x']) {
+      'https://www.nasdaq.com/x', 'https://thegameawards.com/', 'https://www.collegefootballplayoff.com/rankings', 'https://www.ncaa.com/x', 'https://www.oscars.org/x']) {
       expect(sourceAllowed(url), url).toBe(true);
       expect(reasons(base({ sourceUrl: url })), url).toEqual([]);
     }
-    for (const url of ['https://www.coindesk.com/x', 'https://randomblog.io/post', 'https://gov.example.com/x', 'https://notfederalreserve.gov.evil.io/x',
+    for (const url of ['https://www.coindesk.com/x', 'https://randomblog.io/post',
+      // A company decides and knows its own news, so its site never settles a market (public rules, version 2).
+      'https://openai.com/news', 'https://www.apple.com/newsroom', 'https://nvidianews.nvidia.com/news', 'https://www.rockstargames.com/newswire', 'https://gov.example.com/x', 'https://notfederalreserve.gov.evil.io/x',
       'https://evilthegameawards.com/', 'https://thegameawards.com.evil.io/', 'https://www.espn.com/college-football/', 'https://polymarket.com/event/x']) {
       expect(sourceAllowed(url), url).toBe(false);
       expect(reasons(base({ sourceUrl: url })), url).toContainEqual('source host is not on the official-source allowlist');

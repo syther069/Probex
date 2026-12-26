@@ -27,19 +27,11 @@ As a token, USDC has 6 decimals. For network fees, the same balance is counted w
 Link | What it is for
 [docs.arc.io](https://docs.arc.io) | Developer and network guides
 [Connect to Arc](https://docs.arc.io/arc/references/connect-to-arc) | Adding Arc to a wallet
-[Contract addresses](https://docs.arc.io/arc/references/contract-addresses) | Official USDC and CCTP contracts
+[Contract addresses](https://docs.arc.io/arc/references/contract-addresses) | Official contract addresses, such as USDC
 [Gas and fees](https://docs.arc.io/arc/references/gas-and-fees) | How fees in USDC work
 [Arc Portal](https://portal.arc.io) | Moving USDC to Arc mainnet
 [status.arc.io](https://status.arc.io) | Is the network working?
 [faucet.circle.com](https://faucet.circle.com) | Free test USDC
-:::
-
-## CCTP on Arc mainnet
-
-:::definitions
-CCTP domain | 26
-TokenMessengerV2 | `0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d`
-MessageTransmitterV2 | `0x81D40F21F12A8F0E3252Bccb954D722d4c464B64`
 :::
 
 ## Probex on Arc mainnet

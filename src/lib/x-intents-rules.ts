@@ -40,7 +40,7 @@ const NOT_A_SOURCE = [
  * Spec §4: event and Word Watch sources come from an allowlist. Government and intergovernmental TLDs match by suffix;
  * the curated hosts below (and X_INTENTS_EXTRA_SOURCE_HOSTS) match exactly or as a parent domain. Keep this list short:
  * a host belongs here only if it publishes the outcome itself (central banks, statistics and election offices, leagues,
- * exchanges, company newsrooms).
+ * exchanges). No company's own site: a company decides and knows its own news (public/oracle-rules-event-v2.json).
  */
 const OFFICIAL_SUFFIXES = [/\.gov$/, /^gov\.[a-z]{2}$/, /\.gov\.[a-z]{2}$/, /\.gob\.[a-z]{2}$/, /\.gouv\.[a-z]{2}$/, /\.int$/, /\.mil$/, /(^|\.)europa\.eu$/];
 const OFFICIAL_HOSTS = [
@@ -56,9 +56,6 @@ const OFFICIAL_HOSTS = [
   'thegameawards.com', 'oscars.org', 'grammy.com', 'emmys.com', 'goldenglobes.com',
   // Exchanges.
   'nasdaq.com', 'nyse.com', 'cmegroup.com', 'lseg.com',
-  // Company newsrooms and release pages.
-  'apple.com', 'microsoft.com', 'blog.google', 'abc.xyz', 'nvidia.com', 'openai.com', 'anthropic.com', 'tesla.com',
-  'spacex.com', 'meta.com', 'amazon.com', 'rockstargames.com', 'nintendo.com', 'playstation.com', 'xbox.com',
 ];
 
 /** Single public pages that are the record themselves: a benchmark's own ranking and Bitcoin's difficulty history. Not the rest of the site. */

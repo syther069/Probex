@@ -14,6 +14,8 @@ import { getDocsArticle, getDocsSearchIndex } from '@/lib/docs-content';
 import { estimateShares } from '@/lib/docs-payout';
 import { DOCS_FLOWS, ROADMAP, SETTLEMENT_TIMES } from '@/lib/docs-visuals';
 import { BIO_MAX } from '@/lib/profile-rules';
+import { BRIDGE_ENABLED } from '@/lib/links';
+import { MIN_TRADE_USDC } from '@/lib/trade-limits';
 import { SLIPPAGE_LABEL } from '@/lib/v2-trade-ui';
 import { DRAFT_EXPIRY_MS, MIN_CONCENTRATION_SAMPLE } from '@/lib/x-intents-rules';
 import { MAX_TOPICS, SCAN_LOOKBACK_HOURS, samplePosts } from '@/lib/x-intents-scan';
@@ -48,7 +50,7 @@ describe('the docs site', () => {
 
   it('links only to pages, files and sections that exist', async () => {
     const redirects = await nextConfig.redirects();
-    const site = new Set(['/', '/markets', '/portfolio', '/analytics', '/profile', '/support', '/status', '/terms', '/privacy', '/ai-leaderboard', '/oracle-rules-event-v2.json']);
+    const site = new Set(['/', '/markets', '/portfolio', '/analytics', '/profile', '/support', '/status', '/terms', '/privacy', '/whitepaper', '/ai-leaderboard', '/oracle-rules-event-v2.json']);
     for (const [slug] of all) {
       for (const [, raw] of page(slug).matchAll(/href="([^"]+)"/g)) {
         const [path, hash] = raw.split('#');
@@ -77,7 +79,7 @@ describe('the docs site', () => {
 
   it('search finds a page by a word from its text', () => {
     const find = (q: string) => getDocsSearchIndex().filter((r) => r.searchText.includes(q)).map((r) => r.href);
-    expect(find('bridge kit')).toContain('/docs/circle-and-arc');
+    expect(find('modular wallets')).toContain('/docs/circle-and-arc');
     expect(find('red team')).toContain('/docs/how-ai-forecasts-work');
   });
 });
@@ -85,9 +87,8 @@ describe('the docs site', () => {
 describe('what the docs say is true', () => {
   it('names only addresses that are in the deployment records', () => {
     const known = new Set([...JSON.stringify(deployment).matchAll(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g)].map((m) => m[0].toLowerCase()));
-    // The first contract, the settled example market, and Circle's CCTP contracts on Arc mainnet.
-    for (const a of ['0x4f33115a18fe6a181be98610ddde3fab71efabed', '0xd100145e397016da38aa615acfec9a08f05b797d',
-      '0x28b5a0e9c621a5badaa536219b3a228c8168cf5d', '0x81d40f21f12a8f0e3252bccb954d722d4c464b64']) known.add(a);
+    // The first contract and the settled example market.
+    for (const a of ['0x4f33115a18fe6a181be98610ddde3fab71efabed', '0xd100145e397016da38aa615acfec9a08f05b797d']) known.add(a);
     for (const [slug, body] of all) {
       for (const [a] of body.matchAll(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g)) expect(known.has(a.toLowerCase()), `${slug}: ${a}`).toBe(true);
     }
@@ -140,6 +141,33 @@ describe('what the docs say is true', () => {
     // 100,000 USDC of buys: the router takes the fee out of the amount paid.
     expect(text('revenue-model')).toContain(`${(100_000 - 100_000 / 1.005).toFixed(2)} USDC`);
     expect(text('profile')).toContain(`${BIO_MAX} characters`);
+  });
+
+  it('does not offer the bridge while it is switched off', () => {
+    expect(BRIDGE_ENABLED).toBe(false);
+    for (const [slug, body] of all) expect(body, slug).not.toMatch(/bridge kit|bridge-kit|bridge usdc|cctp/i);
+    expect(JSON.stringify(DOCS_FLOWS)).not.toMatch(/bridge|cctp/i);
+  });
+
+  it('gives the rules the code and the public rules file use', () => {
+    const rules = JSON.parse(read('public/oracle-rules-event-v2.json'));
+    const trading = text('trading-rules');
+    expect(trading).toContain(`${V2_1_TRADING_CUTOFF_SECONDS.event / 60n} minutes`);
+    expect(trading).toContain(`${V2_1_TRADING_CUTOFF_SECONDS.crypto / 60n} minutes`);
+    expect(trading).toContain(`${MIN_TRADE_USDC / 1_000_000n} USDC`);
+    expect(trading).toContain(`${Number(deployment.limits.maxMarketCollateral) / 1e6 / 1000},000 USDC`);
+    expect(trading).toContain(SLIPPAGE_LABEL);
+    const market = text('market-rules');
+    expect(rules.process.proposalWindow).toMatch(/^7 days/);
+    expect(market).toContain('up to 7 days');
+    expect(rules.unclear).toContain('0.50 USDC, which is not a refund');
+    for (const slug of ['rules', 'market-rules']) expect(text(slug), slug).toMatch(/0\.50 USDC[^.]*\.? [^.]*not a refund/i);
+    expect(market).toContain('Times are in UTC');
+    // The contracts have no list of wallets that may not trade.
+    for (const f of readdirSync('src/contracts/v2_1').filter((x) => x.endsWith('.sol'))) expect(read(`src/contracts/v2_1/${f}`), f).not.toMatch(/blacklist|denylist|blockedWallet/i);
+    expect(text('fair-play')).toMatch(/cannot[\s\S]*block a wallet/i);
+    expect(text('fair-play')).toMatch(/no rule yet/i);
+    expect(text('who-can-use-probex')).toMatch(/do not claim a licence/i);
   });
 
   it('describes X Intents as the code does', () => {

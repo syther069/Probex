@@ -8,18 +8,9 @@ Open the faucet | Go to the [Circle faucet](https://faucet.circle.com) and choos
 Paste and send | Your test USDC arrives in a moment.
 :::
 
-## Move USDC from another chain
+## USDC on another chain
 
-Press **Bridge USDC** at the top of the site. It uses Circle Bridge Kit, which moves USDC with Circle's own transfer method, CCTP.
-
-:::definitions
-From | Ethereum Sepolia, Base Sepolia or Arbitrum Sepolia
-To | Your account on Arc Testnet
-You need | A browser wallet with test USDC and a little test ETH on the first chain
-Your first USDC on Arc | You do not need USDC on Arc before you start. Circle's forwarder finishes the transfer
-:::
-
-A transfer usually takes a few minutes. Keep the window open until it says it is done. If it stops halfway, the window lets you try the last step again.
+Probex does not move USDC between blockchains. Your account needs USDC that is already on Arc. On testnet, the faucet sends it there directly.
 
 ## Take USDC out
 

@@ -8,6 +8,7 @@ import { buttonClasses } from '@/components/ui/Button';
 import { CHIP, MENU_SURFACE, WalletMenuPanel } from './WalletMenuPanel';
 import { useWallet } from '@/hooks/useWallet';
 import { useWalletNetwork } from '@/components/network/TradeNetwork';
+import { BRIDGE_ENABLED, FAUCET_URL } from '@/lib/links';
 import { buildNetwork } from '@/lib/network-selection';
 import WalletModal from './WalletModal';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
@@ -125,7 +126,8 @@ function WalletConnectButton() {
               copied={showCopied}
               onCopy={handleCopyAddress}
               // The bridge sends USDC to the build network's chain only.
-              onGetUsdc={walletNet.id !== buildNetwork() ? undefined : () => {
+              getUsdcHref={!BRIDGE_ENABLED && walletNet.testnet ? FAUCET_URL : undefined}
+              onGetUsdc={!BRIDGE_ENABLED || walletNet.id !== buildNetwork() ? undefined : () => {
                 setIsDropdownOpen(false);
                 void loadFundUSDCModal().then(() => setIsFundModalOpen(true));
               }}

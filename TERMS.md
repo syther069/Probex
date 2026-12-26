@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last Updated:** December 24, 2026
+**Last Updated:** December 26, 2026
 
 Welcome to Probex. These Terms of Service ("Terms") govern your access to and use of the Probex website, selected smart contract, and related operated services (collectively, the "Service").
 
@@ -38,4 +38,6 @@ To the maximum extent permitted by law, Probex, its core contributors, and affil
 Probex is built on Arc. Arc is a trademark of Circle Internet Group, Inc. and/or its affiliates. Probex is not made or endorsed by Circle or Arc.
 
 ---
-If you have any questions regarding these Terms, please reach out to us via our community channels.
+The rules of Probex are explained in short form at https://arc-signal.xyz/docs/rules. If that page and these Terms differ, these Terms count.
+
+If you have any questions regarding these Terms, please use the ways listed at https://arc-signal.xyz/support.

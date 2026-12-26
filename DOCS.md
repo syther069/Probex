@@ -4,7 +4,9 @@ The Probex documentation source lives in [`content/docs`](./content/docs) and is
 
 > **Status Notice**: Probex is experimental software on Arc Testnet (Chain ID `5042002`). The legacy address configured by default is unaudited, uses owner-controlled resolution, requires manual claims, and has no cancellation-refund path. The checked-in contract revision adds refunds, pausing, safer token transfers, input limits, and reentrancy protection, but those protections apply only after that revision is deployed and selected with `NEXT_PUBLIC_ARCSIGNAL_CONTRACT_ADDRESS`. Public developer APIs, decentralized resolution, and mainnet operation remain roadmap items.
 
-## Circle Bridge Kit funding
+## Circle Bridge Kit funding (switched off)
+
+> Off since 26 December 2026: `BRIDGE_ENABLED` in `src/lib/links.ts`. While it is off, testnet links to Circle's faucet and mainnet offers no funding window. The text below describes the feature when it is on.
 
 Probex uses Circle's focused `@circle-fin/bridge-kit` with
 `@circle-fin/adapter-viem-v2` for browser-wallet USDC funding. The in-app funding modal estimates and bridges

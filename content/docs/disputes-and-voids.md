@@ -41,7 +41,7 @@ You paid for each share | You get back | Difference
 :::
 
 :::important Older wording
-Some markets say "void and refunded" in their own text. The contract always pays 0.50 USDC a share, as described here.
+Some older markets say "void and refunded" in their own text. The contract always pays 0.50 USDC a share, as described here.
 :::
 
 ## If nobody acts

@@ -3,7 +3,7 @@
 // Pages not yet moved over still use lucide-react; both draw 24px outline icons, so they sit together.
 import type { ComponentType, SVGProps } from 'react';
 import {
-  Activity as IActivity, ArrowUpRight as IArrowUpRight, Book as IBook, ChatLines as IChatLines, Check as ICheck, CheckCircle as ICheckCircle, Code as ICode, Coins as ICoins, Compass as ICompass,
+  Activity as IActivity, ArrowUpRight as IArrowUpRight, Book as IBook, ChatLines as IChatLines, Check as ICheck, CheckCircle as ICheckCircle, ClipboardCheck as IClipboardCheck, Code as ICode, Coins as ICoins, Compass as ICompass,
   Copy as ICopy, EditPencil, Github as IGithub, Globe as IGlobe, GraphUp, HalfMoon, HelpCircle as IHelpCircle,
   InfoCircle, Journal as IJournal, Lifebelt, LogOut as ILogOut, Menu as IMenu, MoreHoriz as IMoreHoriz, NavArrowDown, NavArrowRight,
   Plus as IPlus, ProfileCircle, Refresh, Search as ISearch, ShieldCheck as IShieldCheck, SidebarCollapse as ISidebarCollapse,
@@ -31,6 +31,7 @@ export const Check = icon(ICheck);
 export const CheckCircle = icon(ICheckCircle);
 export const ChevronDown = icon(NavArrowDown);
 export const ChevronRight = icon(NavArrowRight);
+export const ClipboardCheck = icon(IClipboardCheck);
 export const Code = icon(ICode);
 export const Coins = icon(ICoins);
 export const Compass = icon(ICompass);

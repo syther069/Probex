@@ -31,6 +31,7 @@ Two things make it different:
 I want to | Read
 Understand a price | [Prices, shares and payouts](/docs/prices-and-payouts)
 Know what a trade costs | [Fees and limits](/docs/fees-and-limits)
+Know the rules | [Rules at a glance](/docs/rules)
 Know how questions are picked | [How we choose markets](/docs/how-we-choose-markets)
 Check a result myself | [A real settlement, step by step](/docs/settlement-example)
 See the contracts | [Contracts and addresses](/docs/contracts)

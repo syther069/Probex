@@ -8,9 +8,8 @@ import { arcChain, publicClient } from '@/lib/contracts';
 import { activeArcNetworkId } from '@/lib/arc-network';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
+import { FAUCET_URL } from '@/lib/links';
 import PanelShell, { panelButton, panelInput, panelLabel } from './PanelShell';
-
-const FAUCET_URL = 'https://faucet.circle.com';
 
 export default function DepositPanel({ isOpen, onClose }: Readonly<{ isOpen: boolean; onClose: () => void }>) {
   return (

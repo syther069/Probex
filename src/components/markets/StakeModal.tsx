@@ -19,6 +19,7 @@ import {
 } from '@/lib/arc-gas';
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
+import { BRIDGE_ENABLED, FAUCET_URL } from '@/lib/links';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { useDialogFocus as useTradingDialog } from '@/components/ui/useDialog';
 import { StakeSummary } from '@/components/markets/StakeSummary';
@@ -854,7 +855,12 @@ export function StakeModal({
                     Arc gas is paid from native USDC. Keep at least {formatMarketDetailUSDC(gasReserve)} native USDC available.
                   </p>
 
-                  {(insufficientBalance || insufficientNativeGas) && (
+                  {(insufficientBalance || insufficientNativeGas) && !BRIDGE_ENABLED && arcChain.testnet && (
+                    <a href={FAUCET_URL} target="_blank" rel="noopener noreferrer" className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-xl border border-rule-strong bg-sunken py-2.5 text-xs font-bold text-ink font-sans">
+                      Get test USDC from the Circle faucet <ArrowRight size={14} />
+                    </a>
+                  )}
+                  {(insufficientBalance || insufficientNativeGas) && BRIDGE_ENABLED && (
                     <button
                       type="button"
                       onClick={() => {

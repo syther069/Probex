@@ -30,6 +30,7 @@ const BLOCK = new RegExp(`^:::(${[...CALLOUTS, 'definitions', 'table', 'steps', 
 const REPO = 'https://github.com/syther069/Probex/blob/main/';
 
 const STATUS_TONES: Record<string, ChipTone> = {
+  Contract: 'success', Website: 'info', Person: 'ai', You: 'neutral',
   Live: 'success', 'In use': 'success', 'Built, off': 'warning', 'In progress': 'ai', Planned: 'info', Proposed: 'neutral', Exploring: 'neutral',
 };
 
@@ -38,6 +39,7 @@ const VISUALS: Record<string, () => ReactNode> = {
   'flow-x-intents': () => <DocsFlow {...DOCS_FLOWS['x-intents']} />,
   'flow-forecast': () => <DocsFlow {...DOCS_FLOWS.forecast} />,
   'flow-settlement': () => <DocsFlow {...DOCS_FLOWS.settlement} />,
+  'flow-rule': () => <DocsFlow {...DOCS_FLOWS.rule} />,
   'flow-circle': () => <DocsFlow {...DOCS_FLOWS.circle} />,
   timeline: () => <DocsTimeline {...SETTLEMENT_TIMES} />,
   payout: () => <DocsPayout />,

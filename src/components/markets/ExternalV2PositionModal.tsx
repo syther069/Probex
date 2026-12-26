@@ -19,6 +19,7 @@ import { MIN_TRADE_TEXT, MIN_TRADE_USDC } from '@/lib/trade-limits';
 import { useWallet } from '@/hooks/useWallet';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useAfterTrade } from '@/hooks/usePortfolio';
+import { BRIDGE_ENABLED, FAUCET_URL } from '@/lib/links';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import Chip from '@/components/ui/Chip';
 import Sheet from '@/components/ui/Sheet';
@@ -412,7 +413,12 @@ export function ExternalV2PositionModal({
               </div>
             )}
 
-            {needsFunding && (
+            {needsFunding && !BRIDGE_ENABLED && arcChain.testnet && (
+              <a href={FAUCET_URL} target="_blank" rel="noopener noreferrer" className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rule-strong bg-sunken text-sm font-bold text-ink">
+                Get test USDC from the Circle faucet <ArrowRight size={14} />
+              </a>
+            )}
+            {needsFunding && BRIDGE_ENABLED && (
               <button type="button" onClick={() => { void loadFundUSDCModal().then(() => setFundingOpen(true)); }} className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rule-strong bg-sunken text-sm font-bold text-ink hover:bg-sunken">
                 Fund USDC on Arc <ArrowRight size={14} />
               </button>

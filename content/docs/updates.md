@@ -4,7 +4,9 @@ The newest first. Everything here is on Arc Testnet, unless it says something el
 
 :::table
 Date | What changed
-26 Dec | New documentation, with a roadmap and a revenue model
+26 Dec | New documentation, with a roadmap, a revenue model and the rules of Probex
+26 Dec | Company websites can no longer settle a new market
+26 Dec | The window for moving USDC from another chain is switched off
 26 Dec | Passkey accounts are live on arc-signal.xyz
 25 Dec | New event markets can be disputed for 6 hours instead of 24, so results come faster
 25 Dec | Analytics rebuilt: who was right, proof for each result, and real trading numbers

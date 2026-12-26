@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 24, 2026
+**Last Updated:** December 26, 2026
 
 This Privacy Policy explains the data processed when you use the Probex interface, its operated services, and the selected smart contract.
 
@@ -22,7 +22,7 @@ We use the minimal data we collect strictly to:
 *   Maintain and improve the performance and security of the website.
 
 ## 4. Third-Party Services
-Probex may use Arc RPC providers, Neon, Vercel, Circle Bridge Kit, Gemini or Groq, API-Football, and ImgBB. A request is sent only when the related feature is used. Circle Bridge Kit error reporting is disabled in the application configuration, but wallet and bridge providers still process the requests needed to connect wallets, quote routes, and submit transactions. Review each provider's policy before using the feature.
+Probex may use Arc RPC providers, Neon, Vercel, Circle Modular Wallets, Gemini or Groq, API-Football, and ImgBB. A request is sent only when the related feature is used. Wallet and account providers process the requests needed to sign in, connect wallets and submit transactions. Review each provider's policy before using the feature.
 
 ## 5. Security
 We use technical controls intended to reduce unauthorized access, including signed avatar-upload requests, replay and rate limits, restrictive response headers, and server-side secrets. No control eliminates all risk. You are responsible for your private keys and seed phrases; Probex will never ask for them.

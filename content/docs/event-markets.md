@@ -26,13 +26,13 @@ AI rankings | The ranking pages of Arena
 Bitcoin mining | The difficulty history on mempool.space
 :::
 
-:::important What the list does not tell you
-The list also contains the news pages of some large companies, for facts that only the company can publish. A page on the list is not enough: the [insider rule](/docs/how-we-choose-markets#the-insider-rule) still applies, and a person checks it.
+:::important Company websites are not on the list
+A company decides its own news and knows it first. Since 26 December 2026, a company's own site cannot settle a new market. The [insider rule](/docs/how-we-choose-markets#the-insider-rule) explains why.
 :::
 
 ## Sources we never accept
 
-Posts on X or any social network, news articles, blogs, forums, Wikipedia, and other prediction markets.
+Posts on X or any social network, news articles, blogs, forums, Wikipedia, a company's own website, and other prediction markets.
 
 ## Times
 
@@ -45,4 +45,4 @@ Time to dispute | 6 hours, or 24 hours in markets made before 25 December 2026
 
 ## The full rules
 
-The rules are a public file. Markets made since 25 December 2026 use this version: [oracle-rules-event-v2.json](/oracle-rules-event-v2.json).
+The rules are a public file. Markets made since 25 December 2026 use this version: [oracle-rules-event-v2.json](/oracle-rules-event-v2.json). [Market rules](/docs/market-rules) explains them in plain words.

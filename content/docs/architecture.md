@@ -12,7 +12,7 @@ Part | What it does | If it fails
 Contracts on Arc | Hold USDC, issue shares, set prices, record results, pay winners | Nothing else can replace them
 Website (Next.js) | Shows markets and prepares transactions for you to confirm | Use the contracts directly
 Database (Neon Postgres) | A fast copy of the markets and trades, plus forecasts and profiles | Pages get slower or show less
-Circle services | Passkey accounts and moving USDC to Arc | Use a normal wallet, or USDC already on Arc
+Circle services | Passkey accounts | Use a normal wallet
 xAI Grok | Drafts questions and makes forecasts | No new drafts or forecasts. Trading goes on
 CoinGecko | The closing price of price markets | A person checks the result
 :::
@@ -33,7 +33,7 @@ The site shows your trade | It appears at once, and the copy in the database is 
 Layer | Tools
 Contracts | Solidity 0.8.35, Foundry, OpenZeppelin
 App | Next.js 16, React 18, TypeScript, Tailwind CSS
-Wallets and chain | viem, wagmi, WalletConnect, Circle Modular Wallets, Circle Bridge Kit
+Wallets and chain | viem, wagmi, WalletConnect, Circle Modular Wallets
 Data | Neon Postgres
 AI | xAI Grok, with web search and X search
 :::

@@ -12,6 +12,7 @@ import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useUnclaimedWinnings } from '@/hooks/useUnclaimedWinnings';
 import { useFundUSDCModalLoader } from '@/hooks/useFundUSDCModalLoader';
 import { useWalletNetwork } from '@/components/network/TradeNetwork';
+import { BRIDGE_ENABLED } from '@/lib/links';
 import { buildNetwork } from '@/lib/network-selection';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import MarketSearch from './MarketSearch';
@@ -26,7 +27,7 @@ export function TopBarActions() {
   const probex = useProbexAccount();
   const walletNet = useWalletNetwork();
   // The bridge sends USDC to the build network's chain only.
-  const canBridge = walletNet.id === buildNetwork();
+  const canBridge = BRIDGE_ENABLED && walletNet.id === buildNetwork();
   const { display: usdcBalance, refetch: refetchUsdc } = useArcUsdcBalance(address);
   const [fundingOpen, setFundingOpen] = useState(false);
   const { FundUSDCModal, loadFundUSDCModal } = useFundUSDCModalLoader();

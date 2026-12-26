@@ -36,9 +36,11 @@ export function ProfileButton({ address, onNavigate }: { address: string; onNavi
   );
 }
 
+const GET_USDC = 'sheen inline-flex h-8 items-center gap-1.5 rounded-full bg-cta px-3 text-xs font-semibold text-on-cta shadow-press transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-panel';
+
 /** Dropdown body for a connected wallet. Pure, so it renders in tests. */
 export function WalletMenuPanel({
-  address, network, balance, copied, onCopy, onGetUsdc, onDisconnect, onNavigate,
+  address, network, balance, copied, onCopy, onGetUsdc, getUsdcHref, onDisconnect, onNavigate,
 }: {
   address: string;
   network: string;
@@ -48,6 +50,8 @@ export function WalletMenuPanel({
   onCopy: () => void;
   /** Left out where the site cannot bridge USDC to the wallet's network. */
   onGetUsdc?: () => void;
+  /** Where to get USDC when there is no bridge: the faucet, on testnet. */
+  getUsdcHref?: string;
   onDisconnect: () => void;
   onNavigate: () => void;
 }) {
@@ -80,13 +84,12 @@ export function WalletMenuPanel({
           <p className="text-xs text-ink-3">Balance</p>
           <p className="font-mono text-sm font-semibold text-ink num">{balance ?? '—'}</p>
         </div>
-        {onGetUsdc && <button
-          type="button"
-          onClick={onGetUsdc}
-          className="sheen inline-flex h-8 items-center gap-1.5 rounded-full bg-cta px-3 text-xs font-semibold text-on-cta shadow-press transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-2 focus-visible:ring-offset-panel"
-        >
-          <Plus aria-hidden className="h-3.5 w-3.5" />Get USDC
-        </button>}
+        {onGetUsdc && <button type="button" onClick={onGetUsdc} className={GET_USDC}><Plus aria-hidden className="h-3.5 w-3.5" />Get USDC</button>}
+        {getUsdcHref && (
+          <a href={getUsdcHref} target="_blank" rel="noopener noreferrer" onClick={onNavigate} className={GET_USDC}>
+            <Plus aria-hidden className="h-3.5 w-3.5" />Get USDC<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        )}
       </div>
 
       <div className="mt-1 border-t border-rule pt-1">

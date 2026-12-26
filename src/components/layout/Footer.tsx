@@ -3,7 +3,7 @@ import { ArrowUpRight } from 'lucide-react';
 import Logo from '@/components/ui/Logo';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
-import { GITHUB_URL } from '@/lib/links';
+import { GITHUB_URL, X_URL } from '@/lib/links';
 
 const columns = [
   {
@@ -20,7 +20,7 @@ const columns = [
     links: [
       { label: 'Docs', href: '/docs' },
       { label: 'First trade guide', href: '/docs/first-trade' },
-      { label: 'Whitepaper', href: '/whitepaper' },
+      { label: 'Rules', href: '/docs/rules' },
       { label: 'Status', href: '/status' },
     ],
   },
@@ -31,7 +31,7 @@ const columns = [
       { label: 'Terms', href: '/terms' },
       { label: 'Privacy', href: '/privacy' },
       { label: 'GitHub', href: GITHUB_URL },
-      { label: 'X', href: 'https://x.com/ArcSignal_' },
+      { label: 'X', href: X_URL },
     ],
   },
 ];

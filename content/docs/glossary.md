@@ -44,7 +44,6 @@ Arc | Circle's blockchain, where Probex runs
 Testnet | A network for testing. Its money has no value
 Mainnet | The real network, with real money
 USDC | A digital dollar issued by Circle
-CCTP | Circle's way of moving USDC between blockchains
 Passkey | A sign-in that uses your fingerprint, face or PIN
 Smart account | An account on Arc that is a contract only you can use
 Network fee | The small cost of a transaction, paid in USDC

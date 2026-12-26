@@ -132,7 +132,7 @@ The full record, with roles, limits and bytecode hashes, is in [`deployments/arc
 
 | Layer | Built with |
 |---|---|
-| Chain and money | Arc, USDC, Circle Bridge Kit, Circle Modular Wallets |
+| Chain and money | Arc, USDC, Circle Modular Wallets |
 | Contracts | Solidity 0.8.35, Foundry, OpenZeppelin |
 | App | Next.js 16, React 18, TypeScript, Tailwind CSS |
 | Wallets and chain data | wagmi, viem, WalletConnect |
@@ -185,7 +185,7 @@ docs/mainnet/       Mainnet guide and runbooks
 
 ## Documentation
 
-- **Using Probex:** [Documentation](https://arc-signal.xyz/docs), [first trade](https://arc-signal.xyz/docs/first-trade), [roadmap](https://arc-signal.xyz/docs/roadmap), [Privacy](PRIVACY.md), [Terms](TERMS.md)
+- **Using Probex:** [Documentation](https://arc-signal.xyz/docs), [first trade](https://arc-signal.xyz/docs/first-trade), [rules](https://arc-signal.xyz/docs/rules), [roadmap](https://arc-signal.xyz/docs/roadmap), [Privacy](PRIVACY.md), [Terms](TERMS.md)
 - **Settlement:** [Event market rules](public/oracle-rules-event-v2.json)
 - **Mainnet:** [Guide](docs/mainnet/README.md), [launch runbook](docs/mainnet/launch-runbook.md), [incident runbook](docs/mainnet/incident-runbook.md), [claim without the website](docs/mainnet/claim-from-the-contract.md)
 - **Development:** [Scripts](scripts/README.md)

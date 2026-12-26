@@ -18,6 +18,7 @@ export const docsSections = [
   { id: 'x-intents', label: 'X Intents' },
   { id: 'ai', label: 'AI forecast' },
   { id: 'settlement', label: 'Settlement' },
+  { id: 'rules', label: 'Rules and regulations' },
   { id: 'developers', label: 'Developers' },
   { id: 'trust', label: 'Trust' },
   { id: 'project', label: 'Project' },
@@ -34,7 +35,7 @@ export const docsArticles: DocsArticle[] = [
   page('start', 'first-trade', 'Your first trade', 'Sign in, get free test USDC, buy, sell and claim.', 'guide, getting started, tutorial, buy, faucet'),
 
   page('use', 'accounts', 'Accounts and sign-in', 'Use a passkey or your own wallet. Probex never holds your keys or funds.', 'passkey, wallet, sign in, login, smart account, metamask'),
-  page('use', 'usdc', 'Get and move USDC', 'Free test USDC, moving USDC to Arc, and taking it out.', 'faucet, bridge, deposit, withdraw, gas, cctp'),
+  page('use', 'usdc', 'Get and withdraw USDC', 'Free test USDC, and how to take USDC out.', 'faucet, deposit, withdraw, gas'),
   page('use', 'buy-and-sell', 'Buy and sell', 'What each number in the trade panel means.', 'trade, slippage, price impact, sell, minimum'),
   page('use', 'portfolio', 'Portfolio and claims', 'See your positions, your history, and claim what you won.', 'claim, positions, history, winnings, payout'),
   page('use', 'profile', 'Your profile', 'What a profile can hold, and what other people can see.', 'privacy, public, bio, username, discord, email', 'planned'),
@@ -61,8 +62,14 @@ export const docsArticles: DocsArticle[] = [
   page('settlement', 'settlement-in-code', 'Settlement in code', 'The real contract code behind each step.', 'solidity, contract, proposeOutcome, settle, arbitrate'),
   page('settlement', 'settlement-example', 'A real settlement, step by step', 'One finished Bitcoin market, with its transactions on Arc.', 'example, proof, transaction, bitcoin'),
 
+  page('rules', 'rules', 'Rules at a glance', 'Ten short rules, and who or what enforces each one.', 'rules, regulations, policy, conditions, enforce', 'reference'),
+  page('rules', 'market-rules', 'Market rules', 'How to read the rule of a market, and what happens in unusual cases.', 'postponed, late, unclear, source, utc, word watch, mistake, revision', 'reference'),
+  page('rules', 'trading-rules', 'Trading rules', 'Amounts, closing times, pauses and final trades.', 'limit, cutoff, pause, reverse, minimum, final', 'reference'),
+  page('rules', 'fair-play', 'Fair play', 'What is not allowed, and what we can really do about it.', 'insider, manipulation, wash trading, fake, conduct, report, team', 'risk'),
+  page('rules', 'who-can-use-probex', 'Who can use Probex', 'Age, your local rules, countries, and what Probex does not claim to be.', 'age, country, licence, license, regulation, legal, eligibility, advice', 'risk'),
+
   page('developers', 'architecture', 'Architecture', 'What runs where, and which part holds the truth.', 'database, next.js, stack, system'),
-  page('developers', 'circle-and-arc', 'Built with Circle and Arc', 'The Circle and Arc tools, SDKs and resources Probex uses.', 'circle, arc, bridge kit, modular wallets, sdk, cctp, usdc'),
+  page('developers', 'circle-and-arc', 'Built with Circle and Arc', 'The Circle and Arc tools, SDKs and resources Probex uses.', 'circle, arc, modular wallets, sdk, usdc, faucet'),
   page('developers', 'contracts', 'Contracts and addresses', 'Every live contract on Arc Testnet.', 'address, factory, router, oracle, explorer'),
   page('developers', 'contract-reference', 'Contract reference', 'The main functions, states and events.', 'abi, function, event, solidity, viem', 'reference'),
   page('developers', 'read-data', 'Read Probex data', 'Read markets from Arc, and what our own routes offer.', 'api, json, endpoint, integrate', 'reference'),

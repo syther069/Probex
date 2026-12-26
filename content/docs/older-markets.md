@@ -28,4 +28,4 @@ Press Claim | The old contract pays you.
 0x4f33115a18fe6a181be98610ddde3fab71efabed
 :::
 
-These numbers are kept apart from the current markets on [Analytics](/analytics).
+These numbers are kept apart from the current markets on [Analytics](/analytics). The [whitepaper](/whitepaper) describes this first version, not the Probex of today.

@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { docsArticles, docsSections, getDocsHref, type DocsSectionId } from '@/lib/docs-config';
 import { cx } from '@/components/ui/cx';
-import { ChatLines, CheckCircle, ChevronDown, Code, Compass, Journal, ShieldCheck, Sparks, Trend, Wallet, type Icon } from '@/components/ui/icons';
+import { ChatLines, CheckCircle, ChevronDown, ClipboardCheck, Code, Compass, Journal, ShieldCheck, Sparks, Trend, Wallet, type Icon } from '@/components/ui/icons';
 
 export const SECTION_ICONS: Record<DocsSectionId, Icon> = {
-  start: Compass, use: Wallet, markets: Trend, 'x-intents': ChatLines, ai: Sparks, settlement: CheckCircle, developers: Code, trust: ShieldCheck, project: Journal,
+  start: Compass, use: Wallet, markets: Trend, 'x-intents': ChatLines, ai: Sparks, settlement: CheckCircle, rules: ClipboardCheck, developers: Code, trust: ShieldCheck, project: Journal,
 };
 
 /** The section list, for the sidebar and the phone menu. The section of the current page is open; others open on a press. */

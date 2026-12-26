@@ -2,7 +2,7 @@
  * The terms and the risk notice are accepted once per wallet before its first buy with real money. This is kept only in the
  * visitor's browser: we store no record of it. The date is the one in TERMS.md, so changed terms are asked again.
  */
-export const TERMS_DATE = '2026-12-24';
+export const TERMS_DATE = '2026-12-26';
 
 const key = (wallet: string) => `probex:terms:${wallet.toLowerCase()}`;
 /** For browsers that keep nothing: asked once per visit. */
