@@ -153,7 +153,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The home page and the docs work right away. The Markets page is empty until you connect a database, which [db/README.md](db/README.md) explains. [`.env.example`](.env.example) explains each setting; fill in only what you need. Never commit private keys, tokens or a filled-in environment file.
+Open [localhost:3000](http://localhost:3000). The home page and the docs work right away. The Markets page says that market data is unavailable until you connect a database, which [db/README.md](db/README.md) explains. [`.env.example`](.env.example) explains each setting; fill in only what you need. Never commit private keys, tokens or a filled-in environment file.
 
 ### Checks
 

@@ -20,7 +20,7 @@ Open [localhost:3000](http://localhost:3000).
 
 **What works without any key or database:** the home page, the documentation, all tests, and the two [examples](examples/README.md) that read live markets from Arc.
 
-**What needs more:** the Markets page lists markets from a database, so it is empty until you connect one. [db/README.md](db/README.md) explains how. Forecasts, X Intents and passkey accounts each need their own key; [`.env.example`](.env.example) says which.
+**What needs more:** the Markets page reads from a database and says that market data is unavailable until you connect one. [db/README.md](db/README.md) explains how. Forecasts, X Intents and passkey accounts each need their own key; [`.env.example`](.env.example) says which.
 
 For the contracts, install [Foundry](https://getfoundry.sh).
 
