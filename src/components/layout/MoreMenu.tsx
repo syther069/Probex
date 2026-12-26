@@ -9,7 +9,7 @@ export { GITHUB_URL };
 
 export const NAV_MORE: MenuItem[] = [
   { label: 'Profile', href: '/profile' },
-  { label: 'Docs', href: '/docs' },
+  { label: 'Docs', href: '/docs', external: true },
   { label: 'Support', href: '/support' },
   { label: 'Status', href: '/status' },
   { label: 'GitHub', href: GITHUB_URL, external: true },

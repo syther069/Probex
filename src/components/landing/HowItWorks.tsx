@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, BookOpen, Check, MessagesSquare, FileCheck2, Pause, Play } from 'lucide-react';
 import s from './landing.module.css';
+import SiteLink from '@/components/ui/SiteLink';
 
 const examples = [
   {
@@ -48,7 +48,7 @@ export default function HowItWorks() {
             <li><span><Check aria-hidden size={14} /></span><span><b>Checked by a reviewer.</b> The question, deadline and source are approved before the market opens.</span></li>
           </ul>
           <div className={s.sectionCta}>
-            <Link href="/docs/first-trade" className={`${s.btn} ${s.btnDark}`}>First trade guide <ArrowUpRight size={17} aria-hidden /></Link>
+            <SiteLink href="/docs/first-trade" className={`${s.btn} ${s.btnDark}`}>First trade guide <ArrowUpRight size={17} aria-hidden /></SiteLink>
           </div>
         </div>
         <div className={s.card}>

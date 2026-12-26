@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
 import s from './landing.module.css';
+import SiteLink from '@/components/ui/SiteLink';
 
 /** Closing panel: how to start, in three lines, and the two ways in. */
 export default function AccountsSection() {
@@ -17,7 +18,7 @@ export default function AccountsSection() {
           <p className={s.lede}>{testnet ? 'It takes about a minute, and test USDC has no real value.' : 'It takes about a minute. You confirm every trade yourself.'}</p>
           <div className={s.actions}>
             <Link href="/markets" className={`${s.btn} ${s.btnMint}`}>Open markets <ArrowRight size={18} aria-hidden /></Link>
-            <Link href="/docs/first-trade" className={`${s.btn} ${s.btnGhost}`}><BookOpen size={17} aria-hidden /> Read the guide</Link>
+            <SiteLink href="/docs/first-trade" className={`${s.btn} ${s.btnGhost}`}><BookOpen size={17} aria-hidden /> Read the guide</SiteLink>
           </div>
         </div>
         <ul className={s.closingList}>

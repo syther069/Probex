@@ -1,24 +1,20 @@
 import type { ReactNode } from 'react';
-import DocsMobileMenu from '@/components/docs/DocsMobileMenu';
-import DocsSearch, { DocsSearchButton } from '@/components/docs/DocsSearch';
+import DocsHeader from '@/components/docs/DocsHeader';
+import DocsSearch from '@/components/docs/DocsSearch';
 import DocsSidebar from '@/components/docs/DocsSidebar';
 import { getDocsSearchIndex } from '@/lib/docs-content';
 
-/** Docs sit under the site header. Below lg a slim bar holds the section menu and search. */
+/** The docs are a site of their own: their header, their menu, and nothing of the app around them. */
 export default function DocsLayout({ children }: { children: ReactNode }) {
   const searchRecords = getDocsSearchIndex();
 
   return (
     <>
       <DocsSearch records={searchRecords} />
-      <div className="sticky top-16 z-40 flex h-12 items-center gap-2 border-b border-rule bg-page/95 px-4 backdrop-blur sm:px-6 lg:hidden">
-        <DocsMobileMenu />
-        <span className="text-sm font-medium text-ink">Docs</span>
-        <DocsSearchButton className="ml-auto w-auto" />
-      </div>
+      <DocsHeader />
       <div className="mx-auto flex w-full max-w-page">
         <DocsSidebar />
-        <main id="main" className="min-w-0 flex-1 overflow-x-hidden pb-24 md:pb-16">{children}</main>
+        <main id="main" className="min-w-0 flex-1 overflow-x-hidden pb-16">{children}</main>
       </div>
     </>
   );

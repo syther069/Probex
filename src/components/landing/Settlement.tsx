@@ -1,8 +1,8 @@
-import Link from 'next/link';
 import { ArrowUpRight, Blocks, CheckCircle2, ChevronDown, Clock3, FileSearch } from 'lucide-react';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
 import type { LandingMarket } from './marketSummary';
 import s from './landing.module.css';
+import SiteLink from '@/components/ui/SiteLink';
 
 function duration(seconds: number) {
   if (seconds % 3600 === 0) return seconds / 3600 + ' h';
@@ -62,9 +62,9 @@ export default function Settlement({ market }: { market?: LandingMarket }) {
               </div>
             </details>
           )}
-          <Link href={market?.href ?? '/docs/settlement'} className={`${s.inline} ${s.termsLink}`}>
+          <SiteLink href={market?.href ?? '/docs/settlement'} className={`${s.inline} ${s.termsLink}`}>
             {market ? 'Read the market rules' : 'Read the docs'} <ArrowUpRight size={16} aria-hidden />
-          </Link>
+          </SiteLink>
         </div>
       </div>
     </section>

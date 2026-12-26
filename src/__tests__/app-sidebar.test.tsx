@@ -41,7 +41,6 @@ describe('breadcrumbFor', () => {
     expect(breadcrumbFor('/portfolio')).toEqual(['Portfolio']);
     expect(breadcrumbFor('/profile')).toEqual(['Profile']);
     expect(breadcrumbFor('/profile/0xabc')).toEqual(['Profile', 'Public profile']);
-    expect(breadcrumbFor('/docs/contracts')).toEqual(['Docs']);
     expect(breadcrumbFor('/somewhere-else')).toEqual([]);
   });
 });

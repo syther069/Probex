@@ -1,5 +1,4 @@
 import Chip from '@/components/ui/Chip';
-import Link from 'next/link';
 import { Activity, AlertTriangle, Database, Shield } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, CANCELLATION_REFUNDS_ENABLED, publicClient, arcChain } from '@/lib/contracts';
@@ -13,6 +12,7 @@ import {
   ARCSIGNAL_V2_FACTORY_ADDRESS,
 } from '@/lib/contracts-v2';
 import type { Metadata } from 'next';
+import SiteLink from '@/components/ui/SiteLink';
 
 export const metadata: Metadata = {
   title: 'Status | Probex',
@@ -177,7 +177,7 @@ export default async function StatusPage() {
               <div><dt className="text-ink-2">Contract owner</dt><dd className="mt-1 font-mono text-xs break-all">{ownerLabel(owner ? String(owner) : null, typeof paused === 'boolean' ? paused : null)}</dd></div>
               <div><dt className="text-ink-2">Cancellation refunds</dt><dd className="mt-1">{CANCELLATION_REFUNDS_ENABLED ? 'Enabled for the configured revision' : 'Disabled for the legacy deployment'}</dd></div>
             </dl>
-            <Link href="/docs/security-and-risks" className="inline-flex min-h-[44px] items-center text-sm text-ink hover:text-ink">Read security and trust assumptions →</Link>
+            <SiteLink href="/docs/security-and-risks" className="inline-flex min-h-[44px] items-center text-sm text-ink hover:text-ink">Read security and trust assumptions →</SiteLink>
           </section>
         </div>
       </PageContainer>

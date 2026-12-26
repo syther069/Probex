@@ -144,14 +144,14 @@ function MarkdownBlock({ content }: { content: string }) {
         h2: ({ children }) => {
           const id = slugifyHeading(textFromChildren(children));
           return (
-            <h2 id={id} className="group mb-3 mt-12 scroll-mt-32 lg:scroll-mt-24 text-[22px] font-semibold tracking-[-0.025em] text-ink sm:text-2xl">
+            <h2 id={id} className="group mb-3 mt-12 scroll-mt-24 text-[22px] font-semibold tracking-[-0.025em] text-ink sm:text-2xl">
               <a href={`#${id}`} className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink">
                 {children}<span className="ml-2 font-mono text-lg text-ink/0 transition-colors group-hover:text-ink-3" aria-hidden="true">#</span>
               </a>
             </h2>
           );
         },
-        h3: ({ children }) => <h3 id={slugifyHeading(textFromChildren(children))} className="mb-2 mt-8 scroll-mt-32 lg:scroll-mt-24 text-lg font-semibold tracking-[-0.015em] text-ink">{children}</h3>,
+        h3: ({ children }) => <h3 id={slugifyHeading(textFromChildren(children))} className="mb-2 mt-8 scroll-mt-24 text-lg font-semibold tracking-[-0.015em] text-ink">{children}</h3>,
         p: ({ children }) => <p className="my-4 text-[15px] leading-[1.7] text-ink-2 sm:text-base sm:leading-[1.7]">{children}</p>,
         ul: ({ children }) => <ul className="my-4 list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-ink-2 marker:text-ink-3 sm:text-base">{children}</ul>,
         ol: ({ children }) => <ol className="my-4 list-decimal space-y-2.5 pl-5 text-[15px] leading-relaxed text-ink-2 marker:font-mono marker:text-ink-3 sm:text-base">{children}</ol>,

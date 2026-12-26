@@ -18,7 +18,7 @@ export const SIDEBAR_MAIN: SidebarItem[] = [
 
 export const SIDEBAR_FOOT: SidebarItem[] = [
   { label: 'Profile', href: '/profile', icon: User },
-  { label: 'Docs', href: '/docs', icon: Book },
+  { label: 'Docs', href: '/docs', icon: Book, external: true },
 ];
 
 export const SIDEBAR_MORE: SidebarItem[] = [
@@ -41,7 +41,6 @@ export function breadcrumbFor(pathname: string): string[] {
   if (pathname.startsWith('/analytics')) return ['Analytics'];
   if (pathname === '/profile') return ['Profile'];
   if (pathname.startsWith('/profile/')) return ['Profile', 'Public profile'];
-  if (pathname.startsWith('/docs')) return ['Docs'];
   if (pathname.startsWith('/support')) return ['Support'];
   if (pathname.startsWith('/status')) return ['Status'];
   if (pathname.startsWith('/transaction/')) return ['Transaction'];
@@ -110,7 +109,7 @@ function Row({ item, pathname, badge, onNavigate }: { item: SidebarItem; pathnam
   );
   if (item.external) {
     return (
-      <a href={item.href} target="_blank" rel="noopener noreferrer" title={item.label} onClick={onNavigate} className={row}>
+      <a href={item.href} target="_blank" rel="noopener noreferrer" title={item.label} onClick={onNavigate} className={cx(row, idle)}>
         {body}<span className="sr-only"> (opens in a new tab)</span>
       </a>
     );

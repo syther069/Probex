@@ -7,6 +7,7 @@ import { activeArcNetworkId } from '@/lib/arc-network';
 import type { LandingMarket } from './marketSummary';
 import { cents, MarketQuote } from './MarketQuote';
 import s from './landing.module.css';
+import SiteLink from '@/components/ui/SiteLink';
 
 function Sides({ yes }: { yes: number | null }) {
   return (
@@ -21,7 +22,7 @@ function Stub({ children, href, action }: { children: ReactNode; href: string; a
   return (
     <div className={s.stub}>
       <span>{children}</span>
-      <Link href={href}>{action} <ArrowUpRight size={16} aria-hidden /></Link>
+      <SiteLink href={href}>{action} <ArrowUpRight size={16} aria-hidden /></SiteLink>
     </div>
   );
 }

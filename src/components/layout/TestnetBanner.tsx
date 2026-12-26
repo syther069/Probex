@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useSyncExternalStore } from 'react';
-import Link from 'next/link';
 import { TriangleAlert, X } from '@/components/ui/icons';
 import { usePathname } from 'next/navigation';
 import type { ArcNetworkId } from '@/lib/arc-network';
 import { useNetwork } from '@/components/network/NetworkProvider';
 import { TESTNET_BANNER_TEXT } from '@/lib/testnet-banner';
+import SiteLink from '@/components/ui/SiteLink';
 
 /** Only testnet shows the banner. Mainnet never does. */
 export function showTestnetBanner(networkId: ArcNetworkId): boolean {
@@ -32,7 +32,7 @@ export function TestnetBannerView({ onDismiss, compact, pill }: { onDismiss?: ()
           <TriangleAlert aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.8} />
           <span className="min-w-0 flex-1">
             {TESTNET_BANNER_TEXT}{' '}
-            <Link href="/docs/first-trade" className="whitespace-nowrap underline underline-offset-2 hover:no-underline">Read the guide</Link>
+            <SiteLink href="/docs/first-trade" className="whitespace-nowrap underline underline-offset-2 hover:no-underline">Read the guide</SiteLink>
           </span>
           {onDismiss && (
             <button
@@ -52,7 +52,7 @@ export function TestnetBannerView({ onDismiss, compact, pill }: { onDismiss?: ()
     <div role="status" className="relative w-full border-b border-rule bg-sunken px-10 py-2 text-center text-xs leading-5 text-ink-2">
       <span aria-hidden className="mr-2 inline-block h-1.5 w-1.5 translate-y-[-1px] rounded-full bg-warning" />
       {compact ? 'Arc Testnet · Test USDC has no real value.' : TESTNET_BANNER_TEXT}{' '}
-      <Link href="/docs/first-trade" className="whitespace-nowrap text-ink underline underline-offset-2 hover:text-ink-2">{compact ? 'Guide' : 'Read the guide'}</Link>
+      <SiteLink href="/docs/first-trade" className="whitespace-nowrap text-ink underline underline-offset-2 hover:text-ink-2">{compact ? 'Guide' : 'Read the guide'}</SiteLink>
       {onDismiss && (
         <button
           type="button"

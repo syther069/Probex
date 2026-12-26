@@ -3,6 +3,7 @@ import { ArrowUpRight } from 'lucide-react';
 import Logo from '@/components/ui/Logo';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
+import { isDocsHref } from '@/components/ui/SiteLink';
 import { GITHUB_URL, X_URL } from '@/lib/links';
 
 const columns = [
@@ -58,7 +59,7 @@ export default function Footer({ showTheme = false }: { showTheme?: boolean }) {
               <h2 className="text-[13px] font-medium text-ink-3">{column.title}</h2>
               <ul className="mt-3 space-y-1">
                 {column.links.map(link => {
-                  const external = link.href.startsWith('https://');
+                  const external = link.href.startsWith('https://') || isDocsHref(link.href);
                   return (
                     <li key={link.label}>
                       <Link

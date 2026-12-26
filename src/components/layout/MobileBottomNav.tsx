@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { LineChart, Search, UserRound, Wallet } from 'lucide-react';
+import { isDocsHref } from '@/components/ui/SiteLink';
 import { cx } from '@/components/ui/cx';
 import { OPEN_SEARCH_EVENT } from './MarketSearch';
 
@@ -47,6 +48,6 @@ export function MobileBottomNavView({ pathname, onSearch }: { pathname: string; 
 /** Bottom bar below 768px. */
 export default function MobileBottomNav() {
   const pathname = usePathname() ?? '/';
-  if (pathname === '/') return null;
+  if (pathname === '/' || isDocsHref(pathname)) return null;
   return <MobileBottomNavView pathname={pathname} onSearch={() => window.dispatchEvent(new Event(OPEN_SEARCH_EVENT))} />;
 }

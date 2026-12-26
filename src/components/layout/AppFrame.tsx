@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { ChevronRight, Menu, SidebarCollapse, SidebarExpand } from '@/components/ui/icons';
 import Logo from '@/components/ui/Logo';
 import ThemeIconButton from '@/components/ui/ThemeIconButton';
+import { isDocsHref } from '@/components/ui/SiteLink';
 import { cx } from '@/components/ui/cx';
 import { useRouteTheme } from '@/components/ui/useTheme';
 import { useUnclaimedWinnings } from '@/hooks/useUnclaimedWinnings';
@@ -84,10 +85,12 @@ function AppHeader({ pathname, onOpenDrawer, drawerOpen }: { pathname: string; o
 
 /**
  * Site frame. App pages get the Notara-style shell: a left sidebar (drawer below 1024px), a slim top bar, the
- * testnet notice as a pill and a fade between routes. The landing page and the legal pages keep their own header.
+ * testnet notice as a pill and a fade between routes. The landing page and the legal pages keep their own header, and
+ * the docs are a site of their own.
  */
 export default function AppFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '/';
+  if (isDocsHref(pathname)) return <DocsFrame>{children}</DocsFrame>;
   const app = pathname !== '/' && topBarVariant(pathname) === 'app';
   if (!app) {
     return (
@@ -99,6 +102,12 @@ export default function AppFrame({ children }: { children: ReactNode }) {
     );
   }
   return <AppShell pathname={pathname}>{children}</AppShell>;
+}
+
+/** The docs bring their own header (src/app/docs/layout.tsx). Only the theme is shared with the app. */
+function DocsFrame({ children }: { children: ReactNode }) {
+  useRouteTheme();
+  return <>{children}</>;
 }
 
 function AppShell({ pathname, children }: { pathname: string; children: ReactNode }) {

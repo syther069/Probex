@@ -4,6 +4,7 @@ import Logo from '@/components/ui/Logo';
 import Button from '@/components/ui/Button';
 import { cx } from '@/components/ui/cx';
 import NetworkPill from './NetworkPill';
+import SiteLink from '@/components/ui/SiteLink';
 
 export interface NavItem {
   name: string;
@@ -61,7 +62,7 @@ export function AppTopBarView({
             const current = isCurrent(pathname, item.href);
             const badge = badges[item.href];
             return (
-              <Link
+              <SiteLink
                 key={item.href}
                 href={item.href}
                 aria-current={current ? 'page' : undefined}
@@ -78,7 +79,7 @@ export function AppTopBarView({
                   </span>
                 )}
                 {current && <span aria-hidden className="absolute inset-x-2.5 bottom-0 h-0.5 rounded-full bg-mark" />}
-              </Link>
+              </SiteLink>
             );
           })}
           <div className="hidden items-center md:flex">{more}</div>

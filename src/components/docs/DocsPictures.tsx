@@ -14,7 +14,7 @@ export function DocsRoadmap() {
         <li key={stage.label} className="anim-rise relative" style={{ animationDelay: `${i * 130}ms` }}>
           <span aria-hidden className={`${s.roadDot} ${i === 0 ? 'anim-live' : ''}`} data-on={i === 0} />
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 id={roadmapId(stage.label)} className="scroll-mt-32 lg:scroll-mt-24 text-xl font-semibold tracking-[-0.02em] text-ink">{stage.label}</h2>
+            <h2 id={roadmapId(stage.label)} className="scroll-mt-24 text-xl font-semibold tracking-[-0.02em] text-ink">{stage.label}</h2>
             <Chip tone={TONES[stage.label]}>{stage.note}</Chip>
           </div>
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">

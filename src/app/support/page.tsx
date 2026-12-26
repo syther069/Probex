@@ -1,9 +1,9 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 import PageContainer from '@/components/layout/PageContainer';
 import Card from '@/components/ui/Card';
 import { ArrowUpRight, Book, ChatLines, CheckCircle, Github, ShieldCheck, TriangleAlert, type Icon } from '@/components/ui/icons';
 import { GITHUB_URL, X_URL } from '@/lib/links';
+import SiteLink, { isDocsHref } from '@/components/ui/SiteLink';
 
 export const metadata: Metadata = {
   title: 'Support | Probex',
@@ -32,13 +32,14 @@ export default function SupportPage() {
               <HelpIcon size={20} className="text-ink-2" />
               <h2 className="mt-3 text-base font-semibold text-ink">{title}</h2>
               <p className="mt-1 flex-1 text-sm leading-relaxed text-ink-2">{text}</p>
-              <Link
+              <SiteLink
                 href={href} target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined}
                 className="mt-3 inline-flex min-h-11 items-center gap-1.5 self-start rounded-md text-sm font-medium text-ink underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
               >
                 {action}
-                {external && <><ArrowUpRight size={15} /><span className="sr-only">(opens in a new tab)</span></>}
-              </Link>
+                {(external || isDocsHref(href)) && <ArrowUpRight size={15} />}
+                {external && <span className="sr-only">(opens in a new tab)</span>}
+              </SiteLink>
             </Card>
           );
         })}
