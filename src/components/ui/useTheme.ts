@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useLayoutEffect, useSyncExternalStore } from 'react';
-import { usePathname } from 'next/navigation';
 import {
   parseThemePref, resolveTheme, THEME_EVENT, THEME_STORAGE_KEY, type ResolvedTheme, type ThemePref,
 } from '@/lib/design/theme';
@@ -34,8 +33,7 @@ function apply(resolved: ResolvedTheme) {
 
 /** Theme preference stored per device; the class on <html> is set before paint by THEME_INIT_SCRIPT. */
 export function useTheme(): { pref: ThemePref; resolved: ResolvedTheme; setPref: (pref: ThemePref) => void } {
-  const pathname = usePathname();
-  const pref = useSyncExternalStore(subscribe, readPref, () => null) ?? (pathname === '/' ? 'light' : 'dark');
+  const pref = useSyncExternalStore(subscribe, readPref, () => null) ?? 'dark';
   const prefersDark = useSyncExternalStore(subscribe, () => window.matchMedia(darkQuery).matches, () => true);
   const resolved = resolveTheme(pref, prefersDark);
 
@@ -56,6 +54,6 @@ export function useTheme(): { pref: ThemePref; resolved: ResolvedTheme; setPref:
 export function useRouteTheme() {
   const { resolved } = useTheme();
   useLayoutEffect(() => {
-    apply(resolveTheme(readPref() ?? (location.pathname === '/' ? 'light' : 'dark'), matchMedia(darkQuery).matches));
+    apply(resolveTheme(readPref(), matchMedia(darkQuery).matches));
   }, [resolved]);
 }

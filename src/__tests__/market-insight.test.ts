@@ -30,7 +30,7 @@ describe('planSell', () => {
     expect(planSell({ amount: 1n, reserveHeld: 1000n * U, reserveOther: 1000n * U, ...pool })).toBeNull();
   });
 });
-import { DEFAULT_QUICK_BET, aiMarketGap, aiPicksYes, questionOutcome, normalizeQuickBet, payoutMultiple, sideBuysYes, positionPreview, summarizeResolution, summarizeTrackRecord, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
+import { DEFAULT_QUICK_BET, aiMarketGap, aiPicksYes, questionOutcome, normalizeQuickBet, sideBuysYes, positionPreview, summarizeResolution, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 
 describe('v2YesProbability', () => {
   it('prices the scarcer token higher', () => {
@@ -53,14 +53,6 @@ describe('v2PoolUnfunded', () => {
   it('is false for the smallest seed, also after traders have moved the price to 99 cents', () => {
     expect(v2PoolUnfunded(1_000_000n, 1_000_000n)).toBe(false);
     expect(v2PoolUnfunded(100_000n, 10_000_000n)).toBe(false);
-  });
-});
-
-describe('payoutMultiple', () => {
-  it('inverts the price', () => {
-    expect(payoutMultiple(0.25)).toBeCloseTo(4);
-    expect(payoutMultiple(0)).toBeNull();
-    expect(payoutMultiple(1)).toBeNull();
   });
 });
 
@@ -107,33 +99,11 @@ describe('summarizeResolution', () => {
 describe('normalizeQuickBet', () => {
   it('accepts only the preset limits', () => {
     expect(normalizeQuickBet('25')).toBe(25);
-    expect(normalizeQuickBet(50)).toBe(50);
+    expect(normalizeQuickBet(1)).toBe(1);
+    expect(normalizeQuickBet(50)).toBe(DEFAULT_QUICK_BET);
     expect(normalizeQuickBet('9999')).toBe(DEFAULT_QUICK_BET);
     expect(normalizeQuickBet(null)).toBe(DEFAULT_QUICK_BET);
     expect(normalizeQuickBet('abc')).toBe(DEFAULT_QUICK_BET);
-  });
-});
-
-describe('summarizeTrackRecord', () => {
-  it('says there is no record when nothing is scored', () => {
-    const r = summarizeTrackRecord([{ resolved: 0, accuracy: null, brierScore: null }]);
-    expect(r.maturity).toBe('none');
-    expect(r.accuracy).toBeNull();
-  });
-  it('flags a single call as far too few', () => {
-    const r = summarizeTrackRecord([{ resolved: 1, accuracy: 1, brierScore: 0.0144 }]);
-    expect(r.maturity).toBe('tiny');
-    expect(r.caveat).toContain('far too few');
-  });
-  it('weights agents by how many calls they resolved', () => {
-    const r = summarizeTrackRecord([
-      { resolved: 30, accuracy: 0.6, brierScore: 0.2 },
-      { resolved: 10, accuracy: 1, brierScore: 0.1 },
-    ]);
-    expect(r.resolved).toBe(40);
-    expect(r.accuracy).toBeCloseTo(0.7);
-    expect(r.brierScore).toBeCloseTo(0.175);
-    expect(r.maturity).toBe('early');
   });
 });
 

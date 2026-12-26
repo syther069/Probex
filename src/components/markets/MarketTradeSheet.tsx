@@ -34,7 +34,7 @@ const choice = (on: boolean, tone: string) => `min-h-[44px] rounded-lg border te
 
 /** Buy and sell on a V3 market from the connected wallet. Every trade is reviewed, with the amounts, before the wallet asks. */
 export function MarketTradeSheet({ marketAddress, question, initial, onClose }: {
-  marketAddress: Address; question: string; initial: { mode: 'buy' | 'sell'; token: Token }; onClose: () => void;
+  marketAddress: Address; question: string; initial: { mode: 'buy' | 'sell'; token: Token; amount?: number }; onClose: () => void;
 }) {
   const trade = useTradeNetwork();
   const publicClient = usePublicClient({ chainId: trade.chain.id });
@@ -44,7 +44,7 @@ export function MarketTradeSheet({ marketAddress, question, initial, onClose }: 
   const refreshBalance = useRefreshUsdcBalance();
   const [mode, setMode] = useState(initial.mode);
   const [token, setToken] = useState<Token>(initial.token);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(initial.mode === 'buy' && initial.amount ? String(initial.amount) : '');
   const [live, setLive] = useState<MarketSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [quote, setQuote] = useState<{ key: string; out: bigint } | null>(null);

@@ -8,7 +8,7 @@ export function parseThemePref(value: unknown): ThemePref | null {
   return value === 'light' || value === 'dark' || value === 'system' ? value : null;
 }
 
-/** No stored preference means dark: Probex sessions are long and the app is designed dark-first. */
+/** No stored preference means dark, on every page: the home page and the app look the same (feedback, 26 December 2026). */
 export function resolveTheme(pref: ThemePref | null, prefersDark: boolean): ResolvedTheme {
   if (pref === 'light' || pref === 'dark') return pref;
   if (pref === 'system') return prefersDark ? 'dark' : 'light';
@@ -16,15 +16,14 @@ export function resolveTheme(pref: ThemePref | null, prefersDark: boolean): Reso
 }
 
 /** Runs in <head> before paint so a stored light preference never flashes dark. Kept dependency-free. */
-export const THEME_INIT_SCRIPT = `var home = typeof location !== 'undefined' && location.pathname === '/';
-try {
+export const THEME_INIT_SCRIPT = `try {
   var rail = localStorage.getItem('probex-rail');
   if (rail === 'open' || rail === 'closed') document.documentElement.setAttribute('data-rail', rail);
 } catch (e) {}
 try {
   var p = localStorage.getItem('${THEME_STORAGE_KEY}');
-  var dark = p === 'light' ? false : p === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : p === 'dark' || !home;
+  var dark = p === 'light' ? false : p === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
   document.documentElement.classList.toggle('dark', dark);
 } catch (e) {
-  document.documentElement.classList.toggle('dark', !home);
+  document.documentElement.classList.toggle('dark', true);
 }`;

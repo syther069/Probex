@@ -76,7 +76,6 @@ function toLiveMarketFromV2(m: Market, yesPrice: number | null): ArcSignalLiveMa
     },
   };
 }
-import { MarketProbabilityChart } from '@/components/markets/MarketProbabilityChart';
 import PriceMoveNote from '@/components/markets/PriceMoveNote';
 import TrendingBadge from '@/components/markets/TrendingBadge';
 import SettlementStatus from '@/components/markets/SettlementStatus';
@@ -95,7 +94,7 @@ import { agreementLabel, familyLabel } from '@/lib/signal-intelligence/forecast-
 import { detailPriceModel, PayoutCards, PriceBar, TradingWindowNote } from '@/components/markets/DetailTradeSummary';
 import { tradingStatus } from '@/lib/v2_1-trade';
 import { OddsGapBadge } from '@/components/markets/OddsGapBadge';
-import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
+import { PayoutPreview, useBuyQuotes, useTradeAmount } from '@/components/markets/PayoutPreview';
 import { XIntentOrigin, XIntentOtherSide } from '@/components/markets/XIntentPanel';
 import { xIntentLabel, xIntentOwnSource, type XIntentDisplay } from '@/lib/x-intent-display';
 import type { ResolutionEvidence } from '@/lib/oracle-evidence';
@@ -174,13 +173,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const intentSource = xIntentOwnSource(xIntent);
   const [stakeModalSide, setStakeModalSide] = useState<StakeSide | null>(null);
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
-  const [quickBetLimit, setQuickBetLimit] = useState<number | null>(null);
+  const [tradeAmount, setTradeAmount] = useTradeAmount();
   const [sellOpen, setSellOpen] = useState(false);
   /** Selling what the visitor's own wallet holds, next to a Probex account (WalletShares). */
   const [walletSellOpen, setWalletSellOpen] = useState(false);
   const afterTrade = useAfterTrade();
   const marketClaim = useMarketClaim();
-  const [v3Trade, setV3Trade] = useState<{ mode: 'buy' | 'sell'; token: Token } | null>(null);
+  const [v3Trade, setV3Trade] = useState<{ mode: 'buy' | 'sell'; token: Token; amount?: number } | null>(null);
   const [seedOpen, setSeedOpen] = useState(false);
   const [isClaiming, setIsClaiming] = useState(false);
   const [tradeSheetOpen, setTradeSheetOpen] = useState(false);
@@ -291,11 +290,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
 
   // The market's state comes from the chain: the index can be days behind, and a claim must not wait for it.
   const { data: chainStateRaw } = useReadContracts({
-    contracts: v2MarketAddress ? (['marketState', 'outcome', 'tradingOpen'] as const).map((functionName) => ({
+    contracts: v2MarketAddress ? (['marketState', 'outcome', 'tradingOpen', 'protocolFeeBps'] as const).map((functionName) => ({
       address: v2MarketAddress, abi: ARCSIGNAL_MARKET_V2_1_ABI, functionName, chainId: trade.chain.id,
     })) : [],
     query: { enabled: isCurrent && !!v2MarketAddress, staleTime: 10_000, refetchInterval: 12_000 },
   });
+  /** The market contract charges this on the way in. The pool's own reading of it is 0, so the pool fee alone is not the whole fee. */
+  const marketProtocolFee = chainStateRaw?.[3]?.status === 'success' ? Number(chainStateRaw[3].result) : null;
   const chainState = isCurrent ? v3MarketState(chainStateRaw?.map((r) => r.result)) : null;
 
   const liveMarket = chainMarket as ChainMarket | undefined;
@@ -360,6 +361,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const v2NoBalance = (v2NoBalanceRaw as bigint) || 0n;
   const v2ProtocolFeeBps = typeof v2ProtocolFeeBpsRaw === 'number' ? v2ProtocolFeeBpsRaw : Number(v2ProtocolFeeBpsRaw ?? 0);
   const v2LpFeeBps = typeof v2LpFeeBpsRaw === 'number' ? v2LpFeeBpsRaw : Number(v2LpFeeBpsRaw ?? 0);
+  const protocolFeeBps = isCurrent ? marketProtocolFee ?? 0 : v2ProtocolFeeBps;
   const holdsPosition = isV2 ? v2YesBalance + v2NoBalance > 0n : followStakeRaw + fadeStakeRaw > 0n;
   const isClaimed = (claimedRaw as boolean) || false;
   const resolved = chainState?.settled ?? liveMarket?.resolved ?? market.resolved;
@@ -536,11 +538,11 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   } else if (isPending) {
     statusLabel = 'Pending resolution';
     statusTone = 'warning';
-    statusAlertMessage = 'Countdown expired — awaiting oracle resolution. Trading is disabled until settlement is recorded.';
+    statusAlertMessage = 'This market has closed. The result is read from its official source next.';
   } else if (isClosed) {
     statusLabel = 'Closed';
     statusTone = 'warning';
-    statusAlertMessage = 'Market closed for trading — awaiting resolution.';
+    statusAlertMessage = 'Trading has closed. The result comes next.';
   }
 
   const needsSignIn = trade.accounts && isOpen && probexAccount.status === 'signed-out';
@@ -554,8 +556,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     ? { market: v2MarketAddress, amm: v2AmmAddress } : null;
   const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || v3Trade !== null || sellOpen || walletSellOpen || seedOpen;
   const openBuy = (token: Token) => {
-    if (isV3) { setV3Trade({ mode: 'buy', token }); return; }
-    setQuickBetLimit(null);
+    if (isV3) { setV3Trade({ mode: 'buy', token, amount: tradeAmount }); return; }
     setV2TradeSide(v2SideFor(token));
   };
   const openSell = () => {
@@ -563,17 +564,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
     else setSellOpen(true);
   };
 
+  const quotes = useBuyQuotes(v2MarketAddress, tradeAmount, isCurrent && isOpen && !v2Unfunded);
+
   const tradeControls = (
     <div className="space-y-5">
                 {/* A settled market has no price to act on: its panel starts with the result and the claim. */}
                 {!(isV2 && resolved) && (
                   <>
-                    {/* Protocol Trading Fee Visible */}
-                    <div className="flex items-center justify-between border-b border-rule pb-3.5 text-[13px]">
-                      <span className="font-medium text-ink-2">Trading fee</span>
-                      <span className="font-mono text-ink num">{isV2 ? `${v2ProtocolFeeBps + v2LpFeeBps} bps` : '0% (No Fee)'}</span>
-                    </div>
-
                     {/* Market price (V2) or pool share (V1), labeled by kind */}
                     <PriceBar model={priceModel} />
                     {!isV2 && totalPool > 0 && (
@@ -583,8 +580,13 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </div>
                     )}
 
-                    {/* Payout per winning token: V1 pool estimate, V2 1 USDC per share */}
-                    <PayoutCards model={priceModel} />
+                    {/* What a trade of the chosen size pays. V1 markets pay from the pool, so theirs stays an estimate. */}
+                    {isCurrent && isOpen && !v2Unfunded ? (
+                      <PayoutPreview
+                        amount={tradeAmount} onAmount={setTradeAmount} tokens={quotes.data ?? null} failed={quotes.isError} yesPrice={v2YesProb}
+                        fees={marketProtocolFee !== null && v2LpFeeBpsRaw !== undefined ? { protocolBps: marketProtocolFee, poolBps: v2LpFeeBps } : null}
+                      />
+                    ) : !isV2 ? <PayoutCards model={priceModel} /> : null}
                     <TradingWindowNote status={v21Status} />
                   </>
                 )}
@@ -626,15 +628,6 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   </div>
                 ) : isOpen && isV2 && (!v21Status || v21Status.open) && chainState?.trading !== false ? (
                   <div className="space-y-4 pt-1">
-                    {aiPick && !v2Unfunded && !isV3 && (
-                      <QuickFollowAi
-                        aiSideLabel={aiPick}
-                        onQuickBet={(limit) => {
-                          setQuickBetLimit(limit);
-                          setV2TradeSide(v2SideFor(aiPick));
-                        }}
-                      />
-                    )}
                     {v2Unfunded && (
                       <div className="rounded-2xl border border-rule bg-sunken/60 p-4 text-[12.5px] leading-relaxed text-ink-2">
                         <strong className="block text-[13.5px] text-ink">Not open for trading yet</strong>
@@ -677,21 +670,6 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       ) : null}
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-sunken/60 border border-rule text-[12.5px] text-ink-2 leading-relaxed space-y-1">
-                      <p>
-                        <strong className="text-ink">AMM Liquidity:</strong> Instant swaps with continuous AMM pricing and early exit support.
-                      </p>
-                      <dl className="grid grid-cols-2 gap-2 text-xs font-mono mt-2">
-                        <div className="rounded-xl border border-rule bg-panel p-2.5">
-                          <dt className="text-ink-2 font-sans">YES reserve</dt>
-                          <dd className="mt-1 text-yes">{formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[0] ?? 0n))}</dd>
-                        </div>
-                        <div className="rounded-xl border border-rule bg-panel p-2.5">
-                          <dt className="text-ink-2 font-sans">NO reserve</dt>
-                          <dd className="mt-1 text-no">{formatMarketDetailUSDC(toHumanUsdcNumber(v2Reserves?.[1] ?? 0n))}</dd>
-                        </div>
-                      </dl>
-                    </div>
                   </div>
                 ) : !resolved ? (
                   <div className="p-5 rounded-2xl bg-sunken/60 border border-rule space-y-2 text-center">
@@ -902,39 +880,18 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   xLean={xIntent?.xLean ?? null}
                   showX={xIntent !== null}
                 />
-                <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-3 text-sm">
                   <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
-                    <dt className="text-xs text-ink-3">AI pick</dt>
-                    <dd className="mt-0.5 font-medium text-ai">{aiPick ?? '—'}</dd>
-                  </div>
-                  <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
-                    <dt className="text-xs text-ink-3">Agents</dt>
+                    <dt className="text-xs text-ink-3">AI agents</dt>
                     <dd className="mt-0.5 truncate text-ink" title={agreementText ?? undefined}>{agreementText ?? '—'}</dd>
                   </div>
                   <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
-                    <dt className="text-xs text-ink-3">{isV2 ? 'Price' : 'Pool share'}</dt>
-                    <dd className="mt-0.5 font-mono text-ink num">{priceModel.display ? priceModel.display.text : priceModel.status === 'loading' ? 'Loading…' : 'No stakes yet'}</dd>
-                  </div>
-                  <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
-                    <dt className="text-xs text-ink-3">Liquidity</dt>
+                    <dt className="text-xs text-ink-3">USDC in this market</dt>
                     <dd className="mt-0.5 font-mono text-ink num">{formatMarketDetailUSDC(liquidityUsdc)}</dd>
                   </div>
                 </dl>
-              </div>
-
-              <DetailSection id="history" title="How the price moved" description="The market price over time, with the AI forecast for reference.">
                 {isV2 ? <PriceMoveNote marketId={market.marketId} /> : null}
-                <MarketProbabilityChart
-                  model={priceModel}
-                  aiPick={aiPick}
-                  forecastYes={forecastYes}
-                  confidence={aiPick ? market.confidence : null}
-                  openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
-                  resolutionTime={market.resolutionTime}
-                  marketId={market.marketId}
-                  totalLiquidity={liquidityUsdc}
-                />
-              </DetailSection>
+              </div>
 
               <DetailSection id="forecast" title="Why the AI thinks so" description="Each agent's chance of YES and its reasons. Forecasts can be wrong.">
                 {market.summary && (
@@ -1003,17 +960,19 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   intentSource: intentSource?.name,
                   intentSourceUrl: intentSource?.url,
                 }}
+                steps={(
+                  <MarketTimeline
+                    now={now}
+                    resolutionTime={market.resolutionTime}
+                    resolved={resolved}
+                    outcome={market.outcome}
+                    status={market.status}
+                    openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
+                    tradingCutoff={market.proof?.tradingCutoff ?? undefined}
+                    livenessSeconds={market.proof?.liveness}
+                  />
+                )}
               >
-                <MarketTimeline
-                  now={now}
-                  resolutionTime={market.resolutionTime}
-                  resolved={resolved}
-                  outcome={market.outcome}
-                  status={market.status}
-                  openedAt={market.resolution_timestamp ? market.resolution_timestamp - 86400 : undefined}
-                  tradingCutoff={market.proof?.tradingCutoff ?? undefined}
-                  livenessSeconds={market.proof?.liveness}
-                />
                 {isV2 && !isOpen && v2MarketAddress && trade.settlement.live ? (
                   <SettlementStatus
                     marketAddress={v2MarketAddress}
@@ -1106,8 +1065,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                     <dl className="grid gap-3 text-xs sm:grid-cols-2">
                       <div className="rounded-lg bg-sunken p-3">
                         <dt className="text-ink-2">Trading fee</dt>
-                        <dd className="mt-1 font-mono text-ink num">{isV2 ? `${((v2ProtocolFeeBps + v2LpFeeBps) / 100).toFixed(2)}% total` : '0.00 USDC (0%)'}</dd>
-                        <dd className="mt-0.5 text-ink-3">{isV2 ? `Fee version ${market.proof?.feeVersion ?? 'not indexed'}: ${v2ProtocolFeeBps} bps protocol + ${v2LpFeeBps} bps liquidity providers.` : 'No protocol fee charged by the deployed contract.'}</dd>
+                        <dd className="mt-1 font-mono text-ink num">{isV2 ? `${protocolFeeBps / 100}% + ${v2LpFeeBps / 100}% of the part swapped in the pool` : '0.00 USDC (0%)'}</dd>
+                        <dd className="mt-0.5 text-ink-3">{isV2 ? `Fee version ${market.proof?.feeVersion ?? 'not indexed'}: ${protocolFeeBps} bps protocol + ${v2LpFeeBps} bps liquidity providers.` : 'No protocol fee charged by the deployed contract.'}</dd>
                       </div>
                       {isV2 && (
                         <div className="rounded-lg bg-sunken p-3">
@@ -1190,10 +1149,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
           marketAddress={v2MarketAddress}
           question={market.title}
           initialBuyYes={sideBuysYes(v2TradeSide, market.agentPick)}
-          initialAmount={quickBetLimit ?? undefined}
+          initialAmount={tradeAmount}
           onClose={() => {
             setV2TradeSide(null);
-            setQuickBetLimit(null);
             void afterTrade.confirmed(null);
           }}
         />
@@ -1203,10 +1161,9 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
           market={toLiveMarketFromV2(market, priceModel.kind === 'v2-price' ? priceModel.yesShare : null)}
           initialSide={v2TradeSide}
           aiPick={aiPick}
-          quickBetLimit={quickBetLimit ?? undefined}
+          initialAmount={tradeAmount}
           onClose={() => {
             setV2TradeSide(null);
-            setQuickBetLimit(null);
             void afterTrade.confirmed(null);
           }}
         />

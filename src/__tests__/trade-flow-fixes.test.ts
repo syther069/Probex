@@ -40,8 +40,8 @@ describe('trade flow fixes (frontend audit)', () => {
     }
   });
 
-  it('the quick bet amount reaches the account trade box', () => {
-    expect(src('src/app/market/[id]/MarketDetailClient.tsx')).toMatch(/<AccountTradeModal[\s\S]*?initialAmount=\{quickBetLimit/);
+  it('the chosen amount reaches the account trade box', () => {
+    expect(src('src/app/market/[id]/MarketDetailClient.tsx')).toMatch(/<AccountTradeModal[\s\S]*?initialAmount=\{tradeAmount/);
     expect(src('src/components/account/AccountTradeModal.tsx')).toContain('useState(initialAmount');
   });
 

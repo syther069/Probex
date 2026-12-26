@@ -1,5 +1,5 @@
 import { unstable_cache } from 'next/cache';
-import { buildAnalytics, type Analytics, type AnalyticsInput } from './analytics';
+import { buildAnalytics, type Analytics, type AnalyticsInput, type Score } from './analytics';
 import { getIndexedTotals } from './indexed-markets';
 import { marketScope, type MarketScope } from './market-scope';
 import type { NetworkId } from './networks';
@@ -142,4 +142,12 @@ const forMinute = unstable_cache(
 export async function getAnalytics(network: NetworkId): Promise<{ data: Analytics; now: number }> {
   const now = Math.floor(Date.now() / 1000);
   return { data: await forMinute(network, Math.floor(now / 60)), now };
+}
+
+/** The AI record that every page shows. Null when it cannot be read: a page leaves it out rather than show another number. */
+export async function getAiRecord(network: NetworkId): Promise<Score | null> {
+  return getAnalytics(network).then(({ data }) => data.record.ai).catch((error) => {
+    console.warn('AI record unavailable:', error instanceof Error ? error.message : String(error));
+    return null;
+  });
 }

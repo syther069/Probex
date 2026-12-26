@@ -27,7 +27,7 @@ describe('Landing page', () => {
       expect(html).toContain('id="' + id + '"');
     }
     expect(header.match(/href="\/markets"/g)).toHaveLength(1);
-    expect(header).toContain('Switch to dark mode');
+    expect(header).toContain('Switch to light mode');
     expect(header).not.toMatch(/Sign in|More|wallet|portfolio|USDC|aria-haspopup/i);
   });
 

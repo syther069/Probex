@@ -17,7 +17,7 @@ import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersD
 import { compareMarkets, marketYesShare, MARKET_SORT_LABELS, type SortableMarket } from '@/lib/market-sort';
 import { followSideOf } from '@/lib/market-display';
 import { aiPicksYes, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
-import { trackRecordText } from '@/lib/market-scale';
+import { aiRecordText } from '@/lib/market-scale';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { Market, StakeSide } from '@/types';
 import type { SerializableMarket } from '@/lib/markets';
@@ -42,8 +42,8 @@ const AccountTradeModal = dynamic(
 interface MarketsClientProps {
   markets: SerializableMarket[];
   signalCoverage: Record<string, SignalCoverageRecord>;
-  /** Settled-market AI record from getPlatformStats; null when unavailable. */
-  aiRecord?: { accuracyPercent: number | null; sampleSize: number } | null;
+  /** The AI record of the Analytics page; null when unavailable. */
+  aiRecord?: { right: number; total: number } | null;
   /** Unix seconds when the server rendered the list; the countdowns start from it. */
   renderedAt: number;
 }
@@ -309,7 +309,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
         ? { title: 'No resolved markets yet', message: 'Settled markets and claims will be listed here.' }
         : { title: 'No open markets right now', message: 'New markets are added regularly. Check back soon.' };
 
-  const record = aiRecord ? trackRecordText(aiRecord) : null;
+  const record = aiRecordText(aiRecord);
 
   return (
     <>
@@ -474,6 +474,9 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                     <span className="font-mono num">{record.value}</span>{' '}
                     <span className="text-sm font-normal text-ink-2">{record.note}</span>
                   </p>
+                  <Link href="/analytics" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-ink underline-offset-2 hover:underline">
+                    See every result <ArrowRight aria-hidden size={14} />
+                  </Link>
                 </RailCard>
               )}
               <RailCard title="Your positions">

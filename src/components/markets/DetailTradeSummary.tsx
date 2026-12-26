@@ -4,8 +4,8 @@ import { priceDisplay, type Token } from '@/lib/market-display';
 
 /**
  * Market detail trade box: the market's numbers, labeled by kind (rebuild plan Phase 2).
- *   - V2: the AMM price from live reserves ("Market price"); a winning share pays 1 USDC. Before the reserves load it
- *     shows a loading state, never a fake 50% / 2.00x.
+ *   - V2: the AMM price from live reserves ("Market price"). Before the reserves load it shows a loading state, never a
+ *     fake 50%. What a trade pays is PayoutPreview's job.
  *   - V1: the parimutuel pool share mapped to YES/NO sides ("Pool share"); payouts are pool estimates.
  * The AI probability is never used here. Presentational and pure, so it can be render-tested.
  */
@@ -54,8 +54,9 @@ export function detailPriceModel(input: {
       display: ready ? priceDisplay({ kind: 'v2-price', yesProbability: p! }) : null,
       followToken,
       fadeToken,
-      payouts: { YES: ready ? multiple(1 / p!) : null, NO: ready ? multiple(1 / (1 - p!)) : null },
-      payoutNote: 'Pays 1 USDC per winning share',
+      // What a trade pays depends on its size: PayoutPreview asks the router. One divided by the price would be wrong.
+      payouts: { YES: null, NO: null },
+      payoutNote: 'A winning share pays 1 USDC',
       tokenPrice: cents,
     };
   }
@@ -100,8 +101,9 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
   );
 }
 
+/** V1 markets only: what the pool would pay now. */
 export function PayoutCards({ model }: { model: DetailPriceModel }) {
-  const empty = model.status === 'loading' ? 'Loading…' : model.kind === 'v2-price' ? 'No price yet' : 'No stakes yet';
+  const empty = 'No stakes yet';
   const card = (token: Token, color: string, dot: string) => (
     <div className="rounded-2xl border border-rule bg-sunken/50 px-4 py-3">
       <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink-3">

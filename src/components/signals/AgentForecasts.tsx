@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
 import type { AISignal, SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import type { SignalAnchorRecord } from '@/lib/signal-intelligence/anchors';
-import type { TrackRecordEntry } from '@/lib/market-insight';
 import type { XPulse } from '@/lib/x-pulse-shared';
 import Switch from '@/components/ui/Switch';
 import { cx } from '@/components/ui/cx';
@@ -82,10 +81,10 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
     return await response.json() as { signals: AISignal[]; coverage: SignalCoverageRecord | null; anchors?: SignalAnchorRecord[]; pulse?: XPulse | null };
   }, initialData: initialSignals ? { signals: initialSignals, coverage: initialCoverage ?? null } : undefined,
     staleTime: 15_000, refetchInterval: 15_000, retry: 1 });
-  const record = useQuery({ queryKey: ['ai-leaderboard-summary'], queryFn: async () => {
-    const response = await fetch('/api/ai/leaderboard');
+  const record = useQuery({ queryKey: ['ai-record'], queryFn: async () => {
+    const response = await fetch('/api/stats');
     if (!response.ok) throw new Error('Track record unavailable');
-    return (await response.json() as { leaderboard: TrackRecordEntry[] }).leaderboard;
+    return (await response.json() as { aiRecord: { right: number; total: number } | null }).aiRecord;
   // The record is scored on the build network's settled markets.
   }, staleTime: 60_000, retry: 0, enabled: network === buildNetwork() });
   const [openId, setOpenId] = useState<string | null>(null);
@@ -112,10 +111,10 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
       )}
 
       {query.isPending ? (
-        <p role="status" className="animate-pulse text-sm text-ink-2">Loading auditable signals…</p>
+        <p role="status" className="animate-pulse text-sm text-ink-2">Loading the AI forecasts…</p>
       ) : query.isError ? (
         <div role="alert" className="rounded-xl border border-rule p-4 text-sm">
-          <p>Signal records are temporarily unavailable.</p>
+          <p>The AI forecasts are unavailable right now.</p>
           <button type="button" onClick={() => void query.refetch()} className="mt-2 text-ink underline">Retry</button>
         </div>
       ) : signals.length ? (
@@ -127,7 +126,7 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
             ))}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-ink-3">The dot is the agent&apos;s forecast, the band its own uncertainty. Bands are not validated intervals.</p>
+            <p className="text-xs text-ink-3">The dot is the forecast. The band is how unsure the agent says it is.</p>
             <Switch checked={showAll} onChange={(next) => { setShowAll(next); setOpenId(null); }} label="Show every full record" />
           </div>
           {detailed.map((s) => (
@@ -143,7 +142,7 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
         </div>
       )}
 
-      {record.data ? <TrackRecordNote entries={record.data} /> : null}
+      {record.data ? <TrackRecordNote record={record.data} /> : null}
       {query.data?.pulse ? <XPulseCard pulse={query.data.pulse} marketYes={marketYes} aiYes={consensus?.median ?? null} /> : null}
       <p className="text-xs leading-relaxed text-ink-3">{SIGNAL_DISCLAIMER}</p>
     </div>

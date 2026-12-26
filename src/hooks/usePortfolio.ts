@@ -84,7 +84,7 @@ export function usePortfolio(address: string | undefined, { enabled = true, refr
 }
 
 /** What a trade changes: the USDC balance, the portfolio, and the prices and tokens the page reads from Arc. */
-const CHANGED = new Set(['arc-usdc-balance', 'portfolio', 'readContract', 'readContracts']);
+const CHANGED = new Set(['arc-usdc-balance', 'portfolio', 'buy-quote', 'readContract', 'readContracts']);
 
 /**
  * Call after every confirmed buy, sale, merge or claim. Shows it everywhere without a reload, and has it saved on the

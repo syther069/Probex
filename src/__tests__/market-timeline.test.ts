@@ -22,12 +22,12 @@ describe('buildTimelineSteps', () => {
     expect(steps[1].desc).toMatch(/Follow or Fade/);
   });
 
-  it('describes the AMM and optimistic oracle flow for V2.1 markets', () => {
+  it('describes trading, the challenge and the payout for V2.1 markets', () => {
     const steps = buildTimelineSteps({ ...base, tradingCutoff: 3600, livenessSeconds: 86400 });
     const text = steps.map((s) => `${s.title} ${s.desc}`).join(' ');
-    expect(text).toMatch(/AMM/);
+    expect(text).not.toMatch(/AMM|collateral/);
     expect(text).toMatch(/1 USDC/);
-    expect(text).toMatch(/dispute/i);
+    expect(text).toMatch(/challenge/i);
     expect(text).toMatch(/void/i);
     expect(text).not.toMatch(/pro-rata|Follow or Fade|pool initialized/i);
     expect(steps.some((s) => s.title.includes('Trading Stops'))).toBe(true);
@@ -56,7 +56,7 @@ describe('buildTimelineSteps', () => {
 
   it('shows the void path for voided V2.1 markets', () => {
     const steps = buildTimelineSteps({ ...base, tradingCutoff: 3600, now: close + 10, status: 'VOIDED' });
-    expect(steps[steps.length - 1].desc).toMatch(/redeem/i);
+    expect(steps[steps.length - 1].desc).toMatch(/every share pays 0.50 USDC/i);
     expect(steps[steps.length - 1].state).toBe('cancelled');
   });
 });

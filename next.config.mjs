@@ -56,6 +56,7 @@ const nextConfig = {
     return [
       { source: '/dashboard', destination: '/markets', permanent: true },
       { source: '/guide', destination: '/docs/first-trade', permanent: false },
+      { source: '/ai-leaderboard', destination: '/analytics', permanent: false },
       ...Object.entries(docs).map(([from, to]) => ({ source: `/docs/${from}`, destination: `/docs/${to}`, permanent: false })),
     ];
   },

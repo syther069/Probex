@@ -28,15 +28,15 @@ export function closesInLabel(secondsLeft: number): string {
   return `Closes in ${m}m`;
 }
 
-/** Settled markets needed before a hit rate means anything. */
+/** Finished markets needed before the record means anything. */
 export const TRACK_RECORD_MIN_SAMPLE = 20;
 
-/** accuracyPercent is 0–100, as getPlatformStats reports it. */
-export function trackRecordText(stats: { accuracyPercent: number | null; sampleSize: number }): { value: string; note: string } {
-  const n = Math.max(0, Math.floor(stats.sampleSize || 0));
-  const a = stats.accuracyPercent;
-  if (n < TRACK_RECORD_MIN_SAMPLE || a === null || !Number.isFinite(a)) {
-    return { value: String(n), note: `settled so far. A hit rate shows once ${TRACK_RECORD_MIN_SAMPLE} have settled.` };
-  }
-  return { value: `${Math.round(a)}%`, note: `of ${n} settled markets called right.` };
+/**
+ * The AI record in one line, the same on every page: finished markets where the middle AI forecast was on the winning side,
+ * as the Analytics page counts them. Null when nothing has been counted yet.
+ */
+export function aiRecordText(record: { right: number; total: number } | null): { value: string; note: string } | null {
+  if (!record || record.total === 0) return null;
+  const few = record.total < TRACK_RECORD_MIN_SAMPLE ? ' Too few to judge yet.' : '';
+  return { value: `${record.right} of ${record.total}`, note: `finished markets called right.${few}` };
 }

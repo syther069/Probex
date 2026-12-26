@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
-import { formatUnits, parseSignature, parseUnits, type Address, type Hash } from 'viem';
+import { formatUnits, parseSignature, type Address, type Hash } from 'viem';
 import { AlertCircle, ArrowRight, CheckCircle2, DollarSign, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { showTxToast } from '@/components/ui/TxToast';
@@ -42,7 +42,7 @@ function isAddress(value: string | undefined): value is Address {
 export function ExternalV2PositionModal({
   market,
   initialSide,
-  quickBetLimit,
+  initialAmount,
   aiPick = null,
   onClose,
 }: {
@@ -51,11 +51,10 @@ export function ExternalV2PositionModal({
   aiPick?: Token | null;
   initialSide: PositionSide;
   /** Quick-bet limit in USDC: pre-fills the amount and is also a hard ceiling. */
-  quickBetLimit?: number;
+  initialAmount?: number;
   onClose: () => void;
 }) {
-  const amountCap = quickBetLimit;
-  const [amount, setAmount] = useState(quickBetLimit ? String(quickBetLimit) : '');
+  const [amount, setAmount] = useState(initialAmount ? String(initialAmount) : '');
   const [side, setSide] = useState<PositionSide>(initialSide);
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -154,11 +153,8 @@ export function ExternalV2PositionModal({
     : null;
   const hasLiquidity = Boolean(reserves && !v2PoolUnfunded(reserves.yes, reserves.no));
   const needsFunding = amountRaw > 0n && erc20Raw !== null && amountRaw > balance;
-  const overCap = amountCap !== undefined && amountRaw > parseUnits(String(amountCap), 6);
   const validation = invalidAmount
     ? 'Enter a valid USDC amount with up to 6 decimals.'
-    : overCap
-      ? `This is above your ${amountCap} USDC quick-bet limit. Lower the amount, or open the regular trade box to bet more.`
     : amountRaw > 0n && amountRaw < MIN_TRADE_USDC
       ? MIN_TRADE_TEXT
       : needsFunding
@@ -207,7 +203,7 @@ export function ExternalV2PositionModal({
         const [, quotedOut] = await publicClient.readContract({
           address: router, abi: ARCSIGNAL_ROUTER_V2_1_ABI, functionName: 'quoteBuy', args: [mAddr, buysYes, amountRaw],
         });
-        if (quotedOut <= 0n) throw new Error('AMM liquidity is too thin for this position.');
+        if (quotedOut <= 0n) throw new Error('This market is too small for this trade. Try a smaller amount.');
         const nowSec = nowSeconds();
         const nonce = randomNonce();
         const typed = receiveAuthorizationTypedData({ from: address, router, value: amountRaw, chainId: arcChain.id, nowSec, nonce });
@@ -297,7 +293,7 @@ export function ExternalV2PositionModal({
           args: [!buysYes, amountRaw],
         });
         const liveMinOut = liveQuote * (BPS - SLIPPAGE_BPS) / BPS;
-        if (liveMinOut <= 0n) throw new Error('AMM liquidity is too thin for this position.');
+        if (liveMinOut <= 0n) throw new Error('This market is too small for this trade. Try a smaller amount.');
 
         setStep('swapping');
         const swapHash = await walletClient.writeContract({

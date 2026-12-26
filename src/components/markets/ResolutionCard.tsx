@@ -1,5 +1,4 @@
 import { Gavel } from 'lucide-react';
-import InkLink from '@/components/ui/InkLink';
 import { summarizeResolution } from '@/lib/market-insight';
 import { formatDateTime } from '@/lib/format-time';
 
@@ -48,7 +47,6 @@ export function ResolutionCard(props: Props) {
         ))}
       </dl>
       <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">{s.trustNote}</p>
-      <p className="text-xs text-ink-2"><InkLink href="/docs/market-rules">How market rules work</InkLink></p>
     </section>
   );
 }

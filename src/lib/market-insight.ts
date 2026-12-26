@@ -20,12 +20,6 @@ export function v2PoolUnfunded(yesReserve: bigint, noReserve: bigint): boolean {
   return yesReserve * noReserve < 100_000n * 100_000n;
 }
 
-/** Gross payout per 1 USDC staked if the position wins (before fees). */
-export function payoutMultiple(probability: number): number | null {
-  if (!Number.isFinite(probability) || probability <= 0 || probability >= 1) return null;
-  return 1 / probability;
-}
-
 export type AiMarketGap = {
   /** AI minus market, in percentage points (positive = AI more bullish on YES). */
   points: number;
@@ -100,8 +94,9 @@ export function questionOutcome(productOutcome: 0 | 1 | 2, aiIsYes: boolean): 0 
   return (productOutcome === 1) === aiIsYes ? 1 : 2;
 }
 
-export const QUICK_BET_OPTIONS = [5, 10, 25, 50] as const;
-export const DEFAULT_QUICK_BET = 10;
+/** The amounts the trade panel offers. The markets are small, so the list starts at the smallest trade. */
+export const QUICK_BET_OPTIONS = [1, 5, 10, 25] as const;
+export const DEFAULT_QUICK_BET = 5;
 
 /** Accepts only the preset limits so a tampered stored value can't raise the cap. */
 export function normalizeQuickBet(value: unknown): number {
@@ -207,33 +202,3 @@ export function summarizeResolution(input: {
   };
 }
 
-export type TrackRecordEntry = { resolved: number; accuracy: number | null; brierScore: number | null };
-
-export type TrackRecord = {
-  resolved: number;
-  accuracy: number | null;
-  brierScore: number | null;
-  maturity: 'none' | 'tiny' | 'early' | 'established';
-  caveat: string;
-};
-
-/** Pool per-agent results, weighting by resolved count. A coin-flip forecaster scores Brier 0.25. */
-export function summarizeTrackRecord(entries: TrackRecordEntry[]): TrackRecord {
-  const scored = entries.filter((e) => e.resolved > 0);
-  const resolved = scored.reduce((sum, e) => sum + e.resolved, 0);
-  if (resolved === 0) {
-    return { resolved: 0, accuracy: null, brierScore: null, maturity: 'none', caveat: 'No AI call has been scored yet, so there is no track record to judge.' };
-  }
-  const weighted = (pick: (e: TrackRecordEntry) => number | null) => {
-    const rows = scored.filter((e) => pick(e) !== null);
-    const weight = rows.reduce((sum, e) => sum + e.resolved, 0);
-    return weight === 0 ? null : rows.reduce((sum, e) => sum + (pick(e) as number) * e.resolved, 0) / weight;
-  };
-  const maturity = resolved < 10 ? 'tiny' : resolved < 50 ? 'early' : 'established';
-  const caveat = maturity === 'tiny'
-    ? `Only ${resolved} scored ${resolved === 1 ? 'call' : 'calls'} so far. That is far too few to say whether the AI is any good.`
-    : maturity === 'early'
-      ? `${resolved} scored calls. An early signal, not proof of skill.`
-      : `${resolved} scored calls across all agents.`;
-  return { resolved, accuracy: weighted((e) => e.accuracy), brierScore: weighted((e) => e.brierScore), maturity, caveat };
-}

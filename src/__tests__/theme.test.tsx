@@ -20,8 +20,9 @@ function runInitScript(stored: string | null, prefersDark: boolean, pathname = '
 }
 
 describe('theme preference', () => {
-  it('starts the landing page in light mode and respects explicit choices', () => {
-    expect(runInitScript(null, true, '/').has('dark')).toBe(false);
+  it('starts the landing page like every other page and respects explicit choices', () => {
+    expect(runInitScript(null, false, '/').has('dark')).toBe(true);
+    expect(runInitScript('light', true, '/').has('dark')).toBe(false);
     expect(runInitScript('dark', false, '/').has('dark')).toBe(true);
     expect(runInitScript('system', true, '/').has('dark')).toBe(true);
   });

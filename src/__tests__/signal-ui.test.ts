@@ -2,8 +2,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { generationMessage, SignalCard, summarizeSignals } from '@/components/signals/SignalIntelligence';
-import AILeaderboard, { sampleLabel } from '@/components/signals/AILeaderboard';
-import { buildLeaderboard } from '@/lib/signal-intelligence/scoring';
 import type { AIAgent, AISignal } from '@/lib/signal-intelligence/types';
 
 // Synthetic data is confined to tests; it is never seeded into the product.
@@ -16,20 +14,7 @@ describe('Signal Intelligence rendered content', () => {
     for (const value of ['Fixture agent', 'Test provider', 'Test model', 'test-model-001', '2026-01-01 01:00:00 UTC', '2026-01-01 00:59:00 UTC', '80.0%', '60.0%', '90.0%', 'Fixture support', 'Fixture contradiction', 'Fixture source', 'test-audit-hash', 'Fixture original analysis', 'Final result:', 'YES', 'correct']) expect(html).toContain(value);
     expect(html).toContain('/market/test-market#signal-test-previous');
   });
-  it('renders real category/horizon metrics, all calibration buckets and the audit link', () => {
-    const entries = buildLeaderboard([agent], [signal]);
-    const html = renderToStaticMarkup(createElement(AILeaderboard, { entries }));
-    for (const value of ['By category', 'By time horizon', 'Crypto', 'Intraday', '0.040', '0.223', '100.0%', '80', '90', 'Recent prediction records']) expect(html).toContain(value);
-    expect(html).toContain('/market/test-market#signal-test-signal');
-    expect(entries[0].calibration).toHaveLength(10);
-  });
-  it('explains why pending-only records have no performance scores', () => {
-    const entries = buildLeaderboard([agent], [{ ...signal, status: 'pending', finalResult: null, resolvedAt: null }]);
-    const html = renderToStaticMarkup(createElement(AILeaderboard, { entries }));
-    expect(html).toContain('No scored outcomes yet'); expect(html).toContain('pending predictions');
-    expect(entries[0].accuracy).toBeNull();
-  });
-  it('summarizes agent estimates and labels small samples honestly', () => {
+  it('summarizes agent estimates ', () => {
     const summary = summarizeSignals([
       { ...signal, agentName: 'Macro Agent', probability: 0.2 },
       { ...signal, id: 'two', agentName: 'Technical Agent', probability: 0.5 },
@@ -37,9 +22,6 @@ describe('Signal Intelligence rendered content', () => {
     ]);
     expect(summary).toMatchObject({ median: 0.5, minimum: 0.2, maximum: 0.8 });
     expect(summary?.estimates).toHaveLength(3);
-    expect(sampleLabel(1)).toBe('Early result');
-    expect(sampleLabel(5)).toBe('Limited sample');
-    expect(sampleLabel(20)).toBe('Established history');
   });
   it('uses lifecycle-specific empty-state copy', () => {
     expect(generationMessage(undefined).title).toBe('Signal generation scheduled');

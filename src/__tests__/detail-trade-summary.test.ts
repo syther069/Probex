@@ -8,7 +8,7 @@ type ModelInput = Parameters<typeof detailPriceModel>[0];
 const renderBoth = (input: ModelInput) => {
   const model = detailPriceModel(input);
   return clean(renderToStaticMarkup(createElement('div', null,
-    createElement(PriceBar, { model }), createElement(PayoutCards, { model }))));
+    createElement(PriceBar, { model }), model.kind === 'v1-pool' ? createElement(PayoutCards, { model }) : null)));
 };
 
 describe('detailPriceModel + PriceBar/PayoutCards (market detail trade box)', () => {
@@ -46,11 +46,11 @@ describe('detailPriceModel + PriceBar/PayoutCards (market detail trade box)', ()
     expect(renderBoth({ ...v2AiNo, v2YesProbability: null })).toContain('Loading price');
   });
 
-  it('V2: shows the market price from reserves and the 1 USDC per share payout', () => {
+  it('V2: shows the market price from reserves, and no payout it cannot know', () => {
     const out = renderBoth(v2AiNo);
     expect(out).toContain('Market price');
     expect(out).toContain('YES 62¢ · NO 38¢');
-    expect(out).toContain('Pays 1 USDC per winning share');
+    expect(out).not.toMatch(/\d\.\d\dx/);
     expect(out).not.toContain('Pool estimate');
     expect(out).not.toMatch(/FOLLOW|FADE/);
   });

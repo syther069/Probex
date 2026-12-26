@@ -32,7 +32,7 @@ Forecast | Score | Meaning
 20% | 0.64 | Confident and wrong
 :::
 
-The scores of each AI agent are on the [AI leaderboard](/ai-leaderboard).
+[Analytics](/analytics) lists every finished market with the forecast of the AI. The same record is shown on the Markets page and on each market.
 
 ## What we can say today
 

@@ -54,15 +54,15 @@ export function buildTimelineSteps(input: TimelineInput): TimelineStepData[] {
   return [
     {
       title: '1. Market Opened',
-      desc: 'The market opens with AMM liquidity, so YES and NO shares can be bought and sold right away.',
+      desc: 'The market is open. YES and NO shares can be bought and sold right away.',
       timestamp: openedAt,
-      label: openedAt ? undefined : 'Contract deployed',
+      label: openedAt ? undefined : 'Done',
       state: 'complete',
       icon: 'open',
     },
     {
       title: '2. Trading',
-      desc: 'Buy or sell YES and NO shares at the AMM price. You can exit before the market closes.',
+      desc: 'Buy or sell YES and NO shares. You can sell again until trading stops.',
       label: isCancelled ? 'Halted' : tradingStopped ? 'Trading closed' : 'Open',
       state: isCancelled ? 'cancelled' : tradingStopped ? 'complete' : 'active',
       icon: 'trading',
@@ -76,14 +76,14 @@ export function buildTimelineSteps(input: TimelineInput): TimelineStepData[] {
     },
     {
       title: '4. Market Closes',
-      desc: 'After close, an operator proposes the result from the stated resolution source.',
+      desc: 'The result is then read from the official source and proposed on Arc.',
       timestamp: resolutionTime,
       state: isCancelled ? 'cancelled' : isPastResolution || isResolved ? 'complete' : 'upcoming',
       icon: 'oracle',
     },
     {
       title: '5. Dispute Window',
-      desc: `Anyone can dispute the proposed result by posting a bond during ${dispute}. If no one disputes, it stands.`,
+      desc: `Anyone can challenge the proposed result for ${dispute}, with a deposit. If nobody does, it is final.`,
       label: isCancelled ? 'Voided' : isResolved ? 'Closed' : isPending ? 'Awaiting result' : 'After close',
       state: isCancelled ? 'cancelled' : isResolved ? 'complete' : isPending ? 'active' : 'upcoming',
       icon: 'dispute',
@@ -91,11 +91,11 @@ export function buildTimelineSteps(input: TimelineInput): TimelineStepData[] {
     {
       title: '6. Settlement',
       desc: isCancelled
-        ? 'The market was voided because it was not settled in time. Collateral can be redeemed.'
+        ? 'There was no clear answer. Every share pays 0.50 USDC.'
         : isResolved
-        ? `${outcome ? `Settled: ${outcome} wins. ` : 'Settled. '}Each winning share redeems for 1 USDC.`
-        : 'Once settled, each winning share redeems for 1 USDC. If the market is not settled within the void window, it is voided and collateral can be redeemed.',
-      label: isCancelled ? 'Redeem collateral' : isResolved ? 'Redemption open' : 'Pending',
+        ? `${outcome ? `Settled: ${outcome} wins. ` : 'Settled. '}Each winning share pays 1 USDC.`
+        : 'Each winning share pays 1 USDC. If there is no clear answer, the market is voided and every share pays 0.50 USDC.',
+      label: isCancelled ? 'Claim 0.50 a share' : isResolved ? 'Claims open' : 'Pending',
       state: isCancelled ? 'cancelled' : isResolved ? 'complete' : 'upcoming',
       icon: isCancelled ? 'void' : 'settle',
     },

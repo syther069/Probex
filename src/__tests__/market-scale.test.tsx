@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { closesInLabel, gapNote, trackRecordText } from '@/lib/market-scale';
+import { closesInLabel, gapNote } from '@/lib/market-scale';
 import { MarketScale } from '@/components/markets/MarketScale';
 
 const html = (props: Parameters<typeof MarketScale>[0]) => renderToStaticMarkup(createElement(MarketScale, props)).replace(/<!-- -->/g, '');
@@ -32,16 +32,6 @@ describe('closesInLabel', () => {
     expect(closesInLabel(12 * 60 + 40)).toBe('Closes in 12m');
     expect(closesInLabel(30)).toBe('Closes in under a minute');
     expect(closesInLabel(0)).toBe('Closed');
-  });
-});
-
-describe('trackRecordText', () => {
-  it('shows only the count until 20 markets have settled', () => {
-    expect(trackRecordText({ accuracyPercent: 100, sampleSize: 3 })).toEqual({ value: '3', note: 'settled so far. A hit rate shows once 20 have settled.' });
-    expect(trackRecordText({ accuracyPercent: null, sampleSize: 0 })).toEqual({ value: '0', note: 'settled so far. A hit rate shows once 20 have settled.' });
-  });
-  it('shows the hit rate once there is a sample', () => {
-    expect(trackRecordText({ accuracyPercent: 72.4, sampleSize: 25 })).toEqual({ value: '72%', note: 'of 25 settled markets called right.' });
   });
 });
 

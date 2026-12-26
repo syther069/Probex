@@ -37,7 +37,7 @@ export function friendlyError(error: unknown): string {
   if (lower.includes('market does not exist')) return 'This market was not found on Arc.';
   if (lower.includes('nonce')) return 'Transaction conflict. Please wait a moment and try again.';
   if (lower.includes('429') || lower.includes('rate limit')) return 'Too many requests. Please wait a few seconds and try again.';
-  if (lower.includes('slippage')) return 'The AMM price moved or liquidity is too thin. Try a smaller amount.';
+  if (lower.includes('slippage')) return 'The price moved, or this market is too small for this trade. Try a smaller amount.';
   if (lower.includes('insufficient') || lower.includes('exceeds the balance')) return 'Insufficient balance for this transaction.';
   if (lower.includes('allowance')) return 'Allowance is too low. Please approve again.';
   if (lower.includes('exposurelimitexceeded')) return 'This is above the money limit for this market or for all markets together. Try a smaller amount.';

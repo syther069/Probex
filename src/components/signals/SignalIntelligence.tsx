@@ -1,9 +1,9 @@
 'use client';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
 import type { AISignal, SignalCoverageRecord } from '@/lib/signal-intelligence/types';
 import { modelVersionLabel, modelVersionExplanation } from '@/lib/signal-intelligence/model-identity';
-import { aiMarketGap, summarizeTrackRecord, type TrackRecordEntry } from '@/lib/market-insight';
+import { aiMarketGap } from '@/lib/market-insight';
+import { aiRecordText } from '@/lib/market-scale';
 import { leafFor, verifyProof } from '@/lib/signal-intelligence/merkle';
 import type { SignalAnchorRecord } from '@/lib/signal-intelligence/anchors';
 import { pulseAgeLabel, summarizePulse, type XPulse } from '@/lib/x-pulse-shared';
@@ -149,49 +149,11 @@ export function AiVsMarket({ aiMedian, marketProbability }: { aiMedian: number; 
   </div>;
 }
 
-export function TrackRecordNote({ entries }: { entries: TrackRecordEntry[] }) {
-  const record = summarizeTrackRecord(entries);
-  return <p className="rounded-lg border border-rule px-3 py-2 text-xs text-ink-2" role="note">
-    <strong className="text-ink">AI track record: </strong>
-    {record.accuracy !== null ? `${percent(record.accuracy)} correct${record.brierScore !== null ? `, Brier ${record.brierScore.toFixed(3)} (0.250 = coin flip, lower is better)` : ''}. ` : ''}
-    {record.caveat}
+/** The same record as on the Analytics page, where every market behind it is listed. */
+export function TrackRecordNote({ record }: { record: { right: number; total: number } | null }) {
+  const text = aiRecordText(record);
+  return text && <p className="rounded-lg border border-rule px-3 py-2 text-xs text-ink-2" role="note">
+    <strong className="text-ink">AI track record: </strong>{`${text.value} ${text.note} `}
+    <Link href="/analytics" className="text-ink underline underline-offset-2">See every result</Link>
   </p>;
-}
-
-export default function SignalIntelligence({ marketId, initialSignals, initialCoverage, marketYesProbability }: { marketId: string; initialSignals?: AISignal[]; initialCoverage?: SignalCoverageRecord; marketYesProbability?: number | null }) {
-  const query = useQuery({ queryKey: ['market-signals', marketId], queryFn: async () => {
-    const response = await fetch(`/api/markets/${encodeURIComponent(marketId)}/signals`);
-    if (!response.ok) throw new Error('Signal records unavailable');
-    return await response.json() as { signals: AISignal[]; coverage: SignalCoverageRecord | null; anchors?: SignalAnchorRecord[]; pulse?: XPulse | null };
-  }, initialData: initialSignals ? { signals: initialSignals, coverage: initialCoverage ?? null } : undefined,
-    staleTime: 15_000, refetchInterval: 15_000, retry: 1 });
-  const record = useQuery({ queryKey: ['ai-leaderboard-summary'], queryFn: async () => {
-    const response = await fetch('/api/ai/leaderboard');
-    if (!response.ok) throw new Error('Track record unavailable');
-    return (await response.json() as { leaderboard: TrackRecordEntry[] }).leaderboard;
-  }, staleTime: 60_000, retry: 0 });
-  // Scoreboard baselines (X crowd, market price) live on the leaderboard, not in the AI panel.
-  const signals = (query.data?.signals ?? []).filter((s) => !s.agentId.startsWith('baseline-'));
-  const anchors = new Map((query.data?.anchors ?? []).map((a) => [a.signalId, a]));
-  const consensus = summarizeSignals(signals);
-  const emptyState = generationMessage(query.data?.coverage ?? initialCoverage);
-  return <section aria-labelledby="signal-intelligence-title" className="rounded-xl border border-rule bg-panel p-5 lg:p-6 space-y-5 text-ink">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="signal-intelligence-title" className="text-lg font-semibold">Signal Intelligence</h2></div>
-    <p className="text-sm text-ink-2">Independent reasoning perspectives on the same YES/NO question. Ranges express the model’s uncertainty and are not validated statistical intervals.</p>
-    {record.data ? <TrackRecordNote entries={record.data} /> : null}
-    {consensus ? <div className="rounded-xl border border-rule bg-sunken p-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-xs text-ink-2">Median estimate</p><p className="mt-1 text-2xl font-semibold text-ai">{percent(consensus.median)} YES</p></div>
-        <div><p className="text-xs text-ink-2">Agent disagreement</p><p className="mt-1 text-sm">{percent(consensus.minimum)}–{percent(consensus.maximum)}</p></div>
-      </div>
-      <ul aria-label="Agent probability estimates" className="mt-3 flex flex-wrap gap-2">{consensus.estimates.map(estimate => <li key={estimate.name} className="rounded-lg border border-rule px-3 py-2 text-xs"><span className="text-ink-2">{estimate.name.replace(' Agent', '')}</span> <strong className="ml-1 text-ink">{percent(estimate.probability)}</strong></li>)}</ul>
-      {typeof marketYesProbability === 'number' ? <AiVsMarket aiMedian={consensus.median} marketProbability={marketYesProbability} /> : null}
-    </div> : null}
-    {query.data?.pulse ? <XPulseCard pulse={query.data.pulse} marketYes={typeof marketYesProbability === 'number' ? marketYesProbability : null} aiYes={consensus?.median ?? null} /> : null}
-    {query.isPending ? <p role="status" className="animate-pulse text-sm text-ink-2">Loading auditable signals…</p>
-      : query.isError ? <div role="alert"><p>Signal records are temporarily unavailable.</p><button type="button" onClick={() => void query.refetch()} className="mt-2 text-sm text-ink underline">Retry</button></div>
-      : signals.length ? signals.map(signal => <SignalCard key={signal.id} signal={signal} anchor={anchors.get(signal.id)} />)
-        : <div className="rounded-xl border border-rule p-4"><h3 className="text-sm font-medium">{emptyState.title}</h3><p className="mt-1 text-sm text-ink-2">{emptyState.message}</p></div>}
-    <p className="text-xs leading-relaxed text-ink-2">{SIGNAL_DISCLAIMER}</p>
-  </section>;
 }

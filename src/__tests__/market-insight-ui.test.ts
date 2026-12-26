@@ -1,9 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { AiVsMarket, TrackRecordNote } from '@/components/signals/SignalIntelligence';
+import { AiVsMarket } from '@/components/signals/SignalIntelligence';
 import { ResolutionCard } from '@/components/markets/ResolutionCard';
-import { QuickFollowAi } from '@/components/markets/QuickFollowAi';
 
 describe('AiVsMarket', () => {
   it('shows both numbers and the direction of the gap', () => {
@@ -35,25 +34,3 @@ describe('ResolutionCard', () => {
   });
 });
 
-describe('QuickFollowAi', () => {
-  it('names the AI side, the default limit and that the wallet still confirms', () => {
-    const html = renderToStaticMarkup(createElement(QuickFollowAi, { aiSideLabel: 'NO', onQuickBet: () => {} }));
-    for (const text of ['Follow the AI', '10 USDC on NO', 'Max per quick bet', 'confirm in your wallet']) expect(html).toContain(text);
-    expect(html.match(/role="radio"/g)).toHaveLength(4);
-  });
-});
-
-describe('TrackRecordNote', () => {
-  it('shows the score and warns when the sample is tiny', () => {
-    const html = renderToStaticMarkup(createElement(TrackRecordNote, { entries: [{ resolved: 1, accuracy: 1, brierScore: 0.0144 }] }));
-    for (const text of ['AI track record', '100.0% correct', '0.014', 'coin flip', 'far too few']) expect(html).toContain(text);
-  });
-});
-
-describe('QuickFollowAi colours', () => {
-  it('uses the green action colour, not AI gold, for the box and its button', () => {
-    const html = renderToStaticMarkup(createElement(QuickFollowAi, { aiSideLabel: 'NO', onQuickBet: () => {} }));
-    expect(html).toContain('bg-cta');
-    expect(html).not.toMatch(/\b(bg|border|text)-ai\b|ai-subtle/);
-  });
-});

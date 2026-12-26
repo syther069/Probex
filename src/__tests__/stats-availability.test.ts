@@ -11,6 +11,9 @@ vi.mock('@/lib/public-market-source', () => ({
   getPublicMarkets,
 }));
 
+const getAiRecord = vi.fn();
+vi.mock('@/lib/analytics-store', () => ({ getAiRecord }));
+
 vi.mock('@/lib/platform-stats', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/platform-stats')>();
   return {
@@ -29,17 +32,15 @@ describe('stats availability behavior', () => {
     const { loadPlatformStats } = await import('@/lib/platform-stats');
 
     await expect(loadPlatformStats()).resolves.toEqual({
-      totalVolume: 0,
+      lockedUsdc: 0,
       activeMarkets: 0,
       totalMarkets: 0,
-      accuracy: null,
-      accuracySampleSize: 0,
       source: 'neon',
       complete: true,
     });
   });
 
-  it('counts only the public markets: open ones are active, collateral is the volume', async () => {
+  it('counts only the public markets: open ones are active, the USDC they hold is not called volume', async () => {
     getPublicMarkets.mockResolvedValue([
       { marketId: 'a', followPool: '5000000', fadePool: '0', resolved: false, status: 'OPEN', outcome: 'PENDING' },
       { marketId: 'b', followPool: '2000000', fadePool: '0', resolved: false, status: 'PENDING_RESOLUTION', outcome: 'PENDING' },
@@ -47,7 +48,7 @@ describe('stats availability behavior', () => {
     ]);
     const { loadPlatformStats } = await import('@/lib/platform-stats');
 
-    await expect(loadPlatformStats()).resolves.toMatchObject({ totalMarkets: 3, activeMarkets: 1, totalVolume: 8 });
+    await expect(loadPlatformStats()).resolves.toMatchObject({ totalMarkets: 3, activeMarkets: 1, lockedUsdc: 8 });
   });
 
   it('does not convert a complete source failure into zero stats', async () => {
@@ -55,6 +56,15 @@ describe('stats availability behavior', () => {
     const { loadPlatformStats } = await import('@/lib/platform-stats');
 
     await expect(loadPlatformStats()).rejects.toThrow('market sources unavailable');
+  });
+
+  it('gives the AI record of the Analytics page, and still answers without it', async () => {
+    const { GET } = await import('@/app/api/stats/route');
+    getPlatformStats.mockResolvedValue({ lockedUsdc: 8, activeMarkets: 1, totalMarkets: 3, source: 'neon', complete: true });
+    getAiRecord.mockResolvedValue({ right: 2, total: 4 });
+    await expect((await GET()).json()).resolves.toMatchObject({ totalMarkets: 3, aiRecord: { right: 2, total: 4 } });
+    getAiRecord.mockResolvedValue(null);
+    await expect((await GET()).json()).resolves.toMatchObject({ totalMarkets: 3, aiRecord: null });
   });
 
   it('returns an explicit retryable 503 when stats are unavailable', async () => {

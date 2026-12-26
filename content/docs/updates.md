@@ -4,6 +4,8 @@ The newest first. Everything here is on Arc Testnet, unless it says something el
 
 :::table
 Date | What changed
+26 Dec | The market page shows what a trade really pays before you open the trade box, in plainer words
+26 Dec | The AI record is the same number on every page
 26 Dec | Portfolio also shows what your wallet bought before it had a Probex account
 26 Dec | New documentation, with a roadmap, a revenue model and the rules of Probex
 26 Dec | Company websites can no longer settle a new market

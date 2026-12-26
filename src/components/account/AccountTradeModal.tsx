@@ -8,6 +8,7 @@ import { arcChain } from '@/lib/contracts';
 import { ARCSIGNAL_MARKET_V2_1_ABI, ARCSIGNAL_ROUTER_V2_1_ABI, ARCSIGNAL_V2_1_ROUTER_ADDRESS } from '@/lib/contracts-v2_1';
 import { nowSeconds } from '@/lib/v2_1-trade';
 import { SLIPPAGE_LABEL, formatUsdc, friendlyError, minAfterSlippage, parseUsdc } from '@/lib/v2-trade-ui';
+import { payoutFor } from '@/components/markets/PayoutPreview';
 import Sheet from '@/components/ui/Sheet';
 import { buttonClasses } from '@/components/ui/Button';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
@@ -107,7 +108,7 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, init
     try {
       // Fresh quote right before sending so the minimum output tracks the live price.
       const [, out] = await publicClient.readContract({ address: router, abi: ARCSIGNAL_ROUTER_V2_1_ABI, functionName: 'quoteBuy', args: [marketAddress, buyYes, amountRaw] });
-      if (out <= 0n) throw new Error('AMM liquidity is too thin for this position.');
+      if (out <= 0n) throw new Error('This market is too small for this trade. Try a smaller amount.');
       const r = await send(buyCalls({ router, market: marketAddress, buyYes, usdcIn: amountRaw, quotedOut: out, account: address, nowSec: nowSeconds() }));
       setResult(r);
       if (r !== 'cancelled' && r.status === 'success') setAmount('');
@@ -143,6 +144,7 @@ export function AccountTradeModal({ marketAddress, question, initialBuyYes, init
           {quotedOut !== null && amountRaw > 0n ? (
             <div className="rounded-lg border border-rule bg-sunken p-3 text-sm" aria-live="polite">
               <strong className="font-mono font-semibold text-ink num">You get about {formatUsdc(quotedOut, buyYes ? 'YES' : 'NO')}</strong>
+              <span className="block text-ink">If {buyYes ? 'YES' : 'NO'} wins, that pays {formatUsdc(quotedOut)} ({payoutFor(quotedOut, Number(amount)).multiple}).</span>
               <span className="block text-xs text-ink-2">At least {formatUsdc(minAfterSlippage(quotedOut), buyYes ? 'YES' : 'NO')} at this price. The price is checked again when you confirm, and the trade stops if it would pay more than {SLIPPAGE_LABEL} less. One confirmation covers the approval and the buy. The network fee is paid in USDC from this account.</span>
             </div>
           ) : null}
