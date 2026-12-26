@@ -35,11 +35,12 @@ describe('the number on the Portfolio menu item', () => {
     expect(count()).toBe(0);
     loaded([{ claim }]); s.wallet = undefined; expect(count()).toBe(0);
   });
-  it('belongs to the Probex account when one is signed in', () => {
+  it('adds up the Probex account and the wallet that signed in to it', () => {
     const account = '0x1111111111111111111111111111111111111111';
     loaded([{ claim }]); loaded([{ claim }, { claim }], [], account);
     s.trade = { ...s.trade, accounts: true }; s.account = account;
-    expect(count()).toBe(2);
+    expect(count()).toBe(3);
+    s.wallet = undefined; expect(count()).toBe(2);
   });
   it('leaves the first version\'s pools out on V3, which never had any', () => {
     s.trade = { id: 'mainnet', version: 'v3', accounts: false };

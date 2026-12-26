@@ -74,4 +74,4 @@ No. We do not have a copy of it. Please use a passkey that syncs or has a backup
 
 ### Why is my account address not my wallet address?
 
-A Probex account is its own smart account on Arc. If you sign in with a wallet, the wallet controls that account, but the address is different.
+A Probex account is its own smart account on Arc. If you sign in with a wallet, the wallet controls that account, but the address is different. Shares you bought directly with the wallet are still there: see [Portfolio and claims](/docs/portfolio#if-your-wallet-traded-before).

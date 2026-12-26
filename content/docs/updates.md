@@ -4,6 +4,7 @@ The newest first. Everything here is on Arc Testnet, unless it says something el
 
 :::table
 Date | What changed
+26 Dec | Portfolio also shows what your wallet bought before it had a Probex account
 26 Dec | New documentation, with a roadmap, a revenue model and the rules of Probex
 26 Dec | Company websites can no longer settle a new market
 26 Dec | The window for moving USDC from another chain is switched off

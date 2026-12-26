@@ -45,6 +45,19 @@ export function useTradingAddress(): { address: string | undefined; usingAccount
 }
 
 /**
+ * The visitor's own wallet, when it is not the address they trade from. A wallet that signs in gets a Probex account with an
+ * address of its own; what the wallet bought by itself before that stays with the wallet, and only the wallet can sell or
+ * claim it. The address is known while the wallet is disconnected too.
+ */
+export function useOwnWallet(): string | undefined {
+  const { address: wallet } = useAccount();
+  const { account } = useProbexAccount();
+  const { address: trading, usingAccount } = useTradingAddress();
+  const own = wallet ?? account?.ownerAddress ?? undefined;
+  return usingAccount && own?.toLowerCase() !== trading?.toLowerCase() ? own : undefined;
+}
+
+/**
  * What a wallet holds and what it did, shared by the Portfolio, the market page and the menu, so they always show the same.
  * `refreshMs` reads it again that often while the page is visible, for a result that is recorded in the meantime.
  */

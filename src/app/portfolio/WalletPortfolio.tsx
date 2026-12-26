@@ -15,6 +15,7 @@ import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { useMarketClaim } from '@/hooks/useMarketClaim';
 import { poolClaimable, useOlderPools } from '@/hooks/useOlderPools';
 import { usePortfolio } from '@/hooks/usePortfolio';
+import { shortAddress } from '@/lib/account/format';
 import { useProbexAccount } from '@/lib/account/useProbexAccount';
 import { runClaimAll, type ClaimItem } from '@/lib/v2_1-claim';
 import type { PortfolioPosition } from '@/lib/v2_1-portfolio';
@@ -33,12 +34,16 @@ const sidesOf = (p: PortfolioPosition) => [p.yes, p.no].filter((side) => side !=
 /** Lost shares stay in the wallet for ever and pay nothing: the History says so, the open positions leave them out. */
 const isLost = (p: PortfolioPosition) => p.stage === 'resolved' && p.claim === null;
 
-/** Positions, claims and history of one wallet on the page's network. */
-export default function WalletPortfolio() {
+/**
+ * Positions, claims and history of one address on the page's network: the one the visitor trades from, or their own `wallet`
+ * next to a Probex account. `brief`: when there is nothing at all, one line says so, because the wallet's trades follow.
+ */
+export default function WalletPortfolio({ wallet, brief = false }: { wallet?: string; brief?: boolean }) {
   const trade = useTradeNetwork();
   const now = useGlobalTime();
-  const claims = useMarketClaim();
-  const { address, usingAccount } = claims;
+  const claims = useMarketClaim({ wallet: wallet !== undefined });
+  const { usingAccount } = claims;
+  const address = wallet ?? claims.address;
   const { balance } = useProbexAccount();
   const walletUsdc = useArcUsdcBalance(address).erc20Raw;
   const { data, error, isPending, refetch, isFetching } = usePortfolio(address, { refreshMs: 60_000 });
@@ -92,6 +97,9 @@ export default function WalletPortfolio() {
   // "Nothing" is only a fact when every market was read. Until then an empty list is unknown: no zero, and no "no trades".
   const allRead = data !== undefined && data.complete && data.source !== 'index';
   const nothing = data !== undefined && (showHistory ? history : positions).length === 0;
+  if (brief && nothing && allRead && !error && !history?.length && pools?.length === 0) {
+    return <p className="rounded-2xl border border-rule/80 bg-panel px-5 py-4 text-sm text-ink-2">Your Probex account <span className="font-mono text-ink">{shortAddress(address)}</span> has not traded yet. New trades will show here.</p>;
+  }
   const count = (n: number) => (allRead || n > 0 ? ` ${n}` : '');
   const shared = {
     now, onClaim: (item: ClaimItem) => void claimOne(item), claimOf: (id: string) => items.get(id) ?? null,
@@ -99,7 +107,7 @@ export default function WalletPortfolio() {
   };
 
   return (
-    <section className="space-y-5" aria-label="Your positions and history">
+    <section className="space-y-5" aria-label={wallet ? 'Positions and history of your wallet' : 'Your positions and history'}>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard icon={<Trend size={18} />} label="Positions value" value={allRead || positions.length ? usdc(total(positions.flatMap(sidesOf).map((side) => side.valueRaw)) ?? 0) : '—'} hint="What your YES and NO shares are worth at the market price now, or what they pay once the result is in." />
         <StatCard icon={<Wallet size={18} />} label="Cash" value={usdc(cash === null || cash === undefined ? null : Number(cash) / 1e6)} hint={`USDC in your ${usingAccount ? 'Probex account' : 'wallet'}. Claims are paid into it.`} />

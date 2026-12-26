@@ -43,7 +43,7 @@ export default function OlderPoolMarkets({ positions, usingAccount, onClaimed }:
 
   const claim = useCallback(async (marketId: string) => {
     if (usingAccount) { toast('These stakes belong to the wallet that made them. Connect that wallet to claim.'); return; }
-    if (!walletClient || !publicClient || !address) return;
+    if (!walletClient || !publicClient || !address) { toast('Reconnect your wallet to claim.'); return; }
     const id = toast.loading('Waiting for wallet confirmation…');
     setClaiming(marketId);
     try {

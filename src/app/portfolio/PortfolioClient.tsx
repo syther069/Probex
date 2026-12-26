@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useAccount } from 'wagmi';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import PageContainer from '@/components/layout/PageContainer';
 import PageHeader from '@/components/layout/PageHeader';
@@ -9,7 +10,8 @@ import EmptyState from '@/components/ui/EmptyState';
 import { Wallet } from '@/components/ui/icons';
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { useOlderPools } from '@/hooks/useOlderPools';
-import { useTradingAddress } from '@/hooks/usePortfolio';
+import { useOwnWallet, usePortfolio, useTradingAddress } from '@/hooks/usePortfolio';
+import { shortAddress } from '@/lib/account/format';
 import WalletPortfolio from './WalletPortfolio';
 
 const OlderPoolMarkets = dynamic(() => import('./OlderPoolMarkets'), { ssr: false });
@@ -18,6 +20,8 @@ const OlderPoolMarkets = dynamic(() => import('./OlderPoolMarkets'), { ssr: fals
 export default function PortfolioClient() {
   const trade = useTradeNetwork();
   const { address, usingAccount } = useTradingAddress();
+  const own = useOwnWallet();
+  const ownTraded = useHasTraded(own);
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
       <PageHeader
@@ -27,8 +31,12 @@ export default function PortfolioClient() {
       />
       {address ? (
         <div className="space-y-10">
-          <WalletPortfolio key={address} />
+          <WalletPortfolio key={address} brief={ownTraded === true} />
           {trade.version !== 'v3' && <OlderPools key={`pools-${address}`} address={address} usingAccount={usingAccount} />}
+          {own && ownTraded && <OwnWallet key={`own-${own}`} address={own} />}
+          {own && ownTraded === null && (
+            <p role="status" className="text-[13px] text-ink-3">Your wallet {shortAddress(own)} could not be read completely, so trades you made with it directly may be missing here. It is tried again every minute.</p>
+          )}
         </div>
       ) : (
         <EmptyState
@@ -39,6 +47,35 @@ export default function PortfolioClient() {
         />
       )}
     </PageContainer>
+  );
+}
+
+/** Whether an address ever traded here. Null when a read failed or was not complete, undefined while it is being read. */
+function useHasTraded(address: string | undefined): boolean | null | undefined {
+  const { version } = useTradeNetwork();
+  const { data, isError } = usePortfolio(address, { refreshMs: 60_000 });
+  const pools = useOlderPools(address, version !== 'v3').data;
+  if (data?.positions.length || data?.history?.length || pools?.length) return true;
+  if (isError || (data && data.enabled && (!data.complete || data.source === 'index'))) return null;
+  return data ? false : undefined;
+}
+
+/** What the visitor's wallet bought by itself, before it had a Probex account. Only the wallet can sell or claim it. */
+function OwnWallet({ address }: { address: string }) {
+  const { version } = useTradeNetwork();
+  const connected = useAccount().address !== undefined;
+  return (
+    <section aria-labelledby="own-wallet-title" className="space-y-5 border-t border-rule pt-8">
+      <div>
+        <h2 id="own-wallet-title" className="text-[20px] font-semibold tracking-[-0.02em] text-ink">In your wallet <span className="font-mono text-[17px]">{shortAddress(address)}</span></h2>
+        <p className="mt-1 max-w-reading text-sm leading-relaxed text-ink-2">
+          Shares you bought directly with this wallet, outside your Probex account. Sales and claims are paid into the wallet. To sell, open the market.
+          {!connected && <strong className="font-medium text-warning"> Reconnect this wallet to claim or sell.</strong>}
+        </p>
+      </div>
+      <WalletPortfolio wallet={address} />
+      {version !== 'v3' && <OlderPools address={address} usingAccount={false} />}
+    </section>
   );
 }
 

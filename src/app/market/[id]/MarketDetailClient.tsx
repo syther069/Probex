@@ -43,6 +43,7 @@ import { v3MarketState } from '@/lib/market-trade-ui';
 import { buildNetwork } from '@/lib/network-selection';
 import { isSeedWallet } from '@/lib/pool-seed';
 import { claimLabel, useMarketClaim } from '@/hooks/useMarketClaim';
+import WalletShares from '@/components/markets/WalletShares';
 import { useAfterTrade, usePortfolio } from '@/hooks/usePortfolio';
 import { formatUsd } from '@/components/ui/format';
 import { centsOf } from '@/lib/market-facts';
@@ -175,6 +176,8 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const [v2TradeSide, setV2TradeSide] = useState<PositionSide | null>(null);
   const [quickBetLimit, setQuickBetLimit] = useState<number | null>(null);
   const [sellOpen, setSellOpen] = useState(false);
+  /** Selling what the visitor's own wallet holds, next to a Probex account (WalletShares). */
+  const [walletSellOpen, setWalletSellOpen] = useState(false);
   const afterTrade = useAfterTrade();
   const marketClaim = useMarketClaim();
   const [v3Trade, setV3Trade] = useState<{ mode: 'buy' | 'sell'; token: Token } | null>(null);
@@ -549,7 +552,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
   const canAddSeed = isOpen && Boolean(v21Status?.open) && isSeedWallet(address);
   const seedAddresses = v21Status && address && v2MarketAddress && v2AmmAddress && (canAddSeed || (poolSharesRaw ?? 0n) > 0n)
     ? { market: v2MarketAddress, amm: v2AmmAddress } : null;
-  const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || v3Trade !== null || sellOpen || seedOpen;
+  const tradeOverlayOpen = stakeModalSide !== null || v2TradeSide !== null || v3Trade !== null || sellOpen || walletSellOpen || seedOpen;
   const openBuy = (token: Token) => {
     if (isV3) { setV3Trade({ mode: 'buy', token }); return; }
     setQuickBetLimit(null);
@@ -753,6 +756,10 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                       </p>
                     ) : null)}
                   </div>
+                )}
+
+                {isCurrent && v2MarketAddress && (
+                  <WalletShares marketId={market.marketId} marketAddress={v2MarketAddress} onSell={() => setWalletSellOpen(true)} />
                 )}
 
                 {seedAddresses && (
@@ -1241,13 +1248,14 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
           }}
         />
       )}
-      {isV2 && sellOpen && v2MarketAddress && v2AmmAddress && !trade.accounts && (
+      {isV2 && (walletSellOpen || (sellOpen && !trade.accounts)) && v2MarketAddress && v2AmmAddress && (
         <SellPositionModal
           marketAddress={v2MarketAddress}
           ammAddress={v2AmmAddress}
           question={market.title}
           onClose={() => {
             setSellOpen(false);
+            setWalletSellOpen(false);
             void afterTrade.confirmed(null);
           }}
         />

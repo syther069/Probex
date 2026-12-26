@@ -22,8 +22,10 @@ export const claimLabel = (claim: ClaimItem['claim']) => `${claim.kind === 'void
  * One claim, the same on the Portfolio and on the market page: one click and one confirmation. A wallet's claim reads the
  * result and the tokens from Arc again and is simulated first (market-trade.ts), so a claim the contract would refuse never
  * reaches the wallet. On success the balance, the position and the history update, and the claim is saved.
+ *
+ * `wallet`: claim from the visitor's own wallet, also while a Probex account is signed in (see useOwnWallet).
  */
-export function useMarketClaim() {
+export function useMarketClaim({ wallet = false }: { wallet?: boolean } = {}) {
   const trade = useTradeNetwork();
   const { address: walletAddress } = useAccount();
   const publicClient = usePublicClient({ chainId: trade.chain.id });
@@ -31,7 +33,7 @@ export function useMarketClaim() {
   const { isWrongNetwork, switchChain } = useWallet();
   // With Probex accounts on, positions and claims belong to the signed-in account.
   const account = useProbexAccount();
-  const usingAccount = trade.accounts && account.address !== null;
+  const usingAccount = !wallet && trade.accounts && account.address !== null;
   const { confirmed } = useAfterTrade();
 
   /** Sends one claim. Throws when it failed; a dismissed prompt looks like a wallet rejection (isUserCancel). */
