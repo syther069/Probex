@@ -62,7 +62,7 @@ export default function Settlement({ market }: { market?: LandingMarket }) {
               </div>
             </details>
           )}
-          <Link href={market?.href ?? '/docs'} className={`${s.inline} ${s.termsLink}`}>
+          <Link href={market?.href ?? '/docs/settlement'} className={`${s.inline} ${s.termsLink}`}>
             {market ? 'Read the market rules' : 'Read the docs'} <ArrowUpRight size={16} aria-hidden />
           </Link>
         </div>

@@ -1110,7 +1110,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                         </div>
                       )}
                     </dl>
-                    <p className="text-xs text-ink-3"><InkLink href="/docs">How Probex contracts work</InkLink></p>
+                    <p className="text-xs text-ink-3"><InkLink href="/docs/contracts">How Probex contracts work</InkLink></p>
                   </div>
 
                   {isV2 && market.proof && (

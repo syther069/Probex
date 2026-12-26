@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Activity, ArrowUpRight, Book, Analytics, ChevronDown, HelpCircle, MoreHoriz, LifeBuoy, Grid, User, Wallet, X, type Icon } from '@/components/ui/icons';
+import { Activity, ArrowUpRight, Book, Analytics, ChevronDown, MoreHoriz, LifeBuoy, Grid, User, Wallet, X, type Icon } from '@/components/ui/icons';
 import Logo from '@/components/ui/Logo';
 import { cx } from '@/components/ui/cx';
 import { GITHUB_URL } from '@/lib/links';
@@ -18,7 +18,6 @@ export const SIDEBAR_MAIN: SidebarItem[] = [
 
 export const SIDEBAR_FOOT: SidebarItem[] = [
   { label: 'Profile', href: '/profile', icon: User },
-  { label: 'Guide', href: '/guide', icon: HelpCircle },
   { label: 'Docs', href: '/docs', icon: Book },
 ];
 
@@ -43,7 +42,6 @@ export function breadcrumbFor(pathname: string): string[] {
   if (pathname === '/profile') return ['Profile'];
   if (pathname.startsWith('/profile/')) return ['Profile', 'Public profile'];
   if (pathname.startsWith('/docs')) return ['Docs'];
-  if (pathname.startsWith('/guide')) return ['Guide'];
   if (pathname.startsWith('/support')) return ['Support'];
   if (pathname.startsWith('/status')) return ['Status'];
   if (pathname.startsWith('/transaction/')) return ['Transaction'];

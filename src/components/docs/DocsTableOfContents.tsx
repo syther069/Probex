@@ -28,13 +28,8 @@ function TocLinks({ headings, activeId }: { headings: DocsHeading[]; activeId: s
   );
 }
 
-export default function DocsTableOfContents({
-  headings,
-  mode = 'all',
-}: {
-  headings: DocsHeading[];
-  mode?: 'mobile' | 'desktop' | 'all';
-}) {
+/** The headings of a page, folded above the article on phones and tablets. */
+export default function DocsTableOfContents({ headings }: { headings: DocsHeading[] }) {
   const [activeId, setActiveId] = useState(headings[0]?.id ?? '');
 
   useEffect(() => {
@@ -61,36 +56,17 @@ export default function DocsTableOfContents({
   if (headings.length === 0) return null;
 
   return (
-    <>
-      {/* Mobile / Tablet Accordion */}
-      {mode !== 'desktop' ? (
-        <details className="group mb-8 rounded-xl border border-rule bg-panel p-4 xl:hidden transition-colors hover:border-rule-strong">
-          <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-medium text-ink select-none">
-            <div className="flex items-center gap-2">
-              <AlignLeft className="h-3.5 w-3.5 text-ink" />
-              <span>On this page ({headings.length})</span>
-            </div>
-            <ChevronDown className="h-4 w-4 text-ink-2 transition-transform duration-200 group-open:rotate-180" />
-          </summary>
-          <div className="mt-4 pt-3 border-t border-rule">
-            <TocLinks headings={headings} activeId={activeId} />
-          </div>
-        </details>
-      ) : null}
-
-      {/* Desktop Sticky Rail */}
-      {mode !== 'mobile' ? (
-        <aside className="hidden xl:block w-[240px] shrink-0" aria-label="Table of contents">
-          <div className="sticky top-24 max-h-[calc(100vh-120px)] overflow-y-auto pr-4 custom-scrollbar">
-            <div className="mb-3 flex items-center gap-2 text-[13px] font-medium text-ink-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-mark" />
-              <span>On this page</span>
-            </div>
-            <TocLinks headings={headings} activeId={activeId} />
-          </div>
-        </aside>
-      ) : null}
-    </>
+    <details className="group mb-8 rounded-xl border border-rule bg-panel p-4 transition-colors hover:border-rule-strong lg:hidden">
+      <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-medium text-ink select-none">
+        <span className="flex items-center gap-2">
+          <AlignLeft className="h-3.5 w-3.5 text-ink" aria-hidden />
+          On this page ({headings.length})
+        </span>
+        <ChevronDown className="h-4 w-4 text-ink-2 transition-transform duration-200 group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="mt-4 border-t border-rule pt-3">
+        <TocLinks headings={headings} activeId={activeId} />
+      </div>
+    </details>
   );
 }
-

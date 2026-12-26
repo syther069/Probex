@@ -17,7 +17,7 @@ describe('testnet banner by network', () => {
 describe('testnet banner view', () => {
   it('links to the guide and can be dismissed', () => {
     const html = renderToStaticMarkup(<TestnetBannerView onDismiss={() => {}} />);
-    expect(html).toContain('href="/guide"');
+    expect(html).toContain('href="/docs/first-trade"');
     expect(html).toContain('aria-label="Dismiss testnet notice"');
   });
 });
@@ -52,7 +52,7 @@ describe('app top bar', () => {
 describe('more menu', () => {
   it('holds the secondary destinations', () => {
     const hrefs = NAV_MORE.map(i => i.href);
-    for (const href of ['/profile', '/docs', '/guide', '/support', '/status']) expect(hrefs).toContain(href);
+    for (const href of ['/profile', '/docs', '/support', '/status']) expect(hrefs).toContain(href);
     expect(NAV_MORE.find(i => i.label === 'GitHub')?.external).toBe(true);
   });
 });

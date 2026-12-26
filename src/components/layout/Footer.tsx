@@ -19,7 +19,7 @@ const columns = [
     title: 'Learn',
     links: [
       { label: 'Docs', href: '/docs' },
-      { label: 'Guide', href: '/guide' },
+      { label: 'First trade guide', href: '/docs/first-trade' },
       { label: 'Whitepaper', href: '/whitepaper' },
       { label: 'Status', href: '/status' },
     ],

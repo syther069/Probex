@@ -9,7 +9,7 @@ describe('app sidebar', () => {
 
   it('links the main destinations and marks Markets current on a market page', () => {
     expect(SIDEBAR_MAIN.map((i) => i.href)).toEqual(['/markets', '/portfolio', '/analytics']);
-    for (const href of ['/markets', '/portfolio', '/analytics', '/profile', '/guide', '/docs']) expect(html).toContain(`href="${href}"`);
+    for (const href of ['/markets', '/portfolio', '/analytics', '/profile', '/docs']) expect(html).toContain(`href="${href}"`);
     expect(html).toMatch(/href="\/markets"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/markets"/);
   });
 
@@ -25,7 +25,7 @@ describe('app sidebar', () => {
   });
 
   it('labels every row for screen readers even when the rail is closed', () => {
-    for (const label of ['Markets', 'Portfolio', 'Analytics', 'Profile', 'Guide', 'Docs']) expect(html).toContain(label);
+    for (const label of ['Markets', 'Portfolio', 'Analytics', 'Profile', 'Docs']) expect(html).toContain(label);
     expect(html).toContain('rail-label');
   });
 

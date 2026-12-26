@@ -160,6 +160,35 @@ describe('what the docs say is true', () => {
   });
 });
 
+describe('docs in the rest of the site', () => {
+  const sources = (readdirSync('src', { recursive: true }) as string[])
+    .map((f) => `src/${f.replace(/\\/g, '/')}`)
+    .filter((f) => f.endsWith('.tsx') && !f.includes('__tests__'))
+    .map((f) => [f, read(f)] as const);
+
+  it('links straight to docs pages that exist, never to the old guide address', () => {
+    let links = 0;
+    for (const [file, code] of sources) {
+      expect(code, file).not.toMatch(/['"]\/guide['"]/);
+      for (const [, path] of code.matchAll(/['"](\/docs(?:\/[a-z0-9-]+)?)(?:#[a-z0-9-]+)?['"]/g)) {
+        links += 1;
+        expect(docsArticles.some((a) => getDocsHref(a.slug) === path), `${file}: ${path}`).toBe(true);
+      }
+    }
+    expect(links).toBeGreaterThan(10);
+  });
+
+  it('uses only spacing sizes that Tailwind 3 has, so no box loses its padding', () => {
+    for (const [file, code] of sources) expect(code, file).not.toMatch(/[\s"'`:](?:p|m|gap|space)[xytrbl]?(?:-[xy])?-(?:[4-9]|\d\d)\.5\b/);
+  });
+
+  it('has no contents list beside the article on a computer', () => {
+    // The one list left is the folded one for phones and tablets.
+    expect(page('settlement').match(/On this page/g)).toHaveLength(1);
+    expect(page('settlement')).toMatch(/<details class="[^"]*lg:hidden/);
+  });
+});
+
 describe('docs visuals', () => {
   it('the payout calculator agrees with the pool formula of the contract on a deep pool', () => {
     // PredictionMarketAMMV2_1.quoteExactInput: out = reserveOut * in * (1 - fee) / (reserveIn + in * (1 - fee)).

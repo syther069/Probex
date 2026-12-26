@@ -44,7 +44,7 @@ function Example() {
           onChange={event => setPrice(Number(event.target.value))} />
         <p className={s.note}>Pay {(price / 100).toFixed(2)} {currency} before fees. A YES result pays 1 {currency} per share. A NO result pays zero.</p>
       </div>
-      <Stub href="/guide" action="Read guide">No live quote</Stub>
+      <Stub href="/docs/first-trade" action="Read guide">No live quote</Stub>
     </>
   );
 }

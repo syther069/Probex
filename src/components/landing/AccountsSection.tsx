@@ -17,7 +17,7 @@ export default function AccountsSection() {
           <p className={s.lede}>{testnet ? 'It takes about a minute, and test USDC has no real value.' : 'It takes about a minute. You confirm every trade yourself.'}</p>
           <div className={s.actions}>
             <Link href="/markets" className={`${s.btn} ${s.btnMint}`}>Open markets <ArrowRight size={18} aria-hidden /></Link>
-            <Link href="/guide" className={`${s.btn} ${s.btnGhost}`}><BookOpen size={17} aria-hidden /> Read the guide</Link>
+            <Link href="/docs/first-trade" className={`${s.btn} ${s.btnGhost}`}><BookOpen size={17} aria-hidden /> Read the guide</Link>
           </div>
         </div>
         <ul className={s.closingList}>

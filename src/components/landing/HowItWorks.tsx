@@ -48,7 +48,7 @@ export default function HowItWorks() {
             <li><span><Check aria-hidden size={14} /></span><span><b>Checked by a reviewer.</b> The question, deadline and source are approved before the market opens.</span></li>
           </ul>
           <div className={s.sectionCta}>
-            <Link href="/guide" className={`${s.btn} ${s.btnDark}`}>First trade guide <ArrowUpRight size={17} aria-hidden /></Link>
+            <Link href="/docs/first-trade" className={`${s.btn} ${s.btnDark}`}>First trade guide <ArrowUpRight size={17} aria-hidden /></Link>
           </div>
         </div>
         <div className={s.card}>

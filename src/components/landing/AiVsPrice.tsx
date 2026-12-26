@@ -69,7 +69,7 @@ export default function AiVsPrice({ market }: { market?: LandingMarket }) {
             <li><span><Check aria-hidden size={14} /></span><span><b>You decide.</b> Buy either side. Forecasts can be wrong and are not financial advice.</span></li>
           </ul>
           <div className={s.sectionCta}>
-            <Link href={market?.href ?? '/docs'} className={`${s.btn} ${s.btnDark}`}>
+            <Link href={market?.href ?? '/docs/ai-forecast'} className={`${s.btn} ${s.btnDark}`}>
               {market ? 'Open this market' : 'Read the docs'} <ArrowUpRight aria-hidden size={17} />
             </Link>
           </div>

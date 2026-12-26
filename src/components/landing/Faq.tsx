@@ -19,7 +19,7 @@ export default function Faq() {
     ACCOUNTS_ENABLED
       ? { q: 'Do I need a crypto wallet?', a: 'No. Sign in with a passkey and Probex creates a smart account that you own. You can also connect an existing wallet.' }
       : { q: 'Which wallet do I need?', a: 'Any wallet that can connect to Arc. Probex never holds your keys or funds.' },
-    { q: 'Where can I read more?', a: <>The <Link href="/docs">docs</Link> cover markets, forecasts and settlement in detail, and the <Link href="/guide">guide</Link> walks through a first trade.</> },
+    { q: 'Where can I read more?', a: <>The <Link href="/docs">docs</Link> cover markets, forecasts and settlement in detail, and the <Link href="/docs/first-trade">guide</Link> walks through a first trade.</> },
   ];
   return (
     <section id="faq" aria-labelledby="faq-heading" className={s.section}>
@@ -27,7 +27,7 @@ export default function Faq() {
         <div>
           <p className={s.kicker}>05 · Questions</p>
           <h2 id="faq-heading" className={s.h2}>Questions, answered plainly.</h2>
-          <p className={s.lede}>Still unsure? The <Link href="/guide" className={s.inline}>first trade guide</Link> walks through one step by step.</p>
+          <p className={s.lede}>Still unsure? The <Link href="/docs/first-trade" className={s.inline}>first trade guide</Link> walks through one step by step.</p>
         </div>
         <div className={`${s.card} ${s.faq}`}>
           {items.map((item) => (

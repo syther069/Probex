@@ -44,7 +44,7 @@ export default function DocsArticlePage({ article, body, headings }: { article: 
   const status = STATUS[article.status];
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl justify-center px-4 py-8 sm:px-8 sm:py-10 lg:px-10 xl:gap-12">
+    <div className="mx-auto flex w-full max-w-7xl justify-center px-4 py-8 sm:px-8 sm:py-10 lg:px-10">
       <article id="main-content" className="w-full min-w-0 max-w-[760px]">
         {isOverview ? <Hero article={article} /> : (
           <>
@@ -63,11 +63,10 @@ export default function DocsArticlePage({ article, body, headings }: { article: 
           </>
         )}
 
-        <DocsTableOfContents headings={headings} mode="mobile" />
+        <DocsTableOfContents headings={headings} />
         <div id="docs-article"><DocsMarkdown source={body} /></div>
         <DocsPagination previous={adjacent.previous} next={adjacent.next} />
       </article>
-      <DocsTableOfContents headings={headings} mode="desktop" />
     </div>
   );
 }
