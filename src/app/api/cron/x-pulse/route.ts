@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 120;
 
 function maxMarkets(): number {
-  const n = Number(process.env.XAI_PULSE_MAX_MARKETS ?? 5);
+  const n = Number(process.env.XAI_PULSE_MAX_MARKETS || 5);
   return Number.isFinite(n) ? Math.max(1, Math.min(20, Math.floor(n))) : 5;
 }
 

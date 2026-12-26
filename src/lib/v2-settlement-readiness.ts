@@ -6,7 +6,7 @@ const ORACLE_FACTORY_ABI = [{ type: 'function', name: 'factory', stateMutability
 export type SettlementReadiness = { ready: true; adapter: Address; oracle: Address } | { ready: false; reason: string };
 
 export function v2OraclePolicyVersion(env: Record<string, string | undefined> = process.env): number {
-  const n = Number(env.ARCSIGNAL_V2_ORACLE_POLICY_VERSION ?? 1);
+  const n = Number(env.ARCSIGNAL_V2_ORACLE_POLICY_VERSION || 1);
   return Number.isInteger(n) && n > 0 ? n : 1;
 }
 
@@ -58,7 +58,7 @@ export function chainMismatch(rpcChainId: number | null, configuredChainId: numb
 
 /** Dispute bond for new V2 markets, from ARCSIGNAL_V2_DISPUTE_BOND_USDC (default 25 USDC), in 6-decimal units. */
 export function v2DisputeBond(env: Record<string, string | undefined> = process.env): bigint {
-  const usdc = Number(env.ARCSIGNAL_V2_DISPUTE_BOND_USDC ?? 25);
+  const usdc = Number(env.ARCSIGNAL_V2_DISPUTE_BOND_USDC || 25);
   if (!Number.isFinite(usdc) || usdc < 1 || usdc > 10_000) return 25_000_000n;
   return BigInt(Math.round(usdc * 1_000_000));
 }

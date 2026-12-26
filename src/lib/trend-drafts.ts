@@ -10,12 +10,12 @@ import {
 import { arcChain } from '@/lib/contracts';
 
 export function maxIdeas(): number {
-  const n = Number(process.env.TREND_DRAFT_MAX_IDEAS ?? 5);
+  const n = Number(process.env.TREND_DRAFT_MAX_IDEAS || 5);
   return Number.isInteger(n) ? Math.max(1, Math.min(8, n)) : 5;
 }
 
 export function intervalHours(): number {
-  const n = Number(process.env.TREND_DRAFT_INTERVAL_HOURS ?? 2);
+  const n = Number(process.env.TREND_DRAFT_INTERVAL_HOURS || 2);
   return Number.isFinite(n) ? Math.max(0.5, Math.min(24, n)) : 2;
 }
 

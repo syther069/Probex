@@ -73,7 +73,7 @@ async function observeSecondary(symbol: string, closeTime: number, maxDelay: num
  * MIRRORED_MIN_RESULT_AGE_SECONDS (default 3600): how long the venue result must hold first (review C1).
  */
 function mirroredOptions(now: number) {
-  const age = Number(process.env.MIRRORED_MIN_RESULT_AGE_SECONDS ?? 3_600);
+  const age = Number(process.env.MIRRORED_MIN_RESULT_AGE_SECONDS || 3_600);
   return { now, minAgeSeconds: Number.isFinite(age) && age >= 0 ? age : 3_600, autoPropose: process.env.ENABLE_MIRRORED_AUTO_PROPOSAL === 'true' };
 }
 

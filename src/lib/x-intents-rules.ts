@@ -64,7 +64,7 @@ const OFFICIAL_PAGES = [{ host: 'arena.ai', path: '/leaderboard/' }, { host: 'me
 export const hostMatches = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
 function extraHosts(env: Record<string, string | undefined>): string[] {
-  return (env.X_INTENTS_EXTRA_SOURCE_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return (env.X_INTENTS_EXTRA_SOURCE_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
 }
 
 /** True when an https URL's host is a government TLD, a curated official host, or an env extra (exact or parent domain). */

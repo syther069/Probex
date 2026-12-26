@@ -191,7 +191,7 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
 /** Every value written literally so Next.js inlines it into the browser bundle. */
 function readPublicNetworkEnv(): PublicNetworkEnv {
   return {
-    activeNetwork: resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK ?? 'mainnet'),
+    activeNetwork: resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK || 'mainnet'),
     rpcUrlTestnet: process.env.NEXT_PUBLIC_ARC_RPC_URL_TESTNET,
     rpcUrlMainnet: process.env.NEXT_PUBLIC_ARC_RPC_URL_MAINNET,
     marketFactoryTestnet: process.env.NEXT_PUBLIC_MARKET_FACTORY_ADDRESS_TESTNET,

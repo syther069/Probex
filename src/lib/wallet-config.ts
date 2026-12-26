@@ -11,8 +11,8 @@ import { NETWORK_IDS, NETWORKS } from './networks';
 export { arcChain };
 
 const rpcUrl = activeArcNetwork.testnet
-  ? (process.env.NEXT_PUBLIC_ARC_RPC_URL ?? process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL ?? arcChain.rpcUrls.default.http[0])
-  : (process.env.NEXT_PUBLIC_ARC_RPC_URL ?? arcChain.rpcUrls.default.http[0]);
+  ? (process.env.NEXT_PUBLIC_ARC_RPC_URL || process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL || arcChain.rpcUrls.default.http[0])
+  : (process.env.NEXT_PUBLIC_ARC_RPC_URL || arcChain.rpcUrls.default.http[0]);
 
 export const arcChainConfig = {
   chainId: arcChain.id,

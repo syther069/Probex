@@ -40,7 +40,7 @@ export type PromotionCandidate = {
 };
 
 export function queueLimit(): number {
-  const n = Number(process.env.PROMOTION_QUEUE_LIMIT ?? 40);
+  const n = Number(process.env.PROMOTION_QUEUE_LIMIT || 40);
   return Number.isInteger(n) ? Math.max(1, Math.min(200, n)) : 40;
 }
 

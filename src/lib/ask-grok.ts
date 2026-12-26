@@ -6,7 +6,7 @@ import { loadMarketContext } from '@/lib/market-context';
 const PER_IP_PER_HOUR = 10;
 
 function dailyLimit(): number {
-  const n = Number(process.env.XAI_ASK_DAILY_LIMIT ?? 300);
+  const n = Number(process.env.XAI_ASK_DAILY_LIMIT || 300);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 300;
 }
 

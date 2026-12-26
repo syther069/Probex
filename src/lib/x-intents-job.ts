@@ -169,7 +169,7 @@ export function jobConfig(env: Record<string, string | undefined> = process.env)
     maxPerRun: positive(env.X_INTENTS_MAX_PER_RUN, 10, { integer: true, max: 20 }),
     targetPerRun: positive(env.X_INTENTS_TARGET_PER_RUN, 10, { integer: true, max: 40 }),
     qualityShadow: env.X_INTENTS_QUALITY_SCORE?.trim().toLowerCase() === 'shadow',
-    blockedElectionCountries: (env.X_INTENTS_BLOCKED_ELECTION_COUNTRIES ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+    blockedElectionCountries: (env.X_INTENTS_BLOCKED_ELECTION_COUNTRIES || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   };
 }
 

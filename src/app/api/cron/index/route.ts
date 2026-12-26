@@ -165,7 +165,7 @@ async function sync(req: Request) {
     const chunkSize = BigInt(readPositiveInteger(process.env.INDEX_CHUNK_SIZE, 9_000, 'INDEX_CHUNK_SIZE'));
     const maxChunks = readPositiveInteger(process.env.INDEX_MAX_CHUNKS_PER_RUN, 8, 'INDEX_MAX_CHUNKS_PER_RUN');
     const confirmations = BigInt(readPositiveInteger(process.env.INDEX_CONFIRMATIONS, 1, 'INDEX_CONFIRMATIONS'));
-    const startEnv = activeArcNetwork.testnet ? (process.env.ARCSIGNAL_DEPLOYMENT_BLOCK ?? '50346816') : process.env.ARCSIGNAL_V1_MAINNET_DEPLOYMENT_BLOCK;
+    const startEnv = activeArcNetwork.testnet ? (process.env.ARCSIGNAL_DEPLOYMENT_BLOCK || '50346816') : process.env.ARCSIGNAL_V1_MAINNET_DEPLOYMENT_BLOCK;
     if (!startEnv) throw new Error('ARCSIGNAL_V1_MAINNET_DEPLOYMENT_BLOCK is required to index V1 on Arc Mainnet');
     const configuredStart = BigInt(startEnv);
     if (configuredStart < 0n) throw new Error('ARCSIGNAL_DEPLOYMENT_BLOCK must not be negative');

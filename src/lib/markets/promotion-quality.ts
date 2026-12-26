@@ -23,7 +23,7 @@ const VENUE_HOSTS: Record<string, string[]> = {
 };
 
 export function minVolumeUsd(): number {
-  const n = Number(process.env.PROMOTION_MIN_VOLUME_USD ?? 1000);
+  const n = Number(process.env.PROMOTION_MIN_VOLUME_USD || 1000);
   return Number.isFinite(n) && n >= 0 ? n : 1000;
 }
 

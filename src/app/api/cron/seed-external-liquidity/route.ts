@@ -19,7 +19,7 @@ function parseLimit(value: string | null) {
 }
 
 function parseSeedAmount(value: string | null) {
-  const raw = value ?? process.env.ARCSIGNAL_V2_EXTERNAL_SEED_LIQUIDITY_USDC ?? process.env.ARCSIGNAL_V2_EXTERNAL_INITIAL_LIQUIDITY_USDC ?? '25';
+  const raw = value ?? (process.env.ARCSIGNAL_V2_EXTERNAL_SEED_LIQUIDITY_USDC || process.env.ARCSIGNAL_V2_EXTERNAL_INITIAL_LIQUIDITY_USDC || '25');
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed <= 0) throw new Error('Invalid seed liquidity amount');
   return BigInt(Math.round(parsed * 1_000_000));

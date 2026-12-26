@@ -4,21 +4,21 @@ import { activeArcNetwork } from './arc-network';
 
 const parsedChainId = Number(activeArcNetwork.testnet
   ? (process.env.NEXT_PUBLIC_ARC_CHAIN_ID
-    ?? process.env.NEXT_PUBLIC_ARC_TESTNET_CHAIN_ID
-    ?? activeArcNetwork.chainId)
-  : (process.env.NEXT_PUBLIC_ARC_CHAIN_ID ?? activeArcNetwork.chainId));
+    || process.env.NEXT_PUBLIC_ARC_TESTNET_CHAIN_ID
+    || activeArcNetwork.chainId)
+  : (process.env.NEXT_PUBLIC_ARC_CHAIN_ID || activeArcNetwork.chainId));
 const arcChainId = Number.isFinite(parsedChainId) && parsedChainId > 0
   ? parsedChainId
   : activeArcNetwork.chainId;
 
 const browserRpcUrl = activeArcNetwork.testnet
   ? (process.env.NEXT_PUBLIC_ARC_RPC_URL
-    ?? process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL
-    ?? activeArcNetwork.rpcUrl)
-  : (process.env.NEXT_PUBLIC_ARC_RPC_URL ?? activeArcNetwork.rpcUrl);
+    || process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL
+    || activeArcNetwork.rpcUrl)
+  : (process.env.NEXT_PUBLIC_ARC_RPC_URL || activeArcNetwork.rpcUrl);
 const serverRpcUrl = activeArcNetwork.testnet
-  ? (process.env.ARC_RPC_URL ?? process.env.ARC_TESTNET_RPC_URL ?? browserRpcUrl)
-  : (process.env.ARC_RPC_URL ?? browserRpcUrl);
+  ? (process.env.ARC_RPC_URL || process.env.ARC_TESTNET_RPC_URL || browserRpcUrl)
+  : (process.env.ARC_RPC_URL || browserRpcUrl);
 
 /**
  * The one Arc chain definition for the whole app, built on viem's own `arc` / `arcTestnet`.

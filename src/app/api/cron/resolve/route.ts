@@ -35,7 +35,7 @@ const resolvePublicClient = createPublicClient({
   }),
 });
 
-const RESOLUTION_SCAN_LIMIT = Number(process.env.RESOLUTION_SCAN_LIMIT ?? 40);
+const RESOLUTION_SCAN_LIMIT = Number(process.env.RESOLUTION_SCAN_LIMIT || 40);
 const VALID_TIMEFRAMES = new Set(['5m', '15m', '1h', '4h', '24h']);
 
 type OracleEvidence = {

@@ -10,7 +10,7 @@ import { networkEnv } from '@/lib/networks-server';
 export function queueMismatch(network: NetworkId): string | null {
   const name = getNetwork(network).name;
   if (network !== buildNetwork()) return `This deployment runs ${getNetwork(buildNetwork()).name}. Queues and actions for ${name} are not available here.`;
-  const single = (process.env.DATABASE_URL ?? process.env.POSTGRES_URL)?.trim();
+  const single = (process.env.DATABASE_URL || process.env.POSTGRES_URL)?.trim();
   if (!single || networkEnv('DATABASE_URL', network) !== single) {
     return `The ${name} database is not the one the market jobs use, so queues and actions are off.`;
   }

@@ -17,7 +17,7 @@ function present(value: string | undefined): string | undefined {
 export function networkEnv(base: string, network: NetworkId): string | undefined {
   const suffixed = present(process.env[`${base}_${network.toUpperCase()}`]);
   if (suffixed || network === 'mainnet') return suffixed;
-  const active = resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK ?? 'mainnet');
+  const active = resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK || 'mainnet');
   return active === 'testnet' ? present(process.env[base]) : undefined;
 }
 

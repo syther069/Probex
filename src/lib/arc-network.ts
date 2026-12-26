@@ -51,7 +51,7 @@ export function resolveArcNetworkId(value: string | undefined): ArcNetworkId {
   if (value) {
     return value.trim().toLowerCase() === 'testnet' ? 'testnet' : 'mainnet';
   }
-  const rpc = process.env.ARC_RPC_URL ?? process.env.NEXT_PUBLIC_ARC_RPC_URL ?? '';
+  const rpc = process.env.ARC_RPC_URL || process.env.NEXT_PUBLIC_ARC_RPC_URL || '';
   if (rpc.includes('testnet')) return 'testnet';
   return 'mainnet';
 }
@@ -60,19 +60,19 @@ export function getArcNetwork(id: ArcNetworkId): (typeof ARC_NETWORKS)[ArcNetwor
   return ARC_NETWORKS[id];
 }
 
-export const activeArcNetworkId = resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK ?? 'mainnet');
+export const activeArcNetworkId = resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK || 'mainnet');
 export const activeArcNetwork = getArcNetwork(activeArcNetworkId);
 
 export function resolveArcRpcUrl() {
   if (activeArcNetworkId === 'mainnet') {
     return process.env.ARC_RPC_URL
-      ?? process.env.NEXT_PUBLIC_ARC_RPC_URL
-      ?? activeArcNetwork.rpcUrl;
+      || process.env.NEXT_PUBLIC_ARC_RPC_URL
+      || activeArcNetwork.rpcUrl;
   }
 
   return process.env.ARC_RPC_URL
-    ?? process.env.ARC_TESTNET_RPC_URL
-    ?? process.env.NEXT_PUBLIC_ARC_RPC_URL
-    ?? process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL
-    ?? activeArcNetwork.rpcUrl;
+    || process.env.ARC_TESTNET_RPC_URL
+    || process.env.NEXT_PUBLIC_ARC_RPC_URL
+    || process.env.NEXT_PUBLIC_ARC_TESTNET_RPC_URL
+    || activeArcNetwork.rpcUrl;
 }

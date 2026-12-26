@@ -8,7 +8,7 @@ export const BASELINE_MIN_POINTS = 3;
 const V2_FREEZE_BEFORE_CLOSE_SECONDS = 20 * 60;
 
 export function baselineMinLiquidityRaw(): bigint {
-  const n = Number(process.env.BASELINE_MIN_LIQUIDITY_USDC ?? 100);
+  const n = Number(process.env.BASELINE_MIN_LIQUIDITY_USDC || 100);
   return BigInt(Math.round((Number.isFinite(n) && n >= 0 ? n : 100) * 1_000_000));
 }
 

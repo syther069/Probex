@@ -17,7 +17,7 @@ export function networkSwitchOn(): boolean {
 
 /** The network this build's wallet config, contracts and data use (NEXT_PUBLIC_ARC_NETWORK). */
 export function buildNetwork(): NetworkId {
-  return resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK ?? 'mainnet');
+  return resolveArcNetworkId(process.env.NEXT_PUBLIC_ARC_NETWORK || 'mainnet');
 }
 
 export const NETWORK_COOKIE = 'probex-network';
