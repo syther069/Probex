@@ -26,7 +26,7 @@ A lost passkey | We cannot restore the account | Use a passkey that syncs or has
 
 ## Stay safe
 
-- Use only `https://arc-signal.xyz`.
+- Use only `https://theprobex.xyz`.
 - We never ask for a seed phrase, a private key or a passkey code.
 - Never send real USDC to a testnet address.
 

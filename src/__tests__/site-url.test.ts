@@ -16,14 +16,14 @@ describe('resolveSiteUrl', () => {
     expect(resolveSiteUrl({ NODE_ENV: 'development' })).toBe('http://localhost:3000');
   });
 
-  it('falls back to the current live domain in production when SITE_URL is unset', () => {
-    expect(resolveSiteUrl({ NODE_ENV: 'production' })).toBe('https://arc-signal.xyz');
+  it('falls back to the live domain, theprobex.xyz since 26 December 2026, when SITE_URL is unset', () => {
+    expect(resolveSiteUrl({ NODE_ENV: 'production' })).toBe('https://theprobex.xyz');
   });
 
   it('ignores a value that is not an http(s) URL', () => {
     expect(resolveSiteUrl({ SITE_URL: 'not a url' })).toBe('http://localhost:3000');
     expect(resolveSiteUrl({ SITE_URL: 'javascript:alert(1)' })).toBe('http://localhost:3000');
-    expect(resolveSiteUrl({ SITE_URL: 'ftp://example.com', NODE_ENV: 'production' })).toBe('https://arc-signal.xyz');
+    expect(resolveSiteUrl({ SITE_URL: 'ftp://example.com', NODE_ENV: 'production' })).toBe('https://theprobex.xyz');
   });
 });
 

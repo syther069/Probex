@@ -104,6 +104,12 @@ describe('what the docs say is true', () => {
     }
   });
 
+  it('gives one address for the site, and names the old one only to say that it moved', () => {
+    for (const [slug, body] of all) if (slug !== 'accounts' && slug !== 'updates') expect(body, slug).not.toContain('arc-signal.xyz');
+    expect(bodies.get('security-and-risks')).toContain('https://theprobex.xyz');
+    for (const f of ['README.md', 'TERMS.md']) expect(read(f), f).not.toContain('arc-signal.xyz');
+  });
+
   it('says nothing about the private console, jobs or owners', () => {
     for (const [slug, body] of all) expect(body, slug).not.toMatch(/desk-|probex-console|\/api\/cron|\/api\/ops|0x846CA0B4|0x2585082f|0x1859b392|PRIVATE_KEY|syther257/i);
   });

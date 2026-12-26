@@ -3,7 +3,7 @@ import { resolveSiteUrl } from '@/lib/site-url';
 /**
  * Admin console settings (mainnet plan 6.7, PR 7). The console is off unless all of these are set:
  * - ADMIN_CONSOLE_PATH: the unlinked path, 16 to 64 characters of a-z, 0-9 and "-". Hiding, not the lock.
- * - ADMIN_RP_ID: the WebAuthn relying party id, the domain the passkeys are bound to (for example arc-signal.xyz).
+ * - ADMIN_RP_ID: the WebAuthn relying party id, the domain the passkeys are bound to (for example theprobex.xyz).
  *   It must be the site's host or a parent domain of it. Passkeys stop working if this changes, so set it to the
  *   long-term domain before registering.
  * - DATABASE_URL_ACCOUNTS: the shared database that keeps the passkeys, sessions and sign-in log.

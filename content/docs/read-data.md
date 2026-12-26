@@ -49,7 +49,7 @@ Route | Gives you
 Example:
 
 ```bash
-curl "https://arc-signal.xyz/api/v2/markets?limit=5"
+curl "https://theprobex.xyz/api/v2/markets?limit=5"
 ```
 
 ## A proper public API

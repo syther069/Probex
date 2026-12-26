@@ -38,6 +38,6 @@ To the maximum extent permitted by law, Probex, its core contributors, and affil
 Probex is built on Arc. Arc is a trademark of Circle Internet Group, Inc. and/or its affiliates. Probex is not made or endorsed by Circle or Arc.
 
 ---
-The rules of Probex are explained in short form at https://arc-signal.xyz/docs/rules. If that page and these Terms differ, these Terms count.
+The rules of Probex are explained in short form at https://theprobex.xyz/docs/rules. If that page and these Terms differ, these Terms count.
 
-If you have any questions regarding these Terms, please use the ways listed at https://arc-signal.xyz/support.
+If you have any questions regarding these Terms, please use the ways listed at https://theprobex.xyz/support.

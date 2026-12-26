@@ -15,7 +15,7 @@ with an evidence-based AI forecast next to the market price.
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black)
 ![Solidity 0.8.35](https://img.shields.io/badge/Solidity-0.8.35-363636)
 
-[**Open the app**](https://arc-signal.xyz/markets) · [Documentation](https://arc-signal.xyz/docs) · [Analytics](https://arc-signal.xyz/analytics) · [Settlement rules](public/oracle-rules-event-v2.json) · [Security](SECURITY.md)
+[**Open the app**](https://theprobex.xyz/markets) · [Documentation](https://theprobex.xyz/docs) · [Analytics](https://theprobex.xyz/analytics) · [Settlement rules](public/oracle-rules-event-v2.json) · [Security](SECURITY.md)
 
 <br>
 
@@ -185,7 +185,7 @@ docs/mainnet/       Mainnet guide and runbooks
 
 ## Documentation
 
-- **Using Probex:** [Documentation](https://arc-signal.xyz/docs), [first trade](https://arc-signal.xyz/docs/first-trade), [rules](https://arc-signal.xyz/docs/rules), [roadmap](https://arc-signal.xyz/docs/roadmap), [Privacy](PRIVACY.md), [Terms](TERMS.md)
+- **Using Probex:** [Documentation](https://theprobex.xyz/docs), [first trade](https://theprobex.xyz/docs/first-trade), [rules](https://theprobex.xyz/docs/rules), [roadmap](https://theprobex.xyz/docs/roadmap), [Privacy](PRIVACY.md), [Terms](TERMS.md)
 - **Settlement:** [Event market rules](public/oracle-rules-event-v2.json)
 - **Mainnet:** [Guide](docs/mainnet/README.md), [launch runbook](docs/mainnet/launch-runbook.md), [incident runbook](docs/mainnet/incident-runbook.md), [claim without the website](docs/mainnet/claim-from-the-contract.md)
 - **Development:** [Scripts](scripts/README.md)

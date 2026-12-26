@@ -3,11 +3,11 @@
  * Used for metadataBase, canonical and OG URLs, the sitemap and robots.txt.
  *
  * Unset in development: http://localhost:3000.
- * Unset in production: the current live domain, so nothing changes until the owner sets SITE_URL.
+ * Unset in production: the live domain. It was arc-signal.xyz until 26 December 2026; that address forwards here.
  * Contract data already on chain links to the old domain and is not affected by this setting.
  */
 const DEV_FALLBACK = 'http://localhost:3000';
-const PRODUCTION_FALLBACK = 'https://arc-signal.xyz';
+const PRODUCTION_FALLBACK = 'https://theprobex.xyz';
 
 type Env = Record<string, string | undefined>;
 
