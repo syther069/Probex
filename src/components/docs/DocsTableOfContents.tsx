@@ -65,7 +65,7 @@ export default function DocsTableOfContents({
       {/* Mobile / Tablet Accordion */}
       {mode !== 'desktop' ? (
         <details className="group mb-8 rounded-xl border border-rule bg-panel p-4 xl:hidden transition-colors hover:border-rule-strong">
-          <summary className="flex cursor-pointer list-none items-center justify-between font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ink select-none">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-[13px] font-medium text-ink select-none">
             <div className="flex items-center gap-2">
               <AlignLeft className="h-3.5 w-3.5 text-ink" />
               <span>On this page ({headings.length})</span>
@@ -82,8 +82,8 @@ export default function DocsTableOfContents({
       {mode !== 'mobile' ? (
         <aside className="hidden xl:block w-[240px] shrink-0" aria-label="Table of contents">
           <div className="sticky top-24 max-h-[calc(100vh-120px)] overflow-y-auto pr-4 custom-scrollbar">
-            <div className="mb-3 flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-cta shadow-[0_0_8px_rgba(221,183,255,0.6)]" />
+            <div className="mb-3 flex items-center gap-2 text-[13px] font-medium text-ink-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-mark" />
               <span>On this page</span>
             </div>
             <TocLinks headings={headings} activeId={activeId} />

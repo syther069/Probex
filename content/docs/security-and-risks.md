@@ -1,44 +1,35 @@
-## Testnet status
-
-Probex is experimental software running on Arc Testnet. Test tokens have no monetary value, the chain or deployment can reset, and addresses or behavior may change between releases.
-
-## Smart contract risk
-
-:::security Unaudited contracts
-No professional security audit is included. Bugs can lock or misdirect test assets. The legacy default deployment has no participant cancellation refund and uses direct ERC-20 calls. The checked-in revision adds a tested refund path, `SafeERC20`, balance checks, pausing, input limits, and reentrancy protection; it still requires an independent audit and verified deployment.
+:::security Read this before you trade
+The contracts have **not had an external audit**. Probex runs on a test network with money that has no value. Do not treat it as ready for real money.
 :::
 
-Tests and code review can reduce risk but do not replace an independent audit, formal threat model, or staged deployment process.
+## What could go wrong
 
-## Administrative risk
-
-The owner can create, resolve, and cancel markets. Users depend on the owner key being available, uncompromised, and operated correctly. This is a centralized trust assumption.
-
-The resolver private key is server-side operational infrastructure. If it is compromised, an attacker with the relevant owner authority could submit outcomes. If it is lost or unavailable, resolution can be delayed.
-
-## Data and AI risk
-
-AI analyses and resolution jobs depend on external providers. Incorrect, stale, unavailable, or ambiguous data can affect market framing or the outcome submitted by the resolver. The contract does not independently validate that external evidence.
-
-## Market risk
-
-Pool-based returns change as new stakes arrive. Displayed probabilities are not fixed prices. A correct view can still produce a smaller return than expected, and a losing view loses the full stake.
-
-## Wallet and approval risk
-
-Users sign USDC approvals and contract transactions. Network fees are paid in native USDC on Arc. A wrong chain, token, spender, or malicious wallet prompt can expose assets. Confirm every address and keep approvals limited to the amount needed when practical.
-
-## Operational and indexing risk
-
-The interface uses indexed data for speed with chain fallbacks. A delayed index, RPC inconsistency, database outage, or provider failure can make the UI appear stale even when the chain transaction succeeded.
-
-Arc has deterministic sub-second finality, so the indexer normally waits for one confirmation (`INDEX_CONFIRMATIONS=1`) rather than an Ethereum-style confirmation window. Operators can raise that value if RPC lag, provider inconsistency, or production policy requires it. Receipt status, contract address, and expected events are still verified before crediting a stake, claim, or profile update.
-
-:::important Source of truth
-Use the wallet receipt and Arc Testnet explorer to confirm a transaction. Arc finality is typically sub-second. The contract state is authoritative; UI caches and indexed records are conveniences.
+:::table
+Risk | What it means | What we do about it
+A bug in a contract | Funds in a market could be lost or locked | Automatic tests, limits for each market, separate contracts for each market
+A wrong result | If nobody disputes it in time, it becomes final | Named sources, exact rules, a fixed time to dispute
+Too much trust in our team | We propose results and decide disputes | We say so, and every step is public on Arc
+A small market | You may sell at a bad price | The preview shows the real average price first
+A wrong AI forecast | It can be wrong, old or badly sourced | Sources and past misses are public
+A fake crowd on X | The X number can be pushed | Signs of copies are marked, small samples are not shown
+A service is down | The site, Arc or Circle may not answer | Claims never expire, and work without our site
+A lost passkey | We cannot restore the account | Use a passkey that syncs or has a backup
 :::
 
-## Before any mainnet consideration
+## What protects you
 
-At minimum, Probex would need an independent audit of the intended deployment, hardened ownership and resolver controls, documented incident procedures, source and bytecode verification, and a clear oracle security model. The checked-in cancellation tests are one part of that process.
+- **Your keys stay with you.** We cannot move your USDC or shares.
+- **Every share is covered.** For each pair of YES and NO, the market contract holds 1 USDC.
+- **Terms are fixed.** Nobody can change a question, rule or fee after a market opens.
+- **A pause cannot trap you.** It stops new trades, not claims.
+- **Limits.** A market on testnet can hold at most 10,000 USDC.
 
+## Stay safe
+
+- Use only `https://arc-signal.xyz`.
+- We never ask for a seed phrase, a private key or a passkey code.
+- Never send real USDC to a testnet address.
+
+## Report a problem
+
+Found a weakness? Please report it in private first. [SECURITY.md](https://github.com/syther069/Probex/blob/main/SECURITY.md) says how.

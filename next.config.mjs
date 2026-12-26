@@ -51,7 +51,13 @@ const nextConfig = {
   poweredByHeader: false,
   // Old address kept working; answered before any page renders, so it is a real 308.
   async redirects() {
-    return [{ source: '/dashboard', destination: '/markets', permanent: true }];
+    // Docs pages that moved in the rewrite of 2026-12-26. Temporary, so a page can take an old address again.
+    const docs = { 'getting-started': 'first-trade', 'first-prediction': 'first-trade', 'follow-vs-fade': 'older-markets', 'odds-and-payouts': 'prices-and-payouts', 'resolution-and-claims': 'settlement', 'ai-signals': 'ai-forecast', api: 'read-data' };
+    return [
+      { source: '/dashboard', destination: '/markets', permanent: true },
+      { source: '/guide', destination: '/docs/first-trade', permanent: false },
+      ...Object.entries(docs).map(([from, to]) => ({ source: `/docs/${from}`, destination: `/docs/${to}`, permanent: false })),
+    ];
   },
   async headers() {
     return [

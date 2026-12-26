@@ -1,4 +1,6 @@
-export type DefinitionItem = { term: string; definition: string };
+import type { ReactNode } from 'react';
+
+export type DefinitionItem = { term: string; definition: ReactNode };
 
 export default function DefinitionTable({ items }: { items: DefinitionItem[] }) {
   return (
@@ -8,10 +10,10 @@ export default function DefinitionTable({ items }: { items: DefinitionItem[] }) 
           key={item.term}
           className="grid gap-1.5 border-b border-rule p-4 last:border-b-0 sm:grid-cols-[200px_1fr] sm:gap-6 sm:p-4.5 hover:bg-sunken transition-colors"
         >
-          <dt className="font-mono text-xs font-semibold text-ink select-all">
+          <dt className="text-sm font-semibold text-ink">
             {item.term}
           </dt>
-          <dd className="min-w-0 text-sm leading-relaxed text-ink ">
+          <dd className="min-w-0 text-sm leading-relaxed text-ink-2">
             {item.definition}
           </dd>
         </div>

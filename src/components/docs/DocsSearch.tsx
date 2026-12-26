@@ -27,14 +27,6 @@ export function DocsSearchButton({ className = '' }: { className?: string }) {
   );
 }
 
-const statusBadgeStyles: Record<string, string> = {
-  implemented: 'border-rule bg-sunken text-ink',
-  planned: 'border-rule-strong bg-panel text-ink-2',
-  testnet: 'border-rule-strong bg-sunken text-ink',
-  risk: 'border-rule-strong bg-sunken text-ink',
-  reference: 'border-rule bg-sunken text-ink-2',
-};
-
 export default function DocsSearch({ records }: { records: DocsSearchRecord[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,7 +36,6 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
   const [selectedIndex, setSelectedIndex] = useState(0);
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
 
-  const handleOpen = useCallback(() => setOpen(true), []);
   const handleClose = useCallback(() => {
     setOpen(false);
     setQuery('');
@@ -92,9 +83,10 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
 
   const results = useMemo(() => {
     if (!deferredQuery) return records.slice(0, 7);
-    return records
-      .filter((record) => record.searchText.includes(deferredQuery))
-      .slice(0, 8);
+    const words = deferredQuery.split(/\s+/);
+    // Every word must be on the page. Pages that are about the words come before pages that only mention them.
+    const score = (r: DocsSearchRecord) => words.reduce((n, word) => n + (r.title.toLowerCase().includes(word) ? 3 : 0) + (r.about.includes(word) ? 2 : 0), 0);
+    return records.filter((record) => words.every((word) => record.searchText.includes(word))).sort((a, b) => score(b) - score(a)).slice(0, 8);
   }, [deferredQuery, records]);
 
   useEffect(() => {
@@ -158,7 +150,7 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
-            placeholder="Search docs, contracts, guides, formulas..."
+            placeholder="Search the docs"
             className="h-14 min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-2/60 "
           />
           {query ? (
@@ -198,7 +190,6 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
               )}
               {results.map((result, idx) => {
                 const isSelected = idx === selectedIndex;
-                const statusStyle = result.status ? statusBadgeStyles[result.status] : '';
 
                 return (
                   <button
@@ -221,11 +212,7 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
                         <span className="font-medium text-sm text-ink group-hover:text-ink transition-colors truncate">
                           {result.title}
                         </span>
-                        {result.status && (
-                          <span className={`rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider border ${statusStyle}`}>
-                            {result.status}
-                          </span>
-                        )}
+                        <span className="shrink-0 rounded-full border border-rule bg-sunken px-2 py-0.5 text-[11px] text-ink-2">{result.section}</span>
                       </div>
                       <p className="text-xs text-ink-2 line-clamp-1 leading-relaxed">
                         {result.description}
@@ -250,7 +237,7 @@ export default function DocsSearch({ records }: { records: DocsSearchRecord[] })
             <div className="px-6 py-12 text-center">
               <p className="text-sm font-semibold text-ink">No documentation found for &ldquo;{query}&rdquo;</p>
               <p className="mt-2 text-xs text-ink-2 max-w-sm mx-auto">
-                Try searching for concepts like <code className="text-ink font-mono">follow vs fade</code>, <code className="text-ink font-mono">claimWinnings</code>, <code className="text-ink font-mono">contracts</code>, or <code className="text-ink font-mono">security</code>.
+                Try a word such as <code className="text-ink font-mono">fees</code>, <code className="text-ink font-mono">dispute</code> or <code className="text-ink font-mono">passkey</code>.
               </p>
             </div>
           )}

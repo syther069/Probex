@@ -1,130 +1,73 @@
+import Link from 'next/link';
+import { ArrowRight, Fingerprint, ShieldCheck, Sparkles } from 'lucide-react';
 import type { DocsArticle } from '@/lib/docs-config';
 import type { DocsHeading } from '@/lib/docs-content';
-import { getAdjacentDocsArticles } from '@/lib/docs-config';
+import { docsSections, getAdjacentDocsArticles } from '@/lib/docs-config';
+import Chip, { type ChipTone } from '@/components/ui/Chip';
 import DocsBreadcrumbs from './DocsBreadcrumbs';
-import DocsLinkCard from './DocsLinkCard';
+import DocsCopyPage from './DocsCopyPage';
 import DocsMarkdown from './DocsMarkdown';
 import DocsPagination from './DocsPagination';
 import DocsTableOfContents from './DocsTableOfContents';
+import s from './docs.module.css';
 
-const statusBadgeStyles: Record<DocsArticle['status'], { label: string; classes: string }> = {
-  implemented: {
-    label: 'Live on Testnet',
-    classes: 'border-rule bg-sunken text-ink',
-  },
-  planned: {
-    label: 'Planned Architecture',
-    classes: 'border-rule-strong bg-panel text-ink-2',
-  },
-  testnet: {
-    label: 'Arc Testnet Only',
-    classes: 'border-rule-strong bg-sunken text-ink',
-  },
-  risk: {
-    label: 'Security & Trust Notice',
-    classes: 'border-rule-strong bg-sunken text-ink',
-  },
-  reference: {
-    label: 'Protocol Reference',
-    classes: 'border-rule bg-sunken text-ink-2',
-  },
+const STATUS: Record<DocsArticle['status'], { label: string; tone: ChipTone }> = {
+  live: { label: 'Live on testnet', tone: 'success' },
+  planned: { label: 'Partly planned', tone: 'info' },
+  risk: { label: 'Please read', tone: 'warning' },
+  reference: { label: 'Reference', tone: 'neutral' },
 };
 
-const overviewPaths = [
-  {
-    href: '/docs/getting-started',
-    eyebrow: 'I want to predict',
-    title: 'Start on Arc Testnet',
-    description: 'Set up MetaMask or Rabby, switch to Arc Testnet (5042002), obtain testnet USDC, and submit your first stake.',
-  },
-  {
-    href: '/docs/how-it-works',
-    eyebrow: 'I want to understand',
-    title: 'Protocol Architecture',
-    description: 'Understand how AI probability models, Follow vs Fade pari-mutuel pools, owner resolution, and manual claims interact.',
-  },
-  {
-    href: '/docs/contracts',
-    eyebrow: 'I want to build',
-    title: 'Inspect Deployed Contracts',
-    description: 'View the verified ArcSignal.sol contract address, public ABI interfaces, event definitions, and current trust limits.',
-  },
-];
+function Hero({ article }: { article: DocsArticle }) {
+  return (
+    <header className={`${s.hero} mb-10`}>
+      <div className="anim-rise">
+        <h1 className="max-w-[14ch] text-[34px] font-semibold leading-[1.04] tracking-[-0.04em] sm:text-[46px]">{article.title}</h1>
+        <p className="mt-4 max-w-[46ch] text-base leading-relaxed opacity-80 sm:text-[17px]">{article.description}</p>
+        <div className="mt-7 flex flex-wrap gap-3">
+          <Link href="/docs/first-trade" className={s.heroBtn}>Make your first trade <ArrowRight size={17} aria-hidden /></Link>
+          <Link href="/docs/probex-101" className={s.heroGhost}>Probex 101</Link>
+        </div>
+        <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2.5 text-[13px] opacity-80">
+          <li className="flex items-center gap-2"><Fingerprint size={16} aria-hidden /> You hold your own keys</li>
+          <li className="flex items-center gap-2"><Sparkles size={16} aria-hidden /> The AI never decides a result</li>
+          <li className="flex items-center gap-2"><ShieldCheck size={16} aria-hidden /> Anyone can dispute a result</li>
+        </ul>
+      </div>
+    </header>
+  );
+}
 
-export default function DocsArticlePage({
-  article,
-  body,
-  headings,
-}: {
-  article: DocsArticle;
-  body: string;
-  headings: DocsHeading[];
-}) {
+export default function DocsArticlePage({ article, body, headings }: { article: DocsArticle; body: string; headings: DocsHeading[] }) {
   const isOverview = article.slug === '';
   const adjacent = getAdjacentDocsArticles(article.slug);
-  const statusMeta = statusBadgeStyles[article.status];
+  const status = STATUS[article.status];
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl justify-center px-4 py-8 sm:px-8 sm:py-12 lg:px-12 xl:gap-14">
-      {/* Central Article Column (~720-760px wide) */}
-      <article id="main-content" className="w-full max-w-[760px] min-w-0 ">
-        <DocsBreadcrumbs title={article.title} isOverview={isOverview} />
+    <div className="mx-auto flex w-full max-w-7xl justify-center px-4 py-8 sm:px-8 sm:py-10 lg:px-10 xl:gap-12">
+      <article id="main-content" className="w-full min-w-0 max-w-[760px]">
+        {isOverview ? <Hero article={article} /> : (
+          <>
+            <DocsBreadcrumbs title={article.title} />
+            <header className="anim-rise mb-8 border-b border-rule pb-7">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-sm font-medium text-ink-2">{docsSections.find((x) => x.id === article.section)?.label}</span>
+                  <Chip tone={status.tone}>{status.label}</Chip>
+                </div>
+                <DocsCopyPage />
+              </div>
+              <h1 className="mt-4 text-[30px] font-semibold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[40px]">{article.title}</h1>
+              <p className="mt-3 text-base leading-relaxed text-ink-2 sm:text-lg">{article.description}</p>
+            </header>
+          </>
+        )}
 
-        {/* Article Header */}
-        <header className="mb-10 border-b border-rule pb-8">
-          <div className="mb-4 flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-ink">
-              Protocol Documentation
-            </span>
-            <span className="text-ink-2/50 font-mono text-xs">•</span>
-            <span
-              className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${statusMeta.classes}`}
-            >
-              {statusMeta.label}
-            </span>
-          </div>
-
-          <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-ink sm:text-[36px]">
-            {article.title}
-          </h1>
-
-          <p className="mt-4 text-base sm:text-lg leading-relaxed text-ink-2 ">
-            {article.description}
-          </p>
-        </header>
-
-        {/* Collapsible Table of Contents for Tablet/Mobile */}
         <DocsTableOfContents headings={headings} mode="mobile" />
-
-        {/* Overview Three Paths (rendered only on /docs overview) */}
-        {isOverview ? (
-          <section aria-labelledby="choose-path" className="mb-12">
-            <div className="mb-4">
-              <h2 id="choose-path" className="text-xl font-bold text-ink">
-                Choose your path
-              </h2>
-              <p className="mt-1 text-sm text-ink-2 ">
-                Probex establishes distinct boundaries for market participants, researchers, and developers. Select your primary journey:
-              </p>
-            </div>
-            <div className="grid gap-3.5 sm:grid-cols-1">
-              {overviewPaths.map((path) => (
-                <DocsLinkCard key={path.href} {...path} />
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Markdown Content */}
-        <DocsMarkdown source={body} />
-
-        {/* Article Pagination */}
+        <div id="docs-article"><DocsMarkdown source={body} /></div>
         <DocsPagination previous={adjacent.previous} next={adjacent.next} />
       </article>
-
-      {/* Desktop Sticky Table of Contents Rail */}
       <DocsTableOfContents headings={headings} mode="desktop" />
     </div>
   );
 }
-

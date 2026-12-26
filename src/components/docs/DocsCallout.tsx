@@ -9,11 +9,11 @@ const calloutStyles: Record<
 > = {
   testnet: {
     icon: Beaker,
-    borderClass: 'border-rule-strong',
-    bgClass: 'bg-cta/[0.04]',
+    borderClass: 'border-warning/30',
+    bgClass: 'bg-warning/10',
     textClass: 'text-ink',
     badgeClass: 'text-ink',
-    defaultTitle: 'Arc Testnet Notice',
+    defaultTitle: 'Testnet only',
   },
   important: {
     icon: CircleAlert,
@@ -21,31 +21,31 @@ const calloutStyles: Record<
     bgClass: 'bg-cta/[0.06]',
     textClass: 'text-ink',
     badgeClass: 'text-ink',
-    defaultTitle: 'Important Rule',
+    defaultTitle: 'Important',
   },
   security: {
     icon: AlertTriangle,
-    borderClass: 'border-rule-strong',
-    bgClass: 'bg-panel',
+    borderClass: 'border-warning/30',
+    bgClass: 'bg-warning/10',
     textClass: 'text-ink',
     badgeClass: 'text-ink',
-    defaultTitle: 'Security Notice',
+    defaultTitle: 'Please read',
   },
   implemented: {
     icon: CheckCircle2,
-    borderClass: 'border-rule',
-    bgClass: 'bg-sunken',
+    borderClass: 'border-success/30',
+    bgClass: 'bg-success/10',
     textClass: 'text-ink',
     badgeClass: 'text-ink',
-    defaultTitle: 'Live Implementation',
+    defaultTitle: 'Live',
   },
   planned: {
     icon: Wrench,
-    borderClass: 'border-rule',
-    bgClass: 'bg-panel',
+    borderClass: 'border-info/30',
+    bgClass: 'bg-info/10',
     textClass: 'text-ink-2',
     badgeClass: 'text-ink-2',
-    defaultTitle: 'Planned Feature',
+    defaultTitle: 'Planned, not live',
   },
   technical: {
     icon: Info,
@@ -53,7 +53,7 @@ const calloutStyles: Record<
     bgClass: 'bg-sunken',
     textClass: 'text-ink-2',
     badgeClass: 'text-ink-2',
-    defaultTitle: 'Technical Specification',
+    defaultTitle: 'Good to know',
   },
 };
 
@@ -74,7 +74,7 @@ export default function DocsCallout({
       className={`my-6 rounded-xl border p-4 sm:p-5 ${style.borderClass} ${style.bgClass}`}
       aria-label={title ?? style.defaultTitle}
     >
-      <div className={`mb-2.5 flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] ${style.badgeClass}`}>
+      <div className={`mb-1.5 flex items-center gap-2 text-sm font-semibold ${style.badgeClass}`}>
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>{title ?? style.defaultTitle}</span>
       </div>

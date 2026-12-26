@@ -15,7 +15,7 @@ with an evidence-based AI forecast next to the market price.
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black)
 ![Solidity 0.8.35](https://img.shields.io/badge/Solidity-0.8.35-363636)
 
-[**Open the app**](https://arc-signal.xyz/markets) · [User guide](https://arc-signal.xyz/guide) · [Analytics](https://arc-signal.xyz/analytics) · [Settlement rules](public/oracle-rules-event-v2.json) · [Security](SECURITY.md)
+[**Open the app**](https://arc-signal.xyz/markets) · [Documentation](https://arc-signal.xyz/docs) · [Analytics](https://arc-signal.xyz/analytics) · [Settlement rules](public/oracle-rules-event-v2.json) · [Security](SECURITY.md)
 
 <br>
 
@@ -109,11 +109,9 @@ Fees are 0.5% when USDC enters a market and 1% on each swap, which goes to the l
 - One operator creates markets and proposes results, and one arbiter decides disputes. This is not a decentralized oracle.
 - The team runs X scans and forecasts by hand, so some markets do not have a forecast yet.
 - Too few markets have settled to say whether the AI or the crowd forecasts better.
-- Passkey accounts are built with Circle Modular Wallets but are not switched on for the live site yet.
 
 **What comes next**
 
-- [ ] Passkey sign-in on the live site
 - [ ] Automatic forecasts for every new market
 - [ ] X Intents V3: X, the AI and the market compared in one verdict
 - [ ] External audit of the V3 contracts
@@ -187,7 +185,7 @@ docs/mainnet/       Mainnet guide and runbooks
 
 ## Documentation
 
-- **Using Probex:** [User guide](https://arc-signal.xyz/guide), [Privacy](PRIVACY.md), [Terms](TERMS.md)
+- **Using Probex:** [Documentation](https://arc-signal.xyz/docs), [first trade](https://arc-signal.xyz/docs/first-trade), [roadmap](https://arc-signal.xyz/docs/roadmap), [Privacy](PRIVACY.md), [Terms](TERMS.md)
 - **Settlement:** [Event market rules](public/oracle-rules-event-v2.json)
 - **Mainnet:** [Guide](docs/mainnet/README.md), [launch runbook](docs/mainnet/launch-runbook.md), [incident runbook](docs/mainnet/incident-runbook.md), [claim without the website](docs/mainnet/claim-from-the-contract.md)
 - **Development:** [Scripts](scripts/README.md)

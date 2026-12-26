@@ -2,7 +2,8 @@ import 'server-only';
 
 import fs from 'fs';
 import path from 'path';
-import { docsArticleMap, docsArticles, type DocsArticle } from '@/lib/docs-config';
+import { docsArticleMap, docsArticles, docsSections, getDocsHref, type DocsArticle } from '@/lib/docs-config';
+import { ROADMAP, roadmapId } from '@/lib/docs-visuals';
 
 export type DocsHeading = {
   depth: 2 | 3;
@@ -14,8 +15,10 @@ export type DocsSearchRecord = {
   title: string;
   description: string;
   href: string;
+  /** The name of the section, as the sidebar shows it. */
   section: string;
-  status: DocsArticle['status'];
+  /** Title, description and keywords: what the page is about. */
+  about: string;
   searchText: string;
 };
 
@@ -31,17 +34,15 @@ export function slugifyHeading(value: string) {
     .replace(/-+/g, '-');
 }
 
-function articleFileName(slug: string) {
-  return slug ? `${slug}.md` : 'index.md';
-}
+const readBody = (slug: string) => fs.readFileSync(path.join(docsDirectory, `${slug || 'index'}.md`), 'utf8').replace(/\r\n/g, '\n');
 
 export function getDocsArticle(slug: string) {
-  const article = docsArticleMap.get(slug);
+  const article: DocsArticle | undefined = docsArticleMap.get(slug);
   if (!article) return null;
-
-  const body = fs.readFileSync(path.join(docsDirectory, articleFileName(slug)), 'utf8');
-  const headings = extractHeadings(body);
-  return { article, body, headings };
+  const body = readBody(slug);
+  // The roadmap picture has headings of its own, at the top of its page.
+  const stages: DocsHeading[] = body.includes(':::visual roadmap') ? ROADMAP.map((s) => ({ depth: 2, id: roadmapId(s.label), text: s.label })) : [];
+  return { article, body, headings: [...stages, ...extractHeadings(body)] };
 }
 
 export function extractHeadings(markdown: string): DocsHeading[] {
@@ -63,18 +64,17 @@ export function extractHeadings(markdown: string): DocsHeading[] {
   return headings;
 }
 
+/** Search reads the whole text of a page, not only its headings. Code and link targets are left out. */
 export function getDocsSearchIndex(): DocsSearchRecord[] {
   return docsArticles.map((article) => {
-    const body = fs.readFileSync(path.join(docsDirectory, articleFileName(article.slug)), 'utf8');
-    const headingText = extractHeadings(body).map((heading) => heading.text).join(' ');
+    const words = readBody(article.slug).replace(/^:::code[\s\S]*?^:::$/gm, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}.%$'\s-]/gu, ' ');
     return {
       title: article.title,
       description: article.description,
-      href: article.slug ? `/docs/${article.slug}` : '/docs',
-      section: article.section,
-      status: article.status,
-      searchText: [article.title, article.description, headingText, ...article.keywords].join(' ').toLowerCase(),
+      href: getDocsHref(article.slug),
+      section: docsSections.find((s) => s.id === article.section)?.label ?? '',
+      about: [article.title, article.description, ...article.keywords].join(' ').toLowerCase(),
+      searchText: [article.title, article.description, ...article.keywords, words].join(' ').toLowerCase().replace(/\s+/g, ' '),
     };
   });
 }
-

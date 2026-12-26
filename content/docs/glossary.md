@@ -1,34 +1,58 @@
-## Protocol terms
+## Trading
 
 :::definitions
-AI thesis | The stored YES or NO prediction and supporting analysis generated off-chain for a market.
-Follow | A stake agreeing with the AI thesis. Encoded as stake side 0.
-Fade | A stake disagreeing with the AI thesis. Encoded as stake side 1.
-Follow pool | The total USDC recorded for all Follow stakes in a market.
-Fade pool | The total USDC recorded for all Fade stakes in a market.
-Pari-mutuel | A payout model where winners divide the losing pool in proportion to their share of the winning pool.
-Market ID | The unique string used to identify a market in contract storage.
-Resolution time | The on-chain timestamp after which new stakes are rejected. It is not a guaranteed resolution moment.
-Resolved | A market state where the owner has recorded a final outcome or cancellation.
-Outcome | The stored result: 1 for Follow, 2 for Fade, or 0 for cancellation when resolved.
-Claim | A user-signed transaction that transfers an eligible winning payout from the contract.
-Owner | The address with permission to create, resolve, and cancel markets.
-Resolver | The off-chain operator that evaluates data and submits an owner-authorized resolution transaction.
-Indexer | An off-chain service that reconstructs market and position views from contract events for faster application reads.
-Arc | The Layer-1 network Probex is deployed on (Arc Testnet, chain ID 5042002). Native network fees are paid in USDC, not a separate gas token.
-USDC | Native gas token on Arc (18-decimal accounting) and the ERC-20 token used for stakes and payouts (6 decimals). Both interfaces share the same underlying balance.
+Market | One question with two sides, YES and NO
+Share | What you own after you buy. A winning share pays 1 USDC
+Pair | One YES and one NO share together. Always worth 1 USDC
+Pool | The YES and NO shares you trade against. Also called AMM, an automatic market maker
+Price impact | How far your own trade moves the price
+Slippage | The change in price between your preview and your trade
+Liquidity | How much is in the pool. More liquidity means a steadier price
+Trading cutoff | The time before the close when trading stops
 :::
 
-## Status labels
+## Results
 
 :::definitions
-Implemented | Present in the current repository or deployed contract interface.
-Testnet | Available only as experimental functionality using test assets.
-Planned | Proposed but not available as a supported workflow.
-Risk | A material limitation, authority, or failure mode.
-Reference | Canonical explanatory material rather than a feature status.
+Source | The official page that gives the answer
+Settlement | Finding the answer and paying the winners
+Proposer | The wallet that may propose a result
+Time to dispute | How long anyone can challenge a proposed result. In the contracts it is called liveness
+Bond | USDC you lock when you dispute. You lose it if the proposed result was right
+Arbiter | The wallet that decides a dispute
+Void | No clear answer. Every share pays 0.50 USDC
+Oracle | The contract that records proposals, disputes and results
 :::
 
-## Terms Probex does not currently claim
+## AI and X
 
-**Decentralized oracle resolution** is not the current model. **Node operator** is not an implemented role. **Public API** does not mean the internal Next.js routes; no supported, versioned developer API is currently offered.
+:::definitions
+AI forecast | Our AI's estimate of the chance of YES
+Base rate | How often something like this happened before
+Red team | The style that looks for the strongest case against
+X Intent | A market whose question came from a debate on X
+X number | The share of sampled posts that took a side and expected YES
+Probex pick | A market whose question came from an official calendar
+Word Watch | A market about an exact word in an official document
+Brier score | A score for forecasts. Lower is better
+:::
+
+## Money and accounts
+
+:::definitions
+Arc | Circle's blockchain, where Probex runs
+Testnet | A network for testing. Its money has no value
+Mainnet | The real network, with real money
+USDC | A digital dollar issued by Circle
+CCTP | Circle's way of moving USDC between blockchains
+Passkey | A sign-in that uses your fingerprint, face or PIN
+Smart account | An account on Arc that is a contract only you can use
+Network fee | The small cost of a transaction, paid in USDC
+:::
+
+## Old words
+
+:::definitions
+Follow and Fade | The two sides in the first version of Probex. See [older markets](/docs/older-markets)
+ArcSignal | The old name of Probex
+:::

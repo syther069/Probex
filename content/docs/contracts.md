@@ -1,65 +1,64 @@
-## Current deployment
-
-Probex now runs in migration mode on Arc Testnet. Existing V1 markets remain visible as legacy history. New generated markets are created through the V2 factory when `NEXT_PUBLIC_ARCSIGNAL_V2_FACTORY_ADDRESS` and `NEXT_PUBLIC_ARCSIGNAL_V2_DEPLOYMENT_BLOCK` are configured.
-
-:::address V1 legacy ARCSignal contract
-0x4f33115a18fe6a181be98610ddde3fab71efabed
+:::testnet Arc Testnet, version 2.1
+These contracts are live since 7 December 2026. They have not had an external audit.
 :::
 
-:::address V2 Probex factory
-0x567DDE97645B1f1beBdF46F219730618aA8c025a
+## The ones you use
+
+:::address Market factory
+0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2
 :::
 
-:::address Testnet USDC
+Creates markets and keeps the list of them. It can also pause new trades.
+
+:::address Trade router
+0xBb8422502bE9160C77AfD72a865C4790A0C1EB44
+:::
+
+Buys and sells in one transaction. It never keeps USDC or shares.
+
+:::address Settlement oracle
+0xF3c02435b3d643CcEeBE29AF45A8E4679E92CE10
+:::
+
+Takes proposals, disputes and decisions.
+
+:::address USDC on Arc
 0x3600000000000000000000000000000000000000
 :::
 
-:::testnet Verify before use
-Addresses can change between test deployments. Compare this page with the live application configuration and Arc Testnet explorer before signing. Test assets have no monetary value.
+## The ones behind them
+
+:::address Fee controller
+0x40966ba84C684cf3C36cD48c8613472c42f13423
 :::
 
-## V2 factory write methods
-
-:::definitions
-createMarket | Role-gated. Creates one V2 market with category policy, oracle policy, close time, liveness, void deadline, source commitment, terms hash, ancillary data, and optional AMM seed liquidity.
-createMarkets | Role-gated batch creation, capped by the V2 factory.
-batchRequestResolution | Resolution-operator batch request after markets close.
-batchSettleResolution | Batch settlement after oracle proposal/dispute flow.
-batchSyncState | Updates closed state from time and current market state.
-batchVoidExpired | Resolution-operator batch void for markets past their delayed-resolution deadline.
+:::address Category registry
+0xf555b4787a6e46a0884664cbe079C7947fA840a6
 :::
 
-## V1 legacy write methods
-
-:::definitions
-createMarket | Owner-only. Creates a unique market and stores its analysis and deadline.
-stake | Transfers USDC into Follow side 0 or Fade side 1.
-resolveMarket | Owner-only. Records Follow outcome 1 or Fade outcome 2.
-cancelMarket | Owner-only. Marks the market resolved with outcome 0.
-claimWinnings | Sends a winning caller's pari-mutuel payout once. In the checked-in revision, the same call refunds both sides when a market is cancelled.
-setProfile | Stores a username, bio, and avatar URL for the caller.
+:::address Oracle policy registry
+0x3Cebd30365cA522ee74961Fb7838451Fd1405c02
 :::
 
-## Public read methods
-
-V2 markets expose market IDs, explicit `OPEN`, `CLOSED`, `RESOLVED`, and `VOIDED` states, oracle substates, category and oracle-policy versions, fee version, close time, liveness, void deadline, source and terms commitments, YES/NO token addresses, AMM address, and collateral liability. V1 exposes market lookups, market count and IDs, per-address Follow and Fade stakes, claim status, and profile lookups.
-
-```solidity
-function getMarket(string marketId) external view returns (Market memory);
-function followStakes(string marketId, address user) external view returns (uint256);
-function fadeStakes(string marketId, address user) external view returns (uint256);
-function claimed(string marketId, address user) external view returns (bool);
-```
-
-## Events
-
-V2 emits stronger index data through `MarketCreatedV2`, `MarketVersionBindings`, market policy and terms commitment events, AMM/token transfer events, oracle request/proposal/dispute/settlement events, pause events, and role events. V1 emits `MarketCreated`, `Staked`, `MarketResolved`, `Claimed`, and `ProfileUpdated`; the checked-in V1 revision also emits `MarketCancelled`, `Refunded`, `Paused`, and `Unpaused`. The chain remains authoritative if the index is delayed or unavailable.
-
-## Authority and upgrade assumptions
-
-V2 uses role-based creation, resolution, pause, and admin controls. V1 inherits `Ownable`; market creation, resolution, and cancellation depend on that owner. Neither deployment is presented here as audited or trustless.
-
-:::security Contract review status
-No professional audit report is included in this repository. The V2 factory is deployed on Arc Testnet for product integration and soak testing. The legacy default deployment lacks cancellation refunds and uses direct ERC-20 transfers. Treat every version as experimental testnet software until its deployment, oracle path, operational runbook, and audit status are independently verified.
+:::address Market deployer
+0xAd3954114552a584839FD0397765E430DFc9Bd4b
 :::
 
+:::address Pool deployer
+0x1D55F3edA31E8853572E41852F00182eC045e1ef
+:::
+
+## Each market has its own contracts
+
+Every market is a separate contract with its own USDC, its own YES and NO tokens and its own pool. A problem in one market cannot take USDC from another one. You find a market's address on its page.
+
+## Check them yourself
+
+- The full record, with roles, limits and code hashes: [arc-5042002-v2_1.json](https://github.com/syther069/Probex/blob/main/deployments/arc-5042002-v2_1.json)
+- The source code: [ArcSignalMarketV2_1.sol](https://github.com/syther069/Probex/blob/main/src/contracts/v2_1/ArcSignalMarketV2_1.sol), [ArcSignalFactoryV2_1.sol](https://github.com/syther069/Probex/blob/main/src/contracts/v2_1/ArcSignalFactoryV2_1.sol), [ArcSignalSettlementOracleV2_1.sol](https://github.com/syther069/Probex/blob/main/src/contracts/v2_1/ArcSignalSettlementOracleV2_1.sol)
+
+The contracts cannot be upgraded. A new version means new contracts, and old markets stay as they are. The names still say ArcSignal, the old name of Probex.
+
+## Mainnet contracts
+
+A new set, version 3, is built and tested, but **not deployed**. Read [Trading on Arc mainnet](/docs/arc-mainnet).

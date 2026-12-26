@@ -11,7 +11,7 @@ export default function DocsLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <DocsSearch records={searchRecords} />
-      <div className="sticky top-14 z-40 flex h-12 items-center gap-2 border-b border-rule bg-page/95 px-4 backdrop-blur sm:px-6 lg:hidden">
+      <div className="sticky top-16 z-40 flex h-12 items-center gap-2 border-b border-rule bg-page/95 px-4 backdrop-blur sm:px-6 lg:hidden">
         <DocsMobileMenu />
         <span className="text-sm font-medium text-ink">Docs</span>
         <DocsSearchButton className="ml-auto w-auto" />

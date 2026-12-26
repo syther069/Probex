@@ -21,10 +21,10 @@ export default function ContractAddress({ label, address }: { label: string; add
   return (
     <div className="my-5 rounded-xl border border-rule bg-panel p-4">
       <div className="mb-2 flex items-center justify-between">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-2">
+        <span className="text-sm font-semibold text-ink">
           {label}
         </span>
-        <span className="font-mono text-[10px] uppercase text-ink">{activeArcNetwork.name}</span>
+        <span className="text-xs text-ink-3">{activeArcNetwork.name}</span>
       </div>
 
       <div className="flex items-center gap-2">
@@ -49,8 +49,8 @@ export default function ContractAddress({ label, address }: { label: string; add
           target="_blank"
           rel="noreferrer"
           className="rounded-lg border border-rule bg-page p-2 text-ink-2 hover:border-rule-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink shrink-0 transition-colors"
-          aria-label={`View ${label} on ARC Explorer`}
-          title="View on ARC Explorer"
+          aria-label={`View ${label} on Arc Explorer`}
+          title="View on Arc Explorer"
         >
           <ExternalLink className="h-4 w-4" />
         </a>

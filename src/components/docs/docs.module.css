@@ -1,0 +1,87 @@
+/* Docs pictures. Same colours, easing and dark panel as the home page (landing.module.css), no new ones. */
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  border-radius: clamp(20px, 2.4vw, 28px);
+  padding: clamp(28px, 5vw, 48px) clamp(20px, 4vw, 40px);
+  color: rgb(242 239 230);
+  background:
+    radial-gradient(80% 60% at 85% 10%, rgb(42 74 58 / .55), transparent 70%),
+    radial-gradient(60% 50% at 0% 100%, rgb(42 74 58 / .35), transparent 70%),
+    rgb(10 31 23);
+}
+:global(.dark) .hero {
+  background:
+    radial-gradient(80% 60% at 85% 10%, rgb(42 74 58 / .55), transparent 70%),
+    radial-gradient(60% 50% at 0% 100%, rgb(42 74 58 / .35), transparent 70%),
+    rgb(17 41 32);
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(255 255 255 / .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / .035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(90% 80% at 50% 30%, black, transparent);
+}
+.heroBtn, .heroGhost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 20px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  transition: background-color .2s, border-color .2s, transform .2s cubic-bezier(.22, 1, .36, 1);
+}
+.heroBtn { background: rgb(184 216 200); color: rgb(10 31 23); box-shadow: 0 1px 0 rgb(255 255 255 / .5) inset, 0 10px 24px -14px rgb(0 0 0 / .6); }
+.heroBtn:hover { background: rgb(205 230 216); }
+.heroGhost { border: 1px solid rgb(242 239 230 / .28); }
+.heroGhost:hover { background: rgb(242 239 230 / .08); border-color: rgb(242 239 230 / .45); }
+.heroBtn:active, .heroGhost:active { transform: scale(.98); }
+.heroBtn:focus-visible, .heroGhost:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.heroBtn svg, .heroGhost svg { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
+.heroBtn:hover svg { transform: translateX(3px); }
+
+/* A flow: round icons on one line, the chosen step explained below. */
+.track { position: relative; display: flex; justify-content: space-between; }
+.rail { position: absolute; top: 21px; left: calc(50% / var(--n)); right: calc(50% / var(--n)); height: 2px; border-radius: 9999px; background: rgb(var(--c-rule)); overflow: hidden; }
+.rail > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--c-mark)); transition: width .5s cubic-bezier(.22, 1, .36, 1); }
+.node { position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.dot {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 1px solid rgb(var(--c-rule));
+  background: rgb(var(--c-panel));
+  color: rgb(var(--c-ink-3));
+  transition: background-color .25s, color .25s, border-color .25s, transform .25s cubic-bezier(.22, 1, .36, 1);
+}
+.node:hover .dot { border-color: rgb(var(--c-rule-strong)); color: rgb(var(--c-ink)); }
+.node[data-state='done'] .dot { border-color: rgb(var(--c-mark)); color: rgb(var(--c-mark)); }
+.node[data-state='on'] .dot { border-color: rgb(var(--c-cta)); background: rgb(var(--c-cta)); color: rgb(var(--c-on-cta)); transform: scale(1.06); }
+.node:focus-visible { outline: none; }
+.node:focus-visible .dot { outline: 2px solid rgb(var(--c-ink)); outline-offset: 3px; }
+.name { font-size: 12px; font-weight: 550; line-height: 1.25; color: rgb(var(--c-ink-2)); }
+.node[data-state='on'] .name { color: rgb(var(--c-ink)); }
+@media (max-width: 639px) { .name { display: none; } .dot { width: 40px; height: 40px; } .rail { top: 19px; } }
+
+/* The roadmap line draws itself downwards. */
+.road { position: relative; padding-left: 36px; }
+.road::before { content: ''; position: absolute; left: 11px; top: 14px; bottom: 14px; width: 2px; border-radius: 9999px; background: linear-gradient(rgb(var(--c-mark)), rgb(var(--c-rule-strong)) 45%, rgb(var(--c-rule))); transform-origin: top; animation: draw 1.4s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes draw { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.roadDot { position: absolute; left: -31px; top: 7px; width: 14px; height: 14px; border-radius: 9999px; border: 2px solid rgb(var(--c-rule-strong)); background: rgb(var(--c-page)); }
+.roadDot[data-on='true'] { border-color: rgb(var(--c-success)); background: rgb(var(--c-success)); }
+
+.range { width: 100%; height: 28px; accent-color: rgb(var(--c-cta)); cursor: pointer; }

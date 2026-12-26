@@ -1,32 +1,49 @@
-:::testnet Read this first
-Probex is deployed on **Arc Testnet**. Its contracts are unaudited, test assets have no monetary value, and the deployment may change or reset. Do not treat testnet behavior as evidence that the system is ready for real funds.
+:::testnet Test money only
+Probex runs on **Arc Testnet** with test USDC, which has no real value. The contracts have not had an external audit. Real money comes later, on Arc mainnet.
+:::
+
+## Start here
+
+:::cards
+/docs/probex-101 | Probex 101 | The whole idea in two minutes.
+/docs/first-trade | Your first trade | Sign in, get free test USDC, buy and claim.
+/docs/x-intents | X Intents | Debates on X, turned into markets.
+/docs/ai-forecast | AI forecast | A second opinion next to the price.
+/docs/settlement | Settlement | Who decides a result, and how to dispute it.
+/docs/circle-and-arc | Built with Circle and Arc | The tools and SDKs behind Probex.
 :::
 
 ## What Probex is
 
-Probex was previously called ArcSignal. Some contract names and on-chain labels still use the old name.
+Probex is a prediction market on Arc. You buy YES or NO on a question about the real world, in USDC. If you are right, each share pays 1 USDC.
 
-Probex is an AI-assisted, pari-mutuel prediction market. An off-chain analysis service produces a market thesis and an owner-controlled account creates the corresponding market on-chain. Participants stake testnet USDC by choosing **Follow** or **Fade**.
+Two things make it different:
 
-The contract escrows stakes, records each pool, stores the final outcome, and calculates a winning participant's pro-rata payout. The application makes those interactions easier to read and submit, but the contract is the source of truth for market and stake state.
+- **Three opinions, side by side.** Next to the market price you can see an AI forecast and what people on X expect, where we have them.
+- **An open score.** When a result is final, [Analytics](/analytics) shows who was right: X, the market or the AI. Wrong answers stay on the page too.
 
-## Know the trust boundary
-
-:::security Current resolution model
-The AI does not resolve markets and there is no decentralized oracle network in the current contract. An account holding the contract owner authority submits `resolveMarket`. Winners then submit `claimWinnings` themselves.
+:::visual flow-market
 :::
 
-The documentation distinguishes deployed behavior from planned work. Status labels mean:
+## Find what you need
 
-- **Implemented** — present in the current application or contract.
-- **Testnet** — deployed for testing with assets that have no monetary value.
-- **Planned** — a proposed capability, not a supported interface.
-- **Risk** — an assumption or limitation that can affect users.
-- **Reference** — an explanation of canonical protocol terms or calculations.
+:::table
+I want to | Read
+Understand a price | [Prices, shares and payouts](/docs/prices-and-payouts)
+Know what a trade costs | [Fees and limits](/docs/fees-and-limits)
+Know how questions are picked | [How we choose markets](/docs/how-we-choose-markets)
+Check a result myself | [A real settlement, step by step](/docs/settlement-example)
+See the contracts | [Contracts and addresses](/docs/contracts)
+Know the risks | [Security and risks](/docs/security-and-risks)
+See what comes next | [Roadmap](/docs/roadmap)
+:::
 
-## Documentation conventions
+## Status
 
-Contract addresses and chain parameters are taken from the configuration currently used by the application. If a deployment changes, confirm the live application configuration and explorer before submitting a transaction.
+:::table
+Network | Status | Money
+Arc Testnet (5042002) | {Live} | Test USDC, no real value
+Arc mainnet (5042) | {Planned} Not open yet | Real USDC
+:::
 
-Links to application pages describe the interface as it exists in this repository. Public APIs, node-operator workflows, decentralized resolution, and mainnet operation are not represented as live features.
-
+Probex was called ArcSignal before. Some contract names still use the old name. Probex is an independent project and is not endorsed by Circle, Arc, xAI or X.

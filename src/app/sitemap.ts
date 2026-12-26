@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 import { docsArticles } from '@/lib/docs-config';
 import { absoluteUrl } from '@/lib/site-url';
 
-const PAGES = ['/', '/markets', '/analytics', '/guide', '/status', '/support', '/terms', '/privacy', '/whitepaper'];
+const PAGES = ['/', '/markets', '/analytics', '/status', '/support', '/terms', '/privacy', '/whitepaper'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const docs = docsArticles.map((article) => (article.slug ? `/docs/${article.slug}` : '/docs'));

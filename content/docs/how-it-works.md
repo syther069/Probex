@@ -1,36 +1,28 @@
-## The protocol in one loop
-
-1. An off-chain job gathers crypto or football data and requests a structured AI analysis.
-2. The contract owner creates a market containing the question, category, analysis JSON, and resolution time.
-3. Participants choose Follow or Fade and stake testnet USDC into the corresponding pool.
-4. After the event can be evaluated, an owner-authorized resolver submits the outcome.
-5. Winning participants call `claimWinnings` to receive their original stake plus a pro-rata share of the losing pool.
-
-:::important App and contract roles
-The application prepares transactions and indexes events for faster reads. Stakes, pools, outcomes, and claims are authoritative only when recorded by the ARCSignal contract.
+:::visual flow-market
 :::
 
-## AI-generated market thesis
+## From question to payout
 
-The analysis layer currently supports crypto data and football fixture data. It requests a structured response containing a probability, confidence score, YES or NO prediction, summary, arguments, factors, risks, sources, and generation time.
-
-This output is stored with the market as `analysisJson`. It is context for participants—not a guarantee, price oracle, or resolution authority.
-
-## On-chain pools
-
-Every market has a Follow pool and a Fade pool. A stake transfers USDC from the participant into the contract and increases both the participant's recorded stake and the selected pool total.
-
-There is no order book and no fixed price locked at entry. The relationship between the two pools determines the eventual return for the winning side.
-
-## Resolution and claims
-
-The owner can submit outcome `1` for Follow or `2` for Fade. This administrative authority is a material trust assumption. Once resolved, the winning side can claim; the contract does not push payouts automatically.
-
-Read [Resolution and claims](/docs/resolution-and-claims) before participating, especially the current cancellation limitation.
-
-## System boundaries
-
-:::technical Current components
-The repository contains a Next.js application, Solidity contracts, Arc Testnet wallet integration, off-chain market generation and resolution jobs, event indexing, and app-facing HTTP routes. It does not contain a permissionless market creator, node operator role, audited oracle network, or supported public developer platform.
+:::steps
+A question is found | Most start as a debate on X. Others come from an official calendar, such as a central bank date or a match. We call those Probex picks.
+It is written down | One YES or NO question, one exact rule, one official source and a deadline.
+It is checked | Code rejects vague wording, wrong sources and unsafe topics. Then a person approves it or not.
+The market opens on Arc | The terms are recorded on Arc when the market is made, and nobody can change them afterwards.
+People trade | You buy YES or NO in USDC. A pool sets the price, so you never wait for another trader.
+Trading stops | It stops before the answer can be known.
+The result is proposed | Our team reads the named source and proposes YES, NO or no clear answer.
+Anyone can dispute | There is a fixed time to challenge the proposal by posting a bond.
+Winners claim | Each winning share pays 1 USDC, straight from the contract.
 :::
 
+## Where the AI fits
+
+The AI does two jobs: it helps to draft questions, and it makes a forecast. **It never decides a result, and it never sets a price.** Read [what the AI forecast is](/docs/ai-forecast).
+
+## Where the money is
+
+Your USDC goes into the market's own contract on Arc, not to Probex. The contract always holds 1 USDC for each pair of one YES and one NO share, so a winner can always be paid.
+
+## Who you need to trust
+
+Probex is not fully decentralized today. Our team proposes results and decides disputes. Everything is public on Arc and anyone can challenge a result, but you should know this before you trade. See [Who controls what](/docs/who-controls-what).

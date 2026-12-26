@@ -16,7 +16,7 @@ export default function DocsPagination({
           href={getDocsHref(previous.slug)}
           className="group flex flex-col rounded-xl border border-rule bg-panel p-4.5 transition-colors hover:border-ink-3 hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
         >
-          <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-2 group-hover:text-ink transition-colors">
+          <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink-2 group-hover:text-ink transition-colors">
             <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-1" />
             <span>Previous</span>
           </div>
@@ -34,7 +34,7 @@ export default function DocsPagination({
           href={getDocsHref(next.slug)}
           className="group flex flex-col items-end text-right rounded-xl border border-rule bg-panel p-4.5 transition-colors hover:border-ink-3 hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
         >
-          <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-2 group-hover:text-ink transition-colors">
+          <div className="flex items-center gap-1.5 text-[13px] font-medium text-ink-2 group-hover:text-ink transition-colors">
             <span>Next</span>
             <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
           </div>

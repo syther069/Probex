@@ -1,34 +1,29 @@
-## Created
+## The states
 
-Only the contract owner can call `createMarket`. The call stores a unique market ID, category, question, analysis JSON, and resolution time. Duplicate IDs are rejected.
-
-:::security Permissioned creation
-Markets are not currently user-generated or permissionless. Off-chain jobs prepare market data, but an owner-authorized transaction creates the on-chain market.
+:::table
+State | What it means | What you can do
+Open | People can trade | Buy, sell
+Trading stopped | The close is near | Wait
+Closed | The question has ended | Wait for the result
+Proposed | A result was proposed and can be challenged | Check it, or dispute it
+Disputed | Someone challenged it | Wait for the arbiter
+Resolved | The result is final | Claim if you won
+Voided | There was no clear answer | Claim 0.50 USDC for each share
 :::
 
-## Open
+## How long it takes
 
-A market accepts Follow and Fade stakes while it exists, remains unresolved, and the current block time is earlier than its resolution time.
-
-Pool balances and individual stakes accumulate on-chain. The current contract does not allow participants to withdraw or transfer an open stake.
-
-## Pending resolution
-
-After the resolution time passes, new stakes are rejected. The application treats an unresolved, expired market as pending resolution while the resolver waits for sufficient event data and submits an outcome.
-
-The resolution time is a staking deadline, not a guarantee that the outcome transaction will occur at that exact moment.
-
-## Resolved
-
-The owner calls `resolveMarket` with outcome `1` for Follow or `2` for Fade. A resolved market cannot be resolved again. Winners may then claim their calculated payout.
-
-## Cancelled or voided
-
-The owner can call `cancelMarket`, which sets `resolved` to true and `outcome` to zero. The interface maps that state to voided or cancelled.
-
-:::security Cancellation behavior is versioned
-The legacy default deployment has no participant-accessible recovery path after cancellation. In the checked-in revision, `claimWinnings` returns the caller's combined Follow and Fade stakes when outcome zero is recorded. The application must be configured for the matching address and behavior.
+:::visual timeline
 :::
 
-Both versions remain testnet-only and must not be described as production-ready.
+The dispute time is fixed by the contract. The other waits are not: a person proposes each result and makes it final, so it can take longer than the shortest possible time. Our aim is a final result within 8 to 12 hours of the close, when the source publishes on time.
 
+## What can go differently
+
+- **Closed early.** If the source publishes the answer before the deadline, we can stop trading on an event market early.
+- **Paused.** In an emergency new trades can be paused. A pause never stops you from claiming.
+- **Voided.** If there is no final result long after the close, anyone can void the market. See [Disputes and voided markets](/docs/disputes-and-voids).
+
+## What can never change
+
+After a market opens, nobody can change its question, rule, source, deadline or fees. They are recorded on Arc.

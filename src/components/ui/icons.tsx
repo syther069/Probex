@@ -3,10 +3,10 @@
 // Pages not yet moved over still use lucide-react; both draw 24px outline icons, so they sit together.
 import type { ComponentType, SVGProps } from 'react';
 import {
-  Activity as IActivity, ArrowUpRight as IArrowUpRight, Book as IBook, Check as ICheck, Coins as ICoins,
+  Activity as IActivity, ArrowUpRight as IArrowUpRight, Book as IBook, ChatLines as IChatLines, Check as ICheck, CheckCircle as ICheckCircle, Code as ICode, Coins as ICoins, Compass as ICompass,
   Copy as ICopy, EditPencil, Github as IGithub, Globe as IGlobe, GraphUp, HalfMoon, HelpCircle as IHelpCircle,
-  InfoCircle, Lifebelt, LogOut as ILogOut, Menu as IMenu, MoreHoriz as IMoreHoriz, NavArrowDown, NavArrowRight,
-  Plus as IPlus, ProfileCircle, Refresh, Search as ISearch, SidebarCollapse as ISidebarCollapse,
+  InfoCircle, Journal as IJournal, Lifebelt, LogOut as ILogOut, Menu as IMenu, MoreHoriz as IMoreHoriz, NavArrowDown, NavArrowRight,
+  Plus as IPlus, ProfileCircle, Refresh, Search as ISearch, ShieldCheck as IShieldCheck, SidebarCollapse as ISidebarCollapse,
   SidebarExpand as ISidebarExpand, Sparks as ISparks, StatsReport, SunLight, Trophy as ITrophy, ViewGrid,
   Wallet as IWallet, WarningTriangle, Xmark,
 } from 'iconoir-react';
@@ -26,16 +26,21 @@ export const Activity = icon(IActivity);
 export const Analytics = icon(StatsReport);
 export const ArrowUpRight = icon(IArrowUpRight);
 export const Book = icon(IBook);
+export const ChatLines = icon(IChatLines);
 export const Check = icon(ICheck);
+export const CheckCircle = icon(ICheckCircle);
 export const ChevronDown = icon(NavArrowDown);
 export const ChevronRight = icon(NavArrowRight);
+export const Code = icon(ICode);
 export const Coins = icon(ICoins);
+export const Compass = icon(ICompass);
 export const Copy = icon(ICopy);
 export const Github = icon(IGithub);
 export const Globe = icon(IGlobe);
 export const Grid = icon(ViewGrid);
 export const HelpCircle = icon(IHelpCircle);
 export const Info = icon(InfoCircle);
+export const Journal = icon(IJournal);
 export const LifeBuoy = icon(Lifebelt);
 export const LogOut = icon(ILogOut);
 export const Menu = icon(IMenu);
@@ -45,6 +50,7 @@ export const Pencil = icon(EditPencil);
 export const Plus = icon(IPlus);
 export const RefreshCw = icon(Refresh);
 export const Search = icon(ISearch);
+export const ShieldCheck = icon(IShieldCheck);
 export const SidebarCollapse = icon(ISidebarCollapse);
 export const SidebarExpand = icon(ISidebarExpand);
 export const Sparks = icon(ISparks);

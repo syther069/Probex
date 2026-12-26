@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X, Search } from 'lucide-react';
-import { docsArticles, docsSections, getDocsHref } from '@/lib/docs-config';
+import { buttonClasses } from '@/components/ui/Button';
+import DocsNav from './DocsNav';
 import { openDocsSearch } from './DocsSearch';
 
 export default function DocsMobileMenu() {
@@ -59,7 +60,7 @@ export default function DocsMobileMenu() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="mobile-docs-title"
-            className="absolute inset-y-0 right-0 w-[min(88vw,360px)] overflow-y-auto border-l border-rule bg-page px-5 py-5 shadow-2xl flex flex-col justify-between "
+            className="absolute inset-y-0 right-0 w-[min(88vw,360px)] overflow-y-auto anim-fade border-l border-rule bg-page px-5 py-5 shadow-2xl flex flex-col justify-between "
           >
             <div>
               <div className="mb-6 flex items-center justify-between border-b border-rule pb-4">
@@ -85,56 +86,20 @@ export default function DocsMobileMenu() {
               >
                 <div className="flex items-center gap-2">
                   <Search className="h-4 w-4 text-ink" />
-                  <span>Search docs...</span>
+                  <span>Search the docs</span>
                 </div>
-                <kbd className="font-mono text-xs text-ink-2">⌘K</kbd>
+                <kbd className="font-mono text-xs text-ink-2">Ctrl K</kbd>
               </button>
 
-              <nav aria-label="Mobile documentation navigation" className="space-y-6">
-                {docsSections.map((section) => (
-                  <div key={section.id} className="space-y-1">
-                    <h2 className="px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-2/70">
-                      {section.label}
-                    </h2>
-                    <ul className="space-y-0.5">
-                      {docsArticles
-                        .filter((article) => article.section === section.id)
-                        .map((article) => {
-                          const href = getDocsHref(article.slug);
-                          const active = pathname === href;
-                          return (
-                            <li key={href}>
-                              <Link
-                                href={href}
-                                aria-current={active ? 'page' : undefined}
-                                className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors ${
-                                  active
-                                    ? 'bg-sunken border border-rule-strong text-ink font-medium'
-                                    : 'text-ink-2 hover:bg-panel hover:text-ink'
-                                }`}
-                              >
-                                <span className="truncate">{article.title}</span>
-                                {article.status === 'planned' && (
-                                  <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-panel text-ink-2 border border-rule-strong">
-                                    Planned
-                                  </span>
-                                )}
-                              </Link>
-                            </li>
-                          );
-                        })}
-                    </ul>
-                  </div>
-                ))}
-              </nav>
+              <DocsNav label="Mobile documentation navigation" />
             </div>
 
             <div className="mt-8 border-t border-rule pt-4 text-center">
               <Link
                 href="/markets"
-                className="block w-full rounded-xl bg-cta px-4 py-2.5 text-center text-xs font-bold text-on-cta hover:bg-cta transition-colors"
+                className={buttonClasses('primary', 'md', 'w-full')}
               >
-                Go to Markets
+                Open markets
               </Link>
             </div>
           </div>
