@@ -9,6 +9,7 @@ import { buildNetwork, networkSwitchOn } from '@/lib/network-selection';
 
 function badge(id: NetworkId): string | null {
   if (id === 'testnet') return null;
+  if (getNetwork(id).local) return 'Test data';
   return getNetwork(id).status === 'live' ? 'Real USDC' : 'Prelaunch';
 }
 

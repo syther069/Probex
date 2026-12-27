@@ -1,0 +1,135 @@
+/**
+ * The exchange as the pages see it: the JSON of the Rust server (`mainnet/README.md`), read strictly. Amounts are whole units
+ * as bigint. Safe for the browser.
+ */
+import { hashStruct, hashTypedData, keccak256, stringToHex, type Address, type Hex, type TypedDataDomain } from 'viem';
+
+export const ORDER_TYPES = {
+  Order: [
+    { name: 'wallet', type: 'address' }, { name: 'marketId', type: 'bytes32' }, { name: 'buy', type: 'bool' }, { name: 'yes', type: 'bool' },
+    { name: 'priceCents', type: 'uint8' }, { name: 'amount', type: 'uint128' }, { name: 'maxFeeBps', type: 'uint16' }, { name: 'expiry', type: 'uint64' },
+    { name: 'epoch', type: 'uint64' }, { name: 'salt', type: 'uint256' },
+  ],
+} as const;
+export const CANCEL_TYPES = { Cancel: [{ name: 'orderHash', type: 'bytes32' }] } as const;
+const MARKET_TYPES = {
+  Market: [
+    { name: 'termsHash', type: 'bytes32' }, { name: 'tradingEnds', type: 'uint64' }, { name: 'closeTime', type: 'uint64' }, { name: 'cancelTime', type: 'uint64' },
+    { name: 'disputeWindow', type: 'uint64' }, { name: 'bond', type: 'uint128' }, { name: 'feeBps', type: 'uint16' },
+  ],
+} as const;
+
+export type ExchangeOrder = {
+  wallet: Address; marketId: Hex; buy: boolean; yes: boolean; priceCents: number; amount: bigint; maxFeeBps: number;
+  expiry: bigint; epoch: bigint; salt: bigint;
+};
+
+export const orderDomain = (rules: Pick<ExchangeRules, 'chainId' | 'exchange'>): TypedDataDomain =>
+  ({ name: 'Probex Exchange', version: '1', chainId: rules.chainId, verifyingContract: rules.exchange });
+export const orderHash = (order: ExchangeOrder): Hex => hashStruct({ primaryType: 'Order', types: ORDER_TYPES, data: order });
+export const orderDigest = (order: ExchangeOrder, rules: Pick<ExchangeRules, 'chainId' | 'exchange'>): Hex =>
+  hashTypedData({ domain: orderDomain(rules), types: ORDER_TYPES, primaryType: 'Order', message: order });
+
+export type ExchangeRules = {
+  chainId: number; exchange: Address; usdc: Address; minBuy: bigint; maxBuysADay: bigint; orderLimit: bigint; maxOpenOrders: number; now: number;
+};
+export type Level = { cents: number; amount: bigint };
+export type Book = { bids: Level[]; asks: Level[] };
+export type MarketTerms = { category: string; question: string; rule: string; ifUnclear: string; sourceName: string; sourceUrl: string };
+export type ExchangeMarket = MarketTerms & {
+  id: Hex; termsHash: Hex; termsText: string; tradingEnds: number; closeTime: number; cancelTime: number; disputeWindow: number; bond: bigint; feeBps: number;
+  status: 'new' | 'open' | 'settling' | 'final'; outcome: 'yes' | 'no' | 'cancelled' | null; paused: boolean; trading: boolean; locked: bigint;
+  book: Book; lastMatch: { yesCents: number; at: number } | null;
+  /** USDC that changed hands, or null when the server did not see every match. */
+  volume: bigint | null; now: number;
+};
+export type OrderState = 'waiting' | 'matched' | 'sent' | 'done' | 'closed';
+export type Fill = { amount: bigint; cents: number; usdc: bigint; fee: bigint; at: number; tx: Hex | null };
+export type OrderView = {
+  hash: Hex; market: Hex; wallet: Address; buy: boolean; yes: boolean; priceCents: number; amount: bigint; filled: bigint;
+  state: OrderState; reason: string | null; placedAt: number; expiry: number; fills: Fill[];
+};
+export type WalletView = {
+  wallet: Address; epoch: bigint; usdc: bigint; approved: bigint; needed: bigint; boughtToday: bigint; openOrders: number;
+  yes: bigint; no: bigint; yesOffered: bigint; noOffered: bigint; orders: OrderView[];
+};
+
+/** The server's answer is not what this site knows. Nothing of it is shown. */
+export class BadAnswer extends Error {}
+
+type Raw = Record<string, unknown>;
+const bad = (what: string): never => { throw new BadAnswer(what); };
+const object = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? v as Raw : bad('object'));
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : bad('list'));
+const text = (v: unknown): string => (typeof v === 'string' ? v : bad('text'));
+const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : bad('flag'));
+const int = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : bad('number'));
+const cents = (v: unknown): number => { const n = int(v); return n >= 1 && n <= 99 ? n : bad('price'); };
+const whole = (v: unknown): bigint => (typeof v === 'string' && /^\d{1,78}$/.test(v) ? BigInt(v) : bad('amount'));
+const hash = (v: unknown): Hex => (typeof v === 'string' && /^0x[0-9a-f]{64}$/.test(v) ? v as Hex : bad('hash'));
+const address = (v: unknown): Address => (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v) ? v as Address : bad('address'));
+const one = <const T extends string>(v: unknown, of: readonly T[]): T => (of.includes(v as T) ? v as T : bad('word'));
+const levels = (v: unknown): Level[] => list(v).map(object).map((l) => ({ cents: cents(l.cents), amount: whole(l.amount) }));
+
+export function readRules(v: unknown): ExchangeRules {
+  const r = object(v);
+  return {
+    chainId: int(r.chainId), exchange: address(r.exchange), usdc: address(r.usdc), minBuy: whole(r.minBuy), maxBuysADay: whole(r.maxBuysADay),
+    orderLimit: whole(r.orderLimit), maxOpenOrders: int(r.maxOpenOrders), now: int(r.now),
+  };
+}
+
+/** The text whose hash is in the market id. The same as `Terms::text` in mainnet/core/src/terms.rs. */
+export const termsText = (t: MarketTerms): string =>
+  `Probex market terms, version 1\nCategory: ${t.category}\nQuestion: ${t.question}\nRule: ${t.rule}\nIf unclear: ${t.ifUnclear}\nSource: ${t.sourceName}\nSource address: ${t.sourceUrl}`;
+
+/**
+ * One market. The words, the times and the id must belong together: this site works the hashes out again, so what a visitor
+ * reads is exactly what an order for this market is signed for.
+ */
+export function readMarket(v: unknown): ExchangeMarket {
+  const m = object(v);
+  const book = object(m.book);
+  const last = m.lastMatch === null ? null : object(m.lastMatch);
+  const market: ExchangeMarket = {
+    id: hash(m.id), termsHash: hash(m.termsHash), termsText: text(m.termsText), category: text(m.category), question: text(m.question), rule: text(m.rule),
+    ifUnclear: text(m.ifUnclear), sourceName: text(m.sourceName), sourceUrl: text(m.sourceUrl),
+    tradingEnds: int(m.tradingEnds), closeTime: int(m.closeTime), cancelTime: int(m.cancelTime), disputeWindow: int(m.disputeWindow), bond: whole(m.bond), feeBps: int(m.feeBps),
+    status: one(m.status, ['new', 'open', 'settling', 'final']), outcome: m.outcome === null ? null : one(m.outcome, ['yes', 'no', 'cancelled']),
+    paused: flag(m.paused), trading: flag(m.trading), locked: whole(m.locked), book: { bids: levels(book.bids), asks: levels(book.asks) },
+    lastMatch: last && { yesCents: cents(last.yesCents), at: int(last.at) }, volume: m.volume === null ? null : whole(m.volume), now: int(m.now),
+  };
+  const id = hashStruct({
+    primaryType: 'Market', types: MARKET_TYPES,
+    data: {
+      termsHash: market.termsHash, tradingEnds: BigInt(market.tradingEnds), closeTime: BigInt(market.closeTime), cancelTime: BigInt(market.cancelTime),
+      disputeWindow: BigInt(market.disputeWindow), bond: market.bond, feeBps: market.feeBps,
+    },
+  });
+  if (market.termsText !== termsText(market) || keccak256(stringToHex(market.termsText)) !== market.termsHash || id !== market.id) bad('the words do not belong to this market');
+  if (!/^https:\/\//.test(market.sourceUrl)) bad('source');
+  return market;
+}
+
+export function readOrder(v: unknown): OrderView {
+  const o = object(v);
+  return {
+    hash: hash(o.hash), market: hash(o.market), wallet: address(o.wallet), buy: flag(o.buy), yes: flag(o.yes), priceCents: cents(o.priceCents),
+    amount: whole(o.amount), filled: whole(o.filled), state: one(o.state, ['waiting', 'matched', 'sent', 'done', 'closed']),
+    reason: o.reason === null ? null : text(o.reason), placedAt: int(o.placedAt), expiry: int(o.expiry),
+    fills: list(o.fills).map(object).map((f) => ({
+      amount: whole(f.amount), cents: cents(f.cents), usdc: whole(f.usdc), fee: whole(f.fee), at: int(f.at), tx: f.tx === null ? null : hash(f.tx),
+    })),
+  };
+}
+
+export function readWallet(v: unknown): WalletView {
+  const w = object(v);
+  return {
+    wallet: address(w.wallet), epoch: whole(w.epoch), usdc: whole(w.usdc), approved: whole(w.approved), needed: whole(w.needed), boughtToday: whole(w.boughtToday),
+    openOrders: int(w.openOrders), yes: whole(w.yes), no: whole(w.no), yesOffered: whole(w.yesOffered), noOffered: whole(w.noOffered),
+    orders: list(w.orders).map(readOrder),
+  };
+}
+
+export const readMarkets = (v: unknown): ExchangeMarket[] => list(object(v).markets).map(readMarket);

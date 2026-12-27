@@ -1,6 +1,9 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import MarketDetailClient from './MarketDetailClient';
+import ExchangeMarketClient from '@/components/exchange/ExchangeMarketClient';
+import DataUnavailable from '@/components/DataUnavailable';
+import { exchangeMarket } from '@/lib/exchange/server';
 import { getSingleMarketFromChain, serializeMarket } from '@/lib/markets';
 import { getIndexedMarketById } from '@/lib/indexed-markets';
 import { toUiMarket } from '@/lib/ui-market';
@@ -29,6 +32,17 @@ export const dynamic = 'force-dynamic';
  */
 const loadMarket = cache(async (id: string) => {
   const scope = marketScope(await getRequestNetwork());
+  if (scope.version === 'exchange') {
+    // Only the exchange is asked. When it does not answer, the page says that and not "not found".
+    if (!scope.live) return 'prelaunch';
+    try {
+      const exchange = await exchangeMarket(id.toLowerCase());
+      return exchange && { scope, exchange };
+    } catch (error) {
+      console.error('Exchange unavailable:', error instanceof Error ? error.name : 'unknown');
+      return 'unavailable';
+    }
+  }
   if (scope.version === 'v3') {
     // Only V3 markets exist here: no V1 contract and no other database is ever asked. A failed read throws, so the page
     // says it is unavailable instead of claiming the market does not exist.
@@ -68,6 +82,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const loaded = await loadMarket(id);
   if (!loaded) return { title: 'Market not found | Probex', robots: { index: false } };
   if (loaded === 'prelaunch') return { title: 'Arc mainnet | Probex', robots: { index: false } };
+  if (loaded === 'unavailable') return { title: 'Market | Probex', robots: { index: false } };
+  if (loaded.exchange) return { title: `${loaded.exchange.question} | Probex`, robots: { index: false } };
   const { market, scope } = loaded;
   const description = (market.description && market.description !== market.title)
     ? market.description.slice(0, 200)
@@ -91,6 +107,14 @@ export default async function MarketDetailPage({
   const loaded = await loadMarket(id);
   if (!loaded) notFound();
   if (loaded === 'prelaunch') return null;
+  if (loaded === 'unavailable') return <DataUnavailable />;
+  if (loaded.exchange) {
+    return (
+      <MarketNetwork id={loaded.scope.network}>
+        <ExchangeMarketClient initial={loaded.exchange} renderedAt={Math.floor(Date.now() / 1000)} />
+      </MarketNetwork>
+    );
+  }
   const { scope, serialized, market } = loaded;
   const [resolutionEvidence, initialSignals, signalCoverage] = await Promise.all([
     market.resolved ? getResolutionEvidence(id, scope) : Promise.resolve(null),

@@ -36,7 +36,7 @@ type ResolutionProps = Parameters<typeof summarizeResolution>[0];
  * to dispute and the steps are one press away.
  */
 export default function SettlementSection({
-  xIntent, resolution, question, steps, children,
+  xIntent, resolution, question, steps, children, terms = null,
 }: {
   xIntent: XIntentDisplay | null;
   resolution: ResolutionProps & { intentSourceUrl?: string | null };
@@ -45,11 +45,13 @@ export default function SettlementSection({
   steps?: ReactNode;
   /** Always visible: the live result, with its dispute and finalize buttons. */
   children?: ReactNode;
+  /** Mainnet markets bring their own words, which are part of the market id. */
+  terms?: { rule: string; ifUnclear: string; sourceName: string; sourceUrl: string } | null;
 }) {
   const summary = summarizeResolution(resolution);
-  const split = splitRule(xIntent?.rule ?? null);
-  const sourceName = xIntent?.sourceName ?? summary.source;
-  const sourceUrl = xIntent?.sourceUrl ?? resolution.intentSourceUrl ?? null;
+  const split = splitRule(terms?.rule ?? xIntent?.rule ?? null);
+  const sourceName = terms?.sourceName ?? xIntent?.sourceName ?? summary.source;
+  const sourceUrl = terms?.sourceUrl ?? xIntent?.sourceUrl ?? resolution.intentSourceUrl ?? null;
 
   return (
     <DetailSection id="rules" title="How this settles" description="What counts as YES or NO, where the answer comes from and who records it.">
@@ -68,13 +70,13 @@ export default function SettlementSection({
               <Row tag="YES">{split.yes.charAt(0).toUpperCase() + split.yes.slice(1)}.</Row>
               <Row tag="NO">{split.no.charAt(0).toUpperCase() + split.no.slice(1)}.</Row>
             </>
-          ) : xIntent?.rule ? (
-            <Row tag="RULE">{xIntent.rule}</Row>
+          ) : terms || xIntent?.rule ? (
+            <Row tag="RULE">{terms?.rule ?? xIntent?.rule}</Row>
           ) : (
             <Row tag="RULE">{question}</Row>
           )}
           {xIntent?.kind === 'word_watch' && xIntent.watchWord && <Row tag="WORD"><span className="font-mono">{xIntent.watchWord}</span></Row>}
-          <Row tag="UNCLEAR" muted>{plainUnclear(xIntent?.ifUnclear ?? summary.ifUnclear)}</Row>
+          <Row tag="UNCLEAR" muted>{plainUnclear(terms?.ifUnclear ?? xIntent?.ifUnclear ?? summary.ifUnclear)}</Row>
           <Row tag={<Gavel aria-label="Who decides" size={14} />} muted>
             {xIntent
               ? 'Our team reads the source after the deadline and proposes the result on Arc. Anyone can challenge it before it is final.'

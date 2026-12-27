@@ -8,6 +8,7 @@ import Button from '@/components/ui/Button';
 import { useNetwork } from '@/components/network/NetworkProvider';
 import { useWalletNetwork } from '@/components/network/TradeNetwork';
 import { networkSwitchOn } from '@/lib/network-selection';
+import { pagesOpen } from '@/lib/networks';
 
 export default function NetworkSwitcher() {
   const pathname = usePathname();
@@ -17,7 +18,7 @@ export default function NetworkSwitcher() {
   const { chain } = useWalletNetwork();
 
   // Nothing can be signed on a network in prelaunch, so a wallet on another chain does not matter there.
-  if (pathname.startsWith('/docs') || (networkSwitchOn() && config.status !== 'live') || !mounted || !isWrongNetwork || dismissed) {
+  if (pathname.startsWith('/docs') || (networkSwitchOn() && !pagesOpen(config)) || !mounted || !isWrongNetwork || dismissed) {
     return null;
   }
 

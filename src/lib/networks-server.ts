@@ -23,5 +23,7 @@ export function networkEnv(base: string, network: NetworkId): string | undefined
 
 /** The RPC server code uses for a network: a private one (`ARC_RPC_URL_<NETWORK>`) when set, else the public one. */
 export function serverRpcUrl(network: NetworkId): string {
+  // A local copy never asks the real chain.
+  if (getNetwork(network).local) return getNetwork(network).rpcUrl;
   return networkEnv('ARC_RPC_URL', network) ?? getNetwork(network).rpcUrl;
 }

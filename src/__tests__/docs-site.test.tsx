@@ -49,7 +49,7 @@ describe('the docs site', () => {
   });
 
   it('links only to pages, files and sections that exist', async () => {
-    const redirects = await nextConfig.redirects();
+    const redirects = await nextConfig("").redirects!();
     const site = new Set(['/', '/markets', '/portfolio', '/analytics', '/profile', '/support', '/status', '/terms', '/privacy', '/whitepaper', '/ai-leaderboard', '/oracle-rules-event-v2.json']);
     for (const [slug] of all) {
       for (const [, raw] of page(slug).matchAll(/href="([^"]+)"/g)) {
@@ -68,7 +68,7 @@ describe('the docs site', () => {
   });
 
   it('keeps every old address working', async () => {
-    const redirects = await nextConfig.redirects();
+    const redirects = await nextConfig("").redirects!();
     const old = ['how-it-works', 'getting-started', 'first-prediction', 'follow-vs-fade', 'odds-and-payouts', 'market-lifecycle', 'resolution-and-claims',
       'ai-signals', 'contracts', 'api', 'security-and-risks', 'glossary', 'mainnet-resources', 'arc-mainnet'];
     for (const slug of old) {

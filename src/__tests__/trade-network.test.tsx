@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 const net = vi.hoisted(() => ({ status: 'live' as 'live' | 'prelaunch' }));
 vi.mock('@/lib/networks', async (original) => {
   const real = await original<typeof import('@/lib/networks')>();
-  const mainnet = () => ({ ...real.NETWORKS.mainnet, status: net.status, markets: { ...real.NETWORKS.mainnet.markets, router: '0x00000000000000000000000000000000000000a3' } });
+  const mainnet = () => ({ ...real.NETWORKS.mainnet, status: net.status, source: 'contracts' as const, markets: { ...real.NETWORKS.mainnet.markets, router: '0x00000000000000000000000000000000000000a3' } });
   return {
     ...real,
     NETWORKS: { testnet: real.NETWORKS.testnet, get mainnet() { return mainnet(); } },

@@ -13,6 +13,6 @@ export const metadata: Metadata = {
 export default async function PortfolioPage() {
   const scope = marketScope(await getRequestNetwork());
   // In prelaunch NetworkGate shows the prelaunch panel.
-  if (scope.version === 'v3' && !scope.live) return null;
+  if (scope.version === 'exchange' || (scope.version === 'v3' && !scope.live)) return null;
   return <MarketNetwork id={scope.network}><PortfolioClient /></MarketNetwork>;
 }

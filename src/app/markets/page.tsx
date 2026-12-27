@@ -19,15 +19,16 @@ export const dynamic = 'force-dynamic';
 export default async function MarketsPage() {
   const scope = marketScope(await getRequestNetwork());
   // A V3 network in prelaunch has nothing public: NetworkGate shows the prelaunch panel and no data is read.
-  if (scope.version === 'v3' && !scope.live) return null;
+  if (scope.version !== 'v2_1' && !scope.live) return null;
   const [markets, coverage, aiRecord] = await Promise.all([
     getPublicMarkets(scope).catch((error) => {
       console.error('Markets index unavailable:', error);
       return null;
     }),
-    getSignalCoverage(undefined, 320, scope).catch(() => []),
+    // The exchange has no forecasts yet.
+    scope.version === 'exchange' ? [] : getSignalCoverage(undefined, 320, scope).catch(() => []),
     // The AI record is counted over the build network's settled markets, so it is not shown for V3.
-    scope.version === 'v3' ? null : getAiRecord(scope.network)]);
+    scope.version !== 'v2_1' ? null : getAiRecord(scope.network)]);
 
   if (!markets) {
     return <DataUnavailable />;

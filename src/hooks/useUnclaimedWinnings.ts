@@ -16,10 +16,11 @@ export function useUnclaimedWinnings(): number {
 
 function useClaimsOf(address: string | undefined): number {
   const { version } = useTradeNetwork();
-  const portfolio = usePortfolio(address, { refreshMs: 5 * 60_000 });
-  // V3 never had pool stakes.
-  const pools = useOlderPools(address, version !== 'v3');
-  if (!address) return 0;
-  const older = version === 'v3' ? [] : pools.data ?? [];
+  // The exchange pays winners by itself, so there is nothing to claim there and nothing is asked.
+  const portfolio = usePortfolio(address, { refreshMs: 5 * 60_000, enabled: version !== 'exchange' });
+  // Only the build network ever had pool stakes.
+  const pools = useOlderPools(address, version === 'v2_1');
+  if (!address || version === 'exchange') return 0;
+  const older = version === 'v2_1' ? pools.data ?? [] : [];
   return (portfolio.data?.positions.filter((p) => p.claim !== null).length ?? 0) + older.filter(poolClaimable).length;
 }

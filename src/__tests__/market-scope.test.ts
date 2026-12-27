@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** Mainnet with V3 contracts, live or in prelaunch. The real registry fixes mainnet to prelaunch in code. */
+/** Mainnet with V3 contracts instead of the exchange, live or in prelaunch. No page shows them today. The real registry fixes mainnet to prelaunch in code. */
 const net = vi.hoisted(() => ({ status: 'live' as 'live' | 'prelaunch', factory: '0x00000000000000000000000000000000000000f3' as string | null }));
 vi.mock('@/lib/networks', async (original) => {
   const real = await original<typeof import('@/lib/networks')>();
-  const mainnet = () => ({ ...real.NETWORKS.mainnet, status: net.status, markets: { ...real.NETWORKS.mainnet.markets, factory: net.factory } });
+  const mainnet = () => ({ ...real.NETWORKS.mainnet, status: net.status, source: 'contracts' as const, markets: { ...real.NETWORKS.mainnet.markets, factory: net.factory } });
   return {
     ...real,
     NETWORKS: { testnet: real.NETWORKS.testnet, get mainnet() { return mainnet(); } },

@@ -72,7 +72,7 @@ describe('one AI record everywhere', () => {
   });
 
   it('forwards the old per-agent page to Analytics', async () => {
-    expect(await nextConfig.redirects()).toContainEqual({ source: '/ai-leaderboard', destination: '/analytics', permanent: false });
+    expect(await nextConfig("").redirects!()).toContainEqual({ source: '/ai-leaderboard', destination: '/analytics', permanent: false });
   });
 });
 

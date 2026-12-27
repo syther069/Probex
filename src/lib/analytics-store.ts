@@ -68,6 +68,7 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
 export async function loadAnalyticsInput(scope: MarketScope, dayOf: DayOf = chainDay(scope.network)): Promise<AnalyticsInput> {
   const sql = scope.sql();
   const { chainId } = scope;
+  if (scope.version === 'exchange') throw new Error('The analytics of the exchange are not built yet');
   const syncId = v2IndexSyncIds(BigInt(chainId))[scope.version];
   const [markets, events, sync, checks, forecasts, observed, olderPools] = await Promise.all([
     sql`

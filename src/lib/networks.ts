@@ -18,6 +18,7 @@
 import { defineChain, type Chain } from 'viem';
 import { arc as viemArc, arcTestnet as viemArcTestnet } from 'viem/chains';
 import { ARC_NETWORKS, resolveArcNetworkId, type ArcNetworkId } from './arc-network';
+import { exchangeLocal, LOCAL_CHAIN } from './exchange/local';
 import { CHAINLINK_ARC_MAINNET_FEEDS } from './price-cross-check';
 
 export type NetworkId = ArcNetworkId;
@@ -71,8 +72,18 @@ export type NetworkConfig = {
   /** Chainlink price feeds on this chain, by symbol. */
   chainlinkFeeds: Readonly<Record<string, `0x${string}`>>;
   status: NetworkStatus;
+  /**
+   * Where the public pages get markets from: the contracts and the index, or the exchange (the Rust server in `mainnet/`).
+   * `markets` still names the V3 contracts of mainnet for the console, which no page shows.
+   */
+  source: 'contracts' | 'exchange';
+  /** A private chain on this computer stands in for this network (exchange/local.ts). Never in a production build. */
+  local: boolean;
   testnet: boolean;
 };
+
+/** Whether the pages show this network. A local copy opens the pages only: `status` stays as it is for the console and the jobs. */
+export const pagesOpen = (config: Pick<NetworkConfig, 'status' | 'local'>): boolean => config.status === 'live' || config.local;
 
 /** The raw `NEXT_PUBLIC_*` values the registry is built from. */
 export type PublicNetworkEnv = {
@@ -90,6 +101,7 @@ export type PublicNetworkEnv = {
   legacyV2_1Factory?: string;
   legacyV2_1Router?: string;
   legacyV2_1DeploymentBlock?: string;
+  exchangeLocal?: boolean;
 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -123,8 +135,7 @@ function block(value: string | undefined): bigint | null {
   return v && /^\d+$/.test(v) ? BigInt(v) : null;
 }
 
-function arcChain(base: Chain, id: NetworkId, rpcUrl: string): Chain {
-  const facts = ARC_NETWORKS[id];
+function arcChain(base: Chain, id: NetworkId, rpcUrl: string, facts: { chainId: number; name: string; explorer: string; testnet: boolean } = ARC_NETWORKS[id]): Chain {
   return defineChain({
     ...base,
     id: facts.chainId,
@@ -141,7 +152,9 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
   const legacy = (value: string | undefined) => (testnetActive ? value : undefined);
 
   const testnetRpc = present(env.rpcUrlTestnet) ?? present(legacy(env.legacyRpcUrl)) ?? ARC_NETWORKS.testnet.rpcUrl;
-  const mainnetRpc = present(env.rpcUrlMainnet) ?? ARC_NETWORKS.mainnet.rpcUrl;
+  const local = env.exchangeLocal === true;
+  const mainnet = local ? { ...ARC_NETWORKS.mainnet, chainId: LOCAL_CHAIN.id, name: LOCAL_CHAIN.name } : ARC_NETWORKS.mainnet;
+  const mainnetRpc = local ? LOCAL_CHAIN.rpcUrl : present(env.rpcUrlMainnet) ?? ARC_NETWORKS.mainnet.rpcUrl;
 
   return {
     testnet: {
@@ -162,13 +175,15 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
       circleClientPath: 'arcTestnet',
       chainlinkFeeds: {},
       status: 'live',
+      source: 'contracts',
+      local: false,
       testnet: true,
     },
     mainnet: {
       id: 'mainnet',
-      chainId: ARC_NETWORKS.mainnet.chainId,
-      name: ARC_NETWORKS.mainnet.name,
-      chain: arcChain(viemArc, 'mainnet', mainnetRpc),
+      chainId: mainnet.chainId,
+      name: mainnet.name,
+      chain: arcChain(viemArc, 'mainnet', mainnetRpc, mainnet),
       rpcUrl: mainnetRpc,
       explorer: ARC_NETWORKS.mainnet.explorer,
       usdc: ARC_NETWORKS.mainnet.usdc,
@@ -183,6 +198,8 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
       circleClientPath: null,
       chainlinkFeeds: CHAINLINK_ARC_MAINNET_FEEDS,
       status: 'prelaunch',
+      source: 'exchange',
+      local,
       testnet: false,
     },
   };
@@ -204,6 +221,7 @@ function readPublicNetworkEnv(): PublicNetworkEnv {
     legacyV2_1Factory: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_FACTORY_ADDRESS,
     legacyV2_1Router: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_ROUTER_ADDRESS,
     legacyV2_1DeploymentBlock: process.env.NEXT_PUBLIC_ARCSIGNAL_V2_1_DEPLOYMENT_BLOCK,
+    exchangeLocal: exchangeLocal(),
   };
 }
 

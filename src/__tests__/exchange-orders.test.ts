@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recoverTypedDataAddress, UserRejectedRequestError, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { cancelOrder, placeOrder } from '@/lib/exchange/orders';
+import { CANCEL_TYPES, ORDER_TYPES, orderDomain, orderHash, readRules } from '@/lib/exchange/types';
+import { MARKET, orderJson } from './fixtures/exchange';
+
+const T = 1_000_000n;
+const account = privateKeyToAccount(`0x${'0'.repeat(61)}3e9`); // the number 1001: a test key of the shared examples
+const rules = readRules({ chainId: 31337, exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, minBuy: '1000000', maxBuysADay: '500000000', orderLimit: '100000000', maxOpenOrders: 20, now: 1 });
+const market = { id: MARKET, feeBps: 100, tradingEnds: 1_800_086_400 };
+const wallet = (change: object = {}) => ({ wallet: account.address, epoch: '3', usdc: '100000000', approved: '0', needed: '0', boughtToday: '0', openOrders: 0, yes: '0', no: '0', yesOffered: '0', noOffered: '0', orders: [], ...change });
+
+const site = vi.fn(); const approve = vi.fn(); const sign = vi.fn(); const receipt = vi.fn(); const steps: string[] = [];
+const clients = {
+  chain: { id: 31337 }, account: account.address, publicClient: { waitForTransactionReceipt: receipt },
+  walletClient: { writeContract: approve, signTypedData: sign },
+} as unknown as Parameters<typeof placeOrder>[0];
+const place = (change: object = {}) => placeOrder(clients, { market, rules, side: { buy: true, yes: true }, tokens: 6n * T, cents: 40, local: true, onStep: (s) => steps.push(s), ...change });
+const sent = () => JSON.parse(site.mock.calls.find(([path]) => path === '/api/exchange/orders')![1].body);
+const rejected = () => new UserRejectedRequestError(new Error('no'));
+
+beforeEach(() => {
+  steps.length = 0; for (const f of [site, approve, sign, receipt]) f.mockReset();
+  vi.stubGlobal('fetch', site);
+  site.mockImplementation(async (path: string) => Response.json(path.includes('/wallets/') ? wallet() : { hash: orderJson().hash, order: orderJson() }));
+  approve.mockResolvedValue('0x1'); receipt.mockResolvedValue({ status: 'success' });
+  sign.mockImplementation(({ account: _, ...typed }) => account.signTypedData(typed));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('placing an order', () => {
+  it('asks for exactly the USDC the orders can take, then for one signature over what is sent', async () => {
+    site.mockImplementationOnce(async () => Response.json(wallet({ needed: '5000000' })));
+    const { hash, order } = await place();
+    expect(steps).toEqual(['checking', 'approving', 'confirming', 'signing', 'placing']);
+    // The waiting orders, 6 tokens at 40 cents, 1% and 20 units of rounding.
+    expect(approve.mock.calls[0][0]).toMatchObject({ address: rules.usdc, functionName: 'approve', args: [rules.exchange, 5_000_000n + 2_424_020n] });
+    expect(order?.state).toBe('waiting');
+    const { order: o, signature } = sent();
+    expect(o).toMatchObject({ wallet: account.address, marketId: MARKET, buy: true, yes: true, priceCents: 40, amount: '6000000', maxFeeBps: 100, expiry: 1_800_086_400, epoch: '3' });
+    const message = { ...o, amount: BigInt(o.amount), expiry: BigInt(o.expiry), epoch: BigInt(o.epoch), salt: BigInt(o.salt) };
+    expect(hash).toBe(orderHash(message));
+    expect(await recoverTypedDataAddress({ domain: orderDomain(rules), types: ORDER_TYPES, primaryType: 'Order', message, signature })).toBe(account.address);
+  });
+
+  it('asks for no permission when there is enough, or when it is a sale', async () => {
+    site.mockImplementationOnce(async () => Response.json(wallet({ approved: '2424020' })));
+    await place();
+    await place({ side: { buy: false, yes: true } });
+    expect(approve).not.toHaveBeenCalled();
+    // Two equal orders are different orders.
+    const salts = site.mock.calls.filter(([path]) => path === '/api/exchange/orders').map(([, init]) => JSON.parse(init.body).order.salt);
+    expect(new Set(salts).size).toBe(2);
+  });
+
+  it('sends nothing after a refusal, and says which one it was', async () => {
+    const nothingSent = () => expect(site.mock.calls.some(([path]) => path === '/api/exchange/orders')).toBe(false);
+    approve.mockRejectedValueOnce(rejected());
+    await expect(place()).rejects.toThrow('You did not give the USDC permission. No order was placed.');
+    expect(sign).not.toHaveBeenCalled(); nothingSent();
+    sign.mockRejectedValueOnce(Object.assign(new Error('x'), { cause: { code: 4001 } }));
+    await expect(place()).rejects.toThrow(/You did not sign the order, so nothing was placed\. The USDC permission stays/);
+    nothingSent();
+    receipt.mockResolvedValueOnce({ status: 'reverted' });
+    await expect(place()).rejects.toThrow('did not go through');
+    site.mockImplementationOnce(async () => Response.json(wallet({ usdc: '2000000' })));
+    await expect(place()).rejects.toThrow('does not have enough USDC');
+    nothingSent();
+  });
+
+  it('signs nothing for another network, or while the contract of the real network is not known', async () => {
+    await expect(place({ rules: { ...rules, chainId: 5042 } })).rejects.toThrow('Nothing was signed');
+    await expect(place({ local: false })).rejects.toThrow('Nothing was signed');
+    expect(site).not.toHaveBeenCalled(); expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('passes on why the exchange refused', async () => {
+    site.mockImplementation(async (path: string) => (path.includes('/wallets/') ? Response.json(wallet()) : Response.json({ error: 'day_limit' }, { status: 422 })));
+    await expect(place()).rejects.toThrow('the limit for buys in 24 hours');
+  });
+
+  it('looks for the order before it says anything when the answer got lost', async () => {
+    let known = true;
+    site.mockImplementation(async (path: string) => {
+      if (path.includes('/wallets/')) return Response.json(wallet());
+      if (path === '/api/exchange/orders') throw new TypeError('Failed to fetch');
+      return known ? Response.json(orderJson()) : Response.json({ error: 'exchange_unavailable' }, { status: 503 });
+    });
+    expect((await place()).order?.state).toBe('waiting');
+    known = false;
+    await expect(place()).rejects.toThrow('not known whether your order was placed');
+  });
+});
+
+describe('cancelling', () => {
+  const hash = `0x${'cd'.repeat(32)}` as Hex;
+  it('signs the hash and tells the two answers apart', async () => {
+    for (const [result, text] of [['cancelled', 'Your order is cancelled.'], ['match_under_way', 'already on its way'], ['filled', 'already filled'], ['expired', 'already closed']]) {
+      site.mockImplementationOnce(async () => Response.json({ result }));
+      expect(await cancelOrder(clients, { rules, hash, local: true })).toContain(text);
+    }
+    const [path, init] = site.mock.calls[0];
+    expect(path).toBe(`/api/exchange/orders/${hash}/cancel`);
+    expect(await recoverTypedDataAddress({ domain: orderDomain(rules), types: CANCEL_TYPES, primaryType: 'Cancel', message: { orderHash: hash }, signature: JSON.parse(init.body).signature })).toBe(account.address);
+  });
+  it('keeps the order when the wallet refuses', async () => {
+    sign.mockRejectedValueOnce(rejected());
+    await expect(cancelOrder(clients, { rules, hash, local: true })).rejects.toThrow('your order still waits');
+    expect(site).not.toHaveBeenCalled();
+  });
+});

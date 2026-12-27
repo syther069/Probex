@@ -296,7 +296,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
 
   // Biggest AI gap uses the live V2 price; markets without one sort last, nearest close first.
   const sortedMarkets = useMemo(() => {
-    const livePrice = (m: SortableMarket) => v2Prices[(m as EnrichedMarket).marketId] ?? null;
+    const livePrice = (m: SortableMarket) => v2Prices[(m as EnrichedMarket).marketId] ?? (m as EnrichedMarket).exchange?.yesPrice ?? null;
     return [...filteredMarkets].sort(compareMarkets(sortBy, livePrice));
   }, [filteredMarkets, sortBy, v2Prices]);
 
@@ -320,7 +320,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               <div>
                 <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">Markets</h1>
                 <p className="mt-1 max-w-reading text-sm text-ink-2">
-                  Where the AI, X and the price disagree. {trade.testnet ? 'Trades use test USDC on Arc Testnet.' : 'Trades use real USDC on Arc mainnet.'}
+                  Where the AI, X and the price disagree. {trade.testnet ? 'Trades use test USDC on Arc Testnet.' : trade.local ? 'Local copy of Arc mainnet with test USDC.' : 'Trades use real USDC on Arc mainnet.'}
                 </p>
               </div>
               <Legend />
@@ -444,7 +444,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                         market={market}
                         now={nowUnix}
                         signalCoverage={signalCoverage[market.marketId]}
-                        v2YesPrice={v2Prices[market.marketId]}
+                        v2YesPrice={market.exchange ? market.exchange.yesPrice : v2Prices[market.marketId]}
                         unfunded={v2Unfunded[market.marketId]}
                         expanded={openRow === market.marketId}
                         onToggle={() => setOpenRow((id) => (id === market.marketId ? null : market.marketId))}
@@ -487,7 +487,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               </RailCard>
             </div>
             {/* The activity feed reads the older contracts of the build network, so it is not shown for V3. */}
-            {trade.version !== 'v3' && <div className="hidden xl:block">
+            {trade.version === 'v2_1' && <div className="hidden xl:block">
               <LiveActivity limit={6} />
             </div>}
           </aside>

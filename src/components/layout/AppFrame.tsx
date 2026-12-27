@@ -17,6 +17,7 @@ import MarketSearch from './MarketSearch';
 import NetworkGate from '@/components/network/NetworkGate';
 import NetworkPill from './NetworkPill';
 import TestnetBanner from './TestnetBanner';
+import LocalCopyNote from '@/components/exchange/LocalCopyNote';
 
 const iconButton = 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors duration-200 hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta';
 
@@ -123,6 +124,7 @@ function AppShell({ pathname, children }: { pathname: string; children: ReactNod
       <div className="app-content">
         <AppHeader pathname={pathname} onOpenDrawer={() => setDrawer(true)} drawerOpen={drawer} />
         <TestnetBanner pill />
+        <LocalCopyNote />
         {/* Keyed by section, not full path: moving between docs pages keeps the docs sidebar and search state. */}
         <div key={sectionKey(pathname)} className="anim-page"><NetworkGate pathname={pathname}>{children}</NetworkGate></div>
       </div>

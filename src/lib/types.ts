@@ -95,6 +95,8 @@ export interface Market {
 export interface SerializableMarket extends Omit<Market, 'followPool' | 'fadePool'> {
   followPool: string;
   fadePool: string;
+  /** Mainnet only: prices of orders that wait, from the exchange. Null where nobody waits. */
+  exchange?: { yesPrice: number | null; buyYesCents: number | null; buyNoCents: number | null };
 }
 
 export interface UserPosition {

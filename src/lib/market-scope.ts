@@ -3,7 +3,7 @@ import { ARCSIGNAL_V2_ENABLED } from './contracts-v2';
 import { ARCSIGNAL_V2_1_ENABLED } from './contracts-v2_1';
 import { getSql } from './db';
 import { buildNetwork } from './network-selection';
-import { getNetwork, type MarketContracts, type NetworkId } from './networks';
+import { getNetwork, pagesOpen, type MarketContracts, type NetworkId } from './networks';
 
 /**
  * Where a server read gets one network's markets (mainnet plan PR 13): the chain id its rows carry and its database.
@@ -13,7 +13,8 @@ import { getNetwork, type MarketContracts, type NetworkId } from './networks';
 export type MarketScope = {
   network: NetworkId;
   chainId: number;
-  version: MarketContracts['version'];
+  /** `exchange`: markets and orders come from the Rust server (exchange/server.ts), and no database is read. */
+  version: MarketContracts['version'] | 'exchange';
   /** False while the network has no market contracts configured: lists are empty and nothing is read. */
   enabled: boolean;
   /** False in prelaunch: the public pages show the prelaunch panel and no trade is offered. */
@@ -23,7 +24,12 @@ export type MarketScope = {
 };
 
 export function marketScope(network: NetworkId): MarketScope {
-  const { chainId, markets, status } = getNetwork(network);
+  const config = getNetwork(network);
+  const { chainId, markets, status, source } = config;
+  if (source === 'exchange') {
+    const sql = () => { throw new Error('Mainnet markets are not in a database of this site'); };
+    return { network, chainId, version: 'exchange', enabled: true, live: pagesOpen(config), sql };
+  }
   if (markets.version === 'v3') {
     return { network, chainId, version: 'v3', enabled: markets.factory !== null, live: status === 'live', sql: () => getSql(network) };
   }

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAccount, useSwitchChain } from 'wagmi';
-import { getNetwork, type NetworkId } from '@/lib/networks';
+import { getNetwork, pagesOpen, type NetworkId } from '@/lib/networks';
 import { runNetworkSwitch, switchUrl, type SwitchStep } from '@/lib/network-switch-steps';
 import { useNetwork } from './NetworkProvider';
 import { SwitchingOverlayView } from './SwitchingOverlay';
@@ -21,7 +21,7 @@ const READY_PAUSE_MS = 400;
 
 /**
  * Owns the switch and its loading screen. Mounted inside the wallet providers (wagmi) and the app router. The wallet
- * is asked to change chain only for a live network: nothing can be signed on mainnet during prelaunch.
+ * is asked to change chain only for a network whose pages are open: nothing can be signed on mainnet during prelaunch.
  */
 export function NetworkSwitchHost({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -54,7 +54,7 @@ export function NetworkSwitchHost({ children }: { children: ReactNode }) {
     void runNetworkSwitch(target, {
       setNetwork,
       refresh: () => reload(target),
-      walletConnected: isConnected && getNetwork(target).status === 'live',
+      walletConnected: isConnected && pagesOpen(getNetwork(target)),
       switchWalletChain: async (chainId) => { await switchChainAsync({ chainId }); },
     }, setStep).finally(() => {
       setTimeout(() => {

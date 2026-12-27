@@ -1,8 +1,10 @@
-/** @type {import('next').NextConfig} */
+import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
+
 const scriptSources = ["'self'", "'unsafe-inline'"];
 if (process.env.NODE_ENV !== 'production') scriptSources.push("'unsafe-eval'");
 
-const securityHeaders = [
+/** `local`: the browser may also talk to the private chain on this computer (src/lib/exchange/local.ts). */
+const securityHeaders = (local) => [
   {
     key: 'Content-Security-Policy',
     value: [
@@ -15,7 +17,7 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https://i.ibb.co",
-      "connect-src 'self' https: wss:",
+      `connect-src 'self' https: wss:${local ? ' http://127.0.0.1:8545' : ''}`,
       "frame-src 'none'",
       "upgrade-insecure-requests",
     ].join('; '),
@@ -46,7 +48,9 @@ const securityHeaders = [
   },
 ];
 
-const nextConfig = {
+/** @type {(local: boolean) => import('next').NextConfig} */
+const nextConfig = (local) => ({
+  ...(local ? { env: { NEXT_PUBLIC_EXCHANGE_LOCAL: 'true' } } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   // Old address kept working; answered before any page renders, so it is a real 308.
@@ -64,7 +68,7 @@ const nextConfig = {
     return [
       {
         source: '/:path*',
-        headers: securityHeaders,
+        headers: securityHeaders(local),
       },
     ];
   },
@@ -88,8 +92,9 @@ const nextConfig = {
     };
     return config;
   },
-};
+});
 
-export default nextConfig;
+/** EXCHANGE_LOCAL_URL opens the mainnet pages in the development server only. A build never sees it. */
+export default (phase) => nextConfig(phase === PHASE_DEVELOPMENT_SERVER && Boolean(process.env.EXCHANGE_LOCAL_URL?.trim()));
 
 

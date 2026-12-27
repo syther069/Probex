@@ -73,8 +73,8 @@ export function isPrelaunchGatedPath(pathname: string): boolean {
   return GATED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
-/** Pages that follow the chosen network once mainnet is live. The other gated pages still show the build network. */
-const NETWORK_AWARE_PREFIXES = ['/markets', '/market', '/portfolio'];
+/** Pages that show the exchange on mainnet. The others say that they are not on mainnet yet. */
+const NETWORK_AWARE_PREFIXES = ['/markets', '/market'];
 
 /** A page that would show testnet data in mainnet mode: gated, and not built for both networks yet. */
 export function isTestnetOnlyPath(pathname: string): boolean {

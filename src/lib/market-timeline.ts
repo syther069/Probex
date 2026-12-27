@@ -69,7 +69,7 @@ export function buildTimelineSteps(input: TimelineInput): TimelineStepData[] {
     },
     {
       title: '3. Trading Stops',
-      desc: `Trading stops ${durationText(input.tradingCutoff as number)} before the market closes.`,
+      desc: input.tradingCutoff === 0 ? 'Trading stops when the market closes.' : `Trading stops ${durationText(input.tradingCutoff as number)} before the market closes.`,
       timestamp: stopAt,
       state: isCancelled ? 'cancelled' : tradingStopped ? 'complete' : 'upcoming',
       icon: 'lock',

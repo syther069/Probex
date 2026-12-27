@@ -77,7 +77,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const yesPool = followBacksYes ? followPool : fadePool;
   const v1YesShare = totalPool > 0n ? Number((yesPool * 1000n) / totalPool) / 1000 : null;
   const yesNumber = isV2 ? (v2YesPrice ?? null) : v1YesShare;
-  const { testnet } = useTradeNetwork();
+  const { testnet, local } = useTradeNetwork();
   const priceText = isV2
     ? (v2YesPrice != null ? priceDisplay({ kind: 'v2-price', yesProbability: v2YesPrice }) : null)
     : v1YesShare !== null ? priceDisplay({ kind: 'v1-pool', yesShare: v1YesShare }) : null;
@@ -104,6 +104,9 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const agreement = market.analysis?.agreement;
   // Cents only from a live V2 price; a V1 pool share is not a price.
   const cents = isV2 && v2YesPrice != null && v2YesPrice >= 0 && v2YesPrice <= 1 ? Math.round(v2YesPrice * 100) : null;
+
+  // Mainnet: what each side costs right now, from the orders that wait. Not the middle price: nobody can buy at that.
+  const buyCents = market.exchange ? { yes: market.exchange.buyYesCents, no: market.exchange.buyNoCents } : { yes: cents, no: cents === null ? null : 100 - cents };
 
   let status: { label: string; tone: ChipTone; note: string } | null = null;
   if (isResolved) {
@@ -144,13 +147,13 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
           <p className="text-xs text-ink-3">
             <span className="num" title={status?.note}>{closesText}</span>
             <span aria-hidden> · </span>
-            <span className="font-mono text-ink-2 num">{formatUsdc(totalPool)}</span> {usdcUnit(testnet)}
+            <span className="font-mono text-ink-2 num">{formatUsdc(totalPool)}</span> {usdcUnit(testnet || local)}
           </p>
         </div>
 
         {/* Market price, AI forecast and X lean on one scale */}
         <div data-cell="price" className="min-w-0">
-          <span className="sr-only">{priceLabel} {priceText ? priceText.text : unfunded ? 'No price yet' : isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
+          <span className="sr-only">{priceLabel} {priceText ? priceText.text : unfunded || market.exchange ? 'No price yet' : isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
           {forecastDisplay && <span className="sr-only">{forecastDisplay.label} {forecastDisplay.text}</span>}
           <MarketScale price={yesNumber} priceKind={isV2 ? 'price' : 'pool'} ai={forecast} xLean={xIntent?.xLean ?? null} />
         </div>
@@ -188,7 +191,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
               aria-label={`${buyYes.label}${buyYes.hint ? ` (${buyYes.hint.toLowerCase()})` : ''}: ${market.question || market.marketId}`}
               className="inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-yes/40 bg-yes-subtle px-3 text-sm font-medium text-yes transition-colors hover:bg-yes hover:text-on-yes focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
             >
-              {cents !== null ? `${buyYes.label} ${cents}¢` : buyYes.label}
+              {buyYes.label}{buyCents.yes !== null ? ` ${buyCents.yes}¢` : ''}
             </button>
             <button
               type="button"
@@ -197,7 +200,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
               aria-label={`${buyNo.label}${buyNo.hint ? ` (${buyNo.hint.toLowerCase()})` : ''}: ${market.question || market.marketId}`}
               className="inline-flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-md border border-no/40 bg-no-subtle px-3 text-sm font-medium text-no transition-colors hover:bg-no hover:text-on-no focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"
             >
-              {cents !== null ? `${buyNo.label} ${100 - cents}¢` : buyNo.label}
+              {buyNo.label}{buyCents.no !== null ? ` ${buyCents.no}¢` : ''}
             </button>
           </div>
           <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">

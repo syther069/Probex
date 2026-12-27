@@ -20,7 +20,7 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
   if (!isAddress(address)) notFound();
   const scope = marketScope(await getRequestNetwork());
   // In prelaunch NetworkGate shows the prelaunch panel.
-  if (scope.version === 'v3' && !scope.live) return null;
+  if (scope.version === 'exchange' || (scope.version === 'v3' && !scope.live)) return null;
   const profile = await loadPublicProfile(address);
   return (
     <MarketNetwork id={scope.network}>

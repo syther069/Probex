@@ -69,7 +69,8 @@ export async function GET(req: Request) {
   }
   const scope = marketScope(apiNetwork(req.url));
   const v3 = scope.version === 'v3';
-  if (v3 ? !scope.enabled || !scope.live : !ARCSIGNAL_V2_1_ENABLED) {
+  // The portfolio of the exchange is not built yet. It never falls back to another network's.
+  if (scope.version === 'exchange' || (v3 ? !scope.enabled || !scope.live : !ARCSIGNAL_V2_1_ENABLED)) {
     return NextResponse.json({ enabled: false, source: 'none', complete: true, positions: [], history: [] }, { headers: noStore });
   }
   try {

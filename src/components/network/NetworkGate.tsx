@@ -1,12 +1,15 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { NETWORKS, type NetworkId, type NetworkStatus } from '@/lib/networks';
+import { NETWORKS, pagesOpen, type NetworkId, type NetworkStatus } from '@/lib/networks';
 import { buildNetwork, isPrelaunchGatedPath, isTestnetOnlyPath, networkSwitchOn } from '@/lib/network-selection';
 import MainnetPrelaunch from './MainnetPrelaunch';
 import NotOnMainnetYet from './NotOnMainnetYet';
 import { useNetwork } from './NetworkProvider';
 import { useNetworkSwitch } from './NetworkSwitchHost';
+
+/** What the pages go by: open for a local copy too. */
+const pageStatus = (): NetworkStatus => (pagesOpen(NETWORKS.mainnet) ? 'live' : 'prelaunch');
 
 /**
  * Keeps mainnet mode honest. In prelaunch, gated app pages show the prelaunch panel on mainnet. Once mainnet is live,
@@ -15,7 +18,7 @@ import { useNetworkSwitch } from './NetworkSwitchHost';
  * `<html data-network>` (set before paint). After mount the page is hidden, not unmounted, on mainnet, and the panel is
  * left out on testnet. The page keeps the same wrapper in every state, so hydration never remounts it.
  */
-export function NetworkGateView({ enabled, network, ready, pathname, children, onSwitch, status = NETWORKS.mainnet.status }: {
+export function NetworkGateView({ enabled, network, ready, pathname, children, onSwitch, status = pageStatus() }: {
   enabled: boolean;
   network: NetworkId;
   ready: boolean;
@@ -41,7 +44,7 @@ export function NetworkGateView({ enabled, network, ready, pathname, children, o
 }
 
 /** A mainnet build has no other network to show: in prelaunch its gated pages are only the panel. */
-export function mainnetBuildClosed(pathname: string, status: NetworkStatus = NETWORKS.mainnet.status): boolean {
+export function mainnetBuildClosed(pathname: string, status: NetworkStatus = pageStatus()): boolean {
   return buildNetwork() === 'mainnet' && status === 'prelaunch' && isPrelaunchGatedPath(pathname);
 }
 
