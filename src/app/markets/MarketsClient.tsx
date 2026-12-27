@@ -46,6 +46,8 @@ interface MarketsClientProps {
   aiRecord?: { right: number; total: number } | null;
   /** Unix seconds when the server rendered the list; the countdowns start from it. */
   renderedAt: number;
+  /** Mainnet only: planned markets that are not on Arc yet, under the list. */
+  listings?: React.ReactNode;
 }
 
 /** Where a market comes from. X Intents is the core feature and the default. */
@@ -133,7 +135,7 @@ function RailCard({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-export default function MarketsClient({ markets, signalCoverage, aiRecord = null, renderedAt }: MarketsClientProps) {
+export default function MarketsClient({ markets, signalCoverage, aiRecord = null, renderedAt, listings = null }: MarketsClientProps) {
   const router = useRouter();
   const trade = useTradeNetwork();
   const [selectedSource, setSelectedSource] = useState<MarketSource>('x-intents');
@@ -464,6 +466,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                   />
                 )}
               </section>
+            {listings}
           </div>
 
           <aside className="space-y-3 xl:sticky xl:top-20 xl:self-start" aria-label="Your positions, AI record and recent trades">
