@@ -3,7 +3,7 @@ const mocks = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('@/lib/db', () => ({ getSql: () => mocks.query }));
 vi.mock('@/lib/markets/externalSettlement', () => ({ getExternalSettlementsByArcMarketIds: async () => new Map() }));
 import { toSerializableV2Markets, withEventForecast } from '@/lib/v2-market-adapter';
-import { buildScope } from '@/lib/market-scope';
+import { marketScope } from '@/lib/market-scope';
 import { toUiMarket } from '@/lib/ui-market';
 import { winningToken } from '@/lib/market-display';
 import { generateScheduledSignals, enqueueEventForecastJobs } from '@/lib/signal-intelligence/operations';
@@ -26,7 +26,7 @@ describe('V2 market adapter overlays the stored AI forecast', () => {
 
   it('gives hasForecast, pick, forecast, confidence and agreement from the median of stored signals', async () => {
     setup([sig(0.3), sig(0.6), sig(0.4)]);
-    const [market] = await toSerializableV2Markets([record() as never], buildScope());
+    const [market] = await toSerializableV2Markets([record() as never], marketScope('testnet'));
     const ui = toUiMarket(market);
     expect(ui).toMatchObject({ hasForecast: true, agentPick: 'NO', probability: 40, confidence: 60, agreement: { agree: 2, total: 3, family: 'Grok' } });
     expect(ui.description).toBe('Will CPI beat?');
@@ -34,16 +34,16 @@ describe('V2 market adapter overlays the stored AI forecast', () => {
 
   it('has no forecast with fewer than two agents or with the flag off', async () => {
     setup([sig(0.3)]);
-    expect(toUiMarket((await toSerializableV2Markets([record() as never], buildScope()))[0]).hasForecast).toBe(false);
+    expect(toUiMarket((await toSerializableV2Markets([record() as never], marketScope('testnet')))[0]).hasForecast).toBe(false);
     vi.stubEnv('ENABLE_EVENT_FORECASTS', 'false');
     mocks.query.mockReset().mockResolvedValueOnce([{ market_id: '0xabc', question: 'q', analysis_json: {}, category: 'ECONOMICS' }]);
-    expect(toUiMarket((await toSerializableV2Markets([record() as never], buildScope()))[0]).hasForecast).toBe(false);
+    expect(toUiMarket((await toSerializableV2Markets([record() as never], marketScope('testnet')))[0]).hasForecast).toBe(false);
     expect(mocks.query).toHaveBeenCalledTimes(1);
   });
 
   it('a NO pick keeps trade tokens straight: a YES result reads FADE, so YES won', async () => {
     setup([sig(0.3), sig(0.2)]);
-    const [market] = await toSerializableV2Markets([record({ marketState: 'RESOLVED', outcome: 'YES' }) as never], buildScope());
+    const [market] = await toSerializableV2Markets([record({ marketState: 'RESOLVED', outcome: 'YES' }) as never], marketScope('testnet'));
     expect(market.outcome).toBe('FADE');
     expect(winningToken(market.outcome, 'NO')).toBe('YES');
   });
