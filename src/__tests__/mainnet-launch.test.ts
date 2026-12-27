@@ -168,6 +168,10 @@ describe('limits', () => {
     for (const bad of ['9.99', '100.01']) expect(seed(bad)).toMatchObject({ error: 'X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET must be 0 for no seed, or from 10 to 100 USDC' });
     for (const good of ['10', '25', '100']) expect(seed(good)).toEqual({ ok: true, amount: BigInt(good) * USDC });
   });
+  it('counts the larger seed when one market was tried twice with different ones', () => {
+    const tries = [100n, 10n].map((seed) => ({ seedUnits: String(seed * USDC), markets: [{ marketId: '0xa' }] }));
+    for (const payloads of [tries, [...tries].reverse()]) expect(marketsStarted(payloads).get('0xa')).toBe(100n * USDC);
+  });
   it('counts markets and seed per day, and never the same market twice', () => {
     const started = marketsStarted([{ seedUnits: String(50n * USDC), markets: [{ marketId: '0xA' }, { marketId: '0xb' }] }, { seedUnits: String(50n * USDC), markets: [{ marketId: '0xa' }] }, {}]);
     expect([...started.keys()]).toEqual(['0xa', '0xb']);
@@ -187,7 +191,7 @@ describe('what the checks read', () => {
     expect(await creationPayloads('mainnet')).toEqual([{ seedUnits: '1' }, {}]);
     expect(calls).toHaveLength(1);
     expect(calls[0].values).toEqual([5042]);
-    expect(calls[0].text).toContain("kind in ('intent.approve', 'intent.publish') and status in ('running', 'done', 'unknown') and started_at > now() - interval '24 hours'");
+    expect(calls[0].text).toContain("kind in ('intent.approve', 'intent.publish', 'listing.open') and status in ('running', 'done', 'unknown') and started_at > now() - interval '24 hours'");
   });
   it('the settlement check decodes the V3 policy registry: same functions, same struct', () => {
     const getVersion = ORACLE_POLICY_REGISTRY_V2_ABI.find((x) => x.type === 'function' && x.name === 'getVersion') as unknown as { outputs: { components: { name: string; type: string }[] }[] };

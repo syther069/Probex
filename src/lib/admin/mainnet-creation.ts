@@ -9,7 +9,7 @@ import { getSigner, SignerRefused } from '@/lib/signer';
 import { SETTLEMENT_ORACLE_V2_ABI } from '@/lib/settlement-oracle-abi';
 import { checkV2SettlementReady } from '@/lib/v2-settlement-readiness';
 import {
-  buildIntentMarket, checkLiquidityBounds, creationParamsV3, intentMarketId, publishUnit, shouldStartUnit,
+  buildIntentMarket, checkLiquidityBounds, creationParamsV3, intentMarketId, publishUnit, shouldStartUnit, type PublishDeps,
 } from '@/lib/x-intents-publish';
 import { markIntentsFailed, markIntentsPublished } from '@/lib/x-intents-store';
 import type { XIntent } from '@/lib/x-intents-types';
@@ -128,13 +128,39 @@ export async function assertCanCreate(intents: XIntent[], seed: bigint): Promise
   return { creator: c.account.address, onChain };
 }
 
+/** Whether the factory already has this market. Reads only, with no key. Throws when Arc cannot be asked. */
+export async function isOnArc(marketId: string): Promise<boolean> {
+  const { chain, rpcUrl, markets } = getNetwork('mainnet');
+  if (!markets.factory) return false;
+  const client = createPublicClient({ chain, transport: http(rpcUrl, { retryCount: 2, retryDelay: 250, timeout: 8_000 }) }) as PublicClient;
+  return isMarket(await client.readContract({ address: markets.factory, abi: PROBEX_FACTORY_V3_ABI as Abi, functionName: 'marketById', args: [marketId] }) as Address);
+}
+
+/** Where the rows come from: the rules they must pass, how their result is stored, and the words the owner reads. */
+type RowSource = {
+  problems: (intent: XIntent) => string[];
+  markPublished: PublishDeps['markPublished'];
+  markFailed: PublishDeps['markFailed'];
+  notCreated: string;
+  /** What the owner presses to try again or to check. */
+  again: string;
+};
+const chainId = () => getNetwork('mainnet').chainId;
+const APPROVED_INTENTS: RowSource = {
+  problems: launchProblems,
+  markPublished: (entries) => markIntentsPublished(chainId(), entries),
+  markFailed: (ids, error) => markIntentsFailed(chainId(), ids, error),
+  notCreated: 'Approved, but not created', again: 'Use Create market under Approved',
+};
+
 /** Sends one createMarkets for these approved rows, exactly as signed, or says why not. `started` is when the run began, checks included. */
-export async function createSigned(intents: XIntent[], payload: Payload, sent: (hash: string) => Promise<void>, started: number): Promise<RunOutcome> {
+export async function createSigned(
+  intents: XIntent[], payload: Payload, sent: (hash: string) => Promise<void>, started: number, source: RowSource = APPROVED_INTENTS,
+): Promise<RunOutcome> {
   const seed = BigInt(String(payload.seedUnits));
   const signed = new Map((payload.markets as { intentId: string; termsHash: string }[]).map((m) => [m.intentId, m.termsHash]));
   if (intents.length !== signed.size) throw new ActionRefused('The approved steps are not the ones you confirmed');
   const c: PublisherChain = { ...await openMainnet(), onSent: (hash: Hash) => sent(hash) };
-  const chainId = getNetwork('mainnet').chainId;
   const result = await publishUnit({ ladderId: intents[0].ladderId, intents }, {
     ...chainPublishDeps(c),
     marketId: v3Id,
@@ -142,7 +168,7 @@ export async function createSigned(intents: XIntent[], payload: Payload, sent: (
     build: (intent, now) => {
       const built = buildIntentMarket(intent, now ?? new Date(), { target: V3_TARGET, initialLiquidity: seed, reconcile: now === null });
       if (built.ok && built.market.termsHash !== signed.get(intent.id)) return { ok: false, error: 'the terms are not the ones you confirmed' };
-      const problems = now ? launchProblems(intent) : [];
+      const problems = now ? source.problems(intent) : [];
       return problems.length ? { ok: false, error: problems.join('; ') } : built;
     },
     beforeSend: async () => await creationProblem(c, intents, seed)
@@ -157,14 +183,14 @@ export async function createSigned(intents: XIntent[], payload: Payload, sent: (
       categoryVersion: m.categoryVersion, oraclePolicyId: m.oraclePolicyId, oraclePolicyVersion: m.oraclePolicyVersion,
       termsHash: m.termsHash, resolutionSourceHash: m.resolutionSourceHash,
     }),
-    markPublished: (entries) => markIntentsPublished(chainId, entries),
-    markFailed: (ids, error) => markIntentsFailed(chainId, ids, error),
+    markPublished: source.markPublished,
+    markFailed: source.markFailed,
   });
   const notes = result.warnings.length ? ` Warnings: ${result.warnings.join('; ')}` : '';
   switch (result.status) {
     case 'published': return { status: 'done', message: `${intents.length} market${intents.length === 1 ? '' : 's'} on Arc mainnet.${notes}` };
-    case 'skipped': return { status: 'failed', message: `Approved, but not created: ${result.error}. Use Create market under Approved to try again.` };
-    case 'unknown': return { status: 'unknown', message: `${result.error}. Use Create market under Approved to check again: it never creates a second one.${notes}` };
+    case 'skipped': return { status: 'failed', message: `${source.notCreated}: ${result.error}. ${source.again} to try again.` };
+    case 'unknown': return { status: 'unknown', message: `${result.error}. ${source.again} to check again: it never creates a second one.${notes}` };
     default: return { status: 'failed', message: `Not created: ${result.error}${notes}` };
   }
 }

@@ -112,7 +112,7 @@ async function requireLaunchable(steps: XIntent[]): Promise<void> {
 type SignedMarket = { intentId: string; marketId: string; termsHash: string; question: string; closeTime: number; allowsEarlyClose?: boolean };
 
 /** The exact markets an approval would create, as they are signed. */
-function builtMarkets(steps: XIntent[], target: Parameters<typeof buildIntentMarket>[2] & object, now: Date): SignedMarket[] {
+export function builtMarkets(steps: XIntent[], target: Parameters<typeof buildIntentMarket>[2] & object, now: Date): SignedMarket[] {
   return steps.map((s) => {
     const built = buildIntentMarket(s, now, target);
     if (!built.ok) throw new ActionRefused(`This draft could not be published: ${built.error}`);
@@ -125,7 +125,7 @@ function builtMarkets(steps: XIntent[], target: Parameters<typeof buildIntentMar
 }
 
 /** What the owner reads before signing. */
-const marketSummary = (markets: SignedMarket[], seed: string): [string, string][] => [
+export const marketSummary = (markets: SignedMarket[], seed: string): [string, string][] => [
   ...markets.flatMap((m): [string, string][] => [
     ['Question', m.question], ['Closes', new Date(m.closeTime * 1000).toISOString()], ['Terms hash', m.termsHash],
     ...(m.allowsEarlyClose === undefined ? [] : [['Can be closed early', m.allowsEarlyClose ? 'Yes' : 'No'] as [string, string]]),
