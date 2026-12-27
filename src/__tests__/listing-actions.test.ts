@@ -254,6 +254,14 @@ describe('withdrawing a listing', () => {
     expect(only().status).toBe('withdrawn');
     expect(await refusal(withdraw.run('mainnet', copy(payload), sent))).toMatch(/withdrawn/);
   });
+  it('refuses while an opening has an unclear result: its transaction can still arrive', async () => {
+    const l = await listed();
+    const { payload } = await open.prepare('mainnet', { id: l.id, seed: '10' });
+    queue.creationPayloads.mockResolvedValue([copy(payload)]);
+    expect(await refusal(withdraw.prepare('mainnet', { id: l.id }))).toMatch(/unclear/);
+    expect(await refusal(withdraw.run('mainnet', { id: l.id }, sent))).toMatch(/unclear/);
+    expect(only().status).toBe('listed');
+  });
   it('refuses when its market is already on Arc, or when Arc cannot be asked', async () => {
     const l = await listed();
     chain.values.marketById = MARKET;

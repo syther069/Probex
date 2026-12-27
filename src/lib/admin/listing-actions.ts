@@ -3,6 +3,7 @@ import { insertListing, listingsOn, markOpened, questionTaken, readListingById, 
 import { seedProblem, V3_TARGET } from '@/lib/mainnet-launch';
 import { buildListing, canOpen, listingChanges, listingInput, listingProblems, toIntent, type Listing, type ListingInput, type ListingTerms } from '@/lib/market-listings';
 import { getNetwork, type NetworkId } from '@/lib/networks';
+import { creationPayloads } from './action-store';
 import { ActionRefused, type ActionHandler, type Payload } from './action-types';
 import { assertCanCreate, createSigned, isOnArc } from './mainnet-creation';
 import { assertUnchanged, builtMarkets, marketSummary } from './queue-actions';
@@ -82,7 +83,8 @@ const takeBackListing: ActionHandler = {
   async prepare(network, input) {
     requireListings(network);
     const l = await listedRow(input.id);
-    // An opening whose send was unclear may have landed. That market must keep its page.
+    // An opening whose send was unclear may have landed, or still can. That market must keep its page.
+    if ((await creationPayloads(network)).some((p) => p.id === l.id)) throw new ActionRefused('The last opening of this listing has an unclear result. Use Open on Arc to check it, or wait 24 hours.');
     if (await isOnArc(l.marketId)) throw new ActionRefused('The market of this listing is already on Arc. Use Open on Arc to record it.');
     return { payload: { id: l.id }, summary: [['Withdraw', l.question], ['Its page', 'Will no longer be found']] };
   },
