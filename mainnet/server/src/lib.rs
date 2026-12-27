@@ -1,11 +1,14 @@
 //! The order list of the Probex exchange and the part that sends matches to Arc. The contract decides what is true: what an
 //! order has filled, who holds what and what is locked are always read back from it (see `service.rs`).
 
+pub mod api;
 pub mod chain;
 pub mod config;
 pub mod evm;
+pub mod seed;
 pub mod service;
 pub mod store;
+pub mod views;
 
 pub use chain::{Chain, ChainError};
 pub use config::{Config, ConfigError, MAINNET_OPEN};

@@ -104,4 +104,6 @@ pub trait Chain: Send + Sync {
     /// Signs a transaction and does not send it. It pays more than `above`, so it can take the place of an earlier copy.
     fn sign(&self, call: &Bytes, nonce: u64, above: Option<u128>) -> impl Future<Output = Answer<Signed>> + Send;
     fn send(&self, raw: &Bytes) -> impl Future<Output = Answer<()>> + Send;
+    /// Which of these transactions was mined, and when. `None` when Arc does not know any of them.
+    fn mined(&self, hashes: &[B256]) -> impl Future<Output = Answer<Option<(B256, u64)>>> + Send;
 }

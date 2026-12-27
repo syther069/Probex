@@ -17,7 +17,7 @@ use probex_core::{
 };
 
 use crate::chain::{Chain, ChainError, MarketStatus, Outcome, Trial};
-use crate::store::{Closed, Inserted, Job, Pending, Record, Store, StoreError};
+use crate::store::{Closed, Inserted, Job, Pending, Record, Store, StoreError, Trade};
 
 /// Rules of the site. The contract does not know them.
 pub const MIN_BUY: u128 = 1_000_000;
@@ -197,6 +197,10 @@ impl<S: Store, C: Chain> Service<S, C> {
         Self { store, chain, settings, domain, me: u64::from(me) << 32, rounds: AtomicU32::new(0) }
     }
 
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     pub async fn add_market(&self, market: Market) -> Result<B256, StoreError> {
         let id = market_id(&market);
         self.store.add_market(id, market).await?;
@@ -257,7 +261,7 @@ impl<S: Store, C: Chain> Service<S, C> {
     /// Whether the wallet can keep all its open orders, this one included.
     async fn check_wallet(&self, new: &Record, now: u64) -> Result<(), Reject> {
         let o = &new.order;
-        let day_ago = now.saturating_sub(DAY) + 1;
+        let day_ago = day_before(now);
         let mine = self.store.wallet_orders(o.wallet, day_ago).await?;
         let open = || mine.iter().filter(|r| r.closed.is_none() && now < r.order.expiry);
         if open().count() >= MAX_OPEN_ORDERS {
@@ -270,9 +274,8 @@ impl<S: Store, C: Chain> Service<S, C> {
             return if needed > if o.yes { has.yes } else { has.no } { Err(Reject::NotEnoughTokens) } else { Ok(()) };
         }
         let whole = cost(o.amount, o.priceCents);
-        let today = mine.iter().filter(|r| r.order.buy && r.placed_at >= day_ago);
-        // What was filled, and what still can be.
-        let bought = today.map(|r| cost(r.filled + r.left(), r.order.priceCents)).fold(whole, u128::saturating_add);
+        let today = mine.iter().filter(|r| r.placed_at >= day_ago);
+        let bought = today.map(Record::bought).fold(whole, u128::saturating_add);
         if bought > MAX_BUYS_A_DAY {
             return Err(Reject::DayLimit);
         }
@@ -628,7 +631,7 @@ impl<S: Store, C: Chain> Service<S, C> {
     /// The number is used up, so nothing can happen to this transaction any more. Arc says what came of it. Everything is
     /// judged against what the orders had filled when the match was planned, so stopping halfway and repeating it is harmless.
     async fn finish(&self, me: u64, pending: Pending) -> Result<Step, WorkError> {
-        let (mut traded, mut explained, mut passed_over) = (false, false, Vec::new());
+        let (mut traded, mut explained, mut passed_over) = (Vec::new(), false, Vec::new());
         for (hash, before) in &pending.before {
             let Some(r) = self.store.order(*hash).await? else { continue };
             self.read_back(&r).await?;
@@ -636,12 +639,12 @@ impl<S: Store, C: Chain> Service<S, C> {
             // Only this function closes an order of this match as skipped, so that is no news.
             explained |= r.closed.is_some_and(|why| why != Closed::Skipped);
             if r.filled > *before {
-                traded = true;
+                traded.push((r.clone(), r.filled - before));
             } else {
                 passed_over.push(r);
             }
         }
-        if !traded {
+        if traded.is_empty() {
             // Nothing matched. Unless an order was closed meanwhile, or a trial fails now too, only a smart wallet can have
             // answered in another way when it counted. In those two cases the next round finds out what is wrong.
             passed_over.retain(|r| signer_of(order_digest(&r.order, &self.domain), &r.signature) != Some(r.order.wallet));
@@ -651,9 +654,11 @@ impl<S: Store, C: Chain> Service<S, C> {
         }
         // These would be passed over again, at our cost. A server that lost its turn may have read what a later match did, so
         // it has to show that it still has it.
-        if !passed_over.is_empty() && !self.store.set_pending(me, Some(pending.clone())).await? {
+        let trades = self.trades(&pending, &traded).await?;
+        if (!passed_over.is_empty() || !trades.is_empty()) && !self.store.set_pending(me, Some(pending.clone())).await? {
             return Ok(Step::Busy);
         }
+        self.store.add_trades(trades).await?;
         for r in passed_over {
             self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
         }
@@ -661,6 +666,41 @@ impl<S: Store, C: Chain> Service<S, C> {
             return Ok(Step::Busy);
         }
         Ok(Step::Done(pending.job))
+    }
+
+    /// What each waiting order got, worked out from what Arc says it has filled now and what it had before.
+    async fn trades(&self, pending: &Pending, traded: &[(Record, u128)]) -> Result<Vec<Trade>, WorkError> {
+        let Job::Match { market: id, taker, .. } = &pending.job else { return Ok(Vec::new()) };
+        let Some((newer, _)) = traded.iter().find(|(r, _)| r.hash == *taker) else { return Ok(Vec::new()) };
+        let Some(market) = self.store.market(*id).await? else { return Ok(Vec::new()) };
+        let hashes: Vec<B256> = pending.sent.iter().map(|s| s.hash).collect();
+        let mined = self.chain.mined(&hashes).await?;
+        let at = match mined {
+            Some((_, at)) => at,
+            None => self.chain.now().await?,
+        };
+        let makers = traded.iter().filter(|(r, _)| r.hash != *taker);
+        Ok(makers
+            .map(|(r, amount)| {
+                let pair = r.order.yes != newer.order.yes;
+                let maker_usdc = cost(*amount, r.order.priceCents);
+                let taker_usdc = if pair { amount - maker_usdc } else { maker_usdc };
+                Trade {
+                    nonce: pending.nonce,
+                    market: *id,
+                    maker: r.hash,
+                    taker: *taker,
+                    amount: *amount,
+                    yes_cents: if r.order.yes { r.order.priceCents } else { 100 - r.order.priceCents },
+                    maker_usdc,
+                    taker_usdc,
+                    fee: fee_of(taker_usdc, market.feeBps),
+                    volume: if pair { *amount } else { maker_usdc },
+                    at,
+                    tx: mined.map(|(hash, _)| hash),
+                }
+            })
+            .collect())
     }
 
     /// Writes down what Arc says about an order. True when that is news.
@@ -682,9 +722,14 @@ impl<S: Store, C: Chain> Service<S, C> {
     }
 }
 
+/// The first second of the last 24 hours.
+pub(crate) fn day_before(now: u64) -> u64 {
+    now.saturating_sub(DAY) + 1
+}
+
 /// The USDC to have ready for the rest of an order: its price, the highest fee its wallet signed, and one unit of rounding
 /// for each waiting order it can meet in one match.
-fn most_it_takes(r: &Record) -> u128 {
+pub(crate) fn most_it_takes(r: &Record) -> u128 {
     if !r.order.buy {
         return 0;
     }

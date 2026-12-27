@@ -12,10 +12,19 @@ create table exchange_markets (
   dispute_window numeric(20) not null check (dispute_window between 0 and 18446744073709551615),
   bond numeric(39) not null check (bond >= 0),
   fee_bps integer not null check (fee_bps between 0 and 200),
+  -- The words. Together they are the text behind terms_hash; empty until they are stored.
+  category text,
+  question text,
+  rule text,
+  if_unclear text,
+  source_name text,
+  source_url text,
   -- Everybody is paid.
   finished boolean not null default false
 );
 -- add_market:    insert into exchange_markets (...) values (...) on conflict (id) do nothing
+-- set_terms:     update exchange_markets set category = $2, ... where id = $1 and question is null
+-- all_markets:   select ... from exchange_markets
 -- finish_market: update exchange_markets set finished = true where id = $1
 
 create table exchange_wallets (
@@ -73,6 +82,26 @@ end;
 $$;
 create trigger exchange_orders_forward before update on exchange_orders
   for each row execute function exchange_orders_frozen();
+
+-- One waiting order that was filled, as Arc did it. Everything here can be read from Arc's events again.
+create table exchange_trades (
+  nonce bigint not null,
+  maker bytea not null references exchange_orders (hash),
+  taker bytea not null references exchange_orders (hash),
+  market_id bytea not null references exchange_markets (id),
+  amount numeric(39) not null check (amount > 0),
+  yes_cents smallint not null check (yes_cents between 1 and 99),
+  maker_usdc numeric(39) not null,
+  taker_usdc numeric(39) not null,
+  fee numeric(39) not null,
+  volume numeric(39) not null,
+  at bigint not null,
+  tx bytea check (octet_length(tx) = 32),
+  primary key (nonce, maker)
+);
+create index exchange_trades_market on exchange_trades (market_id, at);
+-- add_trades: insert into exchange_trades (...) values (...), (...) on conflict (nonce, maker) do nothing
+-- trades:     select ... from exchange_trades where market_id = $1 order by at, nonce
 
 -- One row: who may send now, and the transaction under way. A turn runs out by itself, by the clock of the database.
 create table exchange_sender (

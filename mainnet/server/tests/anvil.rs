@@ -3,180 +3,21 @@
 //!
 //!   forge build && EXCHANGE_OUT=<absolute path of out/> cargo test -p probex-server --test anvil -- --ignored
 
-use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
-use alloy::providers::{Provider, ProviderBuilder, RootProvider};
-use alloy::rpc::types::TransactionRequest;
-use alloy::signers::SignerSync;
-use alloy::signers::local::PrivateKeySigner;
-use alloy::sol;
-use alloy::sol_types::{SolCall, SolValue};
+use alloy::primitives::{Address, U256, keccak256};
+use alloy::sol_types::SolCall;
+use net::{ADMIN, Calls, ChainOrder, Net, OPERATOR, PROPOSER, USER, sign, who};
 use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, cancel_digest, domain, order_digest, order_hash};
 use probex_server::chain::{Chain, MarketStatus, Outcome};
 use probex_server::service::WorkError;
 use probex_server::{
-    CancelAnswer, Closed, Config, ConfigError, EvmChain, Job, MemoryStore, Placed, Reject, Service, Settings, Step, Store,
+    CancelAnswer, Closed, ConfigError, EvmChain, Job, MemoryStore, Placed, Reject, Service, Settings, Step, Store,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
-sol! {
-    struct Limits { uint128 order; uint128 market; uint128 total; }
-    struct Setup {
-        address usdc; address admin; address operator; address proposer; address arbiter; address pauser; address treasury;
-        Limits limits; Limits hardLimits;
-    }
-    struct ChainOrder {
-        address wallet; bytes32 marketId; bool buy; bool yes; uint8 priceCents; uint128 amount; uint16 maxFeeBps; uint64 expiry;
-        uint64 epoch; uint256 salt;
-    }
-    interface Calls {
-        function mint(address to, uint256 amount) external;
-        function approve(address spender, uint256 value) external returns (bool);
-        function setBlocked(address who, bool value) external;
-        function balanceOf(address who) external view returns (uint256);
-        function cancelOrder(ChainOrder order) external;
-        function propose(bytes32 marketId, uint8 outcome) external;
-        function finalize(bytes32 marketId) external;
-        function owed() external view returns (uint256);
-        function grantRole(bytes32 role, address account) external;
-        function revokeRole(bytes32 role, address account) external;
-    }
-}
-
-/// anvil's first test keys, known to everybody.
-const KEYS: [&str; 9] = [
-    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-    "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
-    "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a",
-    "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6",
-    "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a",
-    "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba",
-    "0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e",
-    "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356",
-    "0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97",
-];
-const ADMIN: usize = 0;
-const OPERATOR: usize = 1;
-const PROPOSER: usize = 2;
-const ARBITER: usize = 3;
-const PAUSER: usize = 4;
-const TREASURY: usize = 5;
-const USER: usize = 6;
-
-struct Anvil(Child, u16);
-impl Drop for Anvil {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-struct Net {
-    anvil: Anvil,
-    rpc: RootProvider,
-}
-
-fn key(i: usize) -> PrivateKeySigner {
-    KEYS[i].parse().expect("a test key")
-}
-fn who(i: usize) -> Address {
-    key(i).address()
-}
-fn creation_code(file: &str, contract: &str) -> Vec<u8> {
-    let out = std::env::var("EXCHANGE_OUT").expect("EXCHANGE_OUT is the out folder of forge build");
-    let text = std::fs::read_to_string(format!("{out}/{file}/{contract}.json")).expect("run forge build first");
-    let json: Value = serde_json::from_str(&text).expect("JSON");
-    json["bytecode"]["object"].as_str().expect("code").parse::<Bytes>().expect("hex").to_vec()
-}
-
-impl Net {
-    async fn start(port: u16, chain_id: u64) -> Self {
-        let child = Command::new("anvil")
-            .args(["--port", &port.to_string(), "--chain-id", &chain_id.to_string(), "--silent"])
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("anvil is installed with Foundry");
-        let net = Self {
-            anvil: Anvil(child, port),
-            rpc: ProviderBuilder::default().connect_http(format!("http://127.0.0.1:{port}").parse().expect("a URL")),
-        };
-        for _ in 0..100 {
-            if net.rpc.get_chain_id().await.is_ok_and(|id| id == chain_id) {
-                return net;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!("anvil did not start");
-    }
-
-    fn config(&self, exchange: Address, operator: usize) -> Config {
-        Config { rpc_url: format!("http://127.0.0.1:{}", self.anvil.1), exchange, operator: key(operator) }
-    }
-
-    async fn raw(&self, method: &'static str, params: Value) -> Value {
-        self.rpc.raw_request(method.into(), params).await.expect(method)
-    }
-
-    /// Sends from a wallet anvil knows. Returns the address of a new contract, if it made one.
-    async fn send(&self, from: usize, to: Option<Address>, data: Vec<u8>) -> Address {
-        let mut tx = json!({ "from": who(from), "data": Bytes::from(data), "gas": "0xe4e1c0" });
-        if let Some(to) = to {
-            tx["to"] = json!(to);
-        }
-        let hash = self.raw("eth_sendTransaction", json!([tx])).await;
-        let mut receipt = Value::Null;
-        for _ in 0..50 {
-            receipt = self.raw("eth_getTransactionReceipt", json!([hash])).await;
-            if !receipt.is_null() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert_eq!(receipt["status"], "0x1", "{receipt}");
-        serde_json::from_value(receipt["contractAddress"].clone()).unwrap_or_default()
-    }
-
-    async fn call<T: SolCall>(&self, to: Address, call: T) -> T::Return {
-        let out = self.rpc.call(TransactionRequest::default().to(to).input(call.abi_encode().into())).await.expect("reads");
-        T::abi_decode_returns(&out).expect("decodes")
-    }
-
-    async fn deploy(&self) -> (Address, Address) {
-        let usdc = self.send(ADMIN, None, creation_code("ExchangeBase.t.sol", "TestUsdc")).await;
-        let limits = Limits { order: 100_000_000, market: 1_000_000_000, total: 1_000_000_000 };
-        let setup = Setup {
-            usdc,
-            admin: who(ADMIN),
-            operator: who(OPERATOR),
-            proposer: who(PROPOSER),
-            arbiter: who(ARBITER),
-            pauser: who(PAUSER),
-            treasury: who(TREASURY),
-            limits: limits.clone(),
-            hardLimits: limits,
-        };
-        let mut code = creation_code("ProbexExchange.sol", "ProbexExchange");
-        code.extend(setup.abi_encode());
-        let exchange = self.send(ADMIN, None, code).await;
-        for i in USER..USER + 3 {
-            self.send(ADMIN, Some(usdc), Calls::mintCall { to: who(i), amount: U256::from(1_000_000_000u64) }.abi_encode()).await;
-            let approve = Calls::approveCall { spender: exchange, value: U256::from(500_000_000u64) };
-            self.send(i, Some(usdc), approve.abi_encode()).await;
-        }
-        (usdc, exchange)
-    }
-
-    async fn at(&self, time: u64) {
-        self.raw("evm_setNextBlockTimestamp", json!([time])).await;
-        self.raw("evm_mine", json!([])).await;
-    }
-}
-
-fn sign(user: usize, digest: B256) -> Bytes {
-    key(user).sign_hash_sync(&digest).expect("signs").as_bytes().to_vec().into()
-}
+#[path = "common/net.rs"]
+mod net;
 
 #[tokio::test]
 #[ignore = "needs anvil and the compiled contract"]

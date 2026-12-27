@@ -627,6 +627,42 @@ async fn blaming_goes_on_where_it_stopped() {
     assert_eq!(t.chain.lock().mined.len(), 1, "no second transaction for nothing");
 }
 
+/// Each waiting order that was filled is one trade, with the price and the fee Arc used, however often it is read back.
+#[tokio::test]
+async fn trades_are_written_down_once_with_what_really_happened() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 55, 200).await;
+    let b = put(&mut t, 2, BUY, YES, 50, 200).await;
+    t.chain.lock().post = Post::Silent;
+    // It would pay up to 60 cents for NO, and pays 45 and 50.
+    let taker = put(&mut t, 1, BUY, NO, 60, 300).await;
+    t.server(0).work().await.expect("works");
+    t.chain.lock().post = Post::Mined;
+    t.chain.mine();
+    for reads in 0..3 {
+        t.chain.lock().order_reads = Some(reads);
+        assert!(t.server(0).round().await.is_err());
+    }
+    t.server(0).work().await.expect("works");
+    // A sale of tokens: only the price changes hands.
+    let sale = put(&mut t, 0, SELL, YES, 40, 100).await;
+    t.server(0).work().await.expect("works");
+    let trades = t.store.trades(t.id).await.expect("answers");
+    let short: Vec<_> =
+        trades.iter().map(|x| (x.maker, x.taker, x.amount, x.yes_cents, x.maker_usdc, x.taker_usdc, x.fee, x.volume)).collect();
+    let (h, taker) = (order_hash, order_hash(&taker));
+    assert_eq!(
+        short,
+        [
+            (h(&a), taker, 2_000_000, 55, 1_100_000, 900_000, 9_000, 2_000_000),
+            (h(&b), taker, 1_000_000, 50, 500_000, 500_000, 5_000, 1_000_000),
+            (h(&b), h(&sale), 1_000_000, 50, 500_000, 500_000, 5_000, 500_000),
+        ]
+    );
+    assert!(trades.iter().all(|x| x.tx.is_some() && x.at == START));
+    assert_eq!(t.chain.lock().fees, 19_000);
+}
+
 /// The operator role is taken away or moved while the server runs. That is not the fault of any order.
 #[tokio::test]
 async fn a_server_without_its_role_closes_no_orders_and_says_so() {
@@ -736,7 +772,8 @@ async fn nothing_is_paid_out_while_usdc_is_stopped() {
         w.status.insert(id, MarketStatus::Final(Outcome::Yes));
     }
     assert_eq!(t.server(0).work().await, Err(WorkError::UsdcStopped));
-    assert_eq!((t.chain.lock().sends, filled(&t, &a).await), (sends, 0));
+    assert_eq!(filled(&t, &a).await, 0);
+    assert_eq!(t.chain.lock().sends, sends);
     t.chain.lock().usdc_stopped = false;
     t.server(0).work().await.expect("works");
     assert_eq!(t.chain.lock().total_locked(), 0);

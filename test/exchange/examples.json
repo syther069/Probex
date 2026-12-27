@@ -34,6 +34,16 @@
   "Market": "0x8e2ad6185f9983101e2a9f9504c3b00755cee182b6dded3b544b481268ab11c9",
   "Order": "0xb899c7303da1e80e9441ea784993f076d87b220ebe7613325ea2810ebf8f3dc3"
  },
+ "terms": {
+  "category": "economics",
+  "question": "Will US inflation for November be 3.0% or higher?",
+  "rule": "YES if the 12-month CPI-U change for November 2026 in the first BLS release is 3.0% or higher. NO if it is lower.",
+  "ifUnclear": "The market is cancelled, and every token pays 0.50 USDC.",
+  "sourceName": "US Bureau of Labor Statistics – CPI",
+  "sourceUrl": "https://www.bls.gov/news.release/cpi.nr0.htm",
+  "text": "Probex market terms, version 1\nCategory: economics\nQuestion: Will US inflation for November be 3.0% or higher?\nRule: YES if the 12-month CPI-U change for November 2026 in the first BLS release is 3.0% or higher. NO if it is lower.\nIf unclear: The market is cancelled, and every token pays 0.50 USDC.\nSource: US Bureau of Labor Statistics – CPI\nSource address: https://www.bls.gov/news.release/cpi.nr0.htm",
+  "hash": "0x90f35280d31e94e8d37ebc1ec7c8b97deb22e1a73f4e96825f72d3df07d759d9"
+ },
  "cases": [
   {
    "name": "a YES buy and a NO buy make a pair",

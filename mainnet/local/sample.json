@@ -1,0 +1,32 @@
+{
+  "note": "Test data for the private chain on this computer. The markets are examples and the orders are signed with anvil's public test keys. Never used by the server itself.",
+  "markets": [
+    {
+      "category": "economics", "question": "Test: will US inflation for November 2026 be 3.0% or higher?",
+      "rule": "YES if the 12-month CPI-U change for November 2026 in the first BLS release is 3.0% or higher. NO if it is lower.",
+      "ifUnclear": "If BLS publishes no figure by the cancel time, the market is cancelled and every token pays 0.50 USDC.",
+      "sourceName": "US Bureau of Labor Statistics", "sourceUrl": "https://www.bls.gov/news.release/cpi.nr0.htm",
+      "endsInHours": 72,
+      "orders": [
+        { "user": 0, "buy": true, "yes": true, "cents": 44, "tokens": 40 }, { "user": 1, "buy": true, "yes": false, "cents": 56, "tokens": 25 },
+        { "user": 0, "buy": true, "yes": true, "cents": 41, "tokens": 60 }, { "user": 1, "buy": true, "yes": false, "cents": 53, "tokens": 30 },
+        { "user": 1, "buy": true, "yes": false, "cents": 50, "tokens": 80 }
+      ]
+    },
+    {
+      "category": "crypto", "question": "Test: will the price of Bitcoin be above 100,000 USD when this market closes?",
+      "rule": "YES if the CoinGecko price of Bitcoin in USD at the close is above 100,000. NO if it is 100,000 or lower.",
+      "ifUnclear": "If CoinGecko has no price for that time, the market is cancelled and every token pays 0.50 USDC.",
+      "sourceName": "CoinGecko", "sourceUrl": "https://www.coingecko.com/en/coins/bitcoin",
+      "endsInHours": 30,
+      "orders": [{ "user": 0, "buy": true, "yes": true, "cents": 35, "tokens": 50 }]
+    },
+    {
+      "category": "technology", "question": "Test: will Arc publish a new release note this week?",
+      "rule": "YES if the Arc release notes page shows an entry dated within this market's trading time. NO if it does not.",
+      "ifUnclear": "If the page cannot be read at the close, the market is cancelled and every token pays 0.50 USDC.",
+      "sourceName": "Arc docs", "sourceUrl": "https://docs.arc.io/arc/references/release-notes",
+      "endsInHours": 120, "orders": []
+    }
+  ]
+}

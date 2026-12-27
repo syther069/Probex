@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256, Bytes};
-use probex_core::{Market, Order, Refusal};
+use probex_core::{Market, Order, Refusal, Terms};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
@@ -34,6 +34,11 @@ pub struct Record {
 }
 
 impl Record {
+    /// USDC of a buy: what was filled and what still can be, at its own price. 0 for a sale.
+    pub fn bought(&self) -> u128 {
+        if self.order.buy { probex_core::cost(self.filled + self.left(), self.order.priceCents) } else { 0 }
+    }
+
     pub fn left(&self) -> u128 {
         if self.closed.is_some() { 0 } else { self.order.amount.saturating_sub(self.filled) }
     }
@@ -69,6 +74,28 @@ pub struct Pending {
     pub released: bool,
 }
 
+/// One waiting order that was filled, as Arc did it. A match with several waiting orders has one of these for each.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trade {
+    /// The number of the transaction. Together with `maker` it names the trade.
+    pub nonce: u64,
+    pub market: B256,
+    pub maker: B256,
+    pub taker: B256,
+    pub amount: u128,
+    /// The price of YES in cents.
+    pub yes_cents: u8,
+    pub maker_usdc: u128,
+    pub taker_usdc: u128,
+    /// Paid by the newer order.
+    pub fee: u128,
+    /// USDC that changed hands: 1 for each pair made or ended, the price for a sale of tokens.
+    pub volume: u128,
+    /// Arc's time, and the transaction. Unknown when Arc did not say which copy counted.
+    pub at: u64,
+    pub tx: Option<B256>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Inserted {
     Stored,
@@ -96,6 +123,11 @@ pub trait Store: Send + Sync {
     /// Adds a market. Adding it again changes nothing.
     fn add_market(&self, id: B256, market: Market) -> impl Future<Output = Answer<()>> + Send;
     fn market(&self, id: B256) -> impl Future<Output = Answer<Option<Market>>> + Send;
+    /// The words of a market. The first ones stay.
+    fn set_terms(&self, id: B256, terms: Terms) -> impl Future<Output = Answer<()>> + Send;
+    fn terms(&self, id: B256) -> impl Future<Output = Answer<Option<Terms>>> + Send;
+    /// Every market, also the finished ones.
+    fn all_markets(&self) -> impl Future<Output = Answer<Vec<(B256, Market)>>> + Send;
     /// Markets that are not finished.
     fn markets(&self) -> impl Future<Output = Answer<Vec<(B256, Market)>>> + Send;
     /// Everybody is paid: the market is not looked at again.
@@ -115,6 +147,11 @@ pub trait Store: Send + Sync {
     /// Writes down what Arc says. `filled` never goes down, and a closed order stays closed for its first reason.
     fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> impl Future<Output = Answer<()>> + Send;
 
+    /// Writes down trades. One that is there already, by its number and its waiting order, stays as it is.
+    fn add_trades(&self, trades: Vec<Trade>) -> impl Future<Output = Answer<()>> + Send;
+    /// Oldest first.
+    fn trades(&self, market: B256) -> impl Future<Output = Answer<Vec<Trade>>> + Send;
+
     /// Gives `who` the turn to send for a while. False while anybody has it.
     fn take_turn(&self, who: u64, time: Duration) -> impl Future<Output = Answer<bool>> + Send;
     fn end_turn(&self, who: u64) -> impl Future<Output = Answer<()>> + Send;
@@ -132,6 +169,8 @@ struct Memory {
     markets: Vec<(B256, Market, bool)>,
     orders: Vec<Record>,
     place: HashMap<B256, usize>,
+    terms: HashMap<B256, Terms>,
+    trades: Vec<Trade>,
     versions: HashMap<Address, u64>,
     turn: Option<(u64, Instant)>,
     pending: Option<Pending>,
@@ -160,6 +199,33 @@ impl Store for MemoryStore {
 
     async fn market(&self, id: B256) -> Answer<Option<Market>> {
         Ok(self.lock().markets.iter().find(|(i, ..)| *i == id).map(|(_, m, _)| m.clone()))
+    }
+
+    async fn set_terms(&self, id: B256, terms: Terms) -> Answer<()> {
+        self.lock().terms.entry(id).or_insert(terms);
+        Ok(())
+    }
+
+    async fn terms(&self, id: B256) -> Answer<Option<Terms>> {
+        Ok(self.lock().terms.get(&id).cloned())
+    }
+
+    async fn all_markets(&self) -> Answer<Vec<(B256, Market)>> {
+        Ok(self.lock().markets.iter().map(|(i, m, _)| (*i, m.clone())).collect())
+    }
+
+    async fn add_trades(&self, trades: Vec<Trade>) -> Answer<()> {
+        let mut m = self.lock();
+        for t in trades {
+            if !m.trades.iter().any(|old| (old.nonce, old.maker) == (t.nonce, t.maker)) {
+                m.trades.push(t);
+            }
+        }
+        Ok(())
+    }
+
+    async fn trades(&self, market: B256) -> Answer<Vec<Trade>> {
+        Ok(self.lock().trades.iter().filter(|t| t.market == market).cloned().collect())
     }
 
     async fn markets(&self) -> Answer<Vec<(B256, Market)>> {

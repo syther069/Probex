@@ -3,7 +3,8 @@ use std::str::FromStr;
 
 use alloy_primitives::{Address, B256, U256, keccak256};
 use probex_core::{
-    LAUNCH_FEE_BPS, LOT, Market, Order, SolStruct, Waiting, domain, market_id, match_order, order_digest, order_hash, signer_of,
+    LAUNCH_FEE_BPS, LOT, Market, Order, SolStruct, Terms, Waiting, domain, market_id, match_order, order_digest, order_hash,
+    signer_of,
 };
 use serde_json::Value;
 use signing::sign;
@@ -76,6 +77,34 @@ fn the_types_and_the_market_have_the_same_hashes() {
     assert_eq!(keccak256(Order::eip712_encode_type().as_bytes()), hash(&file["typeHashes"]["Order"]));
     assert_eq!(keccak256(Market::eip712_encode_type().as_bytes()), hash(&file["typeHashes"]["Market"]));
     assert_eq!(market(&file).eip712_hash_struct(), hash(&file["market"]["id"]));
+}
+
+fn terms(file: &Value) -> Terms {
+    let text = |key: &str| file["terms"][key].as_str().expect("a text").to_owned();
+    Terms {
+        category: text("category"),
+        question: text("question"),
+        rule: text("rule"),
+        if_unclear: text("ifUnclear"),
+        source_name: text("sourceName"),
+        source_url: text("sourceUrl"),
+    }
+}
+
+#[test]
+fn the_words_of_a_market_have_the_same_hash() {
+    let file = file();
+    let good = terms(&file);
+    assert_eq!(good.text(), file["terms"]["text"].as_str().expect("a text"));
+    assert_eq!((good.hash(), good.problem()), (hash(&file["terms"]["hash"]), None));
+    // A second line could pretend to be the next part.
+    for bad in ["", " x", "x\nRule: y", "x\u{2028}y", &"x".repeat(301)] {
+        assert!(Terms { question: bad.to_owned(), ..good.clone() }.problem().is_some(), "{bad:?}");
+    }
+    for bad in ["http://a.example", "javascript:x", "https://a b"] {
+        assert!(Terms { source_url: bad.to_owned(), ..good.clone() }.problem().is_some(), "{bad:?}");
+    }
+    assert!(Terms { category: "all".into(), ..good }.problem().is_some());
 }
 
 #[test]

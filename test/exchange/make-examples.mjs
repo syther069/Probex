@@ -115,10 +115,15 @@ const next = (n) => { state = (state * 6364136223846793005n + 144269504088896340
   one('thirty random orders', list.slice(0, 30));
 }
 
+// The words of a market and their hash. Written here by hand, not by the Rust code that also writes them.
+const words = { category: 'economics', question: 'Will US inflation for November be 3.0% or higher?', rule: 'YES if the 12-month CPI-U change for November 2026 in the first BLS release is 3.0% or higher. NO if it is lower.', ifUnclear: 'The market is cancelled, and every token pays 0.50 USDC.', sourceName: 'US Bureau of Labor Statistics \u2013 CPI', sourceUrl: 'https://www.bls.gov/news.release/cpi.nr0.htm' };
+const termsText = ['Probex market terms, version 1', `Category: ${words.category}`, `Question: ${words.question}`, `Rule: ${words.rule}`, `If unclear: ${words.ifUnclear}`, `Source: ${words.sourceName}`, `Source address: ${words.sourceUrl}`].join('\n');
+
 const out = {
   about: 'Matching rules of the Probex exchange. Format: test/exchange/README.md. Written by make-examples.mjs.',
   lot: LOT, start: START, domain, market: { ...market, id: idAt(market.feeBps) }, keys: KEYS, wallets,
   typeHashes: { Market: keccak256(toHex('Market(bytes32 termsHash,uint64 tradingEnds,uint64 closeTime,uint64 cancelTime,uint64 disputeWindow,uint128 bond,uint16 feeBps)')), Order: keccak256(toHex('Order(address wallet,bytes32 marketId,bool buy,bool yes,uint8 priceCents,uint128 amount,uint16 maxFeeBps,uint64 expiry,uint64 epoch,uint256 salt)')) },
+  terms: { ...words, text: termsText, hash: keccak256(toHex(termsText)) },
   cases,
 };
 const text = `${JSON.stringify(out, (_, v) => (typeof v === 'bigint' ? Number(v) : v), 1)}\n`;

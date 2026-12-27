@@ -109,6 +109,10 @@ impl EvmChain {
         Ok(chain)
     }
 
+    pub fn usdc(&self) -> Address {
+        self.usdc
+    }
+
     pub fn chain_id(&self) -> u64 {
         self.chain_id
     }
@@ -265,6 +269,16 @@ impl Chain for EvmChain {
         let signature = self.operator.sign_transaction_sync(&mut tx).map_err(|_| odd("the operator key"))?;
         let signed = tx.into_signed(signature);
         Ok(Signed { hash: *signed.hash(), raw: signed.encoded_2718().into(), fee_per_gas })
+    }
+
+    async fn mined(&self, hashes: &[B256]) -> Answer<Option<(B256, u64)>> {
+        for hash in hashes {
+            let Some(receipt) = self.provider.get_transaction_receipt(*hash).await.map_err(|e| unclear(&e))? else { continue };
+            let Some(number) = receipt.block_number else { continue };
+            let block = self.provider.get_block_by_number(number.into()).await.map_err(|e| unclear(&e))?;
+            return Ok(block.map(|b| (*hash, b.header.timestamp)));
+        }
+        Ok(None)
     }
 
     async fn send(&self, raw: &Bytes) -> Answer<()> {

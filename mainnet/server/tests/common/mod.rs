@@ -10,11 +10,11 @@ use alloy::signers::SignerSync;
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol_types::{SolCall, SolError};
 use probex_core::{
-    Eip712Domain, Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, cancel_digest, check_order, cost, crosses, domain,
-    fee_of, market_id, order_digest, order_hash, signer_of,
+    Eip712Domain, Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, Terms, cancel_digest, check_order, cost, crosses,
+    domain, fee_of, market_id, order_digest, order_hash, signer_of,
 };
 use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
-use probex_server::store::{Inserted, Pending, Record, Signed, StoreError};
+use probex_server::store::{Inserted, Pending, Record, Signed, StoreError, Trade};
 use probex_server::{Chain, ChainError, Closed, MemoryStore, Service, Settings, Store};
 
 pub const START: u64 = 1_800_000_000;
@@ -68,6 +68,7 @@ pub struct World {
     pub mempool: Vec<(u64, u128, Bytes)>,
     /// Every transaction that was mined, and whether it worked.
     pub mined: Vec<(Bytes, bool)>,
+    pub mined_hashes: HashSet<B256>,
     pub sends: u32,
     pub offline: bool,
     /// The highest fee the chain adapter signs; 0 means no limit.
@@ -257,8 +258,10 @@ impl World {
     pub fn mine(&mut self, d: &Eip712Domain) {
         loop {
             let next = self.mempool.iter().filter(|t| t.0 == self.nonce).max_by_key(|t| t.1).cloned();
-            let Some((_, _, call)) = next else { return };
+            let Some((_, fee, call)) = next else { return };
             let nonce = self.nonce;
+            let raw = [&nonce.to_be_bytes()[..], &fee.to_be_bytes()[..], &call].concat();
+            self.mined_hashes.insert(keccak256(raw));
             self.mempool.retain(|t| t.0 != nonce);
             self.nonce += 1;
             let ok = self.run(&call, d, true).is_ok();
@@ -400,6 +403,9 @@ impl Chain for Fake {
         raw.extend(call.iter());
         self.read(|_| Signed { hash: keccak256(&raw), raw: raw.into(), fee_per_gas: fee })
     }
+    async fn mined(&self, hashes: &[B256]) -> Result<Option<(B256, u64)>, ChainError> {
+        self.read(|w| hashes.iter().find(|h| w.mined_hashes.contains(*h)).map(|h| (*h, w.now)))
+    }
     async fn send(&self, raw: &Bytes) -> Result<(), ChainError> {
         tokio::task::yield_now().await;
         let note = self.list.pending().await.expect("answers");
@@ -534,6 +540,21 @@ impl Store for LosesTurn {
     }
     async fn market(&self, id: B256) -> Answer<Option<Market>> {
         self.0.market(id).await
+    }
+    async fn set_terms(&self, id: B256, terms: Terms) -> Answer<()> {
+        self.0.set_terms(id, terms).await
+    }
+    async fn terms(&self, id: B256) -> Answer<Option<Terms>> {
+        self.0.terms(id).await
+    }
+    async fn all_markets(&self) -> Answer<Vec<(B256, Market)>> {
+        self.0.all_markets().await
+    }
+    async fn add_trades(&self, trades: Vec<Trade>) -> Answer<()> {
+        self.0.add_trades(trades).await
+    }
+    async fn trades(&self, market: B256) -> Answer<Vec<Trade>> {
+        self.0.trades(market).await
     }
     async fn markets(&self) -> Answer<Vec<(B256, Market)>> {
         self.0.markets().await

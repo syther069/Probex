@@ -7,6 +7,7 @@ numbers. `make-examples.mjs` writes it with its own small matcher and viem; the 
 |---|---|
 | `domain`, `typeHashes`, `market` | What orders are signed for: the EIP-712 domain, the hashes of the two types, one market and its id |
 | `keys`, `wallets` | Four test wallets. Orders name them by number |
+| `terms` | The words of a market, the text made of them, and its hash, which is the `termsHash` of a market |
 | `cases[].feeBps`, `cases[].marketId` | The fee of this example and its market: `market` with that fee. 50 is 0.5%, 100 is 1%, the launch fee |
 | `cases[].limit` | The most USDC that may be locked in this market |
 | `cases[].startUsdc` | USDC of each wallet at the start |

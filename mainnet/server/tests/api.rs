@@ -1,0 +1,319 @@
+//! The JSON over a real connection, with the chain in memory.
+
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use alloy::primitives::{Address, B256};
+use alloy::transports::http::reqwest::Client;
+use common::{EXCHANGE, Fake, Post, START, TOKEN, Town};
+use probex_core::{Order, Terms, order_hash};
+use probex_server::api::App;
+use probex_server::chain::{MarketStatus, Outcome};
+use probex_server::{MemoryStore, Service, Settings, Store, seed};
+use serde_json::{Value, json};
+
+struct Site {
+    town: Town,
+    app: Arc<App<MemoryStore, Fake>>,
+    url: String,
+    http: Client,
+}
+
+fn terms() -> Terms {
+    Terms {
+        category: "economics".into(),
+        question: "Will it rain?".into(),
+        rule: "YES if it rains. NO if it does not.".into(),
+        if_unclear: "The market is cancelled.".into(),
+        source_name: "The weather office".into(),
+        source_url: "https://weather.example/today".into(),
+    }
+}
+
+impl Site {
+    async fn new() -> Self {
+        let town = Town::new().await;
+        town.store.set_terms(town.id, terms()).await.expect("stored");
+        let mut settings = Settings::new(common::CHAIN, EXCHANGE);
+        (settings.looks, settings.pause) = (2, Duration::from_millis(1));
+        let app = App::start(Service::new(town.store.clone(), town.chain.clone(), settings, 1), Address::repeat_byte(0x36));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        let url = format!("http://{}", listener.local_addr().expect("has one"));
+        let service = app.router().into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        Self { town, app, url, http: Client::new() }
+    }
+
+    async fn get(&self, path: &str) -> (u16, Value) {
+        let r = self.http.get(format!("{}{path}", self.url)).send().await.expect("answers");
+        assert_eq!(r.headers()["cache-control"], "no-store");
+        (r.status().as_u16(), serde_json::from_str(&r.text().await.expect("text")).expect("always JSON"))
+    }
+
+    async fn post(&self, path: &str, body: String) -> (u16, Value) {
+        let r = self.http.post(format!("{}{path}", self.url)).body(body).send().await.expect("answers");
+        (r.status().as_u16(), serde_json::from_str(&r.text().await.expect("text")).expect("always JSON"))
+    }
+
+    fn body(&self, who: usize, o: &Order) -> Value {
+        json!({ "order": {
+            "wallet": o.wallet, "marketId": o.marketId, "buy": o.buy, "yes": o.yes, "priceCents": o.priceCents,
+            "amount": o.amount.to_string(), "maxFeeBps": o.maxFeeBps, "expiry": o.expiry, "epoch": o.epoch.to_string(),
+            "salt": o.salt.to_string(),
+        }, "signature": self.town.sign(who, o) })
+    }
+
+    async fn place(&self, who: usize, o: &Order) -> (u16, Value) {
+        self.post("/v1/orders", self.body(who, o).to_string()).await
+    }
+
+    fn market(&self) -> String {
+        format!("/v1/markets/{}", self.town.id)
+    }
+}
+
+#[tokio::test]
+async fn a_market_shows_its_words_and_only_prices_that_wait() {
+    let mut s = Site::new().await;
+    let (status, m) = s.get(&s.market()).await;
+    assert_eq!(
+        (status, &m["question"], &m["status"], &m["trading"]),
+        (200, &json!("Will it rain?"), &json!("new"), &json!(true))
+    );
+    assert_eq!(m["termsText"], json!(terms().text()));
+    assert_eq!((&m["book"], &m["lastMatch"], &m["volume"]), (&json!({ "bids": [], "asks": [] }), &Value::Null, &json!("0")));
+    assert_eq!((&m["feeBps"], &m["bond"], &m["locked"]), (&json!(100), &json!("50000000"), &json!("0")));
+
+    // A buy of YES at 40, another at 40, and a buy of NO at 55, which is a sale of YES at 45.
+    for (who, yes, cents) in [(0, true, 40), (1, true, 40), (2, false, 55)] {
+        let o = s.town.order(who, true, yes, cents, 300);
+        let (status, answer) = s.place(who, &o).await;
+        assert_eq!((status, &answer["order"]["state"]), (201, &json!("waiting")));
+    }
+    let (_, m) = s.get(&s.market()).await;
+    let book = json!({ "bids": [{ "cents": 40, "amount": "6000000" }], "asks": [{ "cents": 45, "amount": "3000000" }] });
+    assert_eq!((&m["book"], &m["lastMatch"]), (&book, &Value::Null));
+    let (_, list) = s.get("/v1/markets").await;
+    assert_eq!(list["markets"][0]["book"], book, "a new order is in the list at once");
+
+    // An end time that passed, and then the end of trading: nothing waits any more.
+    s.town.chain.lock().now = START + 86_400;
+    let (_, m) = s.get(&s.market()).await;
+    assert_eq!((&m["trading"], &m["book"]), (&json!(false), &json!({ "bids": [], "asks": [] })));
+}
+
+#[tokio::test]
+async fn two_orders_match_and_both_sides_see_what_happened() {
+    let mut s = Site::new().await;
+    let a = s.town.order(0, true, true, 40, 1_000);
+    let (_, first) = s.place(0, &a).await;
+    assert_eq!((&first["hash"], &first["order"]["filled"]), (&json!(order_hash(&a)), &json!("0")));
+    let b = s.town.order(1, true, false, 65, 400);
+    let (status, second) = s.place(1, &b).await;
+    let order = &second["order"];
+    assert_eq!((status, &order["state"], &order["filled"]), (201, &json!("done"), &json!("4000000")));
+    let fill = &order["fills"][0];
+    assert_eq!((&fill["cents"], &fill["usdc"], &fill["fee"]), (&json!(60), &json!("2400000"), &json!("24000")));
+    assert!(fill["tx"].is_string());
+    // The same request again changes nothing.
+    assert_eq!(s.place(1, &b).await, (200, second.clone()));
+
+    let (_, mine) = s.get(&format!("/v1/orders/{}", order_hash(&a))).await;
+    assert_eq!(
+        (&mine["state"], &mine["filled"], &mine["fills"][0]["usdc"]),
+        (&json!("waiting"), &json!("4000000"), &json!("1600000"))
+    );
+    assert_eq!((&mine["fills"][0]["cents"], &mine["fills"][0]["fee"]), (&json!(40), &json!("0")));
+    let (_, w) = s.get(&format!("/v1/wallets/{}/markets/{}", a.wallet, s.town.id)).await;
+    assert_eq!(
+        (&w["yes"], &w["no"], &w["usdc"], &w["openOrders"]),
+        (&json!("4000000"), &json!("0"), &json!("998400000"), &json!(1))
+    );
+    // The rest: 6 tokens at 40 cents, 1% fee, and one unit of rounding for each waiting order it can meet.
+    assert_eq!((&w["needed"], &w["boughtToday"], &w["epoch"]), (&json!("2424020"), &json!("4000000"), &json!("0")));
+    let (_, m) = s.get(&s.market()).await;
+    assert_eq!((&m["volume"], &m["lastMatch"]["yesCents"], &m["locked"]), (&json!("4000000"), &json!(40), &json!("4000000")));
+
+    // Cancel the rest.
+    let h = order_hash(&a);
+    let path = format!("/v1/orders/{h}/cancel");
+    let wrong = json!({ "signature": s.town.sign_cancel(1, h) }).to_string();
+    assert_eq!(s.post(&path, wrong).await, (422, json!({ "error": "bad_signature" })));
+    let right = json!({ "signature": s.town.sign_cancel(0, h) }).to_string();
+    assert_eq!(s.post(&path, right.clone()).await, (200, json!({ "result": "cancelled" })));
+    assert_eq!(s.post(&path, right).await, (200, json!({ "result": "cancelled" })));
+    let (_, mine) = s.get(&format!("/v1/orders/{h}")).await;
+    assert_eq!((&mine["state"], &mine["reason"]), (&json!("closed"), &json!("cancelled")));
+    let (_, open) = s.get(&format!("/v1/wallets/{}/orders", a.wallet)).await;
+    assert_eq!(open, json!({ "orders": [] }));
+}
+
+/// Written down, on its way, and done on Arc are three different things.
+#[tokio::test]
+async fn the_state_says_how_far_a_match_is() {
+    let mut s = Site::new().await;
+    let a = s.town.order(0, true, true, 50, 200);
+    s.place(0, &a).await;
+    s.town.chain.lock().post = Post::Silent;
+    let b = s.town.order(1, true, false, 50, 200);
+    let (_, answer) = s.place(1, &b).await;
+    assert_eq!((&answer["order"]["state"], &answer["order"]["filled"]), (&json!("sent"), &json!("0")));
+    let path = format!("/v1/orders/{}", order_hash(&a));
+    assert_eq!(s.get(&path).await.1["state"], json!("sent"), "the other side too");
+
+    // The same note before it is released.
+    let mut note = s.town.store.pending().await.expect("answers").expect("under way");
+    note.released = false;
+    while !s.town.store.take_turn(9, Duration::from_secs(5)).await.expect("answers") {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    s.town.store.set_pending(9, Some(note.clone())).await.expect("answers");
+    assert_eq!(s.get(&path).await.1["state"], json!("matched"));
+    note.released = true;
+    s.town.store.set_pending(9, Some(note)).await.expect("answers");
+    s.town.store.end_turn(9).await.expect("answers");
+
+    // Arc takes it. Asking is enough to make the server look.
+    s.town.chain.lock().post = Post::Mined;
+    s.town.chain.mine();
+    for _ in 0..200 {
+        if s.get(&path).await.1["state"] == json!("done") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("nobody looked");
+}
+
+#[tokio::test]
+async fn what_is_refused_has_a_code_and_never_a_text_from_inside() {
+    let mut s = Site::new().await;
+    let good = s.town.order(0, true, true, 50, 1_000);
+    let code = |c: &str| json!({ "error": c });
+    let change = |s: &Site, field: &str, value: Value| {
+        let mut b = s.body(0, &good);
+        b["order"][field] = value;
+        b.to_string()
+    };
+    for (field, value) in [
+        ("amount", json!(10_000_000)),
+        ("amount", json!("1e7")),
+        ("amount", json!("10.5")),
+        ("amount", json!("-1")),
+        ("amount", json!("")),
+        ("amount", json!("999999999999999999999999999999999999999999")),
+        ("priceCents", json!(50.5)),
+        ("priceCents", json!(300)),
+        ("wallet", json!("0x12")),
+        ("extra", json!(1)),
+    ] {
+        assert_eq!(s.post("/v1/orders", change(&s, field, value.clone())).await, (400, code("bad_request")), "{field} {value}");
+    }
+    for (field, value, status, why) in [
+        ("amount", json!("10000001"), 422, "bad_amount"),
+        ("priceCents", json!(0), 422, "bad_price"),
+        ("amount", json!("1000000000"), 422, "too_large"),
+        ("amount", json!("1000000"), 422, "too_small"),
+        ("maxFeeBps", json!(99), 422, "fee_too_high"),
+        ("epoch", json!("1"), 422, "cancelled"),
+        ("salt", json!("5"), 422, "bad_signature"),
+        ("marketId", json!(B256::repeat_byte(9)), 404, "unknown_market"),
+        ("expiry", json!(START), 422, "expired"),
+    ] {
+        assert_eq!(s.post("/v1/orders", change(&s, field, value)).await, (status, code(why)));
+    }
+    assert_eq!(s.post("/v1/orders", "x".repeat(30_000)).await, (413, code("too_long")));
+    assert_eq!(s.post("/v1/orders", "{".into()).await, (400, code("bad_request")));
+    for path in ["/", "/v1/markets/1", "/v1/orders/0x12", "/v1/wallets/me/orders", "/v2/markets"] {
+        assert_eq!(s.get(path).await, (404, code("not_found")), "{path}");
+    }
+    assert_eq!(s.get(&format!("/v1/markets/{}", B256::repeat_byte(9))).await, (404, code("not_found")));
+    assert_eq!(s.post("/v1/markets", "{}".into()).await, (405, code("not_found")), "nobody can add a market");
+    // No money, no permission, Arc away.
+    s.town.chain.lock().approved.insert(good.wallet, 0);
+    assert_eq!(s.place(0, &good).await, (422, code("not_enough_approval")));
+    s.town.chain.lock().offline = true;
+    assert_eq!(s.place(0, &good).await, (503, code("arc_unavailable")));
+    assert_eq!(s.get(&s.market()).await, (503, code("arc_unavailable")));
+}
+
+#[tokio::test]
+async fn one_caller_cannot_ask_without_end() {
+    let s = Site::new().await;
+    let mut last = 0;
+    for _ in 0..301 {
+        last = s.post("/v1/orders", "{}".into()).await.0;
+    }
+    assert_eq!(last, 429);
+    assert_eq!(s.get(&s.market()).await.0, 200, "reading goes on");
+}
+
+/// A list that starts empty again does not say that nothing was ever traded.
+#[tokio::test]
+async fn volume_is_missing_when_the_list_did_not_see_the_matches() {
+    let s = Site::new().await;
+    s.town.chain.lock().status.insert(s.town.id, MarketStatus::Open);
+    s.town.chain.lock().locked.insert(s.town.id, 7 * TOKEN);
+    let (_, m) = s.get(&s.market()).await;
+    assert_eq!((&m["volume"], &m["locked"]), (&Value::Null, &json!("7000000")));
+}
+
+#[tokio::test]
+async fn a_result_is_paid_when_somebody_looks() {
+    let mut s = Site::new().await;
+    let (a, b) = (s.town.order(0, true, true, 50, 200), s.town.order(1, true, false, 50, 200));
+    s.place(0, &a).await;
+    s.place(1, &b).await;
+    {
+        let mut w = s.town.chain.lock();
+        w.now = s.town.market.closeTime + 90_000;
+        w.status.insert(s.town.id, MarketStatus::Final(Outcome::No));
+    }
+    let (_, m) = s.get(&s.market()).await;
+    assert_eq!((&m["status"], &m["outcome"], &m["trading"]), (&json!("final"), &json!("no"), &json!(false)));
+    for _ in 0..200 {
+        if s.get(&s.market()).await.1["locked"] == json!("0") {
+            assert_eq!(s.town.chain.lock().usdc[&b.wallet], 1_000 * TOKEN - 1_010_000 + 2 * TOKEN);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("nobody was paid");
+}
+
+#[tokio::test]
+async fn markets_come_from_a_file_that_must_be_right() {
+    let s = Site::new().await;
+    let good = json!({
+        "category": "crypto", "question": "Q?", "rule": "R", "ifUnclear": "U", "sourceName": "S", "sourceUrl": "https://s.example",
+        "tradingEnds": START + 100, "closeTime": START + 200, "cancelTime": START + 200 + 5 * 86_400, "disputeWindow": 86_400,
+        "bond": 50_000_000,
+    });
+    let load = async |m: Value| match seed::read(&json!({ "markets": [m] }).to_string()) {
+        Ok(file) => seed::load(&s.app.service.store, file, START).await,
+        Err(e) => Err(e),
+    };
+    assert_eq!(load(good.clone()).await, Ok(1));
+    assert_eq!(s.app.service.markets_view().await.expect("answers").len(), 2);
+    for (field, value) in [
+        ("question", json!("two\nlines")),
+        ("question", json!("")),
+        ("rule", json!(" space")),
+        ("category", json!("weather")),
+        ("sourceUrl", json!("http://s.example")),
+        ("tradingEnds", json!(START + 201)),
+        ("cancelTime", json!(START + 200 + 86_400)),
+        ("disputeWindow", json!(3_600)),
+        ("bond", json!(1)),
+        ("closeTime", json!(START + 400 * 86_400)),
+        ("surprise", json!(1)),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = value;
+        assert!(load(bad).await.is_err(), "{field}");
+    }
+    assert_eq!(s.app.service.markets_view().await.expect("answers").len(), 2);
+}
