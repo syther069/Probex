@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
-import Link from 'next/link';
 import PageContainer from '@/components/layout/PageContainer';
+import { hexToString, type Hex } from 'viem';
 import AskToOpen from '@/components/markets/AskToOpen';
 import { formatDateTime } from '@/lib/format-time';
 import { canOpen, type Listing } from '@/lib/market-listings';
-import { networkPath } from '@/lib/network-selection';
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="grid gap-1 border-b border-rule px-4 py-3 last:border-b-0 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-4">
@@ -12,6 +11,10 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
     <dd className="min-w-0 break-words text-sm text-ink">{children}</dd>
   </div>
 );
+/** The text of the terms as it goes on chain. */
+function chainText(ancillaryData: unknown): string {
+  return String((JSON.parse(hexToString(ancillaryData as Hex)) as { resolutionCriteria?: unknown }).resolutionCriteria ?? '');
+}
 const Hash = ({ value }: { value: string }) => <span className="break-all font-mono text-xs">{value}</span>;
 
 /**
@@ -23,8 +26,7 @@ export default function ListingView({ listing: l, now, forecasts }: { listing: L
   const forecast = forecasts.length ? Math.round(100 * forecasts.reduce((sum, p) => sum + p, 0) / forecasts.length) : null;
   const askable = canOpen(l, now);
   return (
-    <PageContainer className="max-w-3xl space-y-6 pt-8 pb-24 md:pb-12">
-      <Link href={networkPath('/markets', 'mainnet')} className="text-sm text-ink-2 underline-offset-2 hover:text-ink hover:underline">All markets</Link>
+    <PageContainer className="space-y-6 pt-8 pb-24 md:pb-12">
       <header className="space-y-3">
         <span className="inline-flex rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-xs font-medium text-warning">Not open for trading yet</span>
         <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[30px]">{l.question}</h1>
@@ -59,6 +61,8 @@ export default function ListingView({ listing: l, now, forecasts }: { listing: L
           <Row label="Trading would stop">{formatDateTime((l.closeTime - Number(params.tradingCutoff)) * 1000)}</Row>
           <Row label="Market closes">{formatDateTime(l.closeTime * 1000)}</Row>
           <Row label="Time to dispute">{Number(params.liveness) / 3600} hours after a result is proposed</Row>
+          <Row label="Bond to dispute">{Number(params.proposerBond) / 1e6} USDC</Row>
+          <Row label="Full text on Arc">{chainText(params.ancillaryData)}</Row>
           <Row label="Terms hash on Arc"><Hash value={String(params.termsHash)} /></Row>
           <Row label="Terms fingerprint"><Hash value={l.fingerprint} /></Row>
         </dl>

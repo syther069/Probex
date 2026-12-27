@@ -105,7 +105,7 @@ function ListingCard({ base, listing: l, now }: { base: string; listing: Row; no
       {late ? <p className="text-sm text-ink-2">Too late to open: it closes in under 24 hours.</p> : null}
       {/* An opening with an unclear result can still be recorded after that time, so the server decides. */}
       {late ? null : <label className="text-xs text-ink-2">Seed in USDC: 0, or 10 to 100
-        <input className={`${field} max-w-32`} inputMode="decimal" value={seed} onChange={(e) => setSeed(e.target.value.trim())} />
+        <input className={`${field} block max-w-32`} inputMode="decimal" value={seed} onChange={(e) => setSeed(e.target.value.trim())} />
       </label>}
       <ActionButton base={base} network="mainnet" kind="listing.open" label={late ? 'Check on Arc' : 'Open on Arc'} tone={late ? 'plain' : 'primary'} input={{ id: l.id, seed }} />
       <ActionButton base={base} network="mainnet" kind="listing.withdraw" label="Withdraw" input={{ id: l.id }} />

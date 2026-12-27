@@ -66,7 +66,7 @@ const list = async () => renderToStaticMarkup(await MarketsPage() as ReactElemen
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-  for (const [k, v] of Object.entries({ NEXT_PUBLIC_ARC_NETWORK: 'testnet', NEXT_PUBLIC_NETWORK_SWITCH: 'true', ENABLE_MAINNET_LISTINGS: 'true' })) vi.stubEnv(k, v);
+  for (const [k, v] of Object.entries({ NEXT_PUBLIC_ARC_NETWORK: 'testnet', NEXT_PUBLIC_NETWORK_SWITCH: 'true', ENABLE_MAINNET_LISTINGS: 'true', ARCSIGNAL_V2_DISPUTE_BOND_USDC: '50' })) vi.stubEnv(k, v);
   net.status = 'live';
   cookie.network = 'mainnet';
   listings = [stored()];
@@ -119,7 +119,7 @@ describe('the Markets page in mainnet mode', () => {
 describe('the page of a listing', () => {
   it('shows the full terms and the fingerprint, and no price, pool, volume or forecast', async () => {
     const html = await page();
-    for (const part of ['Not open for trading yet', 'Ask to open', l.rule, l.sourceUrl, '24 hours', l.fingerprint, String(l.params.termsHash)]) expect(html).toContain(part);
+    for (const part of ['Not open for trading yet', 'Ask to open', l.rule, l.sourceUrl, '24 hours', l.fingerprint, String(l.params.termsHash), '50 USDC', 'Trading can be closed early']) expect(html).toContain(part);
     expect(html).not.toMatch(/%|¢|volume|AI forecast|\d+ (?:people|wallets|requests)/i);
     expect(await generateMetadata({ params: Promise.resolve({ id: l.marketId }) })).toMatchObject({ title: `${l.question} | Probex`, robots: { index: false } });
     expect(listingQueries().some((q) => q.text.includes('listing_requests'))).toBe(false);
