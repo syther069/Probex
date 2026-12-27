@@ -207,7 +207,7 @@ describe('audit and refusals', () => {
 
   it('waits for exactly the actions that publish or propose', () => {
     expect(Object.entries(ACTION_HANDLERS).filter(([, h]) => h.waits).map(([k]) => k).sort())
-      .toEqual(['draft.approve', 'intent.approve', 'intent.publish', 'listing.open', 'market.propose', 'market.result', 'promotion.approve', 'promotion.retry']);
+      .toEqual(['draft.approve', 'intent.approve', 'intent.publish', 'market.propose', 'market.result', 'promotion.approve', 'promotion.retry']);
   });
 });
 

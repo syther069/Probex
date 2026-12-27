@@ -4,10 +4,6 @@
 Trading on Arc mainnet is not open. The contracts for it have not had an external audit and are not deployed. This page describes how it will work, so you can read it before you risk anything. Today every market runs on Arc Testnet with test USDC.
 :::
 
-## Planned markets
-
-A market can be listed before it exists on Arc. It is then marked "Not open for trading yet". You can read its rules and ask for it with one free signature, but nobody can trade it and it has no price. If it opens, it opens with exactly the listed rules.
-
 ## YES and NO
 
 A market asks one question. You buy YES or NO tokens with USDC.

@@ -28,19 +28,9 @@ sends no mainnet transaction. Opening is a reviewed code change, not a setting.
 
 Nothing runs on a schedule on either network. The owner settles markets by hand in the console.
 
-## Listings: planned markets
-
-A listing is a market that is not on Arc yet. It costs nothing until it is opened.
-
-1. The owner writes or imports it in the console, under **Creation**. Its terms are fixed from then on.
-2. The Markets page shows it as "Not open for trading yet", with its full terms and no price, pool or volume.
-3. A visitor can ask for it with one free signature. The number is shown only in the console.
-4. The owner picks a seed and opens it. The market gets exactly the listed terms, at the same address on the site. The console
-   refuses when a term would differ, or when it closes in under 24 hours. One listing can never become two markets.
-
 ## How a V3 market works
 
-1. The owner opens a listing, or approves a draft, in the console. After a 10 minute wait the market is created, with 0 or 10 to 100 USDC of
+1. The owner approves a draft in the console. After a 10 minute wait the market is created, with 0 or 10 to 100 USDC of
    seed.
 2. A buy goes through the router: it turns USDC into equal YES and NO tokens and swaps the side you do not want.
    A sale does the reverse. Fees: 0.5% on the way in and 1% on the swap, with the settings in `.env.mainnet.example`.
@@ -57,8 +47,7 @@ A listing is a market that is not on Arc yet. It costs nothing until it is opene
 | USDC per market and for the whole protocol, dispute window, bond, payout | The contracts: nobody can skip them |
 | Raising a cap: 2 days' notice, never above the permanent maximum | The contracts |
 | 1 USDC minimum, 100 per buy, 500 per day, terms, blocked countries | The site only. Someone who calls the contracts directly is not stopped by these |
-| 5 markets and 300 USDC of seed per day, 2 markets per approval (a listing: 1) | The console |
-| The terms of a listing never change, and one request per wallet | The mainnet database |
+| 5 markets and 300 USDC of seed per day, 2 markets per approval | The console |
 
 ## Known limits
 
@@ -79,7 +68,6 @@ A listing is a market that is not on Arc yet. It costs nothing until it is opene
 | Network switch and status | `src/lib/networks.ts`, `src/lib/trade-network.ts`, `src/lib/market-scope.ts` |
 | Trades, claims, limits | `src/lib/market-trade.ts`, `src/lib/trade-limits.ts`, `src/lib/router-trades.ts` |
 | Creation limits | `src/lib/mainnet-launch.ts` |
-| Listings | `src/lib/market-listings.ts`, `src/lib/listing-store.ts`, `src/lib/admin/listing-actions.ts` |
 | Results | `src/lib/price-rule.ts`, `src/lib/v3-settlement.ts` |
 | Console (owner only) | `src/lib/admin`, `src/app/probex-console-internal` |
 

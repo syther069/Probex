@@ -82,10 +82,8 @@ export function seedProblem(amount: bigint): string | null {
  * Event: the source check positively confirmed an official, scheduled publication of this exact result, and trading
  * stops at that release. A missing check is a problem here (settlementReview alone says nothing about one), and
  * X_INTENTS_EXTRA_SOURCE_HOSTS does not count. Any settlement conflict or warning refuses too (M5).
- * `ownerCheckedSource`: a listing the owner wrote, who opened the source and confirmed those facts with the passkey. It
- * takes the place of the source check only; every other rule stays.
  */
-export function launchProblems(intent: XIntent, { ownerCheckedSource = false }: { ownerCheckedSource?: boolean } = {}): string[] {
+export function launchProblems(intent: XIntent): string[] {
   const out: string[] = [];
   if (intent.kind === 'word_watch') out.push('word-watch markets are not offered on mainnet at launch');
   else if (intent.kind === 'price') {
@@ -95,10 +93,8 @@ export function launchProblems(intent: XIntent, { ownerCheckedSource = false }: 
     if (!sourceAllowed(intent.sourceUrl, {})) out.push('the source is not on the official-source list');
     const step = intent.evidence?.shadow?.sourceCheck;
     const evidence = step?.status === 'done' && step.value.verdict === 'confirmed' ? step.value.evidence : undefined;
-    if (!ownerCheckedSource) {
-      if (!evidence?.exactOutcome || !evidence.officialSource) out.push('no source check has confirmed that the official source publishes this exact result');
-      else if (!evidence.scheduled || !evidence.upcomingSchedule) out.push('the source has no confirmed publication schedule');
-    }
+    if (!evidence?.exactOutcome || !evidence.officialSource) out.push('no source check has confirmed that the official source publishes this exact result');
+    else if (!evidence.scheduled || !evidence.upcomingSchedule) out.push('the source has no confirmed publication schedule');
     const close = intentCloseTime(intent);
     if (!intent.deadlineTime || close === null || close * 1000 !== Date.parse(intent.deadlineTime)) out.push('trading must close at the scheduled publication time');
   }
@@ -110,11 +106,7 @@ export function launchProblems(intent: XIntent, { ownerCheckedSource = false }: 
 export function marketsStarted(payloads: Record<string, unknown>[]): Map<string, bigint> {
   const out = new Map<string, bigint>();
   for (const p of payloads) {
-    for (const m of Array.isArray(p.markets) ? p.markets as { marketId: string }[] : []) {
-      const [id, seed] = [String(m.marketId).toLowerCase(), BigInt(String(p.seedUnits))];
-      // Tried twice with another seed: only one of them can have been spent, so the larger one counts.
-      if (seed >= (out.get(id) ?? 0n)) out.set(id, seed);
-    }
+    for (const m of Array.isArray(p.markets) ? p.markets as { marketId: string }[] : []) out.set(String(m.marketId).toLowerCase(), BigInt(String(p.seedUnits)));
   }
   return out;
 }

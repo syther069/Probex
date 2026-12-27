@@ -1,8 +1,6 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import MarketDetailClient from './MarketDetailClient';
-import ListingView from '@/components/markets/ListingView';
-import { listingsOn, readListing } from '@/lib/listing-store';
 import { getSingleMarketFromChain, serializeMarket } from '@/lib/markets';
 import { getIndexedMarketById } from '@/lib/indexed-markets';
 import { toUiMarket } from '@/lib/ui-market';
@@ -36,11 +34,7 @@ const loadMarket = cache(async (id: string) => {
     // says it is unavailable instead of claiming the market does not exist.
     if (!scope.live) return 'prelaunch';
     const record = scope.enabled && validMarketId(id) ? await getV2Market(scope, id) : null;
-    if (!record) {
-      // A planned market has the address its market will have. Once the market is known, the lines below win.
-      const listing = listingsOn() && validMarketId(id) ? await readListing(id) : null;
-      return listing && listing.status !== 'withdrawn' ? { scope, listing } : null;
-    }
+    if (!record) return null;
     const serialized = (await toSerializableV2Markets([record], scope))[0];
     return { scope, serialized, market: toUiMarket(serialized) };
   }
@@ -74,7 +68,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const loaded = await loadMarket(id);
   if (!loaded) return { title: 'Market not found | Probex', robots: { index: false } };
   if (loaded === 'prelaunch') return { title: 'Arc mainnet | Probex', robots: { index: false } };
-  if (loaded.listing) return { title: `${loaded.listing.question} | Probex`, robots: { index: false } };
   const { market, scope } = loaded;
   const description = (market.description && market.description !== market.title)
     ? market.description.slice(0, 200)
@@ -98,10 +91,6 @@ export default async function MarketDetailPage({
   const loaded = await loadMarket(id);
   if (!loaded) notFound();
   if (loaded === 'prelaunch') return null;
-  if (loaded.listing) {
-    const signals = await getSignals(loaded.listing.marketId, 'latest', loaded.scope).catch(() => []);
-    return <ListingView listing={loaded.listing} now={Math.floor(Date.now() / 1000)} forecasts={signals.map((s) => s.probability)} />;
-  }
   const { scope, serialized, market } = loaded;
   const [resolutionEvidence, initialSignals, signalCoverage] = await Promise.all([
     market.resolved ? getResolutionEvidence(id, scope) : Promise.resolve(null),

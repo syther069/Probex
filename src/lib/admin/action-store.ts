@@ -63,7 +63,7 @@ export async function actionTablesReady(network: NetworkId): Promise<boolean> {
  */
 export async function creationPayloads(network: NetworkId): Promise<Record<string, unknown>[]> {
   const rows = await getSql(network)`select payload from admin_actions where chain_id = ${getNetwork(network).chainId}
-    and kind in ('intent.approve', 'intent.publish', 'listing.open') and status in ('running', 'done', 'unknown') and started_at > now() - interval '24 hours'`;
+    and kind in ('intent.approve', 'intent.publish') and status in ('running', 'done', 'unknown') and started_at > now() - interval '24 hours'`;
   return rows.map((r) => (r.payload ?? {}) as Record<string, unknown>);
 }
 
