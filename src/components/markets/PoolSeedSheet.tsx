@@ -6,7 +6,7 @@ import type { Address, Hash } from 'viem';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { ARCSIGNAL_MARKET_V2_1_ABI, OUTCOME_TOKEN_V2_1_ABI, PREDICTION_MARKET_AMM_V2_1_ABI } from '@/lib/contracts-v2_1';
-import { encodeCalls, MIN_SEED_USDC, mintFee, planSeed, planWithdraw, seedCalls, withdrawCalls, type ContractCall, type Held, type Pool } from '@/lib/pool-seed';
+import { encodeCalls, MIN_SEED_USDC, mintFee, planSeed, planWithdraw, poolUneven, priceConfirmed, seedCalls, withdrawCalls, type ContractCall, type Held, type Pool } from '@/lib/pool-seed';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 import { formatUsdc, friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import { v2YesProbability } from '@/lib/market-insight';
@@ -46,6 +46,8 @@ export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onC
   const address = usingAccount ? account.address ?? undefined : walletAddress;
   const [mode, setMode] = useState<'add' | 'withdraw'>(canAdd ? 'add' : 'withdraw');
   const [amount, setAmount] = useState('');
+  /** The YES price of an uneven V3 pool that the owner said yes to. */
+  const [confirmed, setConfirmed] = useState<number | null>(null);
   const [chain, setChain] = useState<Chain | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [step, setStep] = useState<{ at: number; of: number } | null>(null);
@@ -79,16 +81,20 @@ export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onC
 
   const raw = parseUsdc(amount);
   const amountRaw = raw ?? 0n;
-  const plan = chain ? planSeed({ amount: amountRaw, pool: chain.pool, pairsHeld: chain.pairs }) : null;
+  const guard = trade.version === 'v3' ? { price: { confirmed } } : {};
+  const plan = chain ? planSeed({ amount: amountRaw, pool: chain.pool, pairsHeld: chain.pairs, ...guard }) : null;
   const cost = plan && chain ? plan.mint + mintFee(plan.mint, chain.feeBps) : 0n;
   const back = chain ? planWithdraw({ shares: chain.shares, pool: chain.pool, held: chain.held, settled: chain.settled }) : null;
   const price = chain ? v2YesProbability(chain.pool.yes, chain.pool.no) : null;
+  const uneven = Boolean(chain && trade.version === 'v3' && poolUneven(chain.pool));
+  const agreed = Boolean(chain && priceConfirmed(chain.pool, confirmed));
   const problem = !chain || mode !== 'add' ? null
     : !chain.open ? 'Trading on this market is closed or paused, so seed cannot be added.'
       : raw === null ? 'Enter a valid amount with up to 6 decimals.'
         : amountRaw > 0n && amountRaw < MIN_SEED_USDC ? 'The minimum is 1 USDC.'
-          : amountRaw > 0n && !plan ? 'The price in this pool is too one-sided to add seed.'
-            : cost > spendable(chain.usdc) ? `This needs ${formatUsdc(cost)}, plus 0.05 USDC kept for network fees. You have ${formatUsdc(chain.usdc)}.` : null;
+          : uneven && !agreed ? null
+            : amountRaw > 0n && !plan ? 'The price in this pool is too one-sided to add seed.'
+              : cost > spendable(chain.usdc) ? `This needs ${formatUsdc(cost)}, plus 0.05 USDC kept for network fees. You have ${formatUsdc(chain.usdc)}.` : null;
 
   const run = async (build: (live: Chain) => ContractCall[] | null, title: string) => {
     if (usingAccount && account.status !== 'signed-in') { requestSignIn(); return; }
@@ -128,7 +134,7 @@ export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onC
   };
 
   const add = () => run((live) => {
-    const fresh = live.open ? planSeed({ amount: amountRaw, pool: live.pool, pairsHeld: live.pairs }) : null;
+    const fresh = live.open ? planSeed({ amount: amountRaw, pool: live.pool, pairsHeld: live.pairs, ...guard }) : null;
     return fresh && address ? seedCalls({
       market: marketAddress, amm: ammAddress, yesToken: live.yesToken, noToken: live.noToken, account: address, plan: fresh, fee: mintFee(fresh.mint, live.feeBps),
     }) : null;
@@ -162,6 +168,12 @@ export function PoolSeedSheet({ marketAddress, ammAddress, question, canAdd, onC
                 <p className="text-sm text-ink-2">
                   {price === null ? 'This pool is empty. Your seed opens it at 50/50, and people can trade right away.' : `YES costs ${Math.round(price * 100)}¢ in this pool now. Your seed goes in at that price. If the price looks wrong, do not add seed.`}
                 </p>
+                {uneven && price !== null ? (
+                  <label className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-ink">
+                    <input type="checkbox" className="mt-0.5" checked={agreed} disabled={busy} onChange={(e) => setConfirmed(e.target.checked ? price : null)} />
+                    <span>This price is far from 50/50. If it goes back towards 50/50, part of your seed is lost. I checked the price and want to add seed at YES {Math.round(price * 100)}¢.</span>
+                  </label>
+                ) : null}
                 <label htmlFor="pool-seed-amount" className="block text-[13px] font-medium text-ink-2">Seed in USDC</label>
                 <input id="pool-seed-amount" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); setDone(null); setResult(null); }} inputMode="decimal" placeholder="0.00" disabled={busy}
                   className="w-full rounded-lg border border-rule-strong bg-sunken px-3 py-2 font-mono text-2xl font-semibold text-ink outline-none placeholder:text-ink-3 focus-visible:ring-2 focus-visible:ring-cta/40 num" />

@@ -1,5 +1,6 @@
 import { encodeFunctionData, erc20Abi, parseAbi, type Abi, type Address, type Hex } from 'viem';
 import { ARCSIGNAL_MARKET_V2_1_ABI, PREDICTION_MARKET_AMM_V2_1_ABI } from '@/lib/contracts-v2_1';
+import { v2YesProbability } from '@/lib/market-insight';
 import { minAfterSlippage } from '@/lib/v2-trade-ui';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 
@@ -27,13 +28,26 @@ const MARKET_ABI = [...ARCSIGNAL_MARKET_V2_1_ABI, ...parseAbi(['error ExposureLi
 
 const smaller = (a: bigint, b: bigint) => (a < b ? a : b);
 
+/** Above this price for one side, adding seed needs a yes. Up to it, a price that goes back to 50/50 takes at most 9% of the seed. */
+const UNEVEN_ABOVE = 0.75;
+/** A confirmation holds while the price stays within 2 cents of the one that was confirmed. */
+const CONFIRMED_WITHIN = 0.02;
+
+/** A pool with money in it whose price is far from 50/50. */
+export function poolUneven(pool: Pool): boolean {
+  const yes = pool.supply === 0n ? null : v2YesProbability(pool.yes, pool.no);
+  return yes !== null && Math.max(yes, 1 - yes) > UNEVEN_ABOVE;
+}
+
 /**
  * What to put in. An empty pool takes equal sides and opens at 50/50, with an exact minimum, so the deposit reverts if
  * someone else opened the pool first. A pool with money in it is joined at its own price: the side it needs less of
  * is trimmed and stays in the wallet, because the pool would keep the extra without giving shares for it.
+ * `price` (V3 markets): refuse a pool far from 50/50 unless `confirmed` is the YES price it has now.
  */
-export function planSeed({ amount, pool, pairsHeld }: { amount: bigint; pool: Pool; pairsHeld: bigint }): SeedPlan | null {
+export function planSeed({ amount, pool, pairsHeld, price }: { amount: bigint; pool: Pool; pairsHeld: bigint; price?: { confirmed: number | null } }): SeedPlan | null {
   if (amount < MIN_SEED_USDC) return null;
+  if (price && poolUneven(pool) && !priceConfirmed(pool, price.confirmed)) return null;
   const mint = amount > pairsHeld ? amount - pairsHeld : 0n;
   if (pool.supply === 0n) return { yes: amount, no: amount, mint, minShares: amount - LOCKED_SHARES };
   if (pool.yes <= 0n || pool.no <= 0n) return null;
@@ -42,6 +56,12 @@ export function planSeed({ amount, pool, pairsHeld }: { amount: bigint; pool: Po
   const no = amount * pool.no / larger;
   const minShares = minAfterSlippage(smaller(yes * pool.supply / pool.yes, no * pool.supply / pool.no));
   return yes > 0n && no > 0n && minShares > 0n ? { yes, no, mint, minShares } : null;
+}
+
+/** Whether this is the YES price the owner said yes to. */
+export function priceConfirmed(pool: Pool, confirmed: number | null): boolean {
+  const yes = v2YesProbability(pool.yes, pool.no);
+  return yes !== null && confirmed !== null && Math.abs(yes - confirmed) <= CONFIRMED_WITHIN;
 }
 
 export function seedCalls(i: Contracts & { yesToken: Address; noToken: Address; plan: SeedPlan; fee: bigint }): ContractCall[] {

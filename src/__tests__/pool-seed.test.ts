@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { decodeErrorResult, decodeFunctionData, erc20Abi, toFunctionSelector } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { ARCSIGNAL_MARKET_V2_1_ABI, PREDICTION_MARKET_AMM_V2_1_ABI } from '@/lib/contracts-v2_1';
-import { encodeCalls, isSeedWallet, mintFee, planSeed, planWithdraw, seedCalls, withdrawCalls } from '@/lib/pool-seed';
+import { encodeCalls, isSeedWallet, mintFee, planSeed, poolUneven, planWithdraw, seedCalls, withdrawCalls } from '@/lib/pool-seed';
 import { friendlyError } from '@/lib/v2-trade-ui';
 import { ARC_USDC_ADDRESS } from '@/lib/v2_1-trade';
 
@@ -48,6 +48,43 @@ describe('planSeed', () => {
     expect(planSeed({ amount: U - 1n, pool: empty, pairsHeld: 0n })).toBeNull();
     expect(planSeed({ amount: U, pool: { yes: 1n, no: 10_000_000n * U, supply: 3n * U }, pairsHeld: 0n })).toBeNull();
     expect(planSeed({ amount: U, pool: { yes: 0n, no: U, supply: U }, pairsHeld: 0n })).toBeNull();
+  });
+});
+
+describe('a V3 pool that is far from 50/50', () => {
+  // A pool at 99 to 1.
+  const opened = { yes: 99n, no: 9_801n, supply: 985n };
+  const plan = (pool: typeof opened, confirmed: number | null, amount = 100n * U) => planSeed({ amount, pool, pairsHeld: 0n, price: { confirmed } });
+
+  it('gets no seed until the owner confirms the price', () => {
+    expect(poolUneven(opened)).toBe(true);
+    expect(plan(opened, null)).toBeNull();
+    expect(plan(opened, 0.99)).toMatchObject({ no: 100n * U, yes: 1_010_101n });
+  });
+
+  it('counts a confirmation only for the price the owner saw, so a pool that moves is refused again', () => {
+    expect(plan(opened, 0.8)).toBeNull();
+    expect(plan(opened, 0.96)).toBeNull();
+    expect(plan(opened, 0.98)).not.toBeNull();
+    // The same percentage on the other side is another price.
+    expect(plan({ ...opened, yes: opened.no, no: opened.yes }, 0.99)).toBeNull();
+  });
+
+  it('is one where a side costs more than 75 cents: up to there, a price that goes back to 50/50 takes at most 9% of the seed', () => {
+    const at = (yes: bigint) => ({ yes: 100n * U - yes * U, no: yes * U, supply: 40n * U });
+    for (const yes of [25n, 40n, 50n, 75n]) expect(poolUneven(at(yes)), `${yes}%`).toBe(false);
+    for (const yes of [1n, 24n, 76n, 99n]) expect(poolUneven(at(yes)), `${yes}%`).toBe(true);
+    expect(plan(at(75n), null)).not.toBeNull();
+    // Deposit A at price p, then a trader moves the pool back to 50/50: what is left is the pool's half plus the side kept.
+    const lost = (price: number) => { const r = (1 - price) / price; return 1 - Math.sqrt(r) - (1 - r) / 2; };
+    expect(lost(0.75)).toBeLessThan(0.09);
+    expect(lost(0.99)).toBeCloseTo(0.40, 1);
+  });
+
+  it('is never an empty pool, and V2.1 markets keep working as before', () => {
+    expect(poolUneven(empty)).toBe(false);
+    expect(plan(empty, null)).toMatchObject({ yes: 100n * U, no: 100n * U });
+    expect(planSeed({ amount: 100n * U, pool: opened, pairsHeld: 0n })).not.toBeNull();
   });
 });
 
