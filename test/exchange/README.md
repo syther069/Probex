@@ -1,0 +1,20 @@
+# Exchange tests
+
+`examples.json` holds the matching, rounding and signature rules as examples, so that every language can test against the same
+numbers. `make-examples.mjs` writes it with its own small matcher and viem; the contract had no part in it.
+
+| Part | Meaning |
+|---|---|
+| `domain`, `typeHashes`, `market` | What orders are signed for: the EIP-712 domain, the hashes of the two types, one market and its id |
+| `keys`, `wallets` | Four test wallets. Orders name them by number |
+| `cases[].startUsdc` | USDC of each wallet at the start |
+| `cases[].orders[]` | Every order in the order it arrives. `hash` is its EIP-712 struct hash, `digest` what the wallet signs |
+| `cases[].steps[]` | One per order: `fills` lists the waiting orders it meets, in turn, with the amount, the waiting order's price, what each side pays or gets, and the fee of the newer order |
+| `cases[].end` | USDC, YES and NO per wallet, the open pairs and the fees |
+
+All amounts are whole units: 1 USDC and 1 token are 1,000,000. Prices are cents.
+
+**The rules.** Best price for the newer order first, then the oldest. The waiting order sets the price. What is left waits. A wallet
+never meets itself. The fee is `ceil(USDC of the newer order x feeBps / 10,000)` per fill.
+
+Costs on Arc: see the top of `measure-gas.mjs`.
