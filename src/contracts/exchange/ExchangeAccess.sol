@@ -13,7 +13,7 @@ abstract contract ExchangeAccess is AccessControlDefaultAdminRules {
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
     /// Proposes results.
     bytes32 public constant PROPOSER_ROLE = keccak256("PROPOSER_ROLE");
-    /// Decides disputed results. Never a wallet that also proposes or matches.
+    /// Decides disputed results.
     bytes32 public constant ARBITER_ROLE = keccak256("ARBITER_ROLE");
     /// Pauses matches and lowers limits.
     bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
@@ -147,12 +147,13 @@ abstract contract ExchangeAccess is AccessControlDefaultAdminRules {
         pendingTreasuryAt = 0;
     }
 
-    /// @dev A wallet that decides disputes may not also propose or match.
+    /// @dev Matching, proposing, ruling and pausing are four wallets: one that has any of these roles gets no second one.
     function _grantRole(bytes32 role, address account) internal override returns (bool) {
-        if (role == ARBITER_ROLE) {
-            if (hasRole(PROPOSER_ROLE, account) || hasRole(OPERATOR_ROLE, account)) revert RolesConflict();
-        } else if (role == PROPOSER_ROLE || role == OPERATOR_ROLE) {
-            if (hasRole(ARBITER_ROLE, account)) revert RolesConflict();
+        if (role != DEFAULT_ADMIN_ROLE && !hasRole(role, account)) {
+            if (
+                hasRole(OPERATOR_ROLE, account) || hasRole(PROPOSER_ROLE, account) || hasRole(ARBITER_ROLE, account)
+                    || hasRole(PAUSER_ROLE, account)
+            ) revert RolesConflict();
         }
         return super._grantRole(role, account);
     }
