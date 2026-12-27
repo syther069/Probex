@@ -14,7 +14,7 @@ use probex_core::{
     fee_of, market_id, order_digest, order_hash, signer_of,
 };
 use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
-use probex_server::store::{Record, Signed};
+use probex_server::store::{Inserted, Pending, Record, Signed, StoreError};
 use probex_server::{Chain, ChainError, Closed, MemoryStore, Service, Settings, Store};
 
 pub const START: u64 = 1_800_000_000;
@@ -513,4 +513,63 @@ impl Town {
 
 pub fn sign(key: &PrivateKeySigner, digest: B256) -> Bytes {
     key.sign_hash_sync(&digest).expect("signs").as_bytes().to_vec().into()
+}
+
+/// The list as a slow server sees it: right after it stored a match that is not released, another server has the turn.
+pub struct LosesTurn(pub MemoryStore);
+
+type Answer<T> = Result<T, StoreError>;
+
+impl Store for LosesTurn {
+    async fn add_market(&self, id: B256, market: Market) -> Answer<()> {
+        self.0.add_market(id, market).await
+    }
+    async fn market(&self, id: B256) -> Answer<Option<Market>> {
+        self.0.market(id).await
+    }
+    async fn markets(&self) -> Answer<Vec<(B256, Market)>> {
+        self.0.markets().await
+    }
+    async fn finish_market(&self, id: B256) -> Answer<()> {
+        self.0.finish_market(id).await
+    }
+    async fn wallet_version(&self, wallet: Address) -> Answer<u64> {
+        self.0.wallet_version(wallet).await
+    }
+    async fn insert(&self, record: Record, version: u64) -> Answer<Inserted> {
+        self.0.insert(record, version).await
+    }
+    async fn order(&self, hash: B256) -> Answer<Option<Record>> {
+        self.0.order(hash).await
+    }
+    async fn open_orders(&self, market: B256) -> Answer<Vec<Record>> {
+        self.0.open_orders(market).await
+    }
+    async fn wallet_orders(&self, wallet: Address, since: u64) -> Answer<Vec<Record>> {
+        self.0.wallet_orders(wallet, since).await
+    }
+    async fn traders(&self, market: B256) -> Answer<Vec<Address>> {
+        self.0.traders(market).await
+    }
+    async fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> Answer<()> {
+        self.0.update(hash, filled, closed).await
+    }
+    async fn take_turn(&self, who: u64, time: Duration) -> Answer<bool> {
+        self.0.take_turn(who, time).await
+    }
+    async fn end_turn(&self, who: u64) -> Answer<()> {
+        self.0.end_turn(who).await
+    }
+    async fn pending(&self) -> Answer<Option<Pending>> {
+        self.0.pending().await
+    }
+    async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
+        let lost = pending.as_ref().is_some_and(|p| !p.released);
+        let stored = self.0.set_pending(who, pending).await?;
+        if lost {
+            self.0.end_turn(who).await?;
+            assert!(self.0.take_turn(9, Duration::from_secs(5)).await?);
+        }
+        Ok(stored)
+    }
 }

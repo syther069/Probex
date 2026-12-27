@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use alloy::primitives::{Address, Bytes};
 use alloy::sol_types::{SolCall, SolError};
-use common::{Post, START, Smart, TOKEN, Town, no_role, sign, user};
+use common::{CHAIN, EXCHANGE, LosesTurn, Post, START, Smart, TOKEN, Town, no_role, sign, user};
 use probex_core::{Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, crosses, order_digest, order_hash};
 use probex_server::chain::{MarketStatus, Outcome};
 use probex_server::service::{MAX_OPEN_ORDERS, MAX_SIGNATURE, WorkError};
-use probex_server::{CancelAnswer, Closed, Job, Placed, Record, Reject, Step, Store};
+use probex_server::{CancelAnswer, Closed, Job, Placed, Record, Reject, Service, Settings, Step, Store};
 
 const BUY: bool = true;
 const SELL: bool = false;
@@ -708,6 +708,21 @@ async fn a_cancelled_order_is_not_sent_by_the_next_server() {
         assert_eq!(filled(&t, &b).await, filled(&t, &a).await);
         assert_eq!(t.chain.lock().mined.len(), usize::from(!cancels));
     }
+}
+
+/// Another server took over between storing the match and releasing it. Only that one may send now.
+#[tokio::test]
+async fn a_server_that_loses_its_turn_before_releasing_sends_nothing() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    let slow = Service::new(LosesTurn(t.store.clone()), t.chain.clone(), Settings::new(CHAIN, EXCHANGE), 1);
+    assert_eq!(slow.round().await, Ok(Step::Busy));
+    assert_eq!(t.chain.lock().sends, 0);
+    assert!(!t.store.pending().await.expect("answers").expect("is written down").released);
+    t.store.end_turn(9).await.expect("answers");
+    assert!(matches!(t.server(2).work().await.expect("works")[..], [Step::Dropped(_), Step::Done(_), Step::Nothing]));
+    assert_eq!((filled(&t, &a).await, t.chain.lock().mined.len()), (2 * TOKEN, 1));
 }
 
 /// One market that cannot be read, or whose gas cannot be estimated, does not hold up the next one.
