@@ -123,7 +123,8 @@ The names are the same whether one site serves both networks (`NEXT_PUBLIC_ARC_N
 | `MARKET_CREATOR_PRIVATE_KEY_MAINNET`, `RESOLVER_PRIVATE_KEY_MAINNET`, `SETTLEMENT_PROPOSER_PRIVATE_KEY_MAINNET`, `PAUSE_GUARDIAN_PRIVATE_KEY_MAINNET` | The four hot keys. Mark them Sensitive |
 | `ENABLE_X_INTENTS_SETTLE` | `true`: the console can settle |
 | `ENABLE_MAINNET_MARKET_CREATION` | `true` only when you are ready to create the first market |
-| `X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET` | `10` to `100`, or `0` for markets without seed |
+| `ENABLE_MAINNET_LISTINGS` | `true` to list planned markets. Opening one also needs `ENABLE_MAINNET_MARKET_CREATION` |
+| `X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET` | `10` to `100`, or `0` for markets without seed. For a listing you pick the seed when you open it |
 | `ARCSIGNAL_V2_DISPUTE_BOND_USDC` | `50`. At least `ORACLE_MIN_BOND` |
 | `COINGECKO_API_KEY` | Prices at close come from here. Without a key CoinGecko limits us sooner |
 | `NEXT_PUBLIC_SEED_WALLETS` | Your wallet, so that "Add seed" shows for you only |
@@ -145,7 +146,7 @@ Opening is a pull request:
 
 After it is deployed, before telling anyone:
 
-1. Create one price market with 10 USDC of seed. Press **Update site** in the console.
+1. Publish one price listing, ask for it from a normal wallet, and open it with 10 USDC of seed. Press **Update site** in the console.
 2. From a normal wallet: buy YES for 1 USDC, buy NO for 1 USDC, sell one of them.
 3. In the console: pause trading, see that the site refuses a buy, resume.
 4. Let the market close. Request, propose, wait 24 hours, finalize, update the site, claim.
