@@ -37,7 +37,7 @@ function crosses(taker, maker) {
 const takerCents = (taker, maker) => (taker.yes === maker.yes ? maker.priceCents : 100 - maker.priceCents);
 
 class Book {
-  constructor(usdc) { this.usdc = [...usdc]; this.tokens = usdc.map(() => ({ yes: 0n, no: 0n })); this.pairs = 0n; this.fees = 0n; this.waiting = []; }
+  constructor(usdc, limit) { this.limit = BigInt(limit); this.usdc = [...usdc]; this.tokens = usdc.map(() => ({ yes: 0n, no: 0n })); this.pairs = 0n; this.fees = 0n; this.waiting = []; }
   /** Best price for the new order first, then the oldest. */
   place(order, rest = true) {
     const fills = []; let left = order.amount; const side = (o) => (o.yes ? 'yes' : 'no');
@@ -45,7 +45,11 @@ class Book {
       .sort((a, b) => (order.buy ? 1 : -1) * (takerCents(order, a.order) - takerCents(order, b.order)) || a.at - b.at);
     for (const m of queue) {
       if (left === 0n) break;
-      const o = m.order; const amount = min(left, m.left);
+      const o = m.order; let amount = min(left, m.left);
+      if (order.buy && order.yes !== o.yes) { // a new pair needs room under the limit, in whole steps
+        const room = this.limit - this.pairs; amount = min(amount, room - room % LOT);
+        if (amount === 0n) continue;
+      }
       const makerUsdc = amount * BigInt(o.priceCents) / 100n; const takerUsdc = amount * BigInt(takerCents(order, o)) / 100n;
       const fee = (takerUsdc * BigInt(market.feeBps) + 9_999n) / 10_000n;
       const [t, k] = [order.by, o.by];
@@ -60,15 +64,15 @@ class Book {
   }
 }
 
-function build(name, usdc, list) {
-  const book = new Book(usdc); const orders = []; const steps = [];
+function build(name, usdc, list, limit = 1_000_000_000n) {
+  const book = new Book(usdc, limit); const orders = []; const steps = [];
   for (const [by, buy, yes, priceCents, hundredths] of list) {
     const at = orders.length;
     const order = { by, at, wallet: wallets[by], marketId, buy, yes, priceCents, amount: BigInt(hundredths) * LOT, maxFeeBps: 50, expiry: START + 80_000n, epoch: 0n, salt: BigInt(at + 1) };
     orders.push({ by, buy, yes, priceCents, amount: order.amount, maxFeeBps: 50, expiry: order.expiry, epoch: 0n, salt: order.salt, hash: hashStruct({ primaryType: 'Order', types, data: order }), digest: hashTypedData({ domain, types, primaryType: 'Order', message: order }) });
     steps.push({ order: at, fills: book.place(order) });
   }
-  return { name, startUsdc: usdc, orders, steps, end: { usdc: book.usdc, yes: book.tokens.map((x) => x.yes), no: book.tokens.map((x) => x.no), pairs: book.pairs, fees: book.fees } };
+  return { name, limit, startUsdc: usdc, orders, steps, end: { usdc: book.usdc, yes: book.tokens.map((x) => x.yes), no: book.tokens.map((x) => x.no), pairs: book.pairs, fees: book.fees } };
 }
 
 const [BUY, SELL, YES, NO] = [true, false, true, false];
@@ -82,13 +86,14 @@ const cases = [
   build('a YES sale and a NO sale end a pair', rich, [[0, BUY, YES, 40, 1000], [1, BUY, NO, 60, 1000], [0, SELL, YES, 30, 700], [1, SELL, NO, 65, 1000]]),
   build('best price first, then the oldest, across both kinds of match', rich, [[0, BUY, YES, 40, 1000], [1, BUY, NO, 60, 1000], [0, SELL, YES, 45, 200], [2, BUY, NO, 57, 300], [3, BUY, NO, 57, 300], [0, SELL, YES, 41, 100], [1, BUY, YES, 50, 850]]),
   build('a wallet never matches itself', rich, [[0, BUY, YES, 60, 500], [0, BUY, NO, 60, 500], [1, BUY, NO, 45, 500]]),
+  build('the limit leaves room for a part, and a sale needs none', rich, [[0, BUY, YES, 50, 1000], [1, BUY, NO, 50, 1000], [2, BUY, YES, 52, 800], [3, BUY, YES, 51, 800], [1, SELL, NO, 50, 100], [0, BUY, NO, 50, 1200], [1, SELL, NO, 50, 300], [0, SELL, YES, 50, 300], [0, BUY, NO, 50, 100]], 15_009_999n),
   build('the fee rounds up to the next unit', rich, [[0, BUY, YES, 99, 1], [1, BUY, NO, 1, 1], [0, BUY, NO, 67, 3], [1, BUY, YES, 33, 3]]),
 ];
 // A long random stream with a fixed start, so the file is always the same.
 let state = 42n;
 const next = (n) => { state = (state * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n); return Number((state >> 33n) % BigInt(n)); };
 {
-  const list = []; const probe = new Book(rich); // only sells what the wallet has left to sell
+  const list = []; const probe = new Book(rich, 1_000_000_000n); // only sells what the wallet has left to sell
   const free = wallets.map(() => ({ yes: 0n, no: 0n }));
   while (list.length < 60) {
     const by = next(4); const yes = next(2) === 0; let buy = next(3) > 0; const key = yes ? 'yes' : 'no';

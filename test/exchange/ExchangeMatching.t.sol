@@ -5,6 +5,7 @@ import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {ExchangeAccess} from "../../src/contracts/exchange/ExchangeAccess.sol";
 import {ExchangeSettlement} from "../../src/contracts/exchange/ExchangeSettlement.sol";
 import {Market, Order, Outcome, Refusal, Status} from "../../src/contracts/exchange/ExchangeTypes.sol";
 import {ProbexExchange} from "../../src/contracts/exchange/ProbexExchange.sol";
@@ -466,8 +467,46 @@ contract ExchangeMatchingTest is ExchangeBase {
         Order[] memory makers = _two(_order(3, BUY, YES, 50, 8 * TOKEN), _order(0, BUY, YES, 50, 8 * TOKEN));
         _match(_order(2, BUY, NO, 50, 100 * TOKEN), makers);
         assertEq(ex.filled(ex.hashOrder(makers[0])), 8 * TOKEN);
-        assertEq(ex.filled(ex.hashOrder(makers[1])), 0);
-        assertEq(ex.totalLocked(), 998 * TOKEN);
+        assertEq(ex.filled(ex.hashOrder(makers[1])), 2 * TOKEN); // up to the limit, and no further
+        assertEq(ex.totalLocked(), 1_000 * TOKEN);
+        _exact();
+    }
+
+    /// The room left is used in whole steps: 15 tokens and almost one more step.
+    function testAWaitingOrderFillsUpToTheRoomOfTheMarket() public {
+        vm.prank(pauser);
+        ex.lowerLimits(ExchangeAccess.Limits(15e6, 15_009_999, 1_000e6));
+        _fillsFifteen();
+        assertEq(ex.totalLocked(), 15 * TOKEN);
+    }
+
+    function testAWaitingOrderFillsUpToTheRoomInTotal() public {
+        _pairs(5 * TOKEN);
+        terms = _terms("second market");
+        id = ex.marketIdOf(terms);
+        vm.prank(pauser);
+        ex.lowerLimits(ExchangeAccess.Limits(15e6, 20_009_999, 20_009_999));
+        _fillsFifteen();
+        assertEq(ex.totalLocked(), 20 * TOKEN);
+    }
+
+    function _fillsFifteen() internal {
+        Order memory maker = _order(0, BUY, YES, 50, 20 * TOKEN);
+        Order memory taker = _order(1, BUY, NO, 50, 20 * TOKEN);
+        _match(taker, maker);
+        assertEq(ex.filled(ex.hashOrder(maker)), 15 * TOKEN);
+        assertEq(ex.filled(ex.hashOrder(taker)), 15 * TOKEN);
+        assertEq(ex.market(id).locked, 15 * TOKEN);
+        // Less than one step is left: nothing fits, so the order is skipped.
+        _refused(taker, _one(maker), abi.encodeWithSelector(ProbexExchange.NothingMatched.selector));
+        // A sale needs no room.
+        _match(_order(3, BUY, NO, 50, TOKEN), _order(1, SELL, NO, 50, TOKEN));
+        // Ending a pair makes room, and the same two orders go on.
+        _match(_order(3, SELL, NO, 50, TOKEN), _order(0, SELL, YES, 50, TOKEN));
+        _match(taker, maker);
+        assertEq(ex.filled(ex.hashOrder(maker)), 16 * TOKEN);
+        assertEq(ex.filled(ex.hashOrder(taker)), 16 * TOKEN);
+        _exact();
     }
 
     function testOnlyTheOperatorMatches() public {

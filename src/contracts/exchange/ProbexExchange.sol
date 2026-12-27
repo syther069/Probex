@@ -140,7 +140,11 @@ contract ProbexExchange is ExchangeSettlement, EIP712 {
             reason = _crosses(taker, maker);
         }
         bool pair = taker.yes != maker.yes;
-        if (reason == Refusal.NONE && pair && taker.buy && amount > run.room) reason = Refusal.LIMIT;
+        if (reason == Refusal.NONE && pair && taker.buy && amount > run.room) {
+            // A new pair fills up to the limits, in whole steps.
+            amount = run.room - run.room % LOT;
+            if (amount == 0) reason = Refusal.LIMIT;
+        }
         if (reason == Refusal.NONE && !_signedBy(maker.wallet, makerHash, signature)) reason = Refusal.BAD_SIGNATURE;
         uint256 makerUsdc = amount * maker.priceCents / 100;
         if (reason == Refusal.NONE) {

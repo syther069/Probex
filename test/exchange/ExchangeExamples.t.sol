@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.35;
 
-import {Market, Order} from "../../src/contracts/exchange/ExchangeTypes.sol";
+import {ExchangeAccess} from "../../src/contracts/exchange/ExchangeAccess.sol";
+import {Order} from "../../src/contracts/exchange/ExchangeTypes.sol";
 import {ExchangeBase} from "./ExchangeBase.t.sol";
 
 /// The contract against test/exchange/examples.json, which was written by a separate matcher. The Rust code uses the same file.
@@ -37,7 +38,7 @@ contract ExchangeExamplesTest is ExchangeBase {
             fills += _play(string.concat(".cases[", vm.toString(count), "]"));
             vm.revertToState(snapshot);
         }
-        assertEq(count, 10);
+        assertEq(count, 11);
         assertGt(fills, 0);
     }
 
@@ -56,6 +57,9 @@ contract ExchangeExamplesTest is ExchangeBase {
 
     function _play(string memory at) internal returns (uint256 fills) {
         string memory name = vm.parseJsonString(json, string.concat(at, ".name"));
+        uint128 most = uint128(_n(string.concat(at, ".limit")));
+        vm.prank(pauser);
+        ex.lowerLimits(ExchangeAccess.Limits(most < 100e6 ? most : 100e6, most, 1_000e6));
         for (uint256 s; vm.keyExistsJson(json, _at(at, ".steps", s)); ++s) {
             string memory step = _at(at, ".steps", s);
             uint256 n;

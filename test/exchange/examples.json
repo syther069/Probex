@@ -37,6 +37,7 @@
  "cases": [
   {
    "name": "a YES buy and a NO buy make a pair",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -115,6 +116,7 @@
   },
   {
    "name": "the newer order gets the better price",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -193,6 +195,7 @@
   },
   {
    "name": "prices that do not reach 1 USDC do not match",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -262,6 +265,7 @@
   },
   {
    "name": "a buy takes tokens from a sale of the same side",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -383,6 +387,7 @@
   },
   {
    "name": "a sale meets a waiting buy at the price of the buy",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -504,6 +509,7 @@
   },
   {
    "name": "a YES sale and a NO sale end a pair",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -625,6 +631,7 @@
   },
   {
    "name": "best price first, then the oldest, across both kinds of match",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -821,6 +828,7 @@
   },
   {
    "name": "a wallet never matches itself",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -915,7 +923,241 @@
    }
   },
   {
+   "name": "the limit leaves room for a part, and a sale needs none",
+   "limit": 15009999,
+   "startUsdc": [
+    1000000000,
+    1000000000,
+    1000000000,
+    1000000000
+   ],
+   "orders": [
+    {
+     "by": 0,
+     "buy": true,
+     "yes": true,
+     "priceCents": 50,
+     "amount": 10000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 1,
+     "hash": "0x516adb681287b746d97ad1863b8f90a1973fd83b65d80468a2c01acf4e1794fa",
+     "digest": "0xd4a5f841ab539ff7f38f4a013f906353ad80b04b2832986f43c8512ef90d5b93"
+    },
+    {
+     "by": 1,
+     "buy": true,
+     "yes": false,
+     "priceCents": 50,
+     "amount": 10000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 2,
+     "hash": "0xa7bcb32c7896a3a19e6d33637485e4ddc8d6f6cfb5803f95689862d0b47dc6a1",
+     "digest": "0x86c8c9b6392f9509e17b288ec3a84bb71c7cd0cb29e037b9de82c12c46392d34"
+    },
+    {
+     "by": 2,
+     "buy": true,
+     "yes": true,
+     "priceCents": 52,
+     "amount": 8000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 3,
+     "hash": "0xa7de6f98441ad96785e1a9ea118092fd7983269304da9242eebee6f58c3cdeca",
+     "digest": "0x6d5a9976067c24c017d2a33501d103917faafac6e9d353eb0c1654f1c7768357"
+    },
+    {
+     "by": 3,
+     "buy": true,
+     "yes": true,
+     "priceCents": 51,
+     "amount": 8000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 4,
+     "hash": "0xdf7aa05bb3654581d551cf8368f5f7c1f7e6cabe5189053b34e02e0f56425679",
+     "digest": "0x0637e2482b68f3f3b6124d5304599a990c54fa2a736166a0815db18abe5202d5"
+    },
+    {
+     "by": 1,
+     "buy": false,
+     "yes": false,
+     "priceCents": 50,
+     "amount": 1000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 5,
+     "hash": "0xd3391675bbed51d313bef68d15b358c41cb87348670f7bb183e150fb733d4fa8",
+     "digest": "0xe63900e56ce80a37b80e708cec6ca15c5e7ca4716a78bf50bcc3ecd55bcba154"
+    },
+    {
+     "by": 0,
+     "buy": true,
+     "yes": false,
+     "priceCents": 50,
+     "amount": 12000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 6,
+     "hash": "0xa3d69e83f796e5fca82833522a1c9077955dd89cddd6987c1d196068f5971d5a",
+     "digest": "0x169c5c9699c9f1fc8ad191c6dc75f75261a67c0111cb89817ab0993c30bf98f3"
+    },
+    {
+     "by": 1,
+     "buy": false,
+     "yes": false,
+     "priceCents": 50,
+     "amount": 3000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 7,
+     "hash": "0xbf8592e29c70dbb2a66c8279e633af79f58f6b89a691918ff7ad7c0ef26680e5",
+     "digest": "0x9931b99a6b202a396e20c1e8b084e75f2b4ad5c428228685ef89990db4fe978a"
+    },
+    {
+     "by": 0,
+     "buy": false,
+     "yes": true,
+     "priceCents": 50,
+     "amount": 3000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 8,
+     "hash": "0xdc0f2ecdafa4cb1198b4569b9acfd4dd2f778126d905e4f04f37666d2df11b44",
+     "digest": "0x2e48ede3a27579e3b22d3bd847065617cea92df2e08e7a546c9e369e4d47d04d"
+    },
+    {
+     "by": 0,
+     "buy": true,
+     "yes": false,
+     "priceCents": 50,
+     "amount": 1000000,
+     "maxFeeBps": 50,
+     "expiry": 1800080000,
+     "epoch": 0,
+     "salt": 9,
+     "hash": "0xb9c26ae908fb75b74693ffe07fd4b2ad48d741d76b1d917372d7be585a57c821",
+     "digest": "0x288c8a9e05fb0a1be55528009f3d8be063227503e74d6ec90b7c7db157bcbc36"
+    }
+   ],
+   "steps": [
+    {
+     "order": 0,
+     "fills": []
+    },
+    {
+     "order": 1,
+     "fills": [
+      {
+       "maker": 0,
+       "amount": 10000000,
+       "priceCents": 50,
+       "takerUsdc": 5000000,
+       "makerUsdc": 5000000,
+       "fee": 25000
+      }
+     ]
+    },
+    {
+     "order": 2,
+     "fills": []
+    },
+    {
+     "order": 3,
+     "fills": []
+    },
+    {
+     "order": 4,
+     "fills": []
+    },
+    {
+     "order": 5,
+     "fills": [
+      {
+       "maker": 2,
+       "amount": 5000000,
+       "priceCents": 52,
+       "takerUsdc": 2400000,
+       "makerUsdc": 2600000,
+       "fee": 12000
+      },
+      {
+       "maker": 4,
+       "amount": 1000000,
+       "priceCents": 50,
+       "takerUsdc": 500000,
+       "makerUsdc": 500000,
+       "fee": 2500
+      }
+     ]
+    },
+    {
+     "order": 6,
+     "fills": [
+      {
+       "maker": 5,
+       "amount": 3000000,
+       "priceCents": 50,
+       "takerUsdc": 1500000,
+       "makerUsdc": 1500000,
+       "fee": 7500
+      }
+     ]
+    },
+    {
+     "order": 7,
+     "fills": [
+      {
+       "maker": 2,
+       "amount": 3000000,
+       "priceCents": 52,
+       "takerUsdc": 1560000,
+       "makerUsdc": 1560000,
+       "fee": 7800
+      }
+     ]
+    },
+    {
+     "order": 8,
+     "fills": []
+    }
+   ],
+   "end": {
+    "usdc": [
+     992137700,
+     996967500,
+     995840000,
+     1000000000
+    ],
+    "yes": [
+     7000000,
+     0,
+     8000000,
+     0
+    ],
+    "no": [
+     9000000,
+     6000000,
+     0,
+     0
+    ],
+    "pairs": 15000000,
+    "fees": 54800
+   }
+  },
+  {
    "name": "the fee rounds up to the next unit",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
@@ -1037,6 +1279,7 @@
   },
   {
    "name": "sixty random orders",
+   "limit": 1000000000,
    "startUsdc": [
     1000000000,
     1000000000,
