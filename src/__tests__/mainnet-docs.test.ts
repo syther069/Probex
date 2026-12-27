@@ -92,6 +92,29 @@ describe('the mainnet guide and runbooks', () => {
     }
   }, 30_000);
 
+  it.each([
+    ['a mistyped address', 'postgres://user:hidden@bad host/db'],
+    ['an address without a scheme', 'user:hidden@somewhere.invalid'],
+  ])('the older scripts do not print the password either, for %s', (_, address) => {
+    // An address the driver cannot read stops both before anything is sent. They run in an empty folder, so no .env is read.
+    const cwd = mkdtempSync(join(tmpdir(), 'probex-scripts-'));
+    for (const script of ['migrate-signals.mjs', 'backfill-market-chains.mts']) {
+      const { status, stdout, stderr } = spawnSync(process.execPath, [resolve('scripts', script)], { cwd, encoding: 'utf8', env: { ...process.env, DATABASE_URL: address, POSTGRES_URL: '' } });
+      expect(status, script).toBe(1);
+      expect(stdout + stderr, script).toContain('database address is not valid');
+      expect(stdout + stderr, script).not.toContain('hidden');
+    }
+  }, 30_000);
+
+  it('every script opens a database through one of the two safe ways', () => {
+    for (const file of readdirSync('scripts').filter((f) => /\.m[jt]s$/.test(f))) {
+      const source = read(join('scripts', file));
+      if (!/\bneon\(/.test(source)) continue;
+      expect(source, file).toMatch(/try \{\n  sql = neon\(target\.url\);\n\} catch \{/);
+      expect(source.match(/\bneon\(/g), file).toHaveLength(1);
+    }
+  });
+
   it('splits the schema and every migration into whole statements', () => {
     const files = ['db/schema.sql', ...readdirSync('db/migrations').filter((f) => f.endsWith('.sql')).map((f) => `db/migrations/${f}`)];
     for (const file of files) {

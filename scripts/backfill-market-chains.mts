@@ -15,8 +15,8 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createPublicClient, http, parseAbi, type Address } from 'viem';
-import { neon } from '@neondatabase/serverless';
 import { classifyMarketRow, type ChainPresence, type Classification } from '../src/lib/market-chain-backfill.ts';
+import { openDatabase } from '../src/lib/open-database.ts';
 
 for (const file of ['.env.local', '.env']) if (existsSync(file)) process.loadEnvFile(file);
 
@@ -40,7 +40,7 @@ const apply = process.argv.includes('--apply');
 if (apply && !process.argv.includes('--yes')) fail('--apply writes to the live database; add --yes once the owner has approved');
 const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 if (!url) fail('DATABASE_URL is not set');
-const sql = neon(url);
+const sql = openDatabase(url, 'live');
 
 type Row = { market_id: string; question: string; protocol_version: number; contract_address: string | null };
 const rows = await sql`select market_id, question, protocol_version, contract_address from markets_index order by market_id` as Row[];

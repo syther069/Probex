@@ -1,13 +1,13 @@
 import dotenv from 'dotenv';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { neon } from '@neondatabase/serverless';
+import { openDatabase } from '../src/lib/open-database.ts';
 
 dotenv.config({ path: '.env.local', quiet: true });
 dotenv.config({ path: '.env', quiet: true });
 const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 if (!url) throw new Error('DATABASE_URL or POSTGRES_URL is required');
-const sql = neon(url);
+const sql = openDatabase(url, 'signals');
 const migrationFiles = [
   'db/migrations/001_signal_intelligence.sql',
   'db/migrations/002_signal_generation_jobs.sql',

@@ -173,10 +173,10 @@ if (!register) {
   const differences = manifestDifferences(committed, manifest);
   if (differences.length) fail(`the chain no longer matches ${OUTPUT} at: ${differences.join(', ')}. Regenerate, review and commit it first.`);
   console.log(`${OUTPUT} matches the chain; registering it.`);
-  const { neon } = await import('@neondatabase/serverless');
+  const { openDatabase } = await import('../src/lib/open-database.ts');
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!url) fail('DATABASE_URL is not set');
-  const sql = neon(url);
+  const sql = openDatabase(url, 'live');
   const rows = await sql`
     insert into protocol_deployments (chain_id, protocol_version, factory_address, deployment_block, deployment_tx_hash, bytecode_manifest, active_for_creation)
     values (${committed.chainId}, ${committed.protocolVersion}, ${String(committed.contracts.factory).toLowerCase()},
