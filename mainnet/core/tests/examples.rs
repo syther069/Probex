@@ -2,7 +2,9 @@
 use std::str::FromStr;
 
 use alloy_primitives::{Address, B256, U256, keccak256};
-use probex_core::{LOT, Market, Order, SolStruct, Waiting, domain, match_order, order_digest, order_hash, signer_of};
+use probex_core::{
+    LAUNCH_FEE_BPS, LOT, Market, Order, SolStruct, Waiting, domain, market_id, match_order, order_digest, order_hash, signer_of,
+};
 use serde_json::Value;
 use signing::sign;
 
@@ -52,10 +54,10 @@ fn market(file: &Value) -> Market {
     }
 }
 
-fn order(file: &Value, o: &Value) -> Order {
+fn order(file: &Value, market: B256, o: &Value) -> Order {
     Order {
         wallet: address(&file["wallets"][usize::try_from(n(&o["by"])).expect("small")]),
-        marketId: hash(&file["market"]["id"]),
+        marketId: market,
         buy: o["buy"].as_bool().expect("true or false"),
         yes: o["yes"].as_bool().expect("true or false"),
         priceCents: small(&o["priceCents"]),
@@ -80,18 +82,20 @@ fn the_types_and_the_market_have_the_same_hashes() {
 fn every_example_gives_the_same_hashes_signers_fills_fees_and_balances() {
     let file = file();
     let domain = domain(small(&file["domain"]["chainId"]), address(&file["domain"]["verifyingContract"]));
-    let fee_bps = market(&file).feeBps;
-    let mut fills_seen = 0;
+    let (mut fills_seen, mut fills_at_launch_fee) = (0, 0);
     for case in list(&file["cases"]) {
         let name = case["name"].as_str().expect("a name");
         let limit = n(&case["limit"]);
+        let fee_bps = small(&case["feeBps"]);
+        let id = market_id(&Market { feeBps: fee_bps, ..market(&file) });
+        assert_eq!(id, hash(&case["marketId"]), "{name}");
         let mut usdc: Vec<i128> = list(&case["startUsdc"]).iter().map(|v| i128::try_from(n(v)).expect("fits")).collect();
         let mut tokens = vec![[0i128; 2]; usdc.len()];
         let (mut pairs, mut fees) = (0u128, 0u128);
         let mut waiting: Vec<Waiting> = Vec::new();
         let who = |i: usize| usize::try_from(n(&case["orders"][i]["by"])).expect("small");
         for (i, step) in list(&case["steps"]).iter().enumerate() {
-            let taker = order(&file, &case["orders"][i]);
+            let taker = order(&file, id, &case["orders"][i]);
             assert_eq!(order_hash(&taker), hash(&case["orders"][i]["hash"]), "{name}");
             let digest = order_digest(&taker, &domain);
             assert_eq!(digest, hash(&case["orders"][i]["digest"]), "{name}");
@@ -129,6 +133,7 @@ fn every_example_gives_the_same_hashes_signers_fills_fees_and_balances() {
                 left -= f.amount;
                 waiting[f.waiting].left -= f.amount;
                 fills_seen += 1;
+                fills_at_launch_fee += u32::from(fee_bps == LAUNCH_FEE_BPS);
             }
             waiting.push(Waiting { order: taker, left, seq: i as u64 });
         }
@@ -139,7 +144,7 @@ fn every_example_gives_the_same_hashes_signers_fills_fees_and_balances() {
         }
         assert_eq!((pairs, fees), (n(&end["pairs"]), n(&end["fees"])), "{name}");
     }
-    assert!(fills_seen > 40);
+    assert!(fills_seen > 40 && fills_at_launch_fee > 20, "{fills_seen}, {fills_at_launch_fee}");
 }
 
 /// The contract refuses these too, so none of them may get onto the list.

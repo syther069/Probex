@@ -5,7 +5,7 @@ use std::time::Duration;
 use alloy::primitives::{Address, Bytes};
 use alloy::sol_types::SolCall;
 use common::{Post, START, Smart, TOKEN, Town, sign, user};
-use probex_core::{Exchange, LOT, Order, Refusal, crosses, order_digest, order_hash};
+use probex_core::{Exchange, LAUNCH_FEE_BPS, LOT, Order, Refusal, crosses, order_digest, order_hash};
 use probex_server::chain::{MarketStatus, Outcome};
 use probex_server::service::{MAX_OPEN_ORDERS, WorkError};
 use probex_server::{CancelAnswer, Closed, Job, Placed, Record, Reject, Step, Store};
@@ -43,7 +43,7 @@ async fn two_orders_match_the_rest_waits_and_a_later_order_takes_it() {
     assert_eq!((filled(&t, &a).await, closed(&t, &a).await), (4 * TOKEN, None));
     assert_eq!((filled(&t, &b).await, closed(&t, &b).await), (4 * TOKEN, Some(Closed::Filled)));
     // The waiting order set the price: 45 cents and the fee for the newer one.
-    assert_eq!(t.chain.lock().usdc[&t.users[1].address()], 1_000 * TOKEN - 1_800_000 - 9_000);
+    assert_eq!(t.chain.lock().usdc[&t.users[1].address()], 1_000 * TOKEN - 1_800_000 - 18_000);
     put(&mut t, 2, BUY, NO, 45, 1_000).await;
     t.server(0).work().await.expect("works");
     assert_eq!(closed(&t, &a).await, Some(Closed::Filled));
@@ -68,7 +68,7 @@ async fn an_order_that_cannot_work_is_not_accepted_and_says_why() {
         (change(&|o| o.amount = 201 * TOKEN), refused(Refusal::TooLarge)),
         (change(&|o| o.expiry = START), refused(Refusal::Expired)),
         (change(&|o| o.epoch = 1), refused(Refusal::Cancelled)),
-        (change(&|o| o.maxFeeBps = 49), refused(Refusal::FeeTooHigh)),
+        (change(&|o| o.maxFeeBps = LAUNCH_FEE_BPS - 1), refused(Refusal::FeeTooHigh)),
         (change(&|o| o.amount = 199 * LOT), Err(Reject::TooSmall)),
         (change(&|o| o.buy = SELL), Err(Reject::NotEnoughTokens)),
     ];

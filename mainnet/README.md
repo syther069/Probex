@@ -10,6 +10,8 @@ Closed and not deployed. The contract is in [`src/contracts/exchange`](../src/co
 The server has no web address and no pages yet. It is a library: `place`, `cancel` and `work`. Orders are kept in memory; the
 tables for a database are in `server/migrations`, never applied.
 
+New markets start with a fee of 1%, `LAUNCH_FEE_BPS` in `core/src/lib.rs`. The newer order of a match pays it.
+
 ## Settings of the server
 
 | Name | Value |

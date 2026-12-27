@@ -7,46 +7,60 @@ import {ExchangeBase} from "./ExchangeBase.t.sol";
 
 /// The contract against test/exchange/examples.json, which was written by a separate matcher. The Rust code uses the same file.
 contract ExchangeExamplesTest is ExchangeBase {
-    string internal json;
+    function _file() internal view returns (string memory) {
+        return vm.readFile("test/exchange/examples.json");
+    }
 
-    function setUp() public override {
-        super.setUp();
-        json = vm.readFile("test/exchange/examples.json");
+    // Each read needs the whole file. In a call of its own that memory is free again afterwards.
+    function readUint(string calldata path) external view returns (uint256) {
+        return vm.parseJsonUint(_file(), path);
+    }
+
+    function readHash(string calldata path) external view returns (bytes32) {
+        return vm.parseJsonBytes32(_file(), path);
+    }
+
+    function readBool(string calldata path) external view returns (bool) {
+        return vm.parseJsonBool(_file(), path);
+    }
+
+    function has(string calldata path) external view returns (bool) {
+        return vm.keyExistsJson(_file(), path);
     }
 
     function _n(string memory path) internal view returns (uint256) {
-        return vm.parseJsonUint(json, path);
+        return this.readUint(path);
     }
 
     function testHashesAndTypesAreTheOnesInTheFile() public view {
-        assertEq(vm.parseJsonAddress(json, ".domain.verifyingContract"), AT);
+        assertEq(vm.parseJsonAddress(_file(), ".domain.verifyingContract"), AT);
         assertEq(_n(".domain.chainId"), block.chainid);
-        assertEq(ex.MARKET_TYPEHASH(), vm.parseJsonBytes32(json, ".typeHashes.Market"));
-        assertEq(ex.ORDER_TYPEHASH(), vm.parseJsonBytes32(json, ".typeHashes.Order"));
+        assertEq(ex.MARKET_TYPEHASH(), this.readHash(".typeHashes.Market"));
+        assertEq(ex.ORDER_TYPEHASH(), this.readHash(".typeHashes.Order"));
         assertEq(ex.LOT(), _n(".lot"));
-        assertEq(terms.termsHash, vm.parseJsonBytes32(json, ".market.termsHash"));
+        assertEq(terms.termsHash, this.readHash(".market.termsHash"));
         assertEq(terms.cancelTime, _n(".market.cancelTime"));
-        assertEq(id, vm.parseJsonBytes32(json, ".market.id"));
-        for (uint256 i; i < 4; ++i) assertEq(wallets[i], vm.parseJsonAddress(json, string.concat(".wallets[", vm.toString(i), "]")));
+        assertEq(id, this.readHash(".market.id"));
+        for (uint256 i; i < 4; ++i) assertEq(wallets[i], vm.parseJsonAddress(_file(), string.concat(".wallets[", vm.toString(i), "]")));
     }
 
     function testEveryExampleGivesTheSameFillsFeesAndBalances() public {
         uint256 fills;
         uint256 count;
-        for (; vm.keyExistsJson(json, string.concat(".cases[", vm.toString(count), "]")); ++count) {
+        for (; this.has(string.concat(".cases[", vm.toString(count), "]")); ++count) {
             uint256 snapshot = vm.snapshotState();
             fills += _play(string.concat(".cases[", vm.toString(count), "]"));
             vm.revertToState(snapshot);
         }
-        assertEq(count, 11);
+        assertEq(count, 16);
         assertGt(fills, 0);
     }
 
     function _readOrder(string memory at) internal view returns (Order memory o) {
         o.wallet = wallets[_n(string.concat(at, ".by"))];
         o.marketId = id;
-        o.buy = vm.parseJsonBool(json, string.concat(at, ".buy"));
-        o.yes = vm.parseJsonBool(json, string.concat(at, ".yes"));
+        o.buy = this.readBool(string.concat(at, ".buy"));
+        o.yes = this.readBool(string.concat(at, ".yes"));
         o.priceCents = uint8(_n(string.concat(at, ".priceCents")));
         o.amount = uint128(_n(string.concat(at, ".amount")));
         o.maxFeeBps = uint16(_n(string.concat(at, ".maxFeeBps")));
@@ -56,17 +70,20 @@ contract ExchangeExamplesTest is ExchangeBase {
     }
 
     function _play(string memory at) internal returns (uint256 fills) {
-        string memory name = vm.parseJsonString(json, string.concat(at, ".name"));
+        string memory name = vm.parseJsonString(_file(), string.concat(at, ".name"));
+        terms.feeBps = uint16(_n(string.concat(at, ".feeBps")));
+        id = ex.marketIdOf(terms);
+        assertEq(id, this.readHash(string.concat(at, ".marketId")), name);
         uint128 most = uint128(_n(string.concat(at, ".limit")));
         vm.prank(pauser);
         ex.lowerLimits(ExchangeAccess.Limits(most < 100e6 ? most : 100e6, most, 1_000e6));
-        for (uint256 s; vm.keyExistsJson(json, _at(at, ".steps", s)); ++s) {
+        for (uint256 s; this.has(_at(at, ".steps", s)); ++s) {
             string memory step = _at(at, ".steps", s);
             uint256 n;
-            while (vm.keyExistsJson(json, _at(step, ".fills", n))) ++n;
+            while (this.has(_at(step, ".fills", n))) ++n;
             Order memory taker = _readOrder(_at(at, ".orders", s));
-            assertEq(ex.hashOrder(taker), vm.parseJsonBytes32(json, string.concat(_at(at, ".orders", s), ".hash")), name);
-            assertEq(ex.digestOf(taker), vm.parseJsonBytes32(json, string.concat(_at(at, ".orders", s), ".digest")), name);
+            assertEq(ex.hashOrder(taker), this.readHash(string.concat(_at(at, ".orders", s), ".hash")), name);
+            assertEq(ex.digestOf(taker), this.readHash(string.concat(_at(at, ".orders", s), ".digest")), name);
             if (n == 0) continue;
             Order[] memory makers = new Order[](n);
             uint256[] memory before = new uint256[](n);

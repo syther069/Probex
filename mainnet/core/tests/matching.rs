@@ -1,7 +1,7 @@
 //! Random order streams against a second matcher that was written another way: it looks through all waiting orders again for
 //! every single step of 0.01 token, and never sorts.
 use alloy_primitives::{Address, B256, U256};
-use probex_core::{Fill, LOT, Order, Refusal, Waiting, check_order, fee_of, match_order};
+use probex_core::{Fill, LAUNCH_FEE_BPS, LOT, Order, Refusal, Waiting, check_order, cost, fee_of, match_order};
 
 /// A small fixed random source, so a failure can be repeated.
 struct Dice(u64);
@@ -149,6 +149,19 @@ fn both_matchers_agree_on_random_streams_and_nothing_is_made_or_lost() {
 fn the_fee_rounds_up_and_never_past_one_unit() {
     assert_eq!([fee_of(0, 50), fee_of(100, 50), fee_of(200, 50), fee_of(201, 50), fee_of(9_900, 50)], [0, 1, 1, 2, 50]);
     assert_eq!(fee_of(123_456, 0), 0);
+}
+
+/// The launch fee needs no rounding: splitting an order into many fills costs exactly the same.
+#[test]
+fn the_launch_fee_is_one_percent_to_the_unit() {
+    assert_eq!(LAUNCH_FEE_BPS, 100);
+    for cents in 1..=99 {
+        let one = fee_of(cost(LOT, cents), LAUNCH_FEE_BPS);
+        assert_eq!(one, u128::from(cents));
+        for steps in [2, 3, 7, 101, 9_999] {
+            assert_eq!(fee_of(cost(steps * LOT, cents), LAUNCH_FEE_BPS), steps * one);
+        }
+    }
 }
 
 #[test]

@@ -13,3 +13,7 @@ pub use orders::{
 
 /// Orders come in steps of 0.01 token, so a price times an amount is always a whole USDC unit.
 pub const LOT: u128 = 10_000;
+
+/// The fee every new market starts with: 1%, paid by the newer order of a match. The owner decides it; the contract keeps it
+/// with each market and allows 2% at most.
+pub const LAUNCH_FEE_BPS: u16 = 100;

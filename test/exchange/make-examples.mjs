@@ -19,7 +19,7 @@ for (const k of Object.keys(types)) types[k] = types[k].map(([type, name]) => ({
 
 const START = 1_800_000_000n;
 const market = { termsHash: keccak256(toHex('example market')), tradingEnds: START + 86_400n, closeTime: START + 90_000n, cancelTime: START + 90_000n + 5n * 86_400n + 7_200n, disputeWindow: 86_400n, bond: 50_000_000n, feeBps: 50 };
-const marketId = hashStruct({ primaryType: 'Market', types, data: market });
+const idAt = (feeBps) => hashStruct({ primaryType: 'Market', types, data: { ...market, feeBps } });
 // Test keys: small numbers, never real wallets.
 const KEYS = [1001, 1002, 1003, 1004];
 const wallets = KEYS.map((k) => privateKeyToAccount(toHex(BigInt(k), { size: 32 })).address);
@@ -37,7 +37,7 @@ function crosses(taker, maker) {
 const takerCents = (taker, maker) => (taker.yes === maker.yes ? maker.priceCents : 100 - maker.priceCents);
 
 class Book {
-  constructor(usdc, limit) { this.limit = BigInt(limit); this.usdc = [...usdc]; this.tokens = usdc.map(() => ({ yes: 0n, no: 0n })); this.pairs = 0n; this.fees = 0n; this.waiting = []; }
+  constructor(usdc, limit, feeBps) { this.limit = BigInt(limit); this.feeBps = BigInt(feeBps); this.usdc = [...usdc]; this.tokens = usdc.map(() => ({ yes: 0n, no: 0n })); this.pairs = 0n; this.fees = 0n; this.waiting = []; }
   /** Best price for the new order first, then the oldest. */
   place(order, rest = true) {
     const fills = []; let left = order.amount; const side = (o) => (o.yes ? 'yes' : 'no');
@@ -51,7 +51,7 @@ class Book {
         if (amount === 0n) continue;
       }
       const makerUsdc = amount * BigInt(o.priceCents) / 100n; const takerUsdc = amount * BigInt(takerCents(order, o)) / 100n;
-      const fee = (takerUsdc * BigInt(market.feeBps) + 9_999n) / 10_000n;
+      const fee = (takerUsdc * this.feeBps + 9_999n) / 10_000n;
       const [t, k] = [order.by, o.by];
       this.usdc[t] += order.buy ? -(takerUsdc + fee) : takerUsdc - fee; this.usdc[k] += o.buy ? -makerUsdc : makerUsdc;
       this.tokens[t][side(order)] += order.buy ? amount : -amount; this.tokens[k][side(o)] += o.buy ? amount : -amount;
@@ -64,15 +64,15 @@ class Book {
   }
 }
 
-function build(name, usdc, list, limit = 1_000_000_000n) {
-  const book = new Book(usdc, limit); const orders = []; const steps = [];
+function build(name, usdc, list, limit = 1_000_000_000n, feeBps = market.feeBps) {
+  const marketId = idAt(feeBps); const book = new Book(usdc, limit, feeBps); const orders = []; const steps = [];
   for (const [by, buy, yes, priceCents, hundredths] of list) {
     const at = orders.length;
-    const order = { by, at, wallet: wallets[by], marketId, buy, yes, priceCents, amount: BigInt(hundredths) * LOT, maxFeeBps: 50, expiry: START + 80_000n, epoch: 0n, salt: BigInt(at + 1) };
-    orders.push({ by, buy, yes, priceCents, amount: order.amount, maxFeeBps: 50, expiry: order.expiry, epoch: 0n, salt: order.salt, hash: hashStruct({ primaryType: 'Order', types, data: order }), digest: hashTypedData({ domain, types, primaryType: 'Order', message: order }) });
+    const order = { by, at, wallet: wallets[by], marketId, buy, yes, priceCents, amount: BigInt(hundredths) * LOT, maxFeeBps: feeBps, expiry: START + 80_000n, epoch: 0n, salt: BigInt(at + 1) };
+    orders.push({ by, buy, yes, priceCents, amount: order.amount, maxFeeBps: feeBps, expiry: order.expiry, epoch: 0n, salt: order.salt, hash: hashStruct({ primaryType: 'Order', types, data: order }), digest: hashTypedData({ domain, types, primaryType: 'Order', message: order }) });
     steps.push({ order: at, fills: book.place(order) });
   }
-  return { name, limit, startUsdc: usdc, orders, steps, end: { usdc: book.usdc, yes: book.tokens.map((x) => x.yes), no: book.tokens.map((x) => x.no), pairs: book.pairs, fees: book.fees } };
+  return { name, feeBps, marketId, limit, startUsdc: usdc, orders, steps, end: { usdc: book.usdc, yes: book.tokens.map((x) => x.yes), no: book.tokens.map((x) => x.no), pairs: book.pairs, fees: book.fees } };
 }
 
 const [BUY, SELL, YES, NO] = [true, false, true, false];
@@ -93,7 +93,7 @@ const cases = [
 let state = 42n;
 const next = (n) => { state = (state * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n); return Number((state >> 33n) % BigInt(n)); };
 {
-  const list = []; const probe = new Book(rich, 1_000_000_000n); // only sells what the wallet has left to sell
+  const list = []; const probe = new Book(rich, 1_000_000_000n, market.feeBps); // only sells what the wallet has left to sell
   const free = wallets.map(() => ({ yes: 0n, no: 0n }));
   while (list.length < 60) {
     const by = next(4); const yes = next(2) === 0; let buy = next(3) > 0; const key = yes ? 'yes' : 'no';
@@ -106,11 +106,18 @@ const next = (n) => { state = (state * 6364136223846793005n + 144269504088896340
     list.push(row);
   }
   cases.push(build('sixty random orders', rich, list));
+  // The launch fee, 1%. Orders come in steps of 0.01 token, so here it is always a whole number of units: nothing is rounded.
+  const one = (name, orders, limit) => cases.push(build(`at 1%: ${name}`, rich, orders, limit, 100));
+  one('the smallest orders pay the exact fee', [[0, BUY, YES, 99, 1], [1, BUY, NO, 1, 1], [0, BUY, NO, 67, 3], [1, BUY, YES, 33, 3]]);
+  one('a fill in many parts costs the same fee as in one', [[0, BUY, YES, 37, 1], [2, BUY, YES, 37, 2], [3, BUY, YES, 37, 7], [1, BUY, NO, 63, 10], [0, BUY, YES, 37, 10], [1, BUY, NO, 63, 10]]);
+  one('a seller pays it out of the money, in a sale and at the end of a pair', [[0, BUY, YES, 41, 1001], [1, BUY, NO, 59, 1001], [2, BUY, YES, 43, 333], [0, SELL, YES, 43, 333], [0, SELL, YES, 29, 667], [1, SELL, NO, 53, 1001]]);
+  one('the limit leaves room for a part', [[0, BUY, YES, 53, 1000], [1, BUY, NO, 47, 1000]], 7_009_999n);
+  one('thirty random orders', list.slice(0, 30));
 }
 
 const out = {
   about: 'Matching rules of the Probex exchange. Format: test/exchange/README.md. Written by make-examples.mjs.',
-  lot: LOT, start: START, domain, market: { ...market, id: marketId }, keys: KEYS, wallets,
+  lot: LOT, start: START, domain, market: { ...market, id: idAt(market.feeBps) }, keys: KEYS, wallets,
   typeHashes: { Market: keccak256(toHex('Market(bytes32 termsHash,uint64 tradingEnds,uint64 closeTime,uint64 cancelTime,uint64 disputeWindow,uint128 bond,uint16 feeBps)')), Order: keccak256(toHex('Order(address wallet,bytes32 marketId,bool buy,bool yes,uint8 priceCents,uint128 amount,uint16 maxFeeBps,uint64 expiry,uint64 epoch,uint256 salt)')) },
   cases,
 };

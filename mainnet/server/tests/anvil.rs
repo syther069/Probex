@@ -13,7 +13,7 @@ use alloy::signers::SignerSync;
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol;
 use alloy::sol_types::{SolCall, SolValue};
-use probex_core::{LOT, Market, Order, cancel_digest, domain, order_digest, order_hash};
+use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, cancel_digest, domain, order_digest, order_hash};
 use probex_server::chain::{Chain, MarketStatus, Outcome};
 use probex_server::{
     CancelAnswer, Closed, Config, ConfigError, EvmChain, Job, MemoryStore, Placed, Reject, Service, Settings, Step, Store,
@@ -199,7 +199,7 @@ async fn the_whole_path_on_a_private_chain() {
         cancelTime: start + 90_000 + 5 * 86_400,
         disputeWindow: 86_400,
         bond: 50_000_000,
-        feeBps: 50,
+        feeBps: LAUNCH_FEE_BPS,
     };
     let id = s.add_market(market.clone()).await.expect("stored");
     let domain = domain(CHAIN, exchange);
@@ -213,7 +213,7 @@ async fn the_whole_path_on_a_private_chain() {
             yes,
             priceCents: cents,
             amount: hundredths * LOT,
-            maxFeeBps: 50,
+            maxFeeBps: LAUNCH_FEE_BPS,
             expiry: start + 80_000,
             epoch: 0,
             salt: U256::from(salt),
@@ -238,7 +238,7 @@ async fn the_whole_path_on_a_private_chain() {
     assert_eq!((record(&a).await.filled, record(&a).await.closed), (4_000_000, None));
     assert_eq!(record(&b).await.closed, Some(Closed::Filled));
     assert_eq!(money(ann).await, U256::from(1_000_000_000u64 - 2_200_000));
-    assert_eq!(money(ben).await, U256::from(1_000_000_000u64 - 1_800_000 - 9_000));
+    assert_eq!(money(ben).await, U256::from(1_000_000_000u64 - 1_800_000 - 18_000));
 
     // Nobody answers: the transaction waits, a copy with a higher fee goes out, and only one of them happens.
     net.raw("evm_setAutomine", json!([false])).await;

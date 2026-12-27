@@ -10,8 +10,8 @@ use alloy::signers::SignerSync;
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol_types::{SolCall, SolError};
 use probex_core::{
-    Eip712Domain, Exchange, LOT, Market, Order, Refusal, cancel_digest, check_order, cost, crosses, domain, fee_of, market_id,
-    order_digest, order_hash, signer_of,
+    Eip712Domain, Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, cancel_digest, check_order, cost, crosses, domain,
+    fee_of, market_id, order_digest, order_hash, signer_of,
 };
 use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
 use probex_server::store::{Record, Signed};
@@ -381,7 +381,7 @@ pub fn terms() -> Market {
         cancelTime: START + 90_000 + 5 * 86_400,
         disputeWindow: 86_400,
         bond: 50_000_000,
-        feeBps: 50,
+        feeBps: LAUNCH_FEE_BPS,
     }
 }
 
@@ -432,7 +432,7 @@ impl Town {
             yes,
             priceCents: cents,
             amount: hundredths * LOT,
-            maxFeeBps: 50,
+            maxFeeBps: LAUNCH_FEE_BPS,
             expiry: START + 80_000,
             epoch: 0,
             salt: U256::from(self.salt),
