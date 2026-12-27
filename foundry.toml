@@ -9,7 +9,7 @@ optimizer_runs = 200
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
 remappings = ['@openzeppelin/=lib/openzeppelin-contracts/']
 # DeployProbexV3 writes its manifest here. Scoped to ./deployments so scripts never touch .env.local.
-fs_permissions = [{ access = "read-write", path = "./deployments" }]
+fs_permissions = [{ access = "read-write", path = "./deployments" }, { access = "read", path = "./test/exchange" }]
 
 [profile.arc]
 src = "src"
@@ -21,5 +21,5 @@ optimizer = true
 optimizer_runs = 200
 remappings = ['@openzeppelin/=lib/openzeppelin-contracts/']
 # DeployProbexV3 writes its manifest here. Scoped to ./deployments so scripts never touch .env.local.
-fs_permissions = [{ access = "read-write", path = "./deployments" }]
+fs_permissions = [{ access = "read-write", path = "./deployments" }, { access = "read", path = "./test/exchange" }]
 
