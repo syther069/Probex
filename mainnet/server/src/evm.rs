@@ -1,0 +1,265 @@
+//! Arc itself, over JSON-RPC.
+
+use std::time::Duration;
+
+use alloy::consensus::SignableTransaction;
+use alloy::consensus::TxEip1559;
+use alloy::eips::eip2718::Encodable2718;
+use alloy::eips::{BlockId, BlockNumberOrTag};
+use alloy::network::TxSignerSync;
+use alloy::primitives::{Address, B256, Bytes, TxKind, U256, keccak256};
+use alloy::providers::{Provider, ProviderBuilder, RootProvider};
+use alloy::rpc::types::TransactionRequest;
+use alloy::signers::local::PrivateKeySigner;
+use alloy::sol;
+use alloy::sol_types::SolCall;
+use alloy::transports::http::reqwest::Client;
+use alloy::transports::{RpcError, TransportErrorKind};
+use probex_core::{Exchange, Order, domain, order_digest};
+
+use crate::chain::{Chain, ChainError, Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
+use crate::config::{Config, ConfigError, MAINNET_OPEN, check_network};
+use crate::store::Signed;
+
+sol! {
+    interface Usdc {
+        function balanceOf(address account) external view returns (uint256);
+        function allowance(address owner, address spender) external view returns (uint256);
+        function transferFrom(address from, address to, uint256 value) external returns (bool);
+    }
+    interface SmartWallet {
+        function isValidSignature(bytes32 hash, bytes signature) external view returns (bytes4);
+    }
+}
+
+/// A node that does not answer must not hold up a request. No answer is an unclear one, and the next round goes on.
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+/// The gas the contract gives a smart wallet (`SIGNATURE_GAS`).
+const SIGNATURE_GAS: u64 = 300_000;
+/// Arc refuses a transaction above this.
+const MOST_GAS: u64 = 16_777_216;
+/// 20 times the usual price on Arc. A copy with a higher fee never goes past it.
+const MOST_FEE_PER_GAS: u128 = 500_000_000_000;
+
+pub struct EvmChain {
+    provider: RootProvider,
+    operator: PrivateKeySigner,
+    exchange: Address,
+    usdc: Address,
+    chain_id: u64,
+}
+
+type Answer<T> = Result<T, ChainError>;
+
+/// Says what kind of thing went wrong. Never the message of the connection, which holds the address of the node.
+fn unclear(e: &RpcError<TransportErrorKind>) -> ChainError {
+    ChainError(match e {
+        RpcError::ErrorResp(r) => format!("error {} from the node", r.code),
+        _ => "no usable answer from the node".to_owned(),
+    })
+}
+
+fn odd(what: &str) -> ChainError {
+    ChainError(format!("{what} is not what was expected"))
+}
+
+fn whole(x: U256) -> Answer<u128> {
+    u128::try_from(x).map_err(|_| odd("an amount"))
+}
+
+impl EvmChain {
+    /// Connects, and refuses to start on a closed network, at a contract with other rules, or with a wallet that may not
+    /// send matches.
+    pub async fn start(config: Config) -> Result<Self, ConfigError> {
+        let url = config.rpc_url.parse().map_err(|_| ConfigError::Invalid("EXCHANGE_RPC_URL"))?;
+        let client = Client::builder().timeout(ANSWER_WITHIN).build().map_err(|_| ConfigError::Arc(odd("the connection")))?;
+        let provider = ProviderBuilder::default().connect_reqwest(client, url);
+        let arc = |e: RpcError<TransportErrorKind>| ConfigError::Arc(unclear(&e));
+        let chain_id = provider.get_chain_id().await.map_err(arc)?;
+        check_network(chain_id, MAINNET_OPEN)?;
+        if provider.get_code_at(config.exchange).await.map_err(arc)?.is_empty() {
+            return Err(ConfigError::NoExchange);
+        }
+        let mut chain = Self { provider, operator: config.operator, exchange: config.exchange, usdc: Address::ZERO, chain_id };
+        // The contract and this server must agree on what users sign.
+        let sample = Order {
+            wallet: chain.operator.address(),
+            marketId: B256::repeat_byte(1),
+            buy: true,
+            yes: false,
+            priceCents: 37,
+            amount: 1_230_000,
+            maxFeeBps: 50,
+            expiry: 1,
+            epoch: 2,
+            salt: U256::from(3),
+        };
+        let ours = order_digest(&sample, &domain(chain_id, chain.exchange));
+        let theirs = chain.ask(&Exchange::digestOfCall { order: sample }).await.map_err(|_| ConfigError::OtherRules)?;
+        if ours != theirs {
+            return Err(ConfigError::OtherRules);
+        }
+        let role = keccak256("OPERATOR_ROLE");
+        let operator = chain.operator.address();
+        if !chain.ask(&Exchange::hasRoleCall { role, account: operator }).await.map_err(ConfigError::Arc)? {
+            return Err(ConfigError::NotOperator);
+        }
+        chain.usdc = chain.ask(&Exchange::usdcCall {}).await.map_err(ConfigError::Arc)?;
+        Ok(chain)
+    }
+
+    pub fn chain_id(&self) -> u64 {
+        self.chain_id
+    }
+
+    /// Reads from the exchange.
+    async fn ask<T: SolCall + Sync>(&self, call: &T) -> Answer<T::Return> {
+        self.ask_at(self.exchange, call).await
+    }
+
+    async fn ask_at<T: SolCall + Sync>(&self, to: Address, call: &T) -> Answer<T::Return> {
+        let request = TransactionRequest::default().to(to).input(call.abi_encode().into());
+        let out = self.provider.call(request).await.map_err(|e| unclear(&e))?;
+        T::abi_decode_returns(&out).map_err(|_| odd(T::SIGNATURE))
+    }
+
+    /// Tries a call. A refusal of the contract is an answer, a connection problem is an error.
+    async fn attempt(&self, request: TransactionRequest) -> Answer<Result<Bytes, Bytes>> {
+        match self.provider.call(request).await {
+            Ok(out) => Ok(Ok(out)),
+            Err(RpcError::ErrorResp(e)) => match e.as_revert_data() {
+                Some(data) => Ok(Err(data)),
+                // Some nodes leave the data out when it is empty.
+                None if e.code == 3 || e.message.contains("revert") => Ok(Err(Bytes::new())),
+                None => Err(unclear(&RpcError::ErrorResp(e))),
+            },
+            Err(e) => Err(unclear(&e)),
+        }
+    }
+}
+
+impl Chain for EvmChain {
+    async fn now(&self) -> Answer<u64> {
+        let block = self.provider.get_block_by_number(BlockNumberOrTag::Latest).await.map_err(|e| unclear(&e))?;
+        Ok(block.ok_or_else(|| odd("the newest block"))?.header.timestamp)
+    }
+
+    async fn order(&self, hash: B256, wallet: Address) -> Answer<OnChain> {
+        let filled = self.ask(&Exchange::filledCall { orderHash: hash }).await?;
+        let epoch = self.ask(&Exchange::epochOfCall { wallet }).await?;
+        Ok(OnChain { filled: if filled == U256::MAX { None } else { Some(whole(filled)?) }, epoch })
+    }
+
+    async fn market(&self, id: B256) -> Answer<MarketNow> {
+        let m = self.ask(&Exchange::marketCall { marketId: id }).await?;
+        let paused = self.ask(&Exchange::pausedCall {}).await? || self.ask(&Exchange::marketPausedCall { marketId: id }).await?;
+        let status = match (m.status, m.outcome) {
+            (0, _) => MarketStatus::New,
+            (1, _) => MarketStatus::Open,
+            (2 | 3, _) => MarketStatus::Settling,
+            (4, 1) => MarketStatus::Final(Outcome::Yes),
+            (4, 2) => MarketStatus::Final(Outcome::No),
+            (4, 3) => MarketStatus::Final(Outcome::Cancelled),
+            _ => return Err(odd("the state of a market")),
+        };
+        Ok(MarketNow { status, locked: m.locked, paused })
+    }
+
+    async fn limits(&self) -> Answer<LimitsNow> {
+        let l = self.ask(&Exchange::limitsCall {}).await?;
+        let total_locked = whole(self.ask(&Exchange::totalLockedCall {}).await?)?;
+        Ok(LimitsNow { order: l.order, market: l.market, total: l.total, total_locked })
+    }
+
+    async fn tokens(&self, market: B256, wallet: Address) -> Answer<Tokens> {
+        let p = self.ask(&Exchange::positionsCall { marketId: market, wallet }).await?;
+        Ok(Tokens { yes: p.yes, no: p.no })
+    }
+
+    async fn funds(&self, wallet: Address) -> Answer<Funds> {
+        let usdc = self.ask_at(self.usdc, &Usdc::balanceOfCall { account: wallet }).await?;
+        let approved = self.ask_at(self.usdc, &Usdc::allowanceCall { owner: wallet, spender: self.exchange }).await?;
+        // Unlimited approvals are larger than any amount here.
+        let most = |x: U256| u128::try_from(x).unwrap_or(u128::MAX);
+        Ok(Funds { usdc: most(usdc), approved: most(approved) })
+    }
+
+    async fn can_pay(&self, wallet: Address, usdc: u128) -> Answer<bool> {
+        let call = Usdc::transferFromCall { from: wallet, to: self.exchange, value: U256::from(usdc) };
+        let request = TransactionRequest::default().from(self.exchange).to(self.usdc).input(call.abi_encode().into());
+        Ok(match self.attempt(request).await? {
+            Ok(out) => Usdc::transferFromCall::abi_decode_returns(&out).unwrap_or(false),
+            Err(_) => false,
+        })
+    }
+
+    async fn smart_wallet_signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> Answer<bool> {
+        if self.provider.get_code_at(wallet).await.map_err(|e| unclear(&e))?.is_empty() {
+            return Ok(false);
+        }
+        let call = SmartWallet::isValidSignatureCall { hash: digest, signature: signature.clone() };
+        let request = TransactionRequest::default()
+            .from(self.exchange)
+            .to(wallet)
+            .gas_limit(SIGNATURE_GAS + 100_000)
+            .input(call.abi_encode().into());
+        // Any failure, running out of gas included, is a no: the contract would say the same.
+        let answer = match self.provider.call(request).await {
+            Ok(out) => out,
+            Err(RpcError::ErrorResp(_)) => return Ok(false),
+            Err(e) => return Err(unclear(&e)),
+        };
+        let mut yes = [0u8; 32];
+        yes[..4].copy_from_slice(&SmartWallet::isValidSignatureCall::SELECTOR);
+        Ok(answer.get(..32) == Some(&yes[..]))
+    }
+
+    async fn try_call(&self, call: &Bytes) -> Answer<Trial> {
+        let request = TransactionRequest::default()
+            .from(self.operator.address())
+            .to(self.exchange)
+            .gas_limit(MOST_GAS)
+            .input(call.clone().into());
+        Ok(match self.attempt(request).await? {
+            Ok(_) => Trial::Works,
+            Err(why) => Trial::Reverts(why),
+        })
+    }
+
+    async fn next_nonce(&self) -> Answer<u64> {
+        let done = self.provider.get_transaction_count(self.operator.address()).block_id(BlockId::latest());
+        done.await.map_err(|e| unclear(&e))
+    }
+
+    async fn sign(&self, call: &Bytes, nonce: u64, above: Option<u128>) -> Answer<Signed> {
+        let request = TransactionRequest::default().from(self.operator.address()).to(self.exchange).input(call.clone().into());
+        // A copy may not estimate any more, for example when the first one was just mined. It then gets the most Arc allows.
+        let gas = match self.provider.estimate_gas(request).await {
+            Ok(gas) => (gas + gas / 4).min(MOST_GAS),
+            Err(_) if above.is_some() => MOST_GAS,
+            Err(e) => return Err(unclear(&e)),
+        };
+        let fees = self.provider.estimate_eip1559_fees().await.map_err(|e| unclear(&e))?;
+        let raise = |fee: u128| fee + fee / 4 + 1;
+        let fee_per_gas = above.map_or(0, raise).max(fees.max_fee_per_gas).min(MOST_FEE_PER_GAS);
+        let tip = above.map_or(0, |old| raise(old).min(fee_per_gas)).max(fees.max_priority_fee_per_gas).min(fee_per_gas);
+        let mut tx = TxEip1559 {
+            chain_id: self.chain_id,
+            nonce,
+            gas_limit: gas,
+            max_fee_per_gas: fee_per_gas,
+            max_priority_fee_per_gas: tip,
+            to: TxKind::Call(self.exchange),
+            value: U256::ZERO,
+            access_list: Default::default(),
+            input: call.clone(),
+        };
+        let signature = self.operator.sign_transaction_sync(&mut tx).map_err(|_| odd("the operator key"))?;
+        let signed = tx.into_signed(signature);
+        Ok(Signed { hash: *signed.hash(), raw: signed.encoded_2718().into(), fee_per_gas })
+    }
+
+    async fn send(&self, raw: &Bytes) -> Answer<()> {
+        self.provider.send_raw_transaction(raw).await.map(|_| ()).map_err(|e| unclear(&e))
+    }
+}

@@ -1,0 +1,105 @@
+//! What the server asks of Arc. `evm.rs` asks the real one; the tests have one that fails on purpose.
+
+use std::future::Future;
+
+use alloy::primitives::{Address, B256, Bytes};
+
+use crate::store::Signed;
+
+/// Arc did not answer, or not in a way that can be used. A transaction that was being sent may or may not have arrived.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChainError(pub String);
+
+impl std::fmt::Display for ChainError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Arc did not answer: {}", self.0)
+    }
+}
+impl std::error::Error for ChainError {}
+
+type Answer<T> = Result<T, ChainError>;
+
+/// An order as the contract sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OnChain {
+    /// `None`: cancelled there.
+    pub filled: Option<u128>,
+    /// The wallet's epoch now.
+    pub epoch: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarketStatus {
+    /// Never matched, so the contract does not know it.
+    New,
+    Open,
+    /// A result is proposed or disputed.
+    Settling,
+    Final(Outcome),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Yes,
+    No,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarketNow {
+    pub status: MarketStatus,
+    pub locked: u128,
+    /// Matches are stopped, here or everywhere.
+    pub paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitsNow {
+    pub order: u128,
+    pub market: u128,
+    pub total: u128,
+    pub total_locked: u128,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tokens {
+    pub yes: u128,
+    pub no: u128,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Funds {
+    pub usdc: u128,
+    /// What the wallet allows the exchange to take.
+    pub approved: u128,
+}
+
+/// The answer to a call that is only tried.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trial {
+    Works,
+    /// The contract refused, with its error data.
+    Reverts(Bytes),
+}
+
+pub trait Chain: Send + Sync {
+    /// The time of the newest block, which is what the contract goes by.
+    fn now(&self) -> impl Future<Output = Answer<u64>> + Send;
+    fn order(&self, hash: B256, wallet: Address) -> impl Future<Output = Answer<OnChain>> + Send;
+    fn market(&self, id: B256) -> impl Future<Output = Answer<MarketNow>> + Send;
+    fn limits(&self) -> impl Future<Output = Answer<LimitsNow>> + Send;
+    fn tokens(&self, market: B256, wallet: Address) -> impl Future<Output = Answer<Tokens>> + Send;
+    fn funds(&self, wallet: Address) -> impl Future<Output = Answer<Funds>> + Send;
+    /// Whether USDC would let the exchange take this much from the wallet now: balance, permission and blocked addresses.
+    fn can_pay(&self, wallet: Address, usdc: u128) -> impl Future<Output = Answer<bool>> + Send;
+    /// Asks a smart wallet whether it signed. False for a wallet without code.
+    fn smart_wallet_signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> impl Future<Output = Answer<bool>> + Send;
+
+    /// Tries a call to the exchange as the operator, without sending it.
+    fn try_call(&self, call: &Bytes) -> impl Future<Output = Answer<Trial>> + Send;
+    /// How many transactions of the operator are done. The next one has this number.
+    fn next_nonce(&self) -> impl Future<Output = Answer<u64>> + Send;
+    /// Signs a transaction and does not send it. It pays more than `above`, so it can take the place of an earlier copy.
+    fn sign(&self, call: &Bytes, nonce: u64, above: Option<u128>) -> impl Future<Output = Answer<Signed>> + Send;
+    fn send(&self, raw: &Bytes) -> impl Future<Output = Answer<()>> + Send;
+}

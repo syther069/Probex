@@ -1,0 +1,575 @@
+mod common;
+
+use std::time::Duration;
+
+use alloy::primitives::{Address, Bytes};
+use alloy::sol_types::SolCall;
+use common::{Post, START, Smart, TOKEN, Town, sign, user};
+use probex_core::{Exchange, LOT, Order, Refusal, crosses, order_digest, order_hash};
+use probex_server::chain::{MarketStatus, Outcome};
+use probex_server::service::{MAX_OPEN_ORDERS, WorkError};
+use probex_server::{CancelAnswer, Closed, Job, Placed, Record, Reject, Step, Store};
+
+const BUY: bool = true;
+const SELL: bool = false;
+const YES: bool = true;
+const NO: bool = false;
+
+/// Places an order that has to be accepted.
+async fn put(t: &mut Town, who: usize, buy: bool, yes: bool, cents: u8, hundredths: u128) -> Order {
+    let o = t.order(who, buy, yes, cents, hundredths);
+    let answer = t.server(0).place(o.clone(), t.sign(who, &o)).await;
+    assert_eq!(answer, Ok(Placed::Accepted(order_hash(&o))));
+    o
+}
+async fn filled(t: &Town, o: &Order) -> u128 {
+    t.store.order(order_hash(o)).await.expect("answers").expect("is there").filled
+}
+async fn closed(t: &Town, o: &Order) -> Option<Closed> {
+    t.store.order(order_hash(o)).await.expect("answers").expect("is there").closed
+}
+
+#[tokio::test]
+async fn two_orders_match_the_rest_waits_and_a_later_order_takes_it() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 55, 1_000).await;
+    assert_eq!(t.server(0).work().await, Ok(vec![Step::Nothing]));
+    let b = put(&mut t, 1, BUY, NO, 60, 400).await;
+    let steps = t.server(0).work().await.expect("works");
+    assert_eq!(
+        steps,
+        [Step::Done(Job::Match { market: t.id, taker: order_hash(&b), makers: vec![order_hash(&a)] }), Step::Nothing]
+    );
+    assert_eq!((filled(&t, &a).await, closed(&t, &a).await), (4 * TOKEN, None));
+    assert_eq!((filled(&t, &b).await, closed(&t, &b).await), (4 * TOKEN, Some(Closed::Filled)));
+    // The waiting order set the price: 45 cents and the fee for the newer one.
+    assert_eq!(t.chain.lock().usdc[&t.users[1].address()], 1_000 * TOKEN - 1_800_000 - 9_000);
+    put(&mut t, 2, BUY, NO, 45, 1_000).await;
+    t.server(0).work().await.expect("works");
+    assert_eq!(closed(&t, &a).await, Some(Closed::Filled));
+    assert_eq!((t.tokens(0), t.tokens(2)), ((10 * TOKEN, 0), (0, 6 * TOKEN)));
+}
+
+#[tokio::test]
+async fn an_order_that_cannot_work_is_not_accepted_and_says_why() {
+    let mut t = Town::new().await;
+    let s = t.server(0);
+    let good = t.order(0, BUY, YES, 50, 1_000);
+    let change = |f: &dyn Fn(&mut Order)| {
+        let mut o = good.clone();
+        f(&mut o);
+        o
+    };
+    let refused = |r| Err(Reject::Order(r));
+    let cases: Vec<(Order, Result<Placed, Reject>)> = vec![
+        (change(&|o| o.marketId = Default::default()), Err(Reject::UnknownMarket)),
+        (change(&|o| o.priceCents = 0), refused(Refusal::BadPrice)),
+        (change(&|o| o.amount += 1), refused(Refusal::BadAmount)),
+        (change(&|o| o.amount = 201 * TOKEN), refused(Refusal::TooLarge)),
+        (change(&|o| o.expiry = START), refused(Refusal::Expired)),
+        (change(&|o| o.epoch = 1), refused(Refusal::Cancelled)),
+        (change(&|o| o.maxFeeBps = 49), refused(Refusal::FeeTooHigh)),
+        (change(&|o| o.amount = 199 * LOT), Err(Reject::TooSmall)),
+        (change(&|o| o.buy = SELL), Err(Reject::NotEnoughTokens)),
+    ];
+    for (o, answer) in cases {
+        assert_eq!(s.place(o.clone(), t.sign(0, &o)).await, answer);
+    }
+    assert_eq!(s.place(good.clone(), t.sign(1, &good)).await, refused(Refusal::BadSignature));
+    assert_eq!(s.place(good.clone(), Bytes::new()).await, refused(Refusal::BadSignature));
+    // A smart wallet may say yes to anything, but not to a signature that fills the list.
+    let smart = change(&|o| o.wallet = Address::repeat_byte(0x44));
+    {
+        let mut w = t.chain.lock();
+        w.smart.insert(smart.wallet, Smart::LiesInTheMatch);
+        w.usdc.insert(smart.wallet, 100 * TOKEN);
+        w.approved.insert(smart.wallet, 100 * TOKEN);
+    }
+    assert_eq!(s.place(smart.clone(), vec![1; 8_193].into()).await, refused(Refusal::BadSignature));
+    assert!(s.place(smart, vec![1; 8_192].into()).await.is_ok());
+    let me = t.users[0].address();
+    t.chain.lock().approved.insert(me, 5_000_000);
+    assert_eq!(s.place(good.clone(), t.sign(0, &good)).await, Err(Reject::NotEnoughApproval));
+    t.chain.lock().approved.insert(me, 1_000 * TOKEN);
+    t.chain.lock().usdc.insert(me, 5_000_000);
+    assert_eq!(s.place(good.clone(), t.sign(0, &good)).await, Err(Reject::NotEnoughUsdc));
+    t.chain.lock().usdc.insert(me, 1_000 * TOKEN);
+    t.chain.lock().filled.insert(order_hash(&good), None);
+    assert_eq!(s.place(good.clone(), t.sign(0, &good)).await, refused(Refusal::Cancelled));
+    t.chain.lock().filled.clear();
+    t.chain.lock().paused = true;
+    assert_eq!(s.place(good.clone(), t.sign(0, &good)).await, Err(Reject::Paused));
+    t.chain.lock().paused = false;
+    t.chain.lock().offline = true;
+    assert!(matches!(s.place(good.clone(), t.sign(0, &good)).await, Err(Reject::Arc(_))));
+    t.chain.lock().offline = false;
+    let ends = t.market.tradingEnds;
+    t.chain.lock().now = ends;
+    assert_eq!(s.place(good.clone(), t.sign(0, &good)).await, Err(Reject::TradingEnded));
+    t.chain.lock().now = START;
+    assert_eq!(s.place(good.clone(), t.sign(0, &good)).await, Ok(Placed::Accepted(order_hash(&good))));
+}
+
+#[tokio::test]
+async fn open_orders_count_for_the_usdc_the_day_and_the_number_of_orders() {
+    let mut t = Town::new().await;
+    let me = t.users[0].address();
+    // 60 USDC: one order of 50 fits, a second one does not, whatever its market price is now.
+    t.chain.lock().usdc.insert(me, 60 * TOKEN);
+    let first = put(&mut t, 0, BUY, YES, 50, 10_000).await;
+    let o = t.order(0, BUY, NO, 20, 5_000);
+    assert_eq!(t.server(0).place(o.clone(), t.sign(0, &o)).await, Err(Reject::NotEnoughUsdc));
+    t.server(0).cancel(order_hash(&first), &t.sign_cancel(0, order_hash(&first))).await.expect("answers");
+    assert!(t.server(0).place(o.clone(), t.sign(0, &o)).await.is_ok());
+
+    // 500 USDC of buys a day. What was cancelled unfilled does not count; tomorrow starts again.
+    let mut t = Town::new().await;
+    let mut last = None;
+    for _ in 0..5 {
+        last = Some(put(&mut t, 0, BUY, YES, 50, 20_000).await);
+    }
+    let o = t.order(0, BUY, YES, 50, 200);
+    assert_eq!(t.server(0).place(o.clone(), t.sign(0, &o)).await, Err(Reject::DayLimit));
+    let last = order_hash(&last.expect("placed"));
+    t.server(0).cancel(last, &t.sign_cancel(0, last)).await.expect("answers");
+    assert!(t.server(0).place(o.clone(), t.sign(0, &o)).await.is_ok());
+
+    let mut t = Town::new().await;
+    for _ in 0..MAX_OPEN_ORDERS {
+        put(&mut t, 0, BUY, YES, 50, 200).await;
+    }
+    let o = t.order(0, BUY, YES, 50, 200);
+    assert_eq!(t.server(0).place(o.clone(), t.sign(0, &o)).await, Err(Reject::TooManyOpenOrders));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn orders_that_arrive_together_never_use_the_same_usdc_and_repeats_change_nothing() {
+    for _ in 0..30 {
+        let mut t = Town::new().await;
+        t.chain.lock().usdc.insert(t.users[0].address(), 51 * TOKEN);
+        let mut tasks = Vec::new();
+        for n in 0..12u32 {
+            // Four different orders of 50 USDC, each sent three times, to different servers.
+            let mut o = t.order(0, BUY, YES, 50, 10_000);
+            o.salt = alloy::primitives::U256::from(n % 4);
+            let (server, sig) = (t.server(n), t.sign(0, &o));
+            tasks.push(tokio::spawn(async move { server.place(o, sig).await }));
+        }
+        let mut accepted = 0;
+        for task in tasks {
+            match task.await.expect("ends") {
+                Ok(Placed::Accepted(_)) => accepted += 1,
+                Ok(Placed::AlreadyThere(_)) | Err(Reject::NotEnoughUsdc | Reject::Busy) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(accepted, 1);
+        assert_eq!(t.store.open_orders(t.id).await.expect("answers").len(), 1);
+    }
+}
+
+/// The same, step by step: the other order is stored between looking at the USDC and storing this one.
+#[tokio::test]
+async fn an_order_stored_in_between_makes_the_server_look_again() {
+    let mut t = Town::new().await;
+    t.chain.lock().usdc.insert(t.users[0].address(), 51 * TOKEN);
+    let (first, second) = (t.order(0, BUY, YES, 50, 10_000), t.order(0, BUY, NO, 50, 10_000));
+    let (signature, hash) = (t.sign(0, &first), order_hash(&first));
+    let record = Record { order: first, signature, hash, seq: 0, placed_at: START, filled: 0, closed: None };
+    *t.chain.stored_meanwhile.lock().expect("free") = Some((t.store.clone(), record));
+    assert_eq!(t.server(0).place(second.clone(), t.sign(0, &second)).await, Err(Reject::NotEnoughUsdc));
+    assert_eq!(t.store.open_orders(t.id).await.expect("answers").len(), 1);
+}
+
+#[tokio::test]
+async fn a_transaction_that_got_lost_is_sent_again_and_happens_once() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    t.chain.lock().post = Post::Lost;
+    let s = t.server(0);
+    let soon = tokio::time::timeout(Duration::from_secs(5), s.work()).await.expect("it does not go on for ever");
+    assert!(matches!(soon.expect("works")[..], [Step::Waiting(_)]));
+    assert!(matches!(s.work().await.expect("works")[..], [Step::Waiting(_)]));
+    let before = t.store.pending().await.expect("answers").expect("under way");
+    assert_eq!(before.sent.len(), 1, "the same bytes, not another transaction");
+    // After a while a copy with the same number and a higher fee goes out.
+    t.chain.lock().now += 31;
+    assert!(matches!(s.work().await.expect("works")[..], [Step::Waiting(_)]));
+    let after = t.store.pending().await.expect("answers").expect("under way");
+    assert_eq!((after.nonce, after.sent.len()), (before.nonce, 2));
+    assert!(after.sent[1].fee_per_gas > after.sent[0].fee_per_gas);
+    // Another server takes over, and this time it arrives.
+    t.chain.lock().post = Post::Mined;
+    assert!(matches!(t.server(1).work().await.expect("works")[..], [Step::Done(_), Step::Nothing]));
+    assert_eq!(filled(&t, &a).await, 2 * TOKEN);
+    assert_eq!(t.chain.lock().mined.len(), 1);
+}
+
+#[tokio::test]
+async fn copies_that_all_arrived_late_still_happen_once() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 1_000).await;
+    let b = put(&mut t, 1, BUY, NO, 50, 1_000).await;
+    t.chain.lock().post = Post::Silent;
+    let s = t.server(0);
+    for _ in 0..4 {
+        assert!(matches!(s.work().await.expect("works")[..], [Step::Waiting(_)]));
+        t.chain.lock().now += 31;
+    }
+    assert!(t.chain.lock().mempool.len() >= 3);
+    t.chain.mine();
+    // Until it is read back nothing new is sent.
+    assert_eq!(filled(&t, &a).await, 0);
+    let sends = t.chain.lock().sends;
+    assert!(matches!(s.work().await.expect("works")[..], [Step::Done(_), Step::Nothing]));
+    assert_eq!(t.chain.lock().sends, sends);
+    assert_eq!((filled(&t, &a).await, filled(&t, &b).await), (10 * TOKEN, 10 * TOKEN));
+    assert_eq!(t.tokens(0), (10 * TOKEN, 0));
+    let w = t.chain.lock();
+    assert_eq!((w.mined.len(), w.mempool.len()), (1, 0));
+}
+
+#[tokio::test]
+async fn only_the_server_with_the_turn_sends_and_a_dead_one_is_replaced() {
+    let mut t = Town::new().await;
+    put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    assert!(t.store.take_turn(9, Duration::from_millis(60)).await.expect("answers"));
+    assert_eq!(t.server(1).round().await, Ok(Step::Busy));
+    assert_eq!(t.chain.lock().sends, 0);
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    // Server 9 wakes up too late: it can no longer store a transaction, and what is not stored is not sent.
+    assert!(!t.store.set_pending(9, None).await.expect("answers"));
+    assert!(matches!(t.server(1).round().await, Ok(Step::Done(_))));
+    // A server that loses its turn in the middle stops before sending.
+    put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    let sends = t.chain.lock().sends;
+    assert_eq!(t.server_with(2, Duration::ZERO).round().await, Ok(Step::Busy));
+    assert_eq!(t.chain.lock().sends, sends);
+}
+
+#[tokio::test]
+async fn a_cancelled_order_is_off_the_list_and_the_answer_is_honest_about_a_match_under_way() {
+    let mut t = Town::new().await;
+    let s = t.server(0);
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    let h = order_hash(&a);
+    assert_eq!(s.cancel(h, &t.sign_cancel(1, h)).await, Ok(CancelAnswer::BadSignature));
+    assert_eq!(s.cancel(h, &t.sign(0, &a)).await, Ok(CancelAnswer::BadSignature), "the order's own signature is not a cancel");
+    assert_eq!(s.cancel(Default::default(), &t.sign_cancel(0, h)).await, Ok(CancelAnswer::Unknown));
+    assert_eq!(s.cancel(h, &t.sign_cancel(0, h)).await, Ok(CancelAnswer::Cancelled));
+    assert_eq!(s.cancel(h, &t.sign_cancel(0, h)).await, Ok(CancelAnswer::AlreadyClosed(Closed::Cancelled)));
+    let b = put(&mut t, 1, BUY, NO, 50, 200).await;
+    assert_eq!(s.work().await, Ok(vec![Step::Nothing]));
+    // Placing the cancelled order again does not bring it back.
+    assert_eq!(s.place(a.clone(), t.sign(0, &a)).await, Ok(Placed::AlreadyThere(h)));
+    assert_eq!(s.work().await, Ok(vec![Step::Nothing]));
+
+    let c = put(&mut t, 2, BUY, YES, 50, 200).await;
+    t.chain.lock().post = Post::Silent;
+    s.work().await.expect("works");
+    let h = order_hash(&c);
+    assert_eq!(s.cancel(h, &t.sign_cancel(2, h)).await, Ok(CancelAnswer::MatchUnderWay));
+    t.chain.mine();
+    s.work().await.expect("works");
+    assert_eq!((filled(&t, &c).await, closed(&t, &c).await), (2 * TOKEN, Some(Closed::Cancelled)));
+    assert_eq!(filled(&t, &b).await, 2 * TOKEN);
+}
+
+#[tokio::test]
+async fn a_cancel_in_the_last_moment_stops_the_match() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    let b = put(&mut t, 1, BUY, NO, 50, 200).await;
+    *t.chain.cancelled_at_signing.lock().expect("free") = Some((t.store.clone(), order_hash(&a)));
+    assert!(matches!(t.server(0).work().await.expect("works")[..], [Step::Dropped(_), Step::Nothing]));
+    assert_eq!(t.chain.lock().sends, 0);
+    assert_eq!(closed(&t, &b).await, None);
+    assert_eq!(t.store.pending().await, Ok(None));
+}
+
+#[tokio::test]
+async fn a_cancel_on_arc_counts_without_us() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    let b = put(&mut t, 1, BUY, YES, 50, 200).await;
+    t.chain.lock().filled.insert(order_hash(&a), None);
+    t.chain.lock().epoch.insert(t.users[1].address(), 1);
+    put(&mut t, 2, BUY, NO, 50, 400).await;
+    assert_eq!(t.server(0).work().await, Ok(vec![Step::Nothing]));
+    assert_eq!((closed(&t, &a).await, closed(&t, &b).await), (Some(Closed::Cancelled), Some(Closed::Cancelled)));
+    assert_eq!(t.chain.lock().sends, 0);
+}
+
+#[tokio::test]
+async fn an_order_that_cannot_pay_any_more_is_closed_and_the_others_match() {
+    let mut t = Town::new().await;
+    let broke = put(&mut t, 0, BUY, YES, 55, 200).await;
+    let blocked = put(&mut t, 3, BUY, YES, 54, 200).await;
+    let good = put(&mut t, 2, BUY, YES, 50, 200).await;
+    {
+        let mut w = t.chain.lock();
+        w.usdc.insert(t.users[0].address(), 1_099_999);
+        w.blocked.insert(t.users[3].address());
+    }
+    let taker = put(&mut t, 1, BUY, NO, 50, 200).await;
+    t.server(0).work().await.expect("works");
+    for o in [&broke, &blocked] {
+        assert_eq!(closed(&t, o).await, Some(Closed::Refused(Refusal::NoUsdc)));
+    }
+    assert_eq!((filled(&t, &good).await, filled(&t, &taker).await), (2 * TOKEN, 2 * TOKEN));
+    // The same for the newer order.
+    put(&mut t, 2, BUY, YES, 50, 200).await;
+    let late = put(&mut t, 1, BUY, NO, 50, 200).await;
+    t.chain.lock().approved.insert(t.users[1].address(), 0);
+    t.server(0).work().await.expect("works");
+    assert_eq!(closed(&t, &late).await, Some(Closed::Refused(Refusal::NoUsdc)));
+    assert!(t.chain.lock().mined.iter().all(|m| m.1), "nothing was sent that failed");
+}
+
+#[tokio::test]
+async fn smart_wallets_trade_and_lying_ones_never_stop_the_list() {
+    for (how, reason) in [(Smart::LiesInTheMatch, Closed::Skipped), (Smart::LiesWhenMined, Closed::Skipped)] {
+        for liar_is_newer in [false, true] {
+            let mut t = Town::new().await;
+            let liar = Address::repeat_byte(0x77);
+            {
+                let mut w = t.chain.lock();
+                w.smart.insert(liar, how);
+                w.usdc.insert(liar, 100 * TOKEN);
+                w.approved.insert(liar, 100 * TOKEN);
+            }
+            let mut bad = t.order(0, BUY, liar_is_newer != YES, 60, 200);
+            bad.wallet = liar;
+            let s = t.server(0);
+            if !liar_is_newer {
+                s.place(bad.clone(), Bytes::from_static(b"yes")).await.expect("accepted");
+            }
+            let a = put(&mut t, 1, BUY, YES, 50, 200).await;
+            let b = if liar_is_newer {
+                s.place(bad.clone(), Bytes::from_static(b"yes")).await.expect("accepted");
+                put(&mut t, 2, BUY, NO, 50, 200).await
+            } else {
+                put(&mut t, 2, BUY, NO, 50, 200).await
+            };
+            s.work().await.expect("works");
+            assert_eq!((filled(&t, &a).await, filled(&t, &b).await), (2 * TOKEN, 2 * TOKEN), "{how:?} {liar_is_newer}");
+            let why = closed(&t, &bad).await;
+            assert!(why == Some(reason) || why == Some(Closed::Refused(Refusal::BadSignature)), "{why:?}");
+            assert!(t.chain.lock().mined.len() <= 2);
+        }
+    }
+    let mut t = Town::new().await;
+    let wallet = Address::repeat_byte(0x55);
+    {
+        let mut w = t.chain.lock();
+        w.smart.insert(wallet, Smart::Honest(user(9).address()));
+        w.usdc.insert(wallet, 100 * TOKEN);
+        w.approved.insert(wallet, 100 * TOKEN);
+    }
+    let mut o = t.order(0, BUY, YES, 50, 200);
+    o.wallet = wallet;
+    let s = t.server(0);
+    assert_eq!(s.place(o.clone(), t.sign(0, &o)).await, Err(Reject::Order(Refusal::BadSignature)));
+    s.place(o.clone(), sign(&user(9), order_digest(&o, &t.chain.domain))).await.expect("accepted");
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    s.work().await.expect("works");
+    assert_eq!(filled(&t, &o).await, 2 * TOKEN);
+}
+
+#[tokio::test]
+async fn time_ends_orders_and_a_final_market_is_paid_out() {
+    let mut t = Town::new().await;
+    let s = t.server(0);
+    let mut short = t.order(3, BUY, YES, 60, 200);
+    short.expiry = START + 10;
+    s.place(short.clone(), t.sign(3, &short)).await.expect("accepted");
+    t.chain.lock().now = START + 10;
+    put(&mut t, 0, BUY, YES, 50, 1_000).await;
+    put(&mut t, 1, BUY, NO, 50, 600).await;
+    s.work().await.expect("works");
+    assert_eq!(closed(&t, &short).await, Some(Closed::Expired));
+    let rest = put(&mut t, 2, BUY, YES, 40, 300).await;
+    let ends = t.market.tradingEnds;
+    t.chain.lock().now = ends;
+    assert_eq!(s.work().await, Ok(vec![Step::Nothing]));
+    assert_eq!(closed(&t, &rest).await, Some(Closed::Expired));
+    t.chain.lock().status.insert(t.id, MarketStatus::Final(Outcome::Yes));
+    t.chain.lock().post = Post::Lost;
+    assert!(matches!(s.work().await.expect("works")[..], [Step::Waiting(Job::PayOut { .. })]));
+    t.chain.lock().post = Post::Mined;
+    let paid = Job::PayOut { market: t.id, wallets: vec![t.users[0].address()] };
+    assert_eq!(s.work().await, Ok(vec![Step::Done(paid), Step::Nothing]));
+    assert_eq!(t.chain.lock().usdc[&t.users[0].address()], 1_000 * TOKEN - 3 * TOKEN + 6 * TOKEN);
+    assert!(t.store.markets().await.expect("answers").is_empty(), "finished");
+}
+
+#[tokio::test]
+async fn a_pause_and_an_arc_that_does_not_answer_send_nothing_and_lose_nothing() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    t.chain.lock().paused = true;
+    assert_eq!(t.server(0).work().await, Ok(vec![Step::Nothing]));
+    t.chain.lock().paused = false;
+    t.chain.lock().offline = true;
+    assert!(matches!(t.server(0).work().await, Err(WorkError::Arc(_))));
+    assert_eq!(t.chain.lock().sends, 0);
+    assert_eq!(closed(&t, &a).await, None);
+    t.chain.lock().offline = false;
+    t.server(1).work().await.expect("works");
+    assert_eq!(filled(&t, &a).await, 2 * TOKEN);
+}
+
+#[tokio::test]
+async fn a_full_market_fills_the_last_part_and_then_waits_for_room() {
+    let mut t = Town::new().await;
+    t.chain.lock().limit_market = 3 * TOKEN + 9_999;
+    let a = put(&mut t, 0, BUY, YES, 50, 1_000).await;
+    put(&mut t, 1, BUY, NO, 50, 1_000).await;
+    assert_eq!(t.server(0).work().await.expect("works").len(), 2);
+    assert_eq!((filled(&t, &a).await, closed(&t, &a).await), (3 * TOKEN, None));
+    t.chain.lock().limit_market = 5 * TOKEN;
+    t.server(0).work().await.expect("works");
+    assert_eq!(filled(&t, &a).await, 5 * TOKEN);
+}
+
+/// Every request places an order and then works, on one server or on several, with no work afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_order_is_left_behind_when_requests_arrive_together() {
+    for same_server in [true, false] {
+        for _ in 0..12 {
+            let mut t = Town::new().await;
+            let one = std::sync::Arc::new(t.server_that_waits(1));
+            let mut tasks = Vec::new();
+            for n in 0..12u32 {
+                let who = usize::try_from(n % 4).expect("small");
+                let o = t.order(who, BUY, n % 2 == 0, 50, 300 + u128::from(n) * 40);
+                let sig = t.sign(who, &o);
+                let s = if same_server { one.clone() } else { std::sync::Arc::new(t.server_that_waits(n + 1)) };
+                tasks.push(tokio::spawn(async move {
+                    s.place(o, sig).await.expect("accepted");
+                    s.work().await.expect("works")
+                }));
+            }
+            for task in tasks {
+                assert_ne!(task.await.expect("ends").last(), Some(&Step::Busy));
+            }
+            let open = t.store.open_orders(t.id).await.expect("answers");
+            for (i, a) in open.iter().enumerate() {
+                assert!(open[..i].iter().all(|b| !crosses(&a.order, &b.order)), "two open orders match");
+            }
+            let w = t.chain.lock();
+            assert!(w.mined.iter().all(|m| m.1));
+            assert_eq!(usize::try_from(w.sends).expect("small"), w.mined.len(), "nothing was sent twice");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_fee_stops_rising_at_its_limit_and_the_same_bytes_go_out_again() {
+    let mut t = Town::new().await;
+    put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    t.chain.lock().post = Post::Lost;
+    t.chain.lock().most_fee = 150;
+    for _ in 0..8 {
+        t.server(0).work().await.expect("works");
+        t.chain.lock().now += 31;
+    }
+    let p = t.store.pending().await.expect("answers").expect("under way");
+    assert_eq!(p.sent.iter().map(|s| s.fee_per_gas).collect::<Vec<_>>(), [100, 126, 150]);
+}
+
+struct Dice(u64);
+impl Dice {
+    fn roll(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+/// Orders, cancels, lost and late transactions, empty wallets, and three servers working at the same time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
+    let (mut matches, mut waits, mut mined, mut failed) = (0, 0, 0, 0);
+    for seed in 1..=25u64 {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut t = Town::new().await;
+        let all = t.chain.lock().all_usdc();
+        let mut placed: Vec<(usize, Order)> = Vec::new();
+        for _ in 0..80 {
+            let who = usize::try_from(dice.roll(4)).expect("small");
+            match dice.roll(10) {
+                0..=5 => {
+                    let cents = u8::try_from(40 + dice.roll(21)).expect("small");
+                    let o = t.order(who, dice.roll(4) > 0, dice.roll(2) == 0, cents, u128::from(300 + dice.roll(1_500)));
+                    let sig = t.sign(who, &o);
+                    // Two servers get the same order.
+                    let (one, two) = (t.server(1), t.server(2));
+                    let (r, _) = tokio::join!(one.place(o.clone(), sig.clone()), two.place(o.clone(), sig));
+                    if r.is_ok() {
+                        placed.push((who, o));
+                    }
+                }
+                6 if !placed.is_empty() => {
+                    let (who, o) = &placed[usize::try_from(dice.roll(placed.len() as u64)).expect("small")];
+                    let h = order_hash(o);
+                    t.server(3).cancel(h, &t.sign_cancel(*who, h)).await.expect("answers");
+                }
+                7 => {
+                    let address = t.users[who].address();
+                    let sum = if dice.roll(2) == 0 { 0 } else { u128::MAX / 2 };
+                    t.chain.lock().approved.insert(address, sum);
+                }
+                8 => {
+                    let mut w = t.chain.lock();
+                    w.post = [Post::Mined, Post::Mined, Post::Lost, Post::Silent][usize::try_from(dice.roll(4)).expect("small")];
+                    w.now += dice.roll(40);
+                }
+                _ => t.chain.mine(),
+            }
+            if dice.roll(3) == 0 {
+                let servers: Vec<_> = (1..=3).map(|n| t.server(n)).collect();
+                let tasks: Vec<_> = servers.into_iter().map(|s| tokio::spawn(async move { s.work().await })).collect();
+                for task in tasks {
+                    for step in task.await.expect("ends").expect("works") {
+                        matches += u32::from(matches!(step, Step::Done(_)));
+                        waits += u32::from(matches!(step, Step::Waiting(_)));
+                    }
+                }
+            }
+            assert_eq!(t.chain.lock().all_usdc(), all);
+        }
+        t.chain.lock().post = Post::Mined;
+        t.server(1).work().await.expect("works");
+        let w = t.chain.lock().clone();
+        let mut open: Vec<Order> = Vec::new();
+        for (_, o) in &placed {
+            let r = t.store.order(order_hash(o)).await.expect("answers").expect("is there");
+            let there = w.filled.get(&r.hash).copied().unwrap_or(Some(0)).expect("nobody cancelled there");
+            assert_eq!(r.filled, there, "seed {seed}");
+            assert!(r.filled <= o.amount);
+            if r.closed.is_none() {
+                open.push(o.clone());
+            }
+        }
+        for (i, a) in open.iter().enumerate() {
+            assert!(open[..i].iter().all(|b| !crosses(a, b)), "seed {seed}: two open orders match and nobody did it");
+        }
+        mined += w.mined.len();
+        failed += w.mined.iter().filter(|m| !m.1).count();
+        let sides = w.tokens.values().fold((0, 0), |s, x| (s.0 + x.yes, s.1 + x.no));
+        assert_eq!(sides, (w.total_locked(), w.total_locked()));
+        for (call, _) in &w.mined {
+            assert!(Exchange::matchOrdersCall::abi_decode(call).is_ok());
+        }
+    }
+    // One fails only when a wallet withdrew its approval while the transaction was on its way.
+    assert!(failed * 10 < mined, "{failed} of {mined}");
+    assert!(matches > 150 && waits > 20, "{matches} {waits}");
+}

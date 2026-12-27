@@ -1,0 +1,68 @@
+use alloy::primitives::Address;
+use alloy::signers::local::PrivateKeySigner;
+
+/// Whether this server may run on Arc mainnet. Opening it is a reviewed change of this line, never a setting.
+pub const MAINNET_OPEN: bool = false;
+pub const ARC_MAINNET: u64 = 5042;
+
+const RPC: &str = "EXCHANGE_RPC_URL";
+const EXCHANGE: &str = "EXCHANGE_ADDRESS";
+const KEY: &str = "EXCHANGE_OPERATOR_KEY";
+
+/// Read from the environment of the server only. It has no `Debug`, so neither the key nor the address of the node, which
+/// can hold a password, ends up in a log.
+pub struct Config {
+    pub rpc_url: String,
+    pub exchange: Address,
+    pub operator: PrivateKeySigner,
+}
+
+/// Names the setting and never its value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfigError {
+    Missing(&'static str),
+    Invalid(&'static str),
+    MainnetClosed,
+    NoExchange,
+    NotOperator,
+    /// The contract at this address hashes orders in another way than this server.
+    OtherRules,
+    Arc(crate::ChainError),
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing(name) => write!(f, "{name} is not set"),
+            Self::Invalid(name) => write!(f, "{name} is not valid"),
+            Self::MainnetClosed => f.write_str("Arc mainnet is closed: MAINNET_OPEN in config.rs is false"),
+            Self::NoExchange => write!(f, "there is no contract at {EXCHANGE}"),
+            Self::NotOperator => write!(f, "the wallet of {KEY} may not send matches to this exchange"),
+            Self::OtherRules => write!(f, "the contract at {EXCHANGE} does not have the rules of this server"),
+            Self::Arc(e) => e.fmt(f),
+        }
+    }
+}
+impl std::error::Error for ConfigError {}
+
+impl Config {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::read(|name| std::env::var(name).ok())
+    }
+
+    pub fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let text = |name: &'static str| {
+            get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).ok_or(ConfigError::Missing(name))
+        };
+        Ok(Self {
+            rpc_url: text(RPC)?,
+            exchange: text(EXCHANGE)?.parse().map_err(|_| ConfigError::Invalid(EXCHANGE))?,
+            operator: text(KEY)?.parse().map_err(|_| ConfigError::Invalid(KEY))?,
+        })
+    }
+}
+
+/// Every start goes through here first.
+pub fn check_network(chain_id: u64, mainnet_open: bool) -> Result<(), ConfigError> {
+    if chain_id == ARC_MAINNET && !mainnet_open { Err(ConfigError::MainnetClosed) } else { Ok(()) }
+}

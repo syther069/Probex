@@ -1,0 +1,458 @@
+//! A chain in memory with the rules of the contract, which can lose transactions, keep them back and answer with errors.
+#![allow(dead_code)]
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
+use alloy::signers::SignerSync;
+use alloy::signers::local::PrivateKeySigner;
+use alloy::sol_types::{SolCall, SolError};
+use probex_core::{
+    Eip712Domain, Exchange, LOT, Market, Order, Refusal, cancel_digest, check_order, cost, crosses, domain, fee_of, market_id,
+    order_digest, order_hash, signer_of,
+};
+use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
+use probex_server::store::{Record, Signed};
+use probex_server::{Chain, ChainError, Closed, MemoryStore, Service, Settings, Store};
+
+pub const START: u64 = 1_800_000_000;
+pub const CHAIN: u64 = 31_337;
+pub const TOKEN: u128 = 1_000_000;
+pub const EXCHANGE: Address = Address::repeat_byte(0xE5);
+
+/// What happens to the next transactions that are sent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Post {
+    #[default]
+    Mined,
+    /// It never arrives, and the sender gets an error.
+    Lost,
+    /// It arrives and waits, and the sender gets an error.
+    Silent,
+}
+
+/// How a smart wallet answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Smart {
+    Honest(Address),
+    /// Says yes when it is asked, and no inside a match.
+    LiesInTheMatch,
+    /// Says yes also when the match is tried, and no when it is mined.
+    LiesWhenMined,
+}
+
+#[derive(Clone, Default)]
+pub struct World {
+    pub now: u64,
+    pub usdc: HashMap<Address, u128>,
+    pub approved: HashMap<Address, u128>,
+    pub blocked: HashSet<Address>,
+    pub smart: HashMap<Address, Smart>,
+    pub tokens: HashMap<(B256, Address), Tokens>,
+    pub filled: HashMap<B256, Option<u128>>,
+    pub epoch: HashMap<Address, u64>,
+    pub status: HashMap<B256, MarketStatus>,
+    pub locked: HashMap<B256, u128>,
+    pub limit_market: u128,
+    pub limit_total: u128,
+    pub paused: bool,
+    pub fees: u128,
+    pub nonce: u64,
+    pub post: Post,
+    pub mempool: Vec<(u64, u128, Bytes)>,
+    /// Every transaction that was mined, and whether it worked.
+    pub mined: Vec<(Bytes, bool)>,
+    pub sends: u32,
+    pub offline: bool,
+    /// The highest fee the chain adapter signs; 0 means no limit.
+    pub most_fee: u128,
+}
+
+type Refused = Bytes;
+
+impl World {
+    pub fn total_locked(&self) -> u128 {
+        self.locked.values().sum()
+    }
+
+    /// USDC of everybody, in wallets, locked, or taken as a fee. Never changes.
+    pub fn all_usdc(&self) -> u128 {
+        self.usdc.values().sum::<u128>() + self.total_locked() + self.fees
+    }
+
+    fn take(&mut self, wallet: Address, amount: u128) -> bool {
+        let has = self.usdc.get(&wallet).copied().unwrap_or(0);
+        let may = self.approved.get(&wallet).copied().unwrap_or(0);
+        if has < amount || may < amount || self.blocked.contains(&wallet) {
+            return false;
+        }
+        self.usdc.insert(wallet, has - amount);
+        self.approved.insert(wallet, may - amount);
+        true
+    }
+
+    fn side(&mut self, o: &Order) -> &mut u128 {
+        let t = self.tokens.entry((o.marketId, o.wallet)).or_default();
+        if o.yes { &mut t.yes } else { &mut t.no }
+    }
+
+    fn check(&self, o: &Order, id: B256) -> Result<u128, Refusal> {
+        check_order(o, id, 100_000_000, self.now, self.epoch.get(&o.wallet).copied().unwrap_or(0))?;
+        match self.filled.get(&order_hash(o)).copied().unwrap_or(Some(0)) {
+            None => Err(Refusal::Cancelled),
+            Some(f) if f >= o.amount => Err(Refusal::Filled),
+            Some(f) => Ok(o.amount - f),
+        }
+    }
+
+    fn signed(&self, o: &Order, sig: &[u8], d: &Eip712Domain, mining: bool) -> bool {
+        let digest = order_digest(o, d);
+        signer_of(digest, sig) == Some(o.wallet)
+            || match self.smart.get(&o.wallet) {
+                Some(Smart::Honest(owner)) => signer_of(digest, sig) == Some(*owner),
+                Some(Smart::LiesWhenMined) => !mining,
+                Some(Smart::LiesInTheMatch) | None => false,
+            }
+    }
+
+    /// `matchOrders`, as far as the server can tell the difference.
+    fn match_orders(&mut self, c: &Exchange::matchOrdersCall, d: &Eip712Domain, mining: bool) -> Result<(), Refused> {
+        let refuse = |r: Refusal| Bytes::from(Exchange::OrderRefused { reason: r as u8 }.abi_encode());
+        let id = market_id(&c.terms);
+        if self.paused {
+            return Err(Exchange::Paused {}.abi_encode().into());
+        }
+        if self.now >= c.terms.tradingEnds {
+            return Err(Exchange::TooLate {}.abi_encode().into());
+        }
+        if !matches!(self.status.get(&id), None | Some(MarketStatus::New | MarketStatus::Open)) {
+            return Err(Exchange::WrongStatus {}.abi_encode().into());
+        }
+        let taker = &c.taker;
+        let wanted = self.check(taker, id).map_err(refuse)?;
+        if taker.maxFeeBps < c.terms.feeBps {
+            return Err(refuse(Refusal::FeeTooHigh));
+        }
+        if !self.signed(taker, &c.takerSignature, d, mining) {
+            return Err(refuse(Refusal::BadSignature));
+        }
+        let (mut left, mut usdc, mut fees, mut due) = (wanted, 0u128, 0u128, Vec::new());
+        for (maker, sig) in c.makers.iter().zip(&c.makerSignatures) {
+            let Ok(open) = self.check(maker, id) else { continue };
+            let mut amount = open.min(left);
+            let pair = maker.yes != taker.yes;
+            let room = self.limit_market.saturating_sub(self.locked.get(&id).copied().unwrap_or(0));
+            let room = room.min(self.limit_total.saturating_sub(self.total_locked()));
+            if pair && taker.buy {
+                amount = amount.min(room - room % LOT);
+            }
+            if amount == 0 || !crosses(taker, maker) || !self.signed(maker, sig, d, mining) {
+                continue;
+            }
+            let maker_usdc = cost(amount, maker.priceCents);
+            if maker.buy {
+                if !self.take(maker.wallet, maker_usdc) {
+                    continue;
+                }
+                *self.side(maker) += amount;
+            } else {
+                if *self.side(maker) < amount {
+                    continue;
+                }
+                *self.side(maker) -= amount;
+                due.push((maker.wallet, maker_usdc));
+            }
+            let f = self.filled.entry(order_hash(maker)).or_insert(Some(0));
+            *f = f.map(|x| x + amount);
+            if pair {
+                let l = self.locked.entry(id).or_default();
+                *l = if taker.buy { *l + amount } else { l.checked_sub(amount).expect("every token is backed") };
+            }
+            let taker_usdc = if pair { amount - maker_usdc } else { maker_usdc };
+            left -= amount;
+            usdc += taker_usdc;
+            fees += fee_of(taker_usdc, c.terms.feeBps);
+        }
+        let amount = wanted - left;
+        if amount == 0 {
+            return Err(Exchange::NothingMatched {}.abi_encode().into());
+        }
+        if taker.buy {
+            if !self.take(taker.wallet, usdc + fees) {
+                return Err(Bytes::from_static(b"\x08\xc3\x79\xa0 USDC says no"));
+            }
+            *self.side(taker) += amount;
+        } else {
+            if *self.side(taker) < amount {
+                return Err(refuse(Refusal::NoTokens));
+            }
+            *self.side(taker) -= amount;
+            due.push((taker.wallet, usdc - fees));
+        }
+        for (wallet, sum) in due {
+            *self.usdc.entry(wallet).or_default() += sum;
+        }
+        let f = self.filled.entry(order_hash(taker)).or_insert(Some(0));
+        *f = f.map(|x| x + amount);
+        self.fees += fees;
+        self.status.insert(id, MarketStatus::Open);
+        Ok(())
+    }
+
+    fn pay_out(&mut self, c: &Exchange::payOutCall) -> Result<(), Refused> {
+        let Some(MarketStatus::Final(outcome)) = self.status.get(&c.marketId).copied() else {
+            return Err(Exchange::WrongStatus {}.abi_encode().into());
+        };
+        for w in &c.wallets {
+            let t = self.tokens.remove(&(c.marketId, *w)).unwrap_or_default();
+            let due = match outcome {
+                Outcome::Yes => t.yes,
+                Outcome::No => t.no,
+                Outcome::Cancelled => (t.yes + t.no) / 2,
+            };
+            *self.usdc.entry(*w).or_default() += due;
+            *self.locked.entry(c.marketId).or_default() -= due;
+        }
+        Ok(())
+    }
+
+    fn run(&mut self, call: &Bytes, d: &Eip712Domain, mining: bool) -> Result<(), Refused> {
+        let mut next = self.clone();
+        if let Ok(c) = Exchange::matchOrdersCall::abi_decode(call) {
+            next.match_orders(&c, d, mining)?;
+        } else {
+            next.pay_out(&Exchange::payOutCall::abi_decode(call).expect("a call the server makes"))?;
+        }
+        *self = next;
+        Ok(())
+    }
+
+    /// Mines what waits: for each number the copy that pays most, and only that one.
+    pub fn mine(&mut self, d: &Eip712Domain) {
+        loop {
+            let next = self.mempool.iter().filter(|t| t.0 == self.nonce).max_by_key(|t| t.1).cloned();
+            let Some((_, _, call)) = next else { return };
+            let nonce = self.nonce;
+            self.mempool.retain(|t| t.0 != nonce);
+            self.nonce += 1;
+            let ok = self.run(&call, d, true).is_ok();
+            self.mined.push((call, ok));
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Fake {
+    /// An order of the same wallet that another server stores while its USDC is looked at.
+    pub stored_meanwhile: Arc<Mutex<Option<(MemoryStore, Record)>>>,
+    /// An order that its wallet cancels in the moment a transaction is signed.
+    pub cancelled_at_signing: Arc<Mutex<Option<(MemoryStore, B256)>>>,
+    pub world: Arc<Mutex<World>>,
+    pub domain: Eip712Domain,
+}
+
+impl Fake {
+    pub fn lock(&self) -> MutexGuard<'_, World> {
+        self.world.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn mine(&self) {
+        self.lock().mine(&self.domain);
+    }
+
+    fn read<T>(&self, f: impl FnOnce(&World) -> T) -> Result<T, ChainError> {
+        let w = self.lock();
+        if w.offline { Err(ChainError("offline".into())) } else { Ok(f(&w)) }
+    }
+}
+
+impl Chain for Fake {
+    async fn now(&self) -> Result<u64, ChainError> {
+        self.read(|w| w.now)
+    }
+    async fn order(&self, hash: B256, wallet: Address) -> Result<OnChain, ChainError> {
+        tokio::task::yield_now().await;
+        self.read(|w| OnChain {
+            filled: w.filled.get(&hash).copied().unwrap_or(Some(0)),
+            epoch: w.epoch.get(&wallet).copied().unwrap_or(0),
+        })
+    }
+    async fn market(&self, id: B256) -> Result<MarketNow, ChainError> {
+        self.read(|w| MarketNow {
+            status: w.status.get(&id).copied().unwrap_or(MarketStatus::New),
+            locked: w.locked.get(&id).copied().unwrap_or(0),
+            paused: w.paused,
+        })
+    }
+    async fn limits(&self) -> Result<LimitsNow, ChainError> {
+        self.read(|w| LimitsNow {
+            order: 100_000_000,
+            market: w.limit_market,
+            total: w.limit_total,
+            total_locked: w.total_locked(),
+        })
+    }
+    async fn tokens(&self, market: B256, wallet: Address) -> Result<Tokens, ChainError> {
+        self.read(|w| w.tokens.get(&(market, wallet)).copied().unwrap_or_default())
+    }
+    async fn funds(&self, wallet: Address) -> Result<Funds, ChainError> {
+        tokio::task::yield_now().await;
+        let other = self.stored_meanwhile.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some((store, record)) = other {
+            let version = store.wallet_version(wallet).await.expect("answers");
+            store.insert(record, version).await.expect("answers");
+        }
+        self.read(|w| Funds {
+            usdc: w.usdc.get(&wallet).copied().unwrap_or(0),
+            approved: w.approved.get(&wallet).copied().unwrap_or(0),
+        })
+    }
+    async fn can_pay(&self, wallet: Address, usdc: u128) -> Result<bool, ChainError> {
+        self.read(|w| w.clone().take(wallet, usdc))
+    }
+    async fn smart_wallet_signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> Result<bool, ChainError> {
+        self.read(|w| match w.smart.get(&wallet) {
+            Some(Smart::Honest(owner)) => signer_of(digest, signature) == Some(*owner),
+            Some(_) => true,
+            None => false,
+        })
+    }
+    async fn try_call(&self, call: &Bytes) -> Result<Trial, ChainError> {
+        self.read(|w| match w.clone().run(call, &self.domain, false) {
+            Ok(()) => Trial::Works,
+            Err(why) => Trial::Reverts(why),
+        })
+    }
+    async fn next_nonce(&self) -> Result<u64, ChainError> {
+        self.read(|w| w.nonce)
+    }
+    async fn sign(&self, call: &Bytes, nonce: u64, above: Option<u128>) -> Result<Signed, ChainError> {
+        let cancel = self.cancelled_at_signing.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some((store, hash)) = cancel {
+            store.update(hash, 0, Some(Closed::Cancelled)).await.expect("answers");
+        }
+        let most = self.lock().most_fee;
+        let fee = above.map_or(100, |a| a + a / 4 + 1).min(if most == 0 { u128::MAX } else { most });
+        let mut raw = nonce.to_be_bytes().to_vec();
+        raw.extend(fee.to_be_bytes());
+        raw.extend(call.iter());
+        self.read(|_| Signed { hash: keccak256(&raw), raw: raw.into(), fee_per_gas: fee })
+    }
+    async fn send(&self, raw: &Bytes) -> Result<(), ChainError> {
+        tokio::task::yield_now().await;
+        let mut w = self.lock();
+        w.sends += 1;
+        let nonce = u64::from_be_bytes(raw[..8].try_into().expect("8 bytes"));
+        let fee = u128::from_be_bytes(raw[8..24].try_into().expect("16 bytes"));
+        let post = w.post;
+        if post != Post::Lost && nonce >= w.nonce && !w.mempool.iter().any(|t| (t.0, t.1) == (nonce, fee)) {
+            w.mempool.push((nonce, fee, raw.slice(24..)));
+        }
+        if post == Post::Mined {
+            w.mine(&self.domain);
+            Ok(())
+        } else {
+            Err(ChainError("no answer".into()))
+        }
+    }
+}
+
+/// Four wallets with 1,000 USDC, one market, and as many servers as a test wants.
+pub struct Town {
+    pub chain: Fake,
+    pub store: MemoryStore,
+    pub market: Market,
+    pub id: B256,
+    pub users: Vec<PrivateKeySigner>,
+    salt: u64,
+}
+
+pub fn user(i: u8) -> PrivateKeySigner {
+    PrivateKeySigner::from_bytes(&B256::with_last_byte(100 + i)).expect("a test key")
+}
+
+pub fn terms() -> Market {
+    Market {
+        termsHash: B256::repeat_byte(1),
+        tradingEnds: START + 86_400,
+        closeTime: START + 90_000,
+        cancelTime: START + 90_000 + 5 * 86_400,
+        disputeWindow: 86_400,
+        bond: 50_000_000,
+        feeBps: 50,
+    }
+}
+
+impl Town {
+    pub async fn new() -> Self {
+        let users: Vec<_> = (0..4).map(user).collect();
+        let mut world =
+            World { now: START, limit_market: 1_000 * TOKEN, limit_total: 1_000 * TOKEN, nonce: 7, ..Default::default() };
+        for u in &users {
+            world.usdc.insert(u.address(), 1_000 * TOKEN);
+            world.approved.insert(u.address(), u128::MAX / 2);
+        }
+        let market = terms();
+        let chain = Fake {
+            stored_meanwhile: Arc::default(),
+            cancelled_at_signing: Arc::default(),
+            world: Arc::new(Mutex::new(world)),
+            domain: domain(CHAIN, EXCHANGE),
+        };
+        let town = Self { chain, store: MemoryStore::default(), id: market_id(&market), market, users, salt: 0 };
+        town.server(0).add_market(town.market.clone()).await.expect("stored");
+        town
+    }
+
+    pub fn server(&self, me: u32) -> Service<MemoryStore, Fake> {
+        self.server_with(me, Duration::from_secs(60))
+    }
+
+    pub fn server_with(&self, me: u32, turn: Duration) -> Service<MemoryStore, Fake> {
+        let mut s = Settings::new(CHAIN, EXCHANGE);
+        (s.looks, s.pause, s.turn) = (2, Duration::from_millis(1), turn);
+        Service::new(self.store.clone(), self.chain.clone(), s, me)
+    }
+
+    /// Like a real one: it waits for its turn.
+    pub fn server_that_waits(&self, me: u32) -> Service<MemoryStore, Fake> {
+        let mut s = Settings::new(CHAIN, EXCHANGE);
+        (s.looks, s.pause) = (2_000, Duration::from_millis(1));
+        Service::new(self.store.clone(), self.chain.clone(), s, me)
+    }
+
+    pub fn order(&mut self, who: usize, buy: bool, yes: bool, cents: u8, hundredths: u128) -> Order {
+        self.salt += 1;
+        Order {
+            wallet: self.users[who].address(),
+            marketId: self.id,
+            buy,
+            yes,
+            priceCents: cents,
+            amount: hundredths * LOT,
+            maxFeeBps: 50,
+            expiry: START + 80_000,
+            epoch: 0,
+            salt: U256::from(self.salt),
+        }
+    }
+
+    pub fn sign(&self, who: usize, o: &Order) -> Bytes {
+        sign(&self.users[who], order_digest(o, &self.chain.domain))
+    }
+
+    pub fn sign_cancel(&self, who: usize, hash: B256) -> Bytes {
+        sign(&self.users[who], cancel_digest(hash, &self.chain.domain))
+    }
+
+    pub fn tokens(&self, who: usize) -> (u128, u128) {
+        let t = self.chain.lock().tokens.get(&(self.id, self.users[who].address())).copied().unwrap_or_default();
+        (t.yes, t.no)
+    }
+}
+
+pub fn sign(key: &PrivateKeySigner, digest: B256) -> Bytes {
+    key.sign_hash_sync(&digest).expect("signs").as_bytes().to_vec().into()
+}

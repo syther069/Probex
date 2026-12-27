@@ -1,0 +1,18 @@
+[package]
+name = "probex-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+alloy = { version = "2.9.1", default-features = false, features = ["consensus", "eips", "network", "providers", "reqwest", "reqwest-rustls-tls", "rpc-types-eth", "signer-local", "sol-types", "std"] }
+probex-core = { path = "../core" }
+tokio = { version = "1.55.0", default-features = false, features = ["time"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", default-features = false, features = ["macros", "rt-multi-thread", "time"] }
