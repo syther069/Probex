@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["core", "server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "deny"
+# Money is whole numbers only.
+float_arithmetic = "deny"
+unwrap_used = "deny"

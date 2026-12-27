@@ -28,3 +28,6 @@ deployments/dry-run/
 .vscode/
 .idea/
 .DS_Store
+
+# Rust build output
+mainnet/target/
