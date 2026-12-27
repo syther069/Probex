@@ -39,7 +39,7 @@ If you hold both YES and NO, one of each can be merged into 1 USDC at any time b
 
 The operator of Probex proposes each result, by the rules on the market's page. For price markets, two independent price sources are compared first.
 
-- **Dispute.** Anyone can dispute a proposed result, for 2 hours on a price market and 24 hours on an event market. A dispute needs a bond, which the market's page shows. You get it back if the final result is different from the proposed one, and lose it if it is the same.
+- **Dispute.** Anyone can dispute a proposed result for 24 hours. A dispute needs a bond, which the market's page shows. You get it back if the final result is different from the proposed one, and lose it if it is the same.
 - **Decision.** An arbiter decides a disputed result. The arbiter is a wallet that needs several signatures. It is chosen by Probex, so this is not a decentralized oracle.
 - **No dispute.** The result becomes final and cannot be changed, even if it was wrong.
 - **No result in time.** The market can be cancelled, by anyone, after its cancel time.

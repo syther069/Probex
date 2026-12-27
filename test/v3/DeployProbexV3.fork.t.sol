@@ -96,7 +96,7 @@ contract DeployProbexV3ForkTest is Test {
         c.protocolFeeBps = 50;
         c.lpFeeBps = 100;
         c.oracleIdentifier = bytes32("PROBEX_YES_NO");
-        c.minLiveness = 2 hours;
+        c.minLiveness = 24 hours;
         c.maxLiveness = 7 days;
         c.minBond = 25e6;
         c.rulesHash = keccak256("rules");
@@ -170,8 +170,8 @@ contract DeployProbexV3ForkTest is Test {
                 oraclePolicyId: 1,
                 oraclePolicyVersion: 1,
                 closeTime: close,
-                liveness: 2 hours,
-                voidAfter: close + 2 hours + 48 hours + 1 hours,
+                liveness: 24 hours,
+                voidAfter: close + 24 hours + 48 hours + 1 hours,
                 proposerBond: 25e6,
                 oracleReward: 0,
                 termsHash: keccak256("terms"),

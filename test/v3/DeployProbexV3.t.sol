@@ -121,7 +121,7 @@ contract DeployProbexV3Test is Test {
         c.protocolFeeBps = 50;
         c.lpFeeBps = 100;
         c.oracleIdentifier = bytes32("PROBEX_YES_NO");
-        c.minLiveness = 2 hours;
+        c.minLiveness = 24 hours;
         c.maxLiveness = 7 days;
         c.minBond = 25e6;
         c.rulesHash = keccak256("rules");
@@ -275,7 +275,7 @@ contract DeployProbexV3Test is Test {
         OraclePolicyVersionData memory eventPolicy = policies.getVersion(2, 1);
         assertTrue(policies.isActive(1, 1));
         assertTrue(policies.isActive(2, 1));
-        assertEq(crypto.minLiveness, 2 hours);
+        assertEq(crypto.minLiveness, 24 hours);
         assertEq(uint256(crypto.minBond), 25e6);
         assertEq(eventPolicy.oracle, d.oracle);
         assertEq(eventPolicy.minLiveness, 24 hours);
@@ -306,8 +306,8 @@ contract DeployProbexV3Test is Test {
                 oraclePolicyId: 1,
                 oraclePolicyVersion: 1,
                 closeTime: close,
-                liveness: 2 hours,
-                voidAfter: close + 2 hours + 48 hours + 1 hours,
+                liveness: 24 hours,
+                voidAfter: close + 24 hours + 48 hours + 1 hours,
                 proposerBond: 25e6,
                 oracleReward: 0,
                 termsHash: keccak256("terms"),
@@ -326,7 +326,7 @@ contract DeployProbexV3Test is Test {
         bytes32 key = market.requestResolution();
         vm.prank(proposer);
         ProbexSettlementOracleV3(d.oracle).proposeOutcome(key, 1e18);
-        vm.warp(block.timestamp + 2 hours);
+        vm.warp(block.timestamp + 24 hours);
         market.settleResolution();
         assertEq(uint256(market.marketState()), uint256(MarketState.RESOLVED));
         assertEq(uint256(market.outcome()), uint256(BinaryOutcome.YES));
@@ -698,7 +698,7 @@ contract DeployProbexV3Test is Test {
         vm.setEnv("PROTOCOL_FEE_BPS", "50");
         vm.setEnv("LP_FEE_BPS", "100");
         vm.setEnv("ORACLE_IDENTIFIER", vm.toString(bytes32("PROBEX_YES_NO")));
-        vm.setEnv("ORACLE_MIN_LIVENESS", "7200");
+        vm.setEnv("ORACLE_MIN_LIVENESS", "86400");
         vm.setEnv("ORACLE_MAX_LIVENESS", "604800");
         vm.setEnv("ORACLE_MIN_BOND", "25000000");
         vm.setEnv("ORACLE_RULES_HASH", vm.toString(keccak256("rules")));
@@ -748,7 +748,7 @@ contract DeployProbexV3Test is Test {
         assertEq(vm.parseJsonAddress(json, ".roles.deployer"), deployer);
         assertEq(vm.parseJsonString(json, ".limits.hardMaxMarketCollateral"), "50000000000");
         assertEq(vm.parseJsonString(json, ".limits.maxMarketCollateral"), "1000000000");
-        assertEq(vm.parseJsonUint(json, ".oraclePolicies.crypto.minLiveness"), 7200);
+        assertEq(vm.parseJsonUint(json, ".oraclePolicies.crypto.minLiveness"), 86400);
         assertEq(vm.parseJsonUint(json, ".oraclePolicies.event.minLiveness"), 86400);
         assertEq(vm.parseJsonBytes32(json, ".bytecodeHashes.factory"), d.factory.codehash);
         assertEq(vm.parseJsonString(json, ".broadcastLog"), "broadcast/DeployProbexV3.s.sol/5042002/run-latest.json");
@@ -761,7 +761,7 @@ contract DeployProbexV3Test is Test {
         vm.setEnv("ORACLE_MIN_LIVENESS", "18446744073709558816");
         vm.expectRevert(bytes("ORACLE_MIN_LIVENESS is too large"));
         script.run();
-        vm.setEnv("ORACLE_MIN_LIVENESS", "7200");
+        vm.setEnv("ORACLE_MIN_LIVENESS", "86400");
 
         // check() reads the same file back and compares every contract with it.
         assertFalse(script.check(path), "admin transfers are still open");

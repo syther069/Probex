@@ -69,7 +69,9 @@ Do this **before** deploying a version without the old `/ops` pages, or nothing 
 
 ## 5. Deploy the contracts (Owner)
 
-Fill in a private copy of `.env.mainnet.example`. Import the deployer once with
+Fill in a private copy of `.env.mainnet.example`. The rules addresses and hashes in it are ready, once
+those files are on the site: `scripts/deploy/deploy-v3.sh mainnet` compares them. `ORACLE_MIN_LIVENESS` is 24 hours, and this
+step fixes it for good. Import the deployer once with
 `cast wallet import probex-deployer --interactive`. Then, from the exact commit that was audited:
 
 ```bash
@@ -121,7 +123,7 @@ The names are the same whether one site serves both networks (`NEXT_PUBLIC_ARC_N
 | `MARKET_CREATOR_PRIVATE_KEY_MAINNET`, `RESOLVER_PRIVATE_KEY_MAINNET`, `SETTLEMENT_PROPOSER_PRIVATE_KEY_MAINNET`, `PAUSE_GUARDIAN_PRIVATE_KEY_MAINNET` | The four hot keys. Mark them Sensitive |
 | `ENABLE_X_INTENTS_SETTLE` | `true`: the console can settle |
 | `ENABLE_MAINNET_MARKET_CREATION` | `true` only when you are ready to create the first market |
-| `X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET` | `25` to `100`, or `0` for markets without seed |
+| `X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET` | `10` to `100`, or `0` for markets without seed |
 | `ARCSIGNAL_V2_DISPUTE_BOND_USDC` | `50`. At least `ORACLE_MIN_BOND` |
 | `COINGECKO_API_KEY` | Prices at close come from here. Without a key CoinGecko limits us sooner |
 | `NEXT_PUBLIC_SEED_WALLETS` | Your wallet, so that "Add seed" shows for you only |
@@ -143,10 +145,10 @@ Opening is a pull request:
 
 After it is deployed, before telling anyone:
 
-1. Create one price market with 25 USDC of seed. Press **Update site** in the console.
+1. Create one price market with 10 USDC of seed. Press **Update site** in the console.
 2. From a normal wallet: buy YES for 1 USDC, buy NO for 1 USDC, sell one of them.
 3. In the console: pause trading, see that the site refuses a buy, resume.
-4. Let the market close. Request, propose, wait 2 hours, finalize, update the site, claim.
+4. Let the market close. Request, propose, wait 24 hours, finalize, update the site, claim.
 
 Only then invite people. For the first two weeks: 3 to 5 markets, the launch caps, a small group.
 
@@ -157,7 +159,7 @@ Nothing runs by itself, and nobody is alerted.
 | When | In the console |
 |---|---|
 | A market has closed | **Settlement**: request the result, then propose it. Do price markets within a day of the close: CoinGecko keeps close prices for about a day. If Chainlink has no price after the close yet, wait. It can take up to 26 hours |
-| **While a result can be disputed** (2 hours for price, 24 for events) | Open **Settlement** again at least once. It compares every proposed price with Chainlink and shows a wrong one first. If nobody looks, a wrong result becomes final |
+| **While a result can be disputed** (24 hours) | Open **Settlement** again at least once. It compares every proposed price with Chainlink and shows a wrong one first. If nobody looks, a wrong result becomes final |
 | The dispute time is over | **Finalize** |
 | After settling, and once a day | **Update site**. If the site is far behind the chain, portfolios cannot show cost and profit |
 | Once a week | Fee money in the operator, proposer, creator and guardian wallets. Keep at least 1 USDC in each |

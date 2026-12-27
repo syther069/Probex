@@ -1,6 +1,7 @@
 import EmptyState from '@/components/ui/EmptyState';
 import { groupQueue, listSettlementQueue } from '@/lib/admin/settlement-queue';
 import { readV3Queue } from '@/lib/admin/v3-queue';
+import { V3_DISPUTE_SECONDS } from '@/lib/mainnet-launch';
 import { getNetwork, type NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
 import { Notice, Section } from '../ConsoleShell';
@@ -20,7 +21,7 @@ export default async function Queue({ base, network, off }: Props) {
     return <>
       {wrong ? <Notice>{wrong}</Notice> : null}
       <Section title="Who checks proposals">
-        <p className="text-xs text-ink-2">Nobody is alerted when a result is proposed. A price result can be disputed for 2 hours, an event result for 24 hours. Open this page again in that time: it compares each price result with Chainlink.</p>
+        <p className="text-xs text-ink-2">Nobody is alerted when a result is proposed. Each result can be disputed for {Number(V3_DISPUTE_SECONDS) / 3_600} hours. Open this page again in that time: it compares each price result with Chainlink.</p>
       </Section>
       {v3 ? <V3Queue base={base} network={network} rows={v3.rows} /> : <Notice>The chain could not be read, so no market is listed. Reload the page.</Notice>}
     </>;

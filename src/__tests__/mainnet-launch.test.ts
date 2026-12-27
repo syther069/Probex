@@ -39,9 +39,12 @@ import { maxDuration } from '@/app/api/cron/console-actions/route';
 import { RUN_BUDGET_MS } from '@/lib/admin/actions';
 import { RUN_SECONDS } from '@/lib/admin/mainnet-creation';
 import { QUEUE_HANDLERS } from '@/lib/admin/queue-actions';
-import { dailyLimitProblem, launchProblems, MAINNET_LIMITS, mainnetSeed, marketsStarted, V3_TARGET } from '@/lib/mainnet-launch';
+import { dailyLimitProblem, launchProblems, MAINNET_LIMITS, mainnetSeed, marketsStarted, V3_DISPUTE_SECONDS, V3_TARGET } from '@/lib/mainnet-launch';
 import { termsFromChain } from '@/lib/market-terms';
 import { getNetwork } from '@/lib/networks';
+import { FIRST_ROUND_LIMIT_SECONDS } from '@/lib/price-rule';
+import { ARBITRATION_SECONDS } from '@/lib/v3-chain';
+import { proposeBy } from '@/lib/v3-settlement';
 import { buildIntentMarket, creationParams, creationParamsV3, intentMarketId } from '@/lib/x-intents-publish';
 import type { XIntent } from '@/lib/x-intents-types';
 
@@ -152,17 +155,18 @@ describe('what may become a mainnet market', () => {
 
 describe('limits', () => {
   it('are the numbers the owner approved, and the env template matches them', () => {
-    expect(MAINNET_LIMITS).toMatchObject({ minSeed: 25n * USDC, maxSeed: 100n * USDC, marketCap: 1_000n * USDC, protocolCap: 10_000n * USDC });
+    expect(MAINNET_LIMITS).toMatchObject({ minSeed: 10n * USDC, maxSeed: 100n * USDC, marketCap: 1_000n * USDC, protocolCap: 10_000n * USDC });
     const env = readFileSync('.env.mainnet.example', 'utf8');
     for (const line of [`MAX_MARKET_COLLATERAL=${MAINNET_LIMITS.marketCap}`, `MAX_PROTOCOL_COLLATERAL=${MAINNET_LIMITS.protocolCap}`, `MAX_INITIAL_LIQUIDITY=${MAINNET_LIMITS.maxSeed}`, 'ENABLE_MAINNET_MARKET_CREATION=false']) {
       expect(env.split(/\r?\n/)).toContain(line);
     }
   });
-  it('the seed is 0 or 25 to 100 USDC, under its mainnet name, and nothing in between', () => {
+  it('the seed is 0 or 10 to 100 USDC, under its mainnet name, and nothing in between', () => {
     const seed = (v?: string) => mainnetSeed({ X_INTENTS_INITIAL_LIQUIDITY_USDC: '50', X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET: v } as unknown as NodeJS.ProcessEnv);
     for (const none of [undefined, '', '0']) expect(seed(none)).toEqual({ ok: true, amount: 0n });
-    for (const bad of ['0.5', '24.99', '100.01', '1000', '-25', 'x']) expect(seed(bad).ok).toBe(false);
-    for (const good of ['25', '100']) expect(seed(good)).toEqual({ ok: true, amount: BigInt(good) * USDC });
+    for (const bad of ['0.5', '9.99', '100.01', '1000', '-25', 'x']) expect(seed(bad).ok).toBe(false);
+    for (const bad of ['9.99', '100.01']) expect(seed(bad)).toMatchObject({ error: 'X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET must be 0 for no seed, or from 10 to 100 USDC' });
+    for (const good of ['10', '25', '100']) expect(seed(good)).toEqual({ ok: true, amount: BigInt(good) * USDC });
   });
   it('counts markets and seed per day, and never the same market twice', () => {
     const started = marketsStarted([{ seedUnits: String(50n * USDC), markets: [{ marketId: '0xA' }, { marketId: '0xb' }] }, { seedUnits: String(50n * USDC), markets: [{ marketId: '0xa' }] }, {}]);
@@ -217,10 +221,24 @@ describe('the V3 market', () => {
   it('says how the two price sources are used, and leaves two days to settle an unclear price', () => {
     const p = build(price());
     expect(p.resolutionCriteria).toContain('Probex also checks the Chainlink price feed on Arc. If the two clearly disagree, the market is cancelled');
-    expect(p.voidAfter - p.closeTime).toBe(172_800n + 7_200n + 172_800n + 7_200n);
+    expect(p.voidAfter - p.closeTime).toBe(172_800n + 86_400n + 172_800n + 7_200n);
     const e = build(event());
     expect(e.resolutionCriteria).not.toContain('Chainlink');
     expect(e.voidAfter - e.closeTime).toBe(604_800n + 86_400n + 172_800n + 7_200n);
+  });
+  it('gives every result 24 hours to be disputed, and still leaves time to propose and to decide a dispute', () => {
+    for (const m of [build(price()), build(event())]) {
+      expect(m.liveness).toBe(86_400n);
+      expect(m.liveness).toBe(V3_DISPUTE_SECONDS);
+      const [closeTime, voidAfter, liveness] = [Number(m.closeTime), Number(m.voidAfter), Number(m.liveness)];
+      // The latest proposal the oracle takes comes after the last moment the first Chainlink price can still arrive.
+      const latest = proposeBy({ voidAfter, liveness, request: null });
+      expect(latest - closeTime).toBeGreaterThan(FIRST_ROUND_LIMIT_SECONDS + 86_400 / 2);
+      // Proposed at that moment and disputed in its last second, the arbiter still has the full 48 hours.
+      expect(voidAfter - (latest + liveness)).toBe(ARBITRATION_SECONDS);
+      // The V3 factory's own rule (ProbexFactoryV3 createMarket).
+      expect(voidAfter).toBeGreaterThanOrEqual(closeTime + liveness + ARBITRATION_SECONDS);
+    }
   });
   it('can be read back from the chain, with the price rule proven by its hash', () => {
     for (const intent of [price(), event()]) {
@@ -262,7 +280,7 @@ describe('approval creates the market', () => {
   it.each<[string, () => void, RegExp]>([
     ['the flag is off', () => vi.stubEnv('ENABLE_MAINNET_MARKET_CREATION', ''), /ENABLE_MAINNET_MARKET_CREATION/],
     ['mainnet is in prelaunch', () => { chain.values.prelaunch = true; }, /prelaunch/],
-    ['the seed is below the range', () => vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '10'), /25 to 100 USDC/],
+    ['the seed is below the range', () => vi.stubEnv('X_INTENTS_INITIAL_LIQUIDITY_USDC_MAINNET', '9'), /10 to 100 USDC/],
     ['there is no creator key', () => vi.stubEnv('MARKET_CREATOR_PRIVATE_KEY_MAINNET', ''), /MARKET_CREATOR_PRIVATE_KEY_MAINNET/],
     ['the RPC is another chain', () => { chain.chainId = 5042002; }, /5042002/],
     ['no factory is configured', () => { chain.values.noFactory = true; }, /not configured/],

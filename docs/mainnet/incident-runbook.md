@@ -26,7 +26,7 @@ people hold positions.
 
 ## A wrong result was proposed
 
-You have 2 hours for a price market and 24 hours for an event, counted from the proposal.
+You have 24 hours, counted from the proposal.
 
 1. On the market page, press **Dispute** with the dispute wallet. It asks for exactly the market's bond (50 USDC).
    Without the site:

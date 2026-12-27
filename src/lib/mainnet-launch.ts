@@ -1,7 +1,7 @@
 /**
  * What may be created on Arc mainnet at launch, and how much of it (mainnet plan 6.1, PR 12). Pure. These numbers are
- * code, not settings, so raising one is a reviewed change. The owner approved the caps and the seed range on
- * 2026-12-23, and the limits per approval and per day after that.
+ * code, not settings, so raising one is a reviewed change. The owner approved the caps on 2026-12-23, the limits per
+ * approval and per day after that, and a seed from 10 USDC (it was 25) on 2026-12-27.
  */
 import { v2_1Timing, V2_1_EVENT_LIVENESS_SECONDS, V2_1_PROPOSAL_WINDOW_SECONDS } from '@/lib/contracts-v2_1';
 import { getNetwork } from '@/lib/networks';
@@ -13,7 +13,7 @@ import type { XIntent } from '@/lib/x-intents-types';
 const USDC = 1_000_000n;
 
 export const MAINNET_LIMITS = {
-  minSeed: 25n * USDC,
+  minSeed: 10n * USDC,
   maxSeed: 100n * USDC,
   /** The factory's live caps may be lower than these, never higher. */
   marketCap: 1_000n * USDC,
@@ -43,11 +43,20 @@ export const MAINNET_CONSOLE_ONLY = 'Mainnet markets are created only from the o
  */
 const V3_PRICE_PROPOSAL_WINDOW_SECONDS = 172_800n;
 
-/** Cutoffs, event timing and the arbitration window are V2.1's. 2 h is the mainnet minimum liveness. */
+/**
+ * How long anyone can dispute a proposed result, for price and event markets alike. Nobody is alerted when a result is
+ * proposed, so the owner needs a whole day to see it. ORACLE_MIN_LIVENESS in .env.mainnet.example is the same number.
+ */
+export const V3_DISPUTE_SECONDS = V2_1_EVENT_LIVENESS_SECONDS;
+
+/**
+ * Cutoffs, event timing and the arbitration window are V2.1's. A price market is cancelled 5 days and 2 hours after close
+ * without a result: 48 h to propose, 24 h to dispute, 48 h for the arbiter and 2 h of grace.
+ */
 export const V3_TARGET: PublishTarget = {
   generation: 'v3',
   timing: (closeTime, kind, options) => {
-    const liveness = options?.liveness ?? (kind === 'event' ? V2_1_EVENT_LIVENESS_SECONDS : 7_200n);
+    const liveness = options?.liveness ?? V3_DISPUTE_SECONDS;
     const t = v2_1Timing({ closeTime, liveness, kind });
     const extra = kind === 'crypto' ? V3_PRICE_PROPOSAL_WINDOW_SECONDS - V2_1_PROPOSAL_WINDOW_SECONDS.crypto : 0n;
     return { liveness, voidAfter: t.voidAfter + extra, extraParams: { tradingCutoff: t.tradingCutoff } };
@@ -58,10 +67,14 @@ export const V3_TARGET: PublishTarget = {
 export function mainnetSeed(env: NodeJS.ProcessEnv = process.env): { ok: true; amount: bigint } | { ok: false; error: string } {
   const seed = intentInitialLiquidity(env, MAINNET_SEED_SETTING);
   if (!seed.ok) return seed;
-  if (seed.amount !== 0n && (seed.amount < MAINNET_LIMITS.minSeed || seed.amount > MAINNET_LIMITS.maxSeed)) {
-    return { ok: false, error: `${MAINNET_SEED_SETTING} must be 0 for no seed, or from 25 to 100 USDC` };
-  }
-  return seed;
+  const problem = seedProblem(seed.amount);
+  return problem ? { ok: false, error: `${MAINNET_SEED_SETTING} ${problem}` } : seed;
+}
+
+/** Why this is not a seed the launch allows, or null. */
+export function seedProblem(amount: bigint): string | null {
+  const { minSeed, maxSeed } = MAINNET_LIMITS;
+  return amount === 0n || (amount >= minSeed && amount <= maxSeed) ? null : `must be 0 for no seed, or from ${minSeed / USDC} to ${maxSeed / USDC} USDC`;
 }
 
 /**

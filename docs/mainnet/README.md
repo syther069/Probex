@@ -30,14 +30,14 @@ Nothing runs on a schedule on either network. The owner settles markets by hand 
 
 ## How a V3 market works
 
-1. The owner approves a draft in the console. After a 10 minute wait the market is created, with 0 or 25 to 100 USDC of
+1. The owner approves a draft in the console. After a 10 minute wait the market is created, with 0 or 10 to 100 USDC of
    seed.
 2. A buy goes through the router: it turns USDC into equal YES and NO tokens and swaps the side you do not want.
    A sale does the reverse. Fees: 0.5% on the way in and 1% on the swap, with the settings in `.env.mainnet.example`.
 3. Trading stops a set time before the market closes.
 4. The owner requests the result and proposes it. Price markets need CoinGecko and Chainlink to agree. If they clearly
    disagree, the console only allows a cancel.
-5. Anyone can dispute for 2 hours (price) or 24 hours (event). The arbiter then decides.
+5. Anyone can dispute for 24 hours. The arbiter then decides.
 6. The winning token pays 1 USDC. In a cancelled market every token pays 0.50 USDC.
 
 ## Where the rules live

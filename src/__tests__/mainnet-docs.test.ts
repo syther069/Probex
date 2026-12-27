@@ -2,9 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { docsArticles } from '@/lib/docs-config';
-import { MAINNET_LIMITS } from '@/lib/mainnet-launch';
+import { V2_1_EVENT_LIVENESS_SECONDS } from '@/lib/contracts-v2_1';
+import { MAINNET_LIMITS, V3_DISPUTE_SECONDS } from '@/lib/mainnet-launch';
 import { NETWORKS } from '@/lib/networks';
 import { MAX_DAY_USDC, MAX_TRADE_USDC, MIN_TRADE_USDC } from '@/lib/trade-limits';
 import { splitStatements } from '../../scripts/migration-target.mjs';
@@ -42,6 +44,43 @@ describe('the mainnet guide and runbooks', () => {
     const usdc = (n: bigint) => (n / 1_000_000n).toLocaleString('en-US');
     expect(page).toContain(`One buy is from ${usdc(MIN_TRADE_USDC)} to ${usdc(MAX_TRADE_USDC)} USDC. One wallet can buy for ${usdc(MAX_DAY_USDC)} USDC in 24 hours.`);
     expect(page).toContain(`a market can hold at most ${usdc(MAINNET_LIMITS.marketCap)} USDC, and all markets together at most ${usdc(MAINNET_LIMITS.protocolCap)} USDC`);
+  });
+
+  it('gives one dispute time and one seed range everywhere: the ones the code uses', () => {
+    const hours = `${V3_DISPUTE_SECONDS / 3600n} hours`;
+    expect(hours).toBe('24 hours');
+    const template = read('.env.mainnet.example');
+    // The oracle policy stores this as the shortest dispute time a price market may ever have.
+    expect(template).toMatch(new RegExp(`^ORACLE_MIN_LIVENESS=${V3_DISPUTE_SECONDS}$`, 'm'));
+    expect(read(PUBLIC_PAGE)).toContain(`Anyone can dispute a proposed result for ${hours}.`);
+    expect(read(join(FOLDER, 'incident-runbook.md'))).toContain(`You have ${hours}, counted from the proposal.`);
+    expect(read(join(FOLDER, 'launch-runbook.md'))).toContain(`Request, propose, wait ${hours}, finalize`);
+    for (const file of [...runbooks, PUBLIC_PAGE, 'src/app/probex-console-internal/settlement/Queue.tsx']) {
+      expect(read(file), file).not.toMatch(/(?:disput|propose)[^.\n]*\b2 hours|\b2 hours \(price\)|\b2 hours for/i);
+    }
+    const range = `${MAINNET_LIMITS.minSeed / 1_000_000n} to ${MAINNET_LIMITS.maxSeed / 1_000_000n}`;
+    expect(range).toBe('10 to 100');
+    expect(read(join(FOLDER, 'README.md'))).toContain(`0 or ${range} USDC`);
+    for (const file of ['.env.example', '.env.mainnet.example']) expect(read(file), file).toContain(`USDC seeded into each mainnet market: ${range}, or 0`);
+    for (const file of [...runbooks, '.env.example', '.env.mainnet.example']) expect(read(file), file).not.toMatch(/\b25`? to `?100\b/);
+  });
+
+  it('the deploy settings name the rules on the live address, with the hash of each file', () => {
+    const template = read('.env.mainnet.example');
+    const value = (name: string) => new RegExp(`^${name}=(.*)$`, 'm').exec(template)?.[1] ?? '';
+    expect(template + runbooks.map(read).join('')).not.toContain('arc-signal.xyz');
+    expect(value('CATEGORY_METADATA_BASE_URI')).toBe('https://theprobex.xyz/categories');
+    for (const [prefix, policy, wait] of [['ORACLE', 1, V3_DISPUTE_SECONDS], ['EVENT_ORACLE', 2, V2_1_EVENT_LIVENESS_SECONDS]] as const) {
+      const file = /^https:\/\/theprobex\.xyz\/(oracle-rules-v3-[\w-]+\.json)$/.exec(value(`${prefix}_RULES_URI`))![1];
+      const bytes = readFileSync(join('public', file));
+      expect(value(`${prefix}_RULES_HASH`)).toBe(keccak256(bytes));
+      // Git must not change the line ends of a file whose hash is stored on chain.
+      expect(read('.gitattributes')).toContain(`public/${file} -text`);
+      expect(bytes.includes(13)).toBe(false);
+      const rules = JSON.parse(bytes.toString('utf8'));
+      expect(rules).toMatchObject({ network: 'Arc mainnet (chain 5042)', oraclePolicy: { policyId: policy, version: 1 } });
+      expect(rules.process.disputes).toContain(`dispute window, which is at least ${wait / 3600n} hours`);
+    }
   });
 
   it('says that mainnet is closed for as long as it is', () => {
