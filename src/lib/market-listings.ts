@@ -79,8 +79,8 @@ export function toIntent(l: Terms): XIntent {
 
 /** Everything createMarkets is sent for this market, without the seed. */
 export function listingParams(market: IntentMarket): ListingParams {
-  const { initialLiquidity: _seed, ...params } = creationParamsV3(market);
-  return Object.fromEntries(Object.entries(params).map(([key, v]) => [key, typeof v === 'bigint' ? v.toString() : v]));
+  return Object.fromEntries(Object.entries(creationParamsV3(market)).filter(([key]) => key !== 'initialLiquidity')
+    .map(([key, v]) => [key, typeof v === 'bigint' ? v.toString() : v]));
 }
 
 /** Why the launch rules refuse these terms. The owner's look at the source stands in for the paid source check of a draft. */
