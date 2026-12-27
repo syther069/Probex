@@ -16,3 +16,10 @@ all = "deny"
 # Money is whole numbers only.
 float_arithmetic = "deny"
 unwrap_used = "deny"
+
+# Small build files: line numbers in our own code, nothing for the packages.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

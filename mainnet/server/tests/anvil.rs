@@ -301,6 +301,11 @@ async fn the_whole_path_on_a_private_chain() {
     net.send(ADMIN, Some(usdc), Calls::setBlockedCall { who: who(ann), value: false }.abi_encode()).await;
     let h = order(cem, true, true, 50, 200);
     assert_eq!(put(cem, &h).await, ok(&h));
+    // USDC stops for everybody: a transfer from the exchange to itself is refused too. No order is to blame.
+    net.send(ADMIN, Some(usdc), Calls::setBlockedCall { who: exchange, value: true }.abi_encode()).await;
+    assert_eq!(s.work().await, Err(WorkError::UsdcStopped));
+    assert_eq!((record(&h).await.closed, record(&e).await.closed), (None, None));
+    net.send(ADMIN, Some(usdc), Calls::setBlockedCall { who: exchange, value: false }.abi_encode()).await;
     // The operator role is taken away for a moment. No order is to blame, and the server says what the contract answered.
     let (role, account) = (keccak256("OPERATOR_ROLE"), who(OPERATOR));
     net.send(ADMIN, Some(exchange), Calls::revokeRoleCall { role, account }.abi_encode()).await;

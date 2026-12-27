@@ -133,6 +133,8 @@ pub enum WorkError {
     /// The exchange refused a match for a reason that is not about an order, for example because this server no longer has the
     /// operator role. Nothing was closed; somebody has to look at it.
     Refused(Bytes),
+    /// USDC itself moves for nobody. Nothing was closed or sent.
+    UsdcStopped,
 }
 impl std::fmt::Display for WorkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -140,6 +142,7 @@ impl std::fmt::Display for WorkError {
             Self::Store(e) => e.fmt(f),
             Self::Arc(e) => e.fmt(f),
             Self::Refused(why) => write!(f, "the exchange refuses matches: {why}"),
+            Self::UsdcStopped => f.write_str("USDC is stopped by its issuer"),
         }
     }
 }
@@ -442,7 +445,7 @@ impl<S: Store, C: Chain> Service<S, C> {
             let reason = if o.buy {
                 let sum = usdc.entry(o.wallet).or_default();
                 *sum += pays;
-                (!self.chain.can_pay(o.wallet, *sum).await?).then_some(Refusal::NoUsdc)
+                (!self.pays(o.wallet, *sum).await?).then_some(Refusal::NoUsdc)
             } else {
                 let sum = tokens.entry((o.wallet, o.yes)).or_default();
                 *sum += amount;
@@ -459,7 +462,22 @@ impl<S: Store, C: Chain> Service<S, C> {
                 return Ok(Checked::Again);
             }
         }
+        // Also a match of two sales waits: the contract would have to keep back what it owes them.
+        self.usdc_moves().await?;
         Ok(Checked::Good)
+    }
+
+    /// Whether this wallet can pay. An error when nobody can, so that no order is blamed for it.
+    async fn pays(&self, wallet: Address, usdc: u128) -> Result<bool, WorkError> {
+        let can = self.chain.can_pay(wallet, usdc).await?;
+        if !can {
+            self.usdc_moves().await?;
+        }
+        Ok(can)
+    }
+
+    async fn usdc_moves(&self) -> Result<(), WorkError> {
+        if self.chain.usdc_works().await? { Ok(()) } else { Err(WorkError::UsdcStopped) }
     }
 
     /// Tries the match on Arc without sending it. An order that makes it fail is closed, so a round always gets further. Any
@@ -488,11 +506,13 @@ impl<S: Store, C: Chain> Service<S, C> {
                 ) => return Ok(Tried::Stop),
                 // USDC has errors of its own. They are about the newer order only when it buys and can no longer pay, which it
                 // could a moment ago (`check_plan`). A waiting order that cannot pay is passed over without an error.
-                _ if plan.taker.order.buy && !self.chain.can_pay(plan.taker.order.wallet, plan.taker_usdc).await? => {
+                _ if plan.taker.order.buy && !self.pays(plan.taker.order.wallet, plan.taker_usdc).await? => {
                     (&plan.taker, Closed::Refused(Refusal::NoUsdc))
                 }
                 _ => return Err(WorkError::Refused(why)),
             };
+            // USDC may have stopped just now. Then nobody can pay, and it is not this order's fault.
+            self.usdc_moves().await?;
             self.store.update(record.hash, record.filled, Some(reason)).await?;
             return Ok(Tried::Again);
         }
@@ -523,6 +543,7 @@ impl<S: Store, C: Chain> Service<S, C> {
         if wallets.is_empty() {
             return Ok(None);
         }
+        self.usdc_moves().await?;
         let call = Exchange::payOutCall { marketId: id, wallets: wallets.clone() }.abi_encode().into();
         Ok(Some(self.sign(Job::PayOut { market: id, wallets }, Vec::new(), call).await?))
     }

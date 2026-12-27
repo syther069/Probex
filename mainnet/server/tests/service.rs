@@ -681,6 +681,67 @@ async fn a_newer_order_whose_usdc_just_left_is_closed() {
     assert_eq!((closed(&t, &a).await, closed(&t, &taker).await), (None, Some(Closed::Refused(Refusal::NoUsdc))));
 }
 
+/// The issuer of USDC stops it for everybody. No order is to blame, nothing is sent, and it goes on by itself afterwards.
+#[tokio::test]
+async fn usdc_that_is_stopped_closes_nobody() {
+    for in_the_trial in [false, true] {
+        let mut t = Town::new().await;
+        let orders = [
+            put(&mut t, 0, BUY, YES, 50, 200).await,
+            put(&mut t, 2, BUY, YES, 55, 200).await,
+            put(&mut t, 1, BUY, NO, 50, 400).await,
+        ];
+        {
+            let mut w = t.chain.lock();
+            (w.stops_at_trial, w.usdc_stopped) = (in_the_trial, !in_the_trial);
+        }
+        for _ in 0..3 {
+            assert_eq!(t.server(0).work().await, Err(WorkError::UsdcStopped));
+        }
+        for o in &orders {
+            assert_eq!(closed(&t, o).await, None, "in the trial: {in_the_trial}");
+        }
+        assert_eq!(t.chain.lock().sends, 0);
+        {
+            let mut w = t.chain.lock();
+            (w.stops_at_trial, w.usdc_stopped) = (false, false);
+        }
+        t.server(0).work().await.expect("works");
+        assert_eq!(filled(&t, &orders[2]).await, 4 * TOKEN);
+        // One wallet that is blocked is still closed.
+        let blocked = put(&mut t, 0, BUY, YES, 50, 200).await;
+        t.chain.lock().blocked.insert(blocked.wallet);
+        put(&mut t, 1, BUY, NO, 50, 200).await;
+        t.server(0).work().await.expect("works");
+        assert_eq!(closed(&t, &blocked).await, Some(Closed::Refused(Refusal::NoUsdc)));
+    }
+}
+
+/// While USDC is stopped the contract would keep back what it owes. Sales of a pair and payouts wait instead.
+#[tokio::test]
+async fn nothing_is_paid_out_while_usdc_is_stopped() {
+    let mut t = Town::new().await;
+    put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 200).await;
+    t.server(0).work().await.expect("works");
+    let a = put(&mut t, 0, SELL, YES, 50, 100).await;
+    put(&mut t, 1, SELL, NO, 50, 100).await;
+    let sends = t.chain.lock().sends;
+    t.chain.lock().usdc_stopped = true;
+    assert_eq!(t.server(0).work().await, Err(WorkError::UsdcStopped));
+    {
+        let mut w = t.chain.lock();
+        w.now = t.market.closeTime;
+        let id = t.id;
+        w.status.insert(id, MarketStatus::Final(Outcome::Yes));
+    }
+    assert_eq!(t.server(0).work().await, Err(WorkError::UsdcStopped));
+    assert_eq!((t.chain.lock().sends, filled(&t, &a).await), (sends, 0));
+    t.chain.lock().usdc_stopped = false;
+    t.server(0).work().await.expect("works");
+    assert_eq!(t.chain.lock().total_locked(), 0);
+}
+
 /// The user was told "Cancelled", then the server stopped between storing the match and its last look.
 #[tokio::test]
 async fn a_cancelled_order_is_not_sent_by_the_next_server() {
@@ -742,7 +803,10 @@ async fn trouble_in_one_market_does_not_stop_the_others() {
         }
         assert!(matches!(s.work().await, Err(WorkError::Arc(_))), "it is reported");
         assert_eq!((filled(&t, &a).await, filled(&t, &b).await), (0, 2 * TOKEN));
-        (t.chain.lock().no_estimate, t.chain.lock().unreadable) = (None, None);
+        {
+            let mut w = t.chain.lock();
+            (w.no_estimate, w.unreadable) = (None, None);
+        }
         s.work().await.expect("works");
         assert_eq!(filled(&t, &a).await, 2 * TOKEN);
     }

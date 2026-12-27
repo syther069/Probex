@@ -25,6 +25,7 @@ sol! {
     interface Usdc {
         function balanceOf(address account) external view returns (uint256);
         function allowance(address owner, address spender) external view returns (uint256);
+        function transfer(address to, uint256 value) external returns (bool);
         function transferFrom(address from, address to, uint256 value) external returns (bool);
     }
     interface SmartWallet {
@@ -182,6 +183,13 @@ impl Chain for EvmChain {
         // Unlimited approvals are larger than any amount here.
         let most = |x: U256| u128::try_from(x).unwrap_or(u128::MAX);
         Ok(Funds { usdc: most(usdc), approved: most(approved) })
+    }
+
+    async fn usdc_works(&self) -> Answer<bool> {
+        // A transfer of nothing from the exchange to itself. Circle's USDC refuses even that while it is paused.
+        let call = Usdc::transferCall { to: self.exchange, value: U256::ZERO };
+        let request = TransactionRequest::default().from(self.exchange).to(self.usdc).input(call.abi_encode().into());
+        Ok(self.attempt(request).await?.is_ok())
     }
 
     async fn can_pay(&self, wallet: Address, usdc: u128) -> Answer<bool> {

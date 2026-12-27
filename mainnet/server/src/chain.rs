@@ -90,6 +90,8 @@ pub trait Chain: Send + Sync {
     fn limits(&self) -> impl Future<Output = Answer<LimitsNow>> + Send;
     fn tokens(&self, market: B256, wallet: Address) -> impl Future<Output = Answer<Tokens>> + Send;
     fn funds(&self, wallet: Address) -> impl Future<Output = Answer<Funds>> + Send;
+    /// Whether USDC moves at all. False when its issuer stopped it, and then nobody can pay.
+    fn usdc_works(&self) -> impl Future<Output = Answer<bool>> + Send;
     /// Whether USDC would let the exchange take this much from the wallet now: balance, permission and blocked addresses.
     fn can_pay(&self, wallet: Address, usdc: u128) -> impl Future<Output = Answer<bool>> + Send;
     /// Asks a smart wallet whether it signed. False for a wallet without code.

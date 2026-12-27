@@ -49,6 +49,10 @@ pub struct World {
     pub usdc: HashMap<Address, u128>,
     pub approved: HashMap<Address, u128>,
     pub blocked: HashSet<Address>,
+    /// The issuer of USDC stopped it: nobody can send any.
+    pub usdc_stopped: bool,
+    /// It stops in the moment a match is tried.
+    pub stops_at_trial: bool,
     pub smart: HashMap<Address, Smart>,
     pub tokens: HashMap<(B256, Address), Tokens>,
     pub filled: HashMap<B256, Option<u128>>,
@@ -102,7 +106,7 @@ impl World {
     fn take(&mut self, wallet: Address, amount: u128) -> bool {
         let has = self.usdc.get(&wallet).copied().unwrap_or(0);
         let may = self.approved.get(&wallet).copied().unwrap_or(0);
-        if has < amount || may < amount || self.blocked.contains(&wallet) {
+        if has < amount || may < amount || self.blocked.contains(&wallet) || self.usdc_stopped {
             return false;
         }
         self.usdc.insert(wallet, has - amount);
@@ -347,6 +351,9 @@ impl Chain for Fake {
             approved: w.approved.get(&wallet).copied().unwrap_or(0),
         })
     }
+    async fn usdc_works(&self) -> Result<bool, ChainError> {
+        self.read(|w| !w.usdc_stopped)
+    }
     async fn can_pay(&self, wallet: Address, usdc: u128) -> Result<bool, ChainError> {
         self.read(|w| w.clone().take(wallet, usdc))
     }
@@ -364,6 +371,7 @@ impl Chain for Fake {
             if let Some(wallet) = spent {
                 w.usdc.insert(wallet, 0);
             }
+            w.usdc_stopped |= w.stops_at_trial;
             if !w.refusals.is_empty() {
                 return Ok(Trial::Reverts(w.refusals.remove(0)));
             }
