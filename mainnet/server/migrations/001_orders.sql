@@ -79,7 +79,8 @@ create table exchange_sender (
   only_row boolean primary key default true check (only_row),
   turn_of bigint,
   turn_until timestamptz,
-  -- The job, the call, the number (nonce) and every signed copy. Null when nothing is under way.
+  -- The job, what its orders had filled before, the call, the number (nonce), every signed copy, and whether it may have been
+  -- sent. Null when nothing is under way.
   pending jsonb
 );
 insert into exchange_sender default values;

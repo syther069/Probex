@@ -68,6 +68,23 @@ pub struct World {
     pub offline: bool,
     /// The highest fee the chain adapter signs; 0 means no limit.
     pub most_fee: u128,
+    /// Arc answers this many more questions about orders, then one fails.
+    pub order_reads: Option<u32>,
+    /// The operator role is with another wallet.
+    pub role_gone: bool,
+    /// What the next trials answer, whatever is true.
+    pub refusals: Vec<Bytes>,
+    /// Questions about this market fail.
+    pub unreadable: Option<B256>,
+    /// Gas for a call to this market cannot be estimated.
+    pub no_estimate: Option<B256>,
+}
+
+/// `AccessControlUnauthorizedAccount`, as OpenZeppelin sends it.
+pub fn no_role() -> Bytes {
+    let mut out = vec![0xe2, 0x51, 0x7d, 0x3f];
+    out.extend([0; 64]);
+    out.into()
 }
 
 type Refused = Bytes;
@@ -121,6 +138,9 @@ impl World {
     fn match_orders(&mut self, c: &Exchange::matchOrdersCall, d: &Eip712Domain, mining: bool) -> Result<(), Refused> {
         let refuse = |r: Refusal| Bytes::from(Exchange::OrderRefused { reason: r as u8 }.abi_encode());
         let id = market_id(&c.terms);
+        if self.role_gone {
+            return Err(no_role());
+        }
         if self.paused {
             return Err(Exchange::Paused {}.abi_encode().into());
         }
@@ -249,6 +269,10 @@ pub struct Fake {
     pub stored_meanwhile: Arc<Mutex<Option<(MemoryStore, Record)>>>,
     /// An order that its wallet cancels in the moment a transaction is signed.
     pub cancelled_at_signing: Arc<Mutex<Option<(MemoryStore, B256)>>>,
+    /// A wallet whose USDC leaves in the moment a match is tried.
+    pub spent_at_trial: Arc<Mutex<Option<Address>>>,
+    /// The order list. Whatever is sent must be written there first, as released.
+    pub list: MemoryStore,
     pub world: Arc<Mutex<World>>,
     pub domain: Eip712Domain,
 }
@@ -274,12 +298,26 @@ impl Chain for Fake {
     }
     async fn order(&self, hash: B256, wallet: Address) -> Result<OnChain, ChainError> {
         tokio::task::yield_now().await;
+        {
+            let mut w = self.lock();
+            match w.order_reads {
+                Some(0) => {
+                    w.order_reads = None;
+                    return Err(ChainError("timeout".into()));
+                }
+                Some(n) => w.order_reads = Some(n - 1),
+                None => {}
+            }
+        }
         self.read(|w| OnChain {
             filled: w.filled.get(&hash).copied().unwrap_or(Some(0)),
             epoch: w.epoch.get(&wallet).copied().unwrap_or(0),
         })
     }
     async fn market(&self, id: B256) -> Result<MarketNow, ChainError> {
+        if self.lock().unreadable == Some(id) {
+            return Err(ChainError("timeout".into()));
+        }
         self.read(|w| MarketNow {
             status: w.status.get(&id).copied().unwrap_or(MarketStatus::New),
             locked: w.locked.get(&id).copied().unwrap_or(0),
@@ -320,6 +358,16 @@ impl Chain for Fake {
         })
     }
     async fn try_call(&self, call: &Bytes) -> Result<Trial, ChainError> {
+        {
+            let spent = self.spent_at_trial.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let mut w = self.lock();
+            if let Some(wallet) = spent {
+                w.usdc.insert(wallet, 0);
+            }
+            if !w.refusals.is_empty() {
+                return Ok(Trial::Reverts(w.refusals.remove(0)));
+            }
+        }
         self.read(|w| match w.clone().run(call, &self.domain, false) {
             Ok(()) => Trial::Works,
             Err(why) => Trial::Reverts(why),
@@ -333,6 +381,10 @@ impl Chain for Fake {
         if let Some((store, hash)) = cancel {
             store.update(hash, 0, Some(Closed::Cancelled)).await.expect("answers");
         }
+        let bad = self.lock().no_estimate;
+        if bad.is_some() && Exchange::matchOrdersCall::abi_decode(call).is_ok_and(|c| Some(market_id(&c.terms)) == bad) {
+            return Err(ChainError("no estimate".into()));
+        }
         let most = self.lock().most_fee;
         let fee = above.map_or(100, |a| a + a / 4 + 1).min(if most == 0 { u128::MAX } else { most });
         let mut raw = nonce.to_be_bytes().to_vec();
@@ -342,9 +394,12 @@ impl Chain for Fake {
     }
     async fn send(&self, raw: &Bytes) -> Result<(), ChainError> {
         tokio::task::yield_now().await;
+        let note = self.list.pending().await.expect("answers");
         let mut w = self.lock();
         w.sends += 1;
         let nonce = u64::from_be_bytes(raw[..8].try_into().expect("8 bytes"));
+        let written = note.is_some_and(|n| n.released && n.nonce == nonce && n.sent.iter().any(|s| s.raw == *raw));
+        assert!(written || nonce < w.nonce, "sent before it was written down and released");
         let fee = u128::from_be_bytes(raw[8..24].try_into().expect("16 bytes"));
         let post = w.post;
         if post != Post::Lost && nonce >= w.nonce && !w.mempool.iter().any(|t| (t.0, t.1) == (nonce, fee)) {
@@ -395,13 +450,16 @@ impl Town {
             world.approved.insert(u.address(), u128::MAX / 2);
         }
         let market = terms();
+        let store = MemoryStore::default();
         let chain = Fake {
             stored_meanwhile: Arc::default(),
             cancelled_at_signing: Arc::default(),
+            spent_at_trial: Arc::default(),
+            list: store.clone(),
             world: Arc::new(Mutex::new(world)),
             domain: domain(CHAIN, EXCHANGE),
         };
-        let town = Self { chain, store: MemoryStore::default(), id: market_id(&market), market, users, salt: 0 };
+        let town = Self { chain, store, id: market_id(&market), market, users, salt: 0 };
         town.server(0).add_market(town.market.clone()).await.expect("stored");
         town
     }

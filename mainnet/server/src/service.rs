@@ -1,7 +1,7 @@
 //! Accepting orders, matching them, and sending the matches and payouts to Arc.
 //!
 //! Sending is the delicate part. One server at a time has the turn. It signs a transaction and stores it, with its number,
-//! before sending it. When no answer comes, the same bytes are sent again, or a copy with the same number and a higher fee.
+//! looks once more whether an order in it was cancelled, stores that it is released, and only then sends it. When no answer comes, the same bytes are sent again, or a copy with the same number and a higher fee.
 //! Arc takes one transaction per number, so it can never happen twice. When the number is used up, every order in it is
 //! read back from Arc, whatever the answer was.
 
@@ -120,7 +120,7 @@ pub enum Step {
     Nothing,
     /// Used up its number on Arc, and all its orders were read back.
     Done(Job),
-    /// Not sent, because one of its orders was cancelled at the last moment.
+    /// Not sent: one of its orders was cancelled at the last moment, or the server that stored it stopped before sending it.
     Dropped(Job),
     /// On its way. The next round goes on with it.
     Waiting(Job),
@@ -130,12 +130,16 @@ pub enum Step {
 pub enum WorkError {
     Store(StoreError),
     Arc(ChainError),
+    /// The exchange refused a match for a reason that is not about an order, for example because this server no longer has the
+    /// operator role. Nothing was closed; somebody has to look at it.
+    Refused(Bytes),
 }
 impl std::fmt::Display for WorkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Store(e) => e.fmt(f),
             Self::Arc(e) => e.fmt(f),
+            Self::Refused(why) => write!(f, "the exchange refuses matches: {why}"),
         }
     }
 }
@@ -230,7 +234,7 @@ impl<S: Store, C: Chain> Service<S, C> {
         if order.buy && cost(order.amount, order.priceCents) < MIN_BUY {
             return Err(Reject::TooSmall);
         }
-        if signature.len() > MAX_SIGNATURE || !self.signed(order.wallet, order_digest(&order, &self.domain), &signature).await? {
+        if !self.signed(order.wallet, order_digest(&order, &self.domain), &signature).await? {
             return Err(Reject::Order(Refusal::BadSignature));
         }
         let record = Record { order, signature, hash, seq: 0, placed_at: now, filled, closed: None };
@@ -300,6 +304,9 @@ impl<S: Store, C: Chain> Service<S, C> {
     }
 
     async fn signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> Result<bool, ChainError> {
+        if signature.len() > MAX_SIGNATURE {
+            return Ok(false);
+        }
         Ok(signer_of(digest, signature) == Some(wallet) || self.chain.smart_wallet_signed(wallet, digest, signature).await?)
     }
 
@@ -340,17 +347,25 @@ impl<S: Store, C: Chain> Service<S, C> {
         if let Some(pending) = self.store.pending().await? {
             return self.go_on(me, pending).await;
         }
+        let mut trouble = None;
         for (id, market) in self.store.markets().await? {
-            if let Some((job, call)) = self.next_job(id, &market).await? {
-                return self.send(me, job, call).await;
+            // When Arc does not answer at all, there is no point in asking about every market.
+            let now = self.chain.now().await?;
+            match self.next_job(id, &market, now).await {
+                Ok(Some(pending)) => return self.send(me, pending).await,
+                Ok(None) => {}
+                Err(WorkError::Store(e)) => return Err(e.into()),
+                // One market with a problem must not hold up the others.
+                Err(e) => trouble = trouble.or(Some(e)),
             }
         }
-        Ok(Step::Nothing)
+        trouble.map_or(Ok(Step::Nothing), Err)
     }
 
-    async fn next_job(&self, id: B256, market: &Market) -> Result<Option<(Job, Bytes)>, WorkError> {
+    /// The next match or payout of a market, signed but not stored.
+    async fn next_job(&self, id: B256, market: &Market, now: u64) -> Result<Option<Pending>, WorkError> {
         let there = self.chain.market(id).await?;
-        if self.chain.now().await? >= market.tradingEnds {
+        if now >= market.tradingEnds {
             for r in self.store.open_orders(id).await? {
                 self.store.update(r.hash, r.filled, Some(Closed::Expired)).await?;
             }
@@ -367,7 +382,9 @@ impl<S: Store, C: Chain> Service<S, C> {
             match self.try_plan(&mut plan, market).await? {
                 Tried::Send(call) => {
                     let makers = plan.makers.iter().map(|m| m.hash).collect();
-                    return Ok(Some((Job::Match { market: id, taker: plan.taker.hash, makers }, call)));
+                    let before = [&plan.taker].into_iter().chain(&plan.makers).map(|r| (r.hash, r.filled)).collect();
+                    let job = Job::Match { market: id, taker: plan.taker.hash, makers };
+                    return Ok(Some(self.sign(job, before, call).await?));
                 }
                 Tried::Again => {}
                 Tried::Stop => return Ok(None),
@@ -445,47 +462,44 @@ impl<S: Store, C: Chain> Service<S, C> {
         Ok(Checked::Good)
     }
 
-    /// Tries the match on Arc without sending it. An order that makes it fail is closed, so a round always gets further.
+    /// Tries the match on Arc without sending it. An order that makes it fail is closed, so a round always gets further. Any
+    /// other failure closes nothing.
     async fn try_plan(&self, plan: &mut Plan, market: &Market) -> Result<Tried, WorkError> {
-        let call = match_call(plan, market);
-        let Trial::Reverts(why) = self.chain.try_call(&call).await? else { return Ok(Tried::Send(call)) };
-        let selector: Option<[u8; 4]> = why.get(..4).and_then(|s| s.try_into().ok());
-        let (record, reason) = match selector {
-            Some(Exchange::NothingMatched::SELECTOR) => {
-                // Every waiting order was passed over. The first one alone shows whether it is to blame.
-                if plan.makers.len() > 1 {
+        loop {
+            let call = match_call(plan, market);
+            let Trial::Reverts(why) = self.chain.try_call(&call).await? else { return Ok(Tried::Send(call)) };
+            let selector: Option<[u8; 4]> = why.get(..4).and_then(|s| s.try_into().ok());
+            let (record, reason) = match selector {
+                Some(Exchange::NothingMatched::SELECTOR) if plan.makers.len() > 1 => {
+                    // Every waiting order was passed over. The first one alone shows whether it is to blame.
                     plan.makers.truncate(1);
-                    return match self.chain.try_call(&match_call(plan, market)).await? {
-                        Trial::Works => Ok(Tried::Send(match_call(plan, market))),
-                        Trial::Reverts(_) => {
-                            self.store.update(plan.makers[0].hash, plan.makers[0].filled, Some(Closed::Skipped)).await?;
-                            Ok(Tried::Again)
-                        }
-                    };
+                    continue;
                 }
-                (&plan.makers[0], Closed::Skipped)
-            }
-            Some(Exchange::OrderRefused::SELECTOR) => {
-                let reason = why.last().and_then(|n| Refusal::from_contract(*n));
-                (&plan.taker, reason.map_or(Closed::Skipped, Closed::Refused))
-            }
-            Some(
-                Exchange::Paused::SELECTOR
-                | Exchange::TooLate::SELECTOR
-                | Exchange::WrongStatus::SELECTOR
-                | Exchange::OutOfGas::SELECTOR,
-            ) => {
-                return Ok(Tried::Stop);
-            }
-            // USDC itself refused the newer order.
-            _ => (&plan.taker, Closed::Refused(Refusal::NoUsdc)),
-        };
-        self.store.update(record.hash, record.filled, Some(reason)).await?;
-        Ok(Tried::Again)
+                Some(Exchange::NothingMatched::SELECTOR) => (&plan.makers[0], Closed::Skipped),
+                Some(Exchange::OrderRefused::SELECTOR) => {
+                    let reason = why.last().and_then(|n| Refusal::from_contract(*n));
+                    (&plan.taker, reason.map_or(Closed::Skipped, Closed::Refused))
+                }
+                Some(
+                    Exchange::Paused::SELECTOR
+                    | Exchange::TooLate::SELECTOR
+                    | Exchange::WrongStatus::SELECTOR
+                    | Exchange::OutOfGas::SELECTOR,
+                ) => return Ok(Tried::Stop),
+                // USDC has errors of its own. They are about the newer order only when it buys and can no longer pay, which it
+                // could a moment ago (`check_plan`). A waiting order that cannot pay is passed over without an error.
+                _ if plan.taker.order.buy && !self.chain.can_pay(plan.taker.order.wallet, plan.taker_usdc).await? => {
+                    (&plan.taker, Closed::Refused(Refusal::NoUsdc))
+                }
+                _ => return Err(WorkError::Refused(why)),
+            };
+            self.store.update(record.hash, record.filled, Some(reason)).await?;
+            return Ok(Tried::Again);
+        }
     }
 
     /// The next wallets a final market owes money. Everybody who ever traded is known here, because only we send matches.
-    async fn next_payout(&self, id: B256, status: MarketStatus, locked: u128) -> Result<Option<(Job, Bytes)>, WorkError> {
+    async fn next_payout(&self, id: B256, status: MarketStatus, locked: u128) -> Result<Option<Pending>, WorkError> {
         let MarketStatus::Final(outcome) = status else { return Ok(None) };
         if locked == 0 {
             self.store.finish_market(id).await?;
@@ -510,29 +524,37 @@ impl<S: Store, C: Chain> Service<S, C> {
             return Ok(None);
         }
         let call = Exchange::payOutCall { marketId: id, wallets: wallets.clone() }.abi_encode().into();
-        Ok(Some((Job::PayOut { market: id, wallets }, call)))
+        Ok(Some(self.sign(Job::PayOut { market: id, wallets }, Vec::new(), call).await?))
     }
 
-    async fn send(&self, me: u64, job: Job, call: Bytes) -> Result<Step, WorkError> {
+    async fn sign(&self, job: Job, before: Vec<(B256, u128)>, call: Bytes) -> Result<Pending, WorkError> {
         let nonce = self.chain.next_nonce().await?;
-        let signed = self.chain.sign(&call, nonce, None).await?;
-        let raw = signed.raw.clone();
-        let pending = Pending { job, call, nonce, sent: vec![signed], since: self.chain.now().await? };
+        let sent = vec![self.chain.sign(&call, nonce, None).await?];
+        Ok(Pending { job, before, call, nonce, sent, since: self.chain.now().await?, released: false })
+    }
+
+    async fn send(&self, me: u64, mut pending: Pending) -> Result<Step, WorkError> {
         // Stored before it is sent. Without the turn nothing is stored, and then nothing is sent.
         if !self.store.set_pending(me, Some(pending.clone())).await? {
             return Ok(Step::Busy);
         }
-        if !self.still_open(&pending.job).await? {
+        if !self.still_open(&pending).await? {
             // Cancelled between planning and storing, and the user was told that no match is on its way.
-            let mine = self.store.set_pending(me, None).await?;
-            return Ok(if mine { Step::Dropped(pending.job) } else { Step::Busy });
+            return self.drop_it(me, pending).await;
         }
-        self.wait_for(me, pending, &raw).await
+        pending.released = true;
+        if !self.store.set_pending(me, Some(pending.clone())).await? {
+            return Ok(Step::Busy);
+        }
+        self.wait_for(me, pending).await
     }
 
-    async fn still_open(&self, job: &Job) -> Result<bool, StoreError> {
-        let Job::Match { taker, makers, .. } = job else { return Ok(true) };
-        for hash in makers.iter().chain([taker]) {
+    async fn drop_it(&self, me: u64, pending: Pending) -> Result<Step, WorkError> {
+        Ok(if self.store.set_pending(me, None).await? { Step::Dropped(pending.job) } else { Step::Busy })
+    }
+
+    async fn still_open(&self, pending: &Pending) -> Result<bool, StoreError> {
+        for (hash, _) in &pending.before {
             if self.store.order(*hash).await?.is_none_or(|r| r.closed.is_some()) {
                 return Ok(false);
             }
@@ -541,35 +563,36 @@ impl<S: Store, C: Chain> Service<S, C> {
     }
 
     async fn go_on(&self, me: u64, mut pending: Pending) -> Result<Step, WorkError> {
+        if !pending.released {
+            // The server that stored it stopped before sending it. An order in it may be cancelled since, so it is planned again.
+            return self.drop_it(me, pending).await;
+        }
         if self.chain.next_nonce().await? > pending.nonce {
             return self.finish(me, pending).await;
         }
         let now = self.chain.now().await?;
-        let last = pending.sent.last().map(|s| (s.raw.clone(), s.fee_per_gas));
-        let raw = match last {
-            Some((raw, _)) if now < pending.since + self.settings.replace_after => raw,
-            Some((old, fee)) => {
-                let copy = self.chain.sign(&pending.call, pending.nonce, Some(fee)).await?;
-                if copy.fee_per_gas <= fee {
-                    // The highest fee is reached. Arc would refuse a copy that does not pay more.
-                    return self.wait_for(me, pending, &old).await;
-                }
-                let raw = copy.raw.clone();
+        if let Some(fee) =
+            pending.sent.last().map(|s| s.fee_per_gas).filter(|_| now >= pending.since + self.settings.replace_after)
+        {
+            let copy = self.chain.sign(&pending.call, pending.nonce, Some(fee)).await?;
+            // Once the highest fee is reached, Arc would refuse a copy that does not pay more. The old one goes out again.
+            if copy.fee_per_gas > fee {
                 pending.sent.push(copy);
                 pending.since = now;
                 if !self.store.set_pending(me, Some(pending.clone())).await? {
                     return Ok(Step::Busy);
                 }
-                raw
             }
-            None => return self.finish(me, pending).await,
-        };
-        self.wait_for(me, pending, &raw).await
+        }
+        self.wait_for(me, pending).await
     }
 
-    async fn wait_for(&self, me: u64, pending: Pending, raw: &Bytes) -> Result<Step, WorkError> {
-        // An error here says nothing: the transaction may have arrived. Only its number tells.
-        let _unclear = self.chain.send(raw).await;
+    /// Sends the newest copy and looks for the result.
+    async fn wait_for(&self, me: u64, pending: Pending) -> Result<Step, WorkError> {
+        if let Some(newest) = pending.sent.last() {
+            // An error here says nothing: the transaction may have arrived. Only its number tells.
+            let _unclear = self.chain.send(&newest.raw).await;
+        }
         for look in 0..self.settings.looks {
             if look > 0 {
                 tokio::time::sleep(self.settings.pause).await;
@@ -581,33 +604,37 @@ impl<S: Store, C: Chain> Service<S, C> {
         Ok(Step::Waiting(pending.job))
     }
 
-    /// The number is used up, so nothing can happen to this transaction any more. Arc says what came of it.
+    /// The number is used up, so nothing can happen to this transaction any more. Arc says what came of it. Everything is
+    /// judged against what the orders had filled when the match was planned, so stopping halfway and repeating it is harmless.
     async fn finish(&self, me: u64, pending: Pending) -> Result<Step, WorkError> {
-        if let Job::Match { taker, makers, .. } = &pending.job {
-            let (mut traded, mut any_news, mut passed_over) = (false, false, Vec::new());
-            for hash in [taker].into_iter().chain(makers) {
-                let Some(r) = self.store.order(*hash).await? else { continue };
-                if self.read_back(&r).await? {
-                    any_news = true;
-                    traded |= self.store.order(*hash).await?.is_some_and(|now| now.filled > r.filled);
-                } else {
-                    passed_over.push(r);
-                }
+        let (mut traded, mut explained, mut passed_over) = (false, false, Vec::new());
+        for (hash, before) in &pending.before {
+            let Some(r) = self.store.order(*hash).await? else { continue };
+            self.read_back(&r).await?;
+            let Some(r) = self.store.order(*hash).await? else { continue };
+            // Only this function closes an order of this match as skipped, so that is no news.
+            explained |= r.closed.is_some_and(|why| why != Closed::Skipped);
+            if r.filled > *before {
+                traded = true;
+            } else {
+                passed_over.push(r);
             }
-            if traded {
-                // The others matched and these were passed over: they would be again, at our cost.
-                for r in passed_over {
-                    self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
-                }
-            } else if !any_news && self.chain.try_call(&pending.call).await? == Trial::Works {
-                // Nothing matched, and a trial still works: only a smart wallet can answer in another way when it counts.
-                // When the trial fails too, the next round finds out which order is to blame.
-                for r in passed_over {
-                    if signer_of(order_digest(&r.order, &self.domain), &r.signature) != Some(r.order.wallet) {
-                        self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
-                    }
-                }
+        }
+        if !traded {
+            // Nothing matched. Unless an order was closed meanwhile, or a trial fails now too, only a smart wallet can have
+            // answered in another way when it counted. In those two cases the next round finds out what is wrong.
+            passed_over.retain(|r| signer_of(order_digest(&r.order, &self.domain), &r.signature) != Some(r.order.wallet));
+            if explained || passed_over.is_empty() || self.chain.try_call(&pending.call).await? != Trial::Works {
+                passed_over.clear();
             }
+        }
+        // These would be passed over again, at our cost. A server that lost its turn may have read what a later match did, so
+        // it has to show that it still has it.
+        if !passed_over.is_empty() && !self.store.set_pending(me, Some(pending.clone())).await? {
+            return Ok(Step::Busy);
+        }
+        for r in passed_over {
+            self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
         }
         if !self.store.set_pending(me, None).await? {
             return Ok(Step::Busy);

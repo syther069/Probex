@@ -3,11 +3,11 @@ mod common;
 use std::time::Duration;
 
 use alloy::primitives::{Address, Bytes};
-use alloy::sol_types::SolCall;
-use common::{Post, START, Smart, TOKEN, Town, sign, user};
-use probex_core::{Exchange, LAUNCH_FEE_BPS, LOT, Order, Refusal, crosses, order_digest, order_hash};
+use alloy::sol_types::{SolCall, SolError};
+use common::{Post, START, Smart, TOKEN, Town, no_role, sign, user};
+use probex_core::{Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, crosses, order_digest, order_hash};
 use probex_server::chain::{MarketStatus, Outcome};
-use probex_server::service::{MAX_OPEN_ORDERS, WorkError};
+use probex_server::service::{MAX_OPEN_ORDERS, MAX_SIGNATURE, WorkError};
 use probex_server::{CancelAnswer, Closed, Job, Placed, Record, Reject, Step, Store};
 
 const BUY: bool = true;
@@ -544,10 +544,217 @@ impl Dice {
     }
 }
 
+/// Arc does not answer while a match is read back. However often that is repeated, only the order that was passed over is closed.
+#[tokio::test]
+async fn a_read_that_fails_halfway_changes_nothing() {
+    for liar in [false, true] {
+        for reads in 0..4u32 {
+            let mut t = Town::new().await;
+            let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+            let mut b = t.order(2, BUY, YES, 50, 200);
+            if liar {
+                b.wallet = Address::repeat_byte(0x77);
+                let mut w = t.chain.lock();
+                w.smart.insert(b.wallet, Smart::LiesWhenMined);
+                w.usdc.insert(b.wallet, 100 * TOKEN);
+                w.approved.insert(b.wallet, 100 * TOKEN);
+            }
+            t.server(0).place(b.clone(), t.sign(2, &b)).await.expect("accepted");
+            let c = put(&mut t, 3, BUY, YES, 50, 200).await;
+            t.chain.lock().post = Post::Silent;
+            let taker = put(&mut t, 1, BUY, NO, 50, 1_000).await;
+            assert!(matches!(t.server(0).work().await.expect("works")[..], [Step::Waiting(_)]));
+            t.chain.lock().post = Post::Mined;
+            t.chain.mine();
+            for _ in 0..3 {
+                t.chain.lock().order_reads = Some(reads);
+                assert!(t.server(0).round().await.is_err());
+            }
+            t.server(0).work().await.expect("works");
+            assert_eq!((closed(&t, &a).await, closed(&t, &c).await), (Some(Closed::Filled), Some(Closed::Filled)));
+            assert_eq!(closed(&t, &b).await, Some(if liar { Closed::Skipped } else { Closed::Filled }));
+            let part = if liar { 4 * TOKEN } else { 6 * TOKEN };
+            assert_eq!((filled(&t, &taker).await, closed(&t, &taker).await), (part, None), "after {reads} reads");
+        }
+    }
+}
+
+/// What a server read may be old when it no longer has the turn. It closes nobody, and the next one does it.
+#[tokio::test]
+async fn a_server_that_lost_its_turn_while_reading_back_blames_nobody() {
+    let mut t = Town::new().await;
+    let mut liar = t.order(2, BUY, YES, 60, 200);
+    liar.wallet = Address::repeat_byte(0x77);
+    {
+        let mut w = t.chain.lock();
+        w.smart.insert(liar.wallet, Smart::LiesWhenMined);
+        w.usdc.insert(liar.wallet, 100 * TOKEN);
+        w.approved.insert(liar.wallet, 100 * TOKEN);
+        w.post = Post::Silent;
+    }
+    t.server(0).place(liar.clone(), Bytes::from_static(b"yes")).await.expect("accepted");
+    put(&mut t, 0, BUY, YES, 50, 200).await;
+    put(&mut t, 1, BUY, NO, 50, 1_000).await;
+    t.server(0).work().await.expect("works");
+    t.chain.mine();
+    assert_eq!(t.server_with(1, Duration::ZERO).round().await, Ok(Step::Busy));
+    assert_eq!(closed(&t, &liar).await, None);
+    t.server(2).work().await.expect("works");
+    assert_eq!(closed(&t, &liar).await, Some(Closed::Skipped));
+}
+
+/// Two smart wallets lied, and the server stopped after closing the first. The next one closes the second at once.
+#[tokio::test]
+async fn blaming_goes_on_where_it_stopped() {
+    let mut t = Town::new().await;
+    let liars = [0x77, 0x78].map(|b| Order { wallet: Address::repeat_byte(b), ..t.order(2, BUY, YES, 60, 200) });
+    for o in &liars {
+        {
+            let mut w = t.chain.lock();
+            w.smart.insert(o.wallet, Smart::LiesWhenMined);
+            w.usdc.insert(o.wallet, 100 * TOKEN);
+            w.approved.insert(o.wallet, 100 * TOKEN);
+            w.post = Post::Silent;
+        }
+        t.server(0).place(o.clone(), Bytes::from_static(b"yes")).await.expect("accepted");
+    }
+    let taker = put(&mut t, 1, BUY, NO, 50, 400).await;
+    t.server(0).work().await.expect("works");
+    t.chain.mine();
+    t.store.update(order_hash(&liars[0]), 0, Some(Closed::Skipped)).await.expect("answers");
+    t.server(1).work().await.expect("works");
+    assert_eq!((closed(&t, &liars[1]).await, closed(&t, &taker).await), (Some(Closed::Skipped), None));
+    assert_eq!(t.chain.lock().mined.len(), 1, "no second transaction for nothing");
+}
+
+/// The operator role is taken away or moved while the server runs. That is not the fault of any order.
+#[tokio::test]
+async fn a_server_without_its_role_closes_no_orders_and_says_so() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    let taker = put(&mut t, 1, BUY, NO, 50, 200).await;
+    t.chain.lock().role_gone = true;
+    assert_eq!(t.server(0).work().await, Err(WorkError::Refused(no_role())));
+    assert_eq!((closed(&t, &a).await, closed(&t, &taker).await), (None, None));
+    t.chain.lock().role_gone = false;
+    t.server(0).work().await.expect("works");
+    assert_eq!(filled(&t, &taker).await, 2 * TOKEN);
+}
+
+/// Every waiting order was passed over, and trying the first one alone fails for a reason that is not about it.
+#[tokio::test]
+async fn the_first_order_alone_is_only_blamed_for_its_own_fault() {
+    let nothing = || Bytes::from(Exchange::NothingMatched {}.abi_encode());
+    for (why, is_error) in [
+        (Exchange::Paused {}.abi_encode().into(), false),
+        (Exchange::TooLate {}.abi_encode().into(), false),
+        (no_role(), true),
+        (Bytes::new(), true),
+    ] {
+        let mut t = Town::new().await;
+        let orders = [
+            put(&mut t, 0, BUY, YES, 50, 200).await,
+            put(&mut t, 2, BUY, YES, 50, 200).await,
+            put(&mut t, 1, BUY, NO, 50, 400).await,
+        ];
+        t.chain.lock().refusals = vec![nothing(), why];
+        assert_eq!(t.server(0).round().await.is_err(), is_error);
+        for o in &orders {
+            assert_eq!(closed(&t, o).await, None);
+        }
+        // The first one is to blame when it is refused alone as well.
+        t.chain.lock().refusals = vec![nothing(), nothing()];
+        t.server(0).work().await.expect("works");
+        assert_eq!(closed(&t, &orders[0]).await, Some(Closed::Skipped));
+        assert_eq!(filled(&t, &orders[1]).await, 2 * TOKEN);
+    }
+}
+
+/// USDC refuses the newer order only when the match is tried, because it was spent a moment ago.
+#[tokio::test]
+async fn a_newer_order_whose_usdc_just_left_is_closed() {
+    let mut t = Town::new().await;
+    let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+    let taker = put(&mut t, 1, BUY, NO, 50, 200).await;
+    *t.chain.spent_at_trial.lock().expect("free") = Some(taker.wallet);
+    assert_eq!(t.server(0).work().await, Ok(vec![Step::Nothing]));
+    assert_eq!((closed(&t, &a).await, closed(&t, &taker).await), (None, Some(Closed::Refused(Refusal::NoUsdc))));
+}
+
+/// The user was told "Cancelled", then the server stopped between storing the match and its last look.
+#[tokio::test]
+async fn a_cancelled_order_is_not_sent_by_the_next_server() {
+    for cancels in [true, false] {
+        let mut t = Town::new().await;
+        let a = put(&mut t, 0, BUY, YES, 50, 200).await;
+        let b = put(&mut t, 1, BUY, NO, 50, 200).await;
+        // The note a server writes, without anything having arrived.
+        t.chain.lock().post = Post::Lost;
+        t.server(0).work().await.expect("works");
+        let mut note = t.store.pending().await.expect("answers").expect("under way");
+        assert!(note.released);
+        note.released = false;
+        assert!(t.store.take_turn(9, Duration::from_secs(5)).await.expect("answers"));
+        t.store.set_pending(9, None).await.expect("answers");
+        let h = order_hash(&a);
+        if cancels {
+            assert_eq!(t.server(1).cancel(h, &t.sign_cancel(0, h)).await, Ok(CancelAnswer::Cancelled));
+        }
+        t.store.set_pending(9, Some(note)).await.expect("answers");
+        t.store.end_turn(9).await.expect("answers");
+        t.chain.lock().post = Post::Mined;
+        t.server(2).work().await.expect("works");
+        assert_eq!(filled(&t, &a).await, if cancels { 0 } else { 2 * TOKEN });
+        assert_eq!(filled(&t, &b).await, filled(&t, &a).await);
+        assert_eq!(t.chain.lock().mined.len(), usize::from(!cancels));
+    }
+}
+
+/// One market that cannot be read, or whose gas cannot be estimated, does not hold up the next one.
+#[tokio::test]
+async fn trouble_in_one_market_does_not_stop_the_others() {
+    for no_estimate in [false, true] {
+        let mut t = Town::new().await;
+        let (first, a) = (t.id, put(&mut t, 0, BUY, YES, 50, 200).await);
+        put(&mut t, 1, BUY, NO, 50, 200).await;
+        let s = t.server(0);
+        t.id = s.add_market(Market { termsHash: [2; 32].into(), ..t.market.clone() }).await.expect("stored");
+        let b = put(&mut t, 0, BUY, YES, 50, 200).await;
+        put(&mut t, 1, BUY, NO, 50, 200).await;
+        {
+            let mut w = t.chain.lock();
+            *(if no_estimate { &mut w.no_estimate } else { &mut w.unreadable }) = Some(first);
+        }
+        assert!(matches!(s.work().await, Err(WorkError::Arc(_))), "it is reported");
+        assert_eq!((filled(&t, &a).await, filled(&t, &b).await), (0, 2 * TOKEN));
+        (t.chain.lock().no_estimate, t.chain.lock().unreadable) = (None, None);
+        s.work().await.expect("works");
+        assert_eq!(filled(&t, &a).await, 2 * TOKEN);
+    }
+}
+
+#[tokio::test]
+async fn a_cancel_has_the_same_limit_for_a_signature() {
+    let mut t = Town::new().await;
+    let mut o = t.order(0, BUY, YES, 50, 200);
+    o.wallet = Address::repeat_byte(0x77);
+    {
+        let mut w = t.chain.lock();
+        w.smart.insert(o.wallet, Smart::LiesInTheMatch);
+        w.usdc.insert(o.wallet, 100 * TOKEN);
+        w.approved.insert(o.wallet, 100 * TOKEN);
+    }
+    let s = t.server(0);
+    s.place(o.clone(), Bytes::from_static(b"yes")).await.expect("accepted");
+    let h = order_hash(&o);
+    assert_eq!(s.cancel(h, &vec![1; MAX_SIGNATURE + 1].into()).await, Ok(CancelAnswer::BadSignature));
+    assert_eq!(s.cancel(h, &vec![1; MAX_SIGNATURE].into()).await, Ok(CancelAnswer::Cancelled));
+}
+
 /// Orders, cancels, lost and late transactions, empty wallets, and three servers working at the same time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
-    let (mut matches, mut waits, mut mined, mut failed) = (0, 0, 0, 0);
+    let (mut matches, mut waits, mut mined, mut failed, mut no_answers, mut skipped) = (0, 0, 0, 0, 0, 0);
     for seed in 1..=25u64 {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut t = Town::new().await;
@@ -585,14 +792,24 @@ async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
                 _ => t.chain.mine(),
             }
             if dice.roll(3) == 0 {
+                if dice.roll(3) == 0 {
+                    t.chain.lock().order_reads = Some(u32::try_from(dice.roll(8)).expect("small"));
+                }
                 let servers: Vec<_> = (1..=3).map(|n| t.server(n)).collect();
                 let tasks: Vec<_> = servers.into_iter().map(|s| tokio::spawn(async move { s.work().await })).collect();
                 for task in tasks {
-                    for step in task.await.expect("ends").expect("works") {
-                        matches += u32::from(matches!(step, Step::Done(_)));
-                        waits += u32::from(matches!(step, Step::Waiting(_)));
+                    match task.await.expect("ends") {
+                        Ok(steps) => {
+                            for step in steps {
+                                matches += u32::from(matches!(step, Step::Done(_)));
+                                waits += u32::from(matches!(step, Step::Waiting(_)));
+                            }
+                        }
+                        Err(WorkError::Arc(_)) => no_answers += 1,
+                        Err(e) => panic!("{e}"),
                     }
                 }
+                t.chain.lock().order_reads = None;
             }
             assert_eq!(t.chain.lock().all_usdc(), all);
         }
@@ -605,6 +822,15 @@ async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
             let there = w.filled.get(&r.hash).copied().unwrap_or(Some(0)).expect("nobody cancelled there");
             assert_eq!(r.filled, there, "seed {seed}");
             assert!(r.filled <= o.amount);
+            if r.closed == Some(Closed::Skipped) {
+                // Rightly so: a match went through without it, although it was one of the waiting orders.
+                skipped += 1;
+                let passed = |call: &Bytes| {
+                    let c = Exchange::matchOrdersCall::abi_decode(call).expect("a match");
+                    c.makers.iter().any(|m| order_hash(m) == r.hash)
+                };
+                assert!(w.mined.iter().any(|(call, ok)| *ok && passed(call)), "seed {seed}: skipped for nothing");
+            }
             if r.closed.is_none() {
                 open.push(o.clone());
             }
@@ -622,5 +848,5 @@ async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
     }
     // One fails only when a wallet withdrew its approval while the transaction was on its way.
     assert!(failed * 10 < mined, "{failed} of {mined}");
-    assert!(matches > 150 && waits > 20, "{matches} {waits}");
+    assert!(matches > 150 && waits > 20 && no_answers > 20, "{matches} {waits} {no_answers} {skipped}");
 }

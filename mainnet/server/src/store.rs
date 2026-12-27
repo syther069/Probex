@@ -58,11 +58,15 @@ pub struct Signed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
     pub job: Job,
+    /// The orders of a match, the newer one first, with what each had filled when the match was planned.
+    pub before: Vec<(B256, u128)>,
     pub call: Bytes,
     pub nonce: u64,
     pub sent: Vec<Signed>,
     /// Arc's time when the last copy was made.
     pub since: u64,
+    /// Whether it may have been sent. Stored as true only after a last look at its orders, and before the first sending.
+    pub released: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

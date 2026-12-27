@@ -15,6 +15,7 @@ use alloy::sol;
 use alloy::sol_types::{SolCall, SolValue};
 use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, cancel_digest, domain, order_digest, order_hash};
 use probex_server::chain::{Chain, MarketStatus, Outcome};
+use probex_server::service::WorkError;
 use probex_server::{
     CancelAnswer, Closed, Config, ConfigError, EvmChain, Job, MemoryStore, Placed, Reject, Service, Settings, Step, Store,
 };
@@ -39,6 +40,8 @@ sol! {
         function propose(bytes32 marketId, uint8 outcome) external;
         function finalize(bytes32 marketId) external;
         function owed() external view returns (uint256);
+        function grantRole(bytes32 role, address account) external;
+        function revokeRole(bytes32 role, address account) external;
     }
 }
 
@@ -298,6 +301,13 @@ async fn the_whole_path_on_a_private_chain() {
     net.send(ADMIN, Some(usdc), Calls::setBlockedCall { who: who(ann), value: false }.abi_encode()).await;
     let h = order(cem, true, true, 50, 200);
     assert_eq!(put(cem, &h).await, ok(&h));
+    // The operator role is taken away for a moment. No order is to blame, and the server says what the contract answered.
+    let (role, account) = (keccak256("OPERATOR_ROLE"), who(OPERATOR));
+    net.send(ADMIN, Some(exchange), Calls::revokeRoleCall { role, account }.abi_encode()).await;
+    let Err(WorkError::Refused(why)) = s.work().await else { panic!("it has no role") };
+    assert_eq!(why[..4], keccak256("AccessControlUnauthorizedAccount(address,bytes32)")[..4]);
+    assert_eq!((record(&h).await.closed, record(&e).await.closed), (None, None));
+    net.send(ADMIN, Some(exchange), Calls::grantRoleCall { role, account }.abi_encode()).await;
     s.work().await.expect("works");
     // It met the cheaper of the two first: the sale at 40 cents, equal to the NO buy at 60 and later, so the older one wins.
     assert_eq!(record(&h).await.closed, Some(Closed::Filled));
