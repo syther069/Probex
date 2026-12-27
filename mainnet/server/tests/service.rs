@@ -303,6 +303,57 @@ async fn a_cancel_on_arc_counts_without_us() {
     assert_eq!(t.chain.lock().sends, 0);
 }
 
+/// A match is on its way when one of its wallets cancels on Arc or moves its USDC. The other orders did nothing wrong and
+/// keep waiting.
+#[tokio::test]
+async fn an_order_that_fails_during_the_match_leaves_the_others_alone() {
+    for newer_fails in [true, false] {
+        for how in ["cancels the order", "cancels all", "moves its USDC"] {
+            let mut t = Town::new().await;
+            let honest = Address::repeat_byte(0x77);
+            {
+                let mut w = t.chain.lock();
+                w.smart.insert(honest, Smart::Honest(t.users[3].address()));
+                w.usdc.insert(honest, 100 * TOKEN);
+                w.approved.insert(honest, 100 * TOKEN);
+                w.post = Post::Silent;
+            }
+            let s = t.server(0);
+            // One side is a smart wallet that always answers the truth.
+            let mut smart = t.order(3, BUY, newer_fails, 50, 200);
+            smart.wallet = honest;
+            let signature = t.sign(3, &smart);
+            let (other, plain) = if newer_fails {
+                let plain = put(&mut t, 1, BUY, YES, 50, 200).await;
+                s.place(smart.clone(), signature).await.expect("accepted");
+                (put(&mut t, 2, BUY, NO, 50, 400).await, Some(plain))
+            } else {
+                let other = put(&mut t, 2, BUY, YES, 50, 200).await;
+                s.place(smart.clone(), signature).await.expect("accepted");
+                (other, None)
+            };
+            assert!(matches!(s.work().await.expect("works")[..], [Step::Waiting(_)]));
+            {
+                let mut w = t.chain.lock();
+                match how {
+                    "cancels the order" => drop(w.filled.insert(order_hash(&other), None)),
+                    "cancels all" => drop(w.epoch.insert(other.wallet, 1)),
+                    _ => drop(w.usdc.insert(other.wallet, 0)),
+                }
+                w.post = Post::Mined;
+            }
+            t.chain.mine();
+            assert!(!t.chain.lock().mined[0].1, "nothing matched");
+            assert!(matches!(s.work().await.expect("works")[..], [Step::Done(_), Step::Nothing]));
+            let why = if how.starts_with("cancels") { Closed::Cancelled } else { Closed::Refused(Refusal::NoUsdc) };
+            assert_eq!(closed(&t, &other).await, Some(why));
+            for o in plain.iter().chain([&smart]) {
+                assert_eq!(closed(&t, o).await, None, "the newer one fails: {newer_fails}, it {how}");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_order_that_cannot_pay_any_more_is_closed_and_the_others_match() {
     let mut t = Town::new().await;

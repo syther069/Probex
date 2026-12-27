@@ -584,18 +584,28 @@ impl<S: Store, C: Chain> Service<S, C> {
     /// The number is used up, so nothing can happen to this transaction any more. Arc says what came of it.
     async fn finish(&self, me: u64, pending: Pending) -> Result<Step, WorkError> {
         if let Job::Match { taker, makers, .. } = &pending.job {
-            let mut moved = false;
+            let (mut traded, mut any_news, mut passed_over) = (false, false, Vec::new());
             for hash in [taker].into_iter().chain(makers) {
                 let Some(r) = self.store.order(*hash).await? else { continue };
-                let news = self.read_back(&r).await?;
-                if hash == taker {
-                    moved = news;
+                if self.read_back(&r).await? {
+                    any_news = true;
+                    traded |= self.store.order(*hash).await?.is_some_and(|now| now.filled > r.filled);
+                } else {
+                    passed_over.push(r);
                 }
-                // The others matched and this one was passed over: it would be again, at our cost. When nothing matched
-                // although the trial worked, only a smart wallet can have answered in another way than it did in the trial.
-                let smart = signer_of(order_digest(&r.order, &self.domain), &r.signature) != Some(r.order.wallet);
-                if !news && if moved { hash != taker } else { smart } {
-                    self.store.update(*hash, r.filled, Some(Closed::Skipped)).await?;
+            }
+            if traded {
+                // The others matched and these were passed over: they would be again, at our cost.
+                for r in passed_over {
+                    self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
+                }
+            } else if !any_news && self.chain.try_call(&pending.call).await? == Trial::Works {
+                // Nothing matched, and a trial still works: only a smart wallet can answer in another way when it counts.
+                // When the trial fails too, the next round finds out which order is to blame.
+                for r in passed_over {
+                    if signer_of(order_digest(&r.order, &self.domain), &r.signature) != Some(r.order.wallet) {
+                        self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
+                    }
                 }
             }
         }
