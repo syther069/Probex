@@ -13,7 +13,7 @@ after a restart; the tables for a database are in `server/migrations`, never app
 ## Try it on this computer
 
 ```bash
-forge build                                   # in the main folder, once
+FOUNDRY_PROFILE=arc forge build               # in the main folder, once
 cd mainnet
 EXCHANGE_OUT="$(cd .. && pwd)/out" cargo run -p probex-server --example local
 ```
@@ -58,7 +58,7 @@ It does not start on Arc mainnet while `MAINNET_OPEN` in `server/src/config.rs` 
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build -p probex-core --target wasm32-unknown-unknown
-# With the real contract on a private chain. First: forge build, in the main folder.
+# With the real contract on a private chain. First: FOUNDRY_PROFILE=arc forge build, in the main folder.
 EXCHANGE_OUT="$(cd .. && pwd)/out" cargo test -p probex-server --test anvil -- --ignored
 ```
 

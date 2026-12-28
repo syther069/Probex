@@ -1,7 +1,7 @@
 //! Everything the mainnet pages need on this computer: a private chain, the real contract, the API, and a few markets with
 //! orders that anvil's public test keys really sign. Nothing here is part of the server, and it knows no other chain.
 //!
-//!   forge build, then in `mainnet/`:  cargo run -p probex-server --example local
+//!   FOUNDRY_PROFILE=arc forge build, then in `mainnet/`:  cargo run -p probex-server --example local
 //!
 //! The chain is at 127.0.0.1:8545 with the number 31337, the API at 127.0.0.1:8797. Stop it with Ctrl+C.
 

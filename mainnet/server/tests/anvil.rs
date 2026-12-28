@@ -1,7 +1,7 @@
 //! The whole path with the real contract on a private anvil chain: sign, match, fill in parts, cancel, a transaction without
 //! an answer, a result and the payout. It uses anvil's public test keys and nothing leaves this computer.
 //!
-//!   forge build && EXCHANGE_OUT=<absolute path of out/> cargo test -p probex-server --test anvil -- --ignored
+//!   FOUNDRY_PROFILE=arc forge build && EXCHANGE_OUT=<absolute path of out/> cargo test -p probex-server --test anvil -- --ignored
 
 use std::time::Duration;
 
