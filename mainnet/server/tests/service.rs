@@ -7,6 +7,7 @@ use alloy::sol_types::{SolCall, SolError};
 use common::{CHAIN, EXCHANGE, LosesTurn, Post, START, Smart, TOKEN, Town, no_role, sign, user};
 use probex_core::{Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, crosses, order_digest, order_hash};
 use probex_server::chain::{MarketStatus, Outcome};
+use probex_server::history::{market_sums, wallet_sums};
 use probex_server::service::{MAX_OPEN_ORDERS, MAX_SIGNATURE, WorkError};
 use probex_server::{CancelAnswer, Closed, Job, Placed, Record, Reject, Service, Settings, Step, Store};
 
@@ -627,43 +628,6 @@ async fn blaming_goes_on_where_it_stopped() {
     assert_eq!(t.chain.lock().mined.len(), 1, "no second transaction for nothing");
 }
 
-/// Each waiting order that was filled is one trade, with the price and the fee Arc used, however often it is read back.
-#[tokio::test]
-async fn trades_are_written_down_once_with_what_really_happened() {
-    let mut t = Town::new().await;
-    let a = put(&mut t, 0, BUY, YES, 55, 200).await;
-    let b = put(&mut t, 2, BUY, YES, 50, 200).await;
-    t.chain.lock().post = Post::Silent;
-    // It would pay up to 60 cents for NO, and pays 45 and 50.
-    let taker = put(&mut t, 1, BUY, NO, 60, 300).await;
-    t.server(0).work().await.expect("works");
-    t.chain.lock().post = Post::Mined;
-    t.chain.mine();
-    for reads in 0..3 {
-        t.chain.lock().order_reads = Some(reads);
-        assert!(t.server(0).round().await.is_err());
-    }
-    t.server(0).work().await.expect("works");
-    // A sale of tokens: only the price changes hands.
-    let sale = put(&mut t, 0, SELL, YES, 40, 100).await;
-    t.server(0).work().await.expect("works");
-    let trades = t.store.trades(t.id).await.expect("answers");
-    let short: Vec<_> =
-        trades.iter().map(|x| (x.maker, x.taker, x.amount, x.yes_cents, x.maker_usdc, x.taker_usdc, x.fee, x.volume)).collect();
-    let (h, taker) = (order_hash, order_hash(&taker));
-    assert_eq!(
-        short,
-        [
-            (h(&a), taker, 2_000_000, 55, 1_100_000, 900_000, 9_000, 2_000_000),
-            (h(&b), taker, 1_000_000, 50, 500_000, 500_000, 5_000, 1_000_000),
-            (h(&b), h(&sale), 1_000_000, 50, 500_000, 500_000, 5_000, 500_000),
-        ]
-    );
-    assert!(trades.iter().all(|x| x.tx.is_some() && x.at == START));
-    assert_eq!(t.chain.lock().fees, 19_000);
-}
-
-/// The operator role is taken away or moved while the server runs. That is not the fault of any order.
 #[tokio::test]
 async fn a_server_without_its_role_closes_no_orders_and_says_so() {
     let mut t = Town::new().await;
@@ -814,7 +778,7 @@ async fn a_server_that_loses_its_turn_before_releasing_sends_nothing() {
     let mut t = Town::new().await;
     let a = put(&mut t, 0, BUY, YES, 50, 200).await;
     put(&mut t, 1, BUY, NO, 50, 200).await;
-    let slow = Service::new(LosesTurn(t.store.clone()), t.chain.clone(), Settings::new(CHAIN, EXCHANGE), 1);
+    let slow = Service::new(LosesTurn(t.store.clone()), t.chain.clone(), Settings::new(CHAIN, EXCHANGE, common::FIRST), 1);
     assert_eq!(slow.round().await, Ok(Step::Busy));
     assert_eq!(t.chain.lock().sends, 0);
     assert!(!t.store.pending().await.expect("answers").expect("is written down").released);
@@ -871,6 +835,7 @@ async fn a_cancel_has_the_same_limit_for_a_signature() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
     let (mut matches, mut waits, mut mined, mut failed, mut no_answers, mut skipped) = (0, 0, 0, 0, 0, 0);
+    let (mut volume, mut merged) = (0, 0);
     for seed in 1..=25u64 {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut t = Town::new().await;
@@ -904,6 +869,15 @@ async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
                     let mut w = t.chain.lock();
                     w.post = [Post::Mined, Post::Mined, Post::Lost, Post::Silent][usize::try_from(dice.roll(4)).expect("small")];
                     w.now += dice.roll(40);
+                }
+                9 if dice.roll(3) == 0 => {
+                    let wallet = t.users[who].address();
+                    let mut w = t.chain.lock();
+                    let has = w.tokens.get(&(t.id, wallet)).copied().unwrap_or_default();
+                    let pairs = has.yes.min(has.no);
+                    if pairs > 0 {
+                        w.merge(t.id, wallet, pairs);
+                    }
                 }
                 _ => t.chain.mine(),
             }
@@ -958,6 +932,22 @@ async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
         failed += w.mined.iter().filter(|m| !m.1).count();
         let sides = w.tokens.values().fold((0, 0), |s, x| (s.0 + x.yes, s.1 + x.no));
         assert_eq!(sides, (w.total_locked(), w.total_locked()));
+        // The events explain every unit in every wallet, also for a server that starts now and reads in small pieces.
+        t.restart().await;
+        t.chain.lock().most_range = 1 + dice.roll(9);
+        t.server(1).read_history().await.expect("reads");
+        let sums = market_sums(&t.store.market_events(t.id).await.expect("answers")).expect("adds up");
+        assert_eq!(sums.locked, w.total_locked());
+        volume += sums.volume;
+        for u in &t.users {
+            let a = u.address();
+            let s = wallet_sums(&t.store.wallet_events(a).await.expect("answers"), a).expect("adds up");
+            let has = w.tokens.get(&(t.id, a)).copied().unwrap_or_default();
+            assert_eq!((s.yes_now, s.no_now), (has.yes, has.no), "seed {seed}");
+            let (spent, got) = [s.yes, s.no].iter().fold((0, s.merged), |(p, g), x| (p + x.paid + x.fees, g + x.got));
+            assert_eq!(w.usdc[&a], 1_000 * TOKEN - spent + got, "seed {seed}");
+            merged += s.merged;
+        }
         for (call, _) in &w.mined {
             assert!(Exchange::matchOrdersCall::abi_decode(call).is_ok());
         }
@@ -965,4 +955,5 @@ async fn random_days_with_failures_end_with_the_list_and_arc_in_agreement() {
     // One fails only when a wallet withdrew its approval while the transaction was on its way.
     assert!(failed * 10 < mined, "{failed} of {mined}");
     assert!(matches > 150 && waits > 20 && no_answers > 20, "{matches} {waits} {no_answers} {skipped}");
+    assert!(volume > 1_000 * TOKEN && merged > 10 * TOKEN, "{volume} {merged}");
 }

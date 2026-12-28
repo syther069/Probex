@@ -33,6 +33,7 @@ sol! {
 
     /// The part of ProbexExchange.sol the server uses.
     #[derive(Debug)]
+    #[allow(clippy::too_many_arguments)]
     interface Exchange {
         error OrderRefused(uint8 reason);
         error NothingMatched();
@@ -54,12 +55,25 @@ sol! {
             address disputer;
         }
 
+        event Matched(
+            bytes32 indexed marketId, address indexed maker, address indexed taker, bytes32 makerHash, bytes32 takerHash,
+            bool makerBuys, bool makerYes, bool takerBuys, bool takerYes, uint8 priceCents, uint256 amount, uint256 takerFee
+        );
+        event Merged(bytes32 indexed marketId, address indexed wallet, uint256 amount);
+        event PaidOut(bytes32 indexed marketId, address indexed wallet, uint256 yes, uint256 no, uint256 usdc);
+        event PaymentHeld(address indexed wallet, uint256 usdc);
+        event UnpaidSent(address indexed wallet, uint256 usdc);
+        event OrderCancelled(bytes32 indexed orderHash, address indexed wallet);
+        event AllOrdersCancelled(address indexed wallet, uint64 epoch);
+        event TreasuryChanged(address indexed previous, address indexed current);
+
         function matchOrders(Market terms, Order taker, bytes takerSignature, Order[] makers, bytes[] makerSignatures) external;
         function payOut(bytes32 marketId, address[] wallets) external;
         function filled(bytes32 orderHash) external view returns (uint256);
         function epochOf(address wallet) external view returns (uint64);
         function market(bytes32 marketId) external view returns (MarketState);
         function positions(bytes32 marketId, address wallet) external view returns (uint128 yes, uint128 no);
+        function unpaid(address wallet) external view returns (uint256);
         function limits() external view returns (uint128 order, uint128 market, uint128 total);
         function totalLocked() external view returns (uint256);
         function paused() external view returns (bool);

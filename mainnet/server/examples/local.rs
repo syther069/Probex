@@ -4,11 +4,15 @@
 //!   FOUNDRY_PROFILE=arc forge build, then in `mainnet/`:  cargo run -p probex-server --example local
 //!
 //! The chain is at 127.0.0.1:8545 with the number 31337, the API at 127.0.0.1:8797. Stop it with Ctrl+C.
+//!
+//! To try a restart of the server alone, start the chain yourself first, in another window: `anvil --chain-id 31337`. It is
+//! then left running, and the next start finds the same exchange and markets there. The orders are gone, as after any restart.
 
 #[path = "../tests/common/net.rs"]
 mod net;
 
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 
 use alloy::primitives::{Address, B256, U256, address};
 use net::{ADMIN, Net, OPERATOR, PROPOSER, USER, creation_code, sign, who};
@@ -17,7 +21,7 @@ use probex_server::api::App;
 use probex_server::chain::Chain;
 use probex_server::seed::{Entry, MarketFile, load};
 use probex_server::{EvmChain, MemoryStore, Service, Settings};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 const CHAIN: u64 = 31_337;
@@ -73,6 +77,31 @@ impl SampleMarket {
     }
 }
 
+/// What an earlier start put on a chain that still runs.
+#[derive(Deserialize, Serialize)]
+struct Made {
+    exchange: Address,
+    first_block: u64,
+    /// A private chain gives the same addresses every time, so the hash of that block says which chain it was.
+    block_hash: B256,
+    entries: Vec<Entry>,
+}
+
+fn notes() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/local-chain.json")
+}
+
+async fn hash_of(net: &Net, block: u64) -> Option<B256> {
+    let found = net.raw("eth_getBlockByNumber", json!([format!("{block:#x}"), false])).await;
+    serde_json::from_value(found["hash"].clone()).ok()
+}
+
+/// The exchange and the markets of an earlier start, if this is the chain it was on.
+async fn made_before(net: &Net) -> Option<Made> {
+    let made: Made = serde_json::from_str(&std::fs::read_to_string(notes()).ok()?).ok()?;
+    (hash_of(net, made.first_block).await == Some(made.block_hash)).then_some(made)
+}
+
 #[tokio::main]
 async fn main() {
     if std::env::var("EXCHANGE_OUT").is_err() {
@@ -80,27 +109,27 @@ async fn main() {
         std::process::exit(1);
     }
     let sample: Sample = serde_json::from_str(include_str!("../../local/sample.json")).expect("the sample can be read");
-    let net = Net::start(8_545, CHAIN).await;
-
-    // The test USDC, moved to the address of the real one.
-    let made = net.send(ADMIN, None, creation_code("ExchangeBase.t.sol", "TestUsdc")).await;
-    let code = net.raw("eth_getCode", json!([made, "latest"])).await;
-    net.raw("anvil_setCode", json!([USDC, code])).await;
-    let exchange = net.deploy_exchange(USDC, TRADERS).await;
-    for i in VISITORS {
-        let mint = net::Calls::mintCall { to: who(i), amount: U256::from(1_000_000_000u64) };
-        net.send(ADMIN, Some(USDC), alloy::sol_types::SolCall::abi_encode(&mint)).await;
-    }
+    let net = match Net::running(8_545, CHAIN).await {
+        Some(net) => net,
+        None => Net::start(8_545, CHAIN).await,
+    };
+    let before = made_before(&net).await;
+    let again = before.is_some();
+    let made = match before {
+        Some(made) => made,
+        None => make(&net, &sample).await,
+    };
+    let exchange = made.exchange;
+    net.first_block.store(made.first_block, Ordering::Relaxed);
 
     let chain = EvmChain::start(net.config(exchange, OPERATOR)).await.expect("starts");
     let now = chain.now().await.expect("answers");
     let store = MemoryStore::default();
-    let entries: Vec<Entry> = sample.markets.iter().map(|m| m.entry(now)).collect();
-    load(&store, MarketFile { markets: entries.clone() }, now).await.expect("the sample markets are right");
-    let app = App::start(Service::new(store, chain, Settings::new(CHAIN, exchange), 1), USDC);
+    load(&store, MarketFile { markets: made.entries.clone() }, now).await.expect("the sample markets are right");
+    let app = App::start(Service::new(store, chain, Settings::new(CHAIN, exchange, made.first_block), 1), USDC);
 
     let mut salt = 0u64;
-    for (entry, sample) in entries.into_iter().zip(&sample.markets) {
+    for (entry, sample) in made.entries.into_iter().zip(&sample.markets).filter(|_| !again) {
         let ends = entry.trading_ends;
         let id = market_id(&entry.build(now).expect("it was right a moment ago").0);
         for o in &sample.orders {
@@ -112,10 +141,37 @@ async fn main() {
 
     let listen: SocketAddr = ([127, 0, 0, 1], 8_797).into();
     let listener = tokio::net::TcpListener::bind(listen).await.expect("port 8797 is free");
+    if again {
+        println!("the exchange of an earlier start is on this chain: its history is read, its waiting orders are gone");
+    }
     println!("ready: chain 31337 at http://127.0.0.1:8545, API at http://{listen}/v1/markets");
     println!("exchange {exchange}, proposer {}", who(PROPOSER));
     println!("wallets with 1,000 test USDC and no permission yet: {} {}", who(USER), who(USER + 1));
     axum::serve(listener, app.router().into_make_service_with_connect_info::<SocketAddr>()).await.expect("serves");
+}
+
+/// The test USDC, the exchange, and markets that start now.
+async fn make(net: &Net, sample: &Sample) -> Made {
+    // The test USDC is moved to the address of the real one.
+    let usdc = net.send(ADMIN, None, creation_code("ExchangeBase.t.sol", "TestUsdc")).await;
+    let code = net.raw("eth_getCode", json!([usdc, "latest"])).await;
+    net.raw("anvil_setCode", json!([USDC, code])).await;
+    let exchange = net.deploy_exchange(USDC, TRADERS).await;
+    let first_block = net.first_block.load(Ordering::Relaxed);
+    for i in VISITORS {
+        let mint = net::Calls::mintCall { to: who(i), amount: U256::from(1_000_000_000u64) };
+        net.send(ADMIN, Some(USDC), alloy::sol_types::SolCall::abi_encode(&mint)).await;
+    }
+    let newest = net.raw("eth_getBlockByNumber", json!(["latest", false])).await;
+    let now: U256 = serde_json::from_value(newest["timestamp"].clone()).expect("a time");
+    let made = Made {
+        exchange,
+        first_block,
+        block_hash: hash_of(net, first_block).await.expect("it is there"),
+        entries: sample.markets.iter().map(|m| m.entry(now.to())).collect(),
+    };
+    std::fs::write(notes(), serde_json::to_string(&made).expect("JSON")).expect("the target folder can be written");
+    made
 }
 
 async fn place(service: &Service<MemoryStore, EvmChain>, exchange: Address, market: B256, ends: u64, o: &SampleOrder, salt: u64) {

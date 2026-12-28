@@ -5,8 +5,11 @@ use probex_server::{Config, ConfigError, MAINNET_OPEN};
 const KEY: &str = "0x1111111111111111111111111111111111111111111111111111111111111111";
 
 fn read(rpc: &str, exchange: &str, key: &str) -> Result<Config, ConfigError> {
-    let all = [("EXCHANGE_RPC_URL", rpc), ("EXCHANGE_ADDRESS", exchange), ("EXCHANGE_OPERATOR_KEY", key)]
-        .map(|(n, v)| (n, v.to_owned()));
+    read_from(rpc, exchange, "12", key)
+}
+fn read_from(rpc: &str, exchange: &str, first: &str, key: &str) -> Result<Config, ConfigError> {
+    let names = ["EXCHANGE_RPC_URL", "EXCHANGE_ADDRESS", "EXCHANGE_FIRST_BLOCK", "EXCHANGE_OPERATOR_KEY"];
+    let all: Vec<_> = names.into_iter().zip([rpc, exchange, first, key].map(str::to_owned)).collect();
     Config::read(|name| all.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone()))
 }
 
@@ -22,10 +25,12 @@ fn arc_mainnet_is_closed_in_the_code() {
 fn a_missing_or_wrong_setting_is_named_and_its_value_never_is() {
     let exchange = Address::repeat_byte(5).to_string();
     let Ok(good) = read("http://127.0.0.1:1", &exchange, KEY) else { panic!("complete") };
-    assert_eq!(good.exchange, Address::repeat_byte(5));
+    assert_eq!((good.exchange, good.first_block), (Address::repeat_byte(5), 12));
     let why = |r: Result<Config, ConfigError>| r.err().expect("refused");
     assert_eq!(why(read(" ", &exchange, KEY)), ConfigError::Missing("EXCHANGE_RPC_URL"));
     assert_eq!(why(read("http://x", "0x12", KEY)), ConfigError::Invalid("EXCHANGE_ADDRESS"));
+    assert_eq!(why(read_from("http://x", &exchange, "", KEY)), ConfigError::Missing("EXCHANGE_FIRST_BLOCK"));
+    assert_eq!(why(read_from("http://x", &exchange, "-1", KEY)), ConfigError::Invalid("EXCHANGE_FIRST_BLOCK"));
     let wrong = "0x1111hidden";
     let e = why(read("http://x", &exchange, wrong));
     assert_eq!(e, ConfigError::Invalid("EXCHANGE_OPERATOR_KEY"));

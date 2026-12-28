@@ -1,13 +1,15 @@
 //! What the server remembers. The list of orders and one note about the transaction under way; everything else is on Arc.
 //! `migrations/001_orders.sql` has the same as tables.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256, Bytes};
 use probex_core::{Market, Order, Refusal, Terms};
+
+use crate::history::{Event, What};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
@@ -74,28 +76,6 @@ pub struct Pending {
     pub released: bool,
 }
 
-/// One waiting order that was filled, as Arc did it. A match with several waiting orders has one of these for each.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Trade {
-    /// The number of the transaction. Together with `maker` it names the trade.
-    pub nonce: u64,
-    pub market: B256,
-    pub maker: B256,
-    pub taker: B256,
-    pub amount: u128,
-    /// The price of YES in cents.
-    pub yes_cents: u8,
-    pub maker_usdc: u128,
-    pub taker_usdc: u128,
-    /// Paid by the newer order.
-    pub fee: u128,
-    /// USDC that changed hands: 1 for each pair made or ended, the price for a sale of tokens.
-    pub volume: u128,
-    /// Arc's time, and the transaction. Unknown when Arc did not say which copy counted.
-    pub at: u64,
-    pub tx: Option<B256>,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Inserted {
     Stored,
@@ -142,15 +122,21 @@ pub trait Store: Send + Sync {
     fn open_orders(&self, market: B256) -> impl Future<Output = Answer<Vec<Record>>> + Send;
     /// Open orders of a wallet, and those placed at or after `since`.
     fn wallet_orders(&self, wallet: Address, since: u64) -> impl Future<Output = Answer<Vec<Record>>> + Send;
-    /// Wallets whose orders filled in this market.
+    /// Wallets that traded in this market, by the events and by their orders here: the events can be a moment behind, and
+    /// the orders are gone after a restart.
     fn traders(&self, market: B256) -> impl Future<Output = Answer<Vec<Address>>> + Send;
     /// Writes down what Arc says. `filled` never goes down, and a closed order stays closed for its first reason.
     fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> impl Future<Output = Answer<()>> + Send;
 
-    /// Writes down trades. One that is there already, by its number and its waiting order, stays as it is.
-    fn add_trades(&self, trades: Vec<Trade>) -> impl Future<Output = Answer<()>> + Send;
-    /// Oldest first.
-    fn trades(&self, market: B256) -> impl Future<Output = Answer<Vec<Trade>>> + Send;
+    /// The first block whose events are not here. 0 when nothing was read.
+    fn history_next(&self) -> impl Future<Output = Answer<u64>> + Send;
+    /// Stores the events of these blocks, both ends included, and that they were read. One that is there already, by its block
+    /// and its index, stays as it is. False, and nothing changes, when blocks before `from` were never read.
+    fn add_events(&self, from: u64, to: u64, events: Vec<Event>) -> impl Future<Output = Answer<bool>> + Send;
+    /// Matches, merges and payouts of a market. Oldest first, as in the next one.
+    fn market_events(&self, market: B256) -> impl Future<Output = Answer<Vec<Event>>> + Send;
+    /// Everything that is about a wallet, in every market.
+    fn wallet_events(&self, wallet: Address) -> impl Future<Output = Answer<Vec<Event>>> + Send;
 
     /// Gives `who` the turn to send for a while. False while anybody has it.
     fn take_turn(&self, who: u64, time: Duration) -> impl Future<Output = Answer<bool>> + Send;
@@ -170,7 +156,9 @@ struct Memory {
     orders: Vec<Record>,
     place: HashMap<B256, usize>,
     terms: HashMap<B256, Terms>,
-    trades: Vec<Trade>,
+    /// By block and index. The number is the first block that was not read.
+    events: BTreeMap<(u64, u64), Event>,
+    next_block: Option<u64>,
     versions: HashMap<Address, u64>,
     turn: Option<(u64, Instant)>,
     pending: Option<Pending>,
@@ -214,18 +202,41 @@ impl Store for MemoryStore {
         Ok(self.lock().markets.iter().map(|(i, m, _)| (*i, m.clone())).collect())
     }
 
-    async fn add_trades(&self, trades: Vec<Trade>) -> Answer<()> {
-        let mut m = self.lock();
-        for t in trades {
-            if !m.trades.iter().any(|old| (old.nonce, old.maker) == (t.nonce, t.maker)) {
-                m.trades.push(t);
-            }
-        }
-        Ok(())
+    async fn history_next(&self) -> Answer<u64> {
+        Ok(self.lock().next_block.unwrap_or(0))
     }
 
-    async fn trades(&self, market: B256) -> Answer<Vec<Trade>> {
-        Ok(self.lock().trades.iter().filter(|t| t.market == market).cloned().collect())
+    async fn add_events(&self, from: u64, to: u64, events: Vec<Event>) -> Answer<bool> {
+        let mut m = self.lock();
+        if m.next_block.is_some_and(|next| from > next) {
+            return Ok(false);
+        }
+        for e in events {
+            m.events.entry((e.block, e.index)).or_insert(e);
+        }
+        m.next_block = m.next_block.max(Some(to + 1));
+        Ok(true)
+    }
+
+    async fn market_events(&self, market: B256) -> Answer<Vec<Event>> {
+        let about = |e: &&Event| match &e.what {
+            What::Matched(m) => m.market == market,
+            What::Merged { market: id, .. } | What::PaidOut { market: id, .. } => *id == market,
+            _ => false,
+        };
+        Ok(self.lock().events.values().filter(about).cloned().collect())
+    }
+
+    async fn wallet_events(&self, wallet: Address) -> Answer<Vec<Event>> {
+        let about = |e: &&Event| match &e.what {
+            What::Matched(m) => m.maker == wallet || m.taker == wallet,
+            What::Merged { wallet: w, .. }
+            | What::PaidOut { wallet: w, .. }
+            | What::Held { wallet: w, .. }
+            | What::Sent { wallet: w, .. } => *w == wallet,
+            _ => false,
+        };
+        Ok(self.lock().events.values().filter(about).cloned().collect())
     }
 
     async fn markets(&self) -> Answer<Vec<(B256, Market)>> {
@@ -275,8 +286,16 @@ impl Store for MemoryStore {
     }
 
     async fn traders(&self, market: B256) -> Answer<Vec<Address>> {
+        let m = self.lock();
         let mut out: Vec<Address> =
-            self.lock().orders.iter().filter(|r| r.filled > 0 && r.order.marketId == market).map(|r| r.order.wallet).collect();
+            m.orders.iter().filter(|r| r.filled > 0 && r.order.marketId == market).map(|r| r.order.wallet).collect();
+        for e in m.events.values() {
+            if let What::Matched(x) = &e.what
+                && x.market == market
+            {
+                out.extend([x.maker, x.taker]);
+            }
+        }
         out.sort_unstable();
         out.dedup();
         Ok(out)

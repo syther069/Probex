@@ -7,9 +7,10 @@ use alloy::primitives::{Address, B256};
 use probex_core::{LAUNCH_FEE_BPS, LOT, Market};
 use serde::Serialize;
 
-use crate::chain::{Chain, MarketStatus, Outcome};
+use crate::chain::{Chain, MarketStatus, Outcome, Tokens};
+use crate::history::{Event, SideSums, WalletSums, What, market_sums, trade_of, wallet_sums};
 use crate::service::{MAX_BUYS_A_DAY, MAX_OPEN_ORDERS, MIN_BUY, Service, WorkError, day_before, most_it_takes};
-use crate::store::{Closed, Job, Pending, Record, Store, Trade};
+use crate::store::{Closed, Job, Pending, Record, Store};
 
 type Answer<T> = Result<T, WorkError>;
 
@@ -83,8 +84,9 @@ pub struct MarketView {
     /// USDC the contract holds for this market.
     pub locked: String,
     pub book: Book,
+    /// Missing when there was none, and while the history is not known.
     pub last_match: Option<LastMatch>,
-    /// USDC that changed hands. Missing when this server did not see every match.
+    /// USDC that changed hands. Missing while the history is not known.
     pub volume: Option<String>,
     pub now: u64,
 }
@@ -98,7 +100,7 @@ pub struct FillView {
     pub usdc: String,
     pub fee: String,
     pub at: u64,
-    pub tx: Option<B256>,
+    pub tx: B256,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -119,6 +121,11 @@ pub struct OrderView {
     pub reason: Option<&'static str>,
     pub placed_at: u64,
     pub expiry: u64,
+    /// The rest of what was signed. With it the wallet can cancel the order on Arc without us.
+    pub max_fee_bps: u16,
+    pub epoch: String,
+    pub salt: String,
+    /// The matches this server has read from Arc. Together less than `filled` while one is missing.
     pub fills: Vec<FillView>,
 }
 
@@ -144,8 +151,84 @@ pub struct WalletView {
     pub orders: Vec<OrderView>,
 }
 
+/// One side of a market for one wallet. USDC is without the fees, as in every match.
+#[derive(Clone, Debug, Serialize)]
+pub struct SideView {
+    pub bought: String,
+    pub paid: String,
+    pub sold: String,
+    pub got: String,
+    /// For its buys and its sales.
+    pub fees: String,
+}
+
+/// One thing that happened to a wallet in a market.
+#[derive(Clone, Debug, Serialize)]
+pub struct LineView {
+    /// `buy`, `sell`, `merge` or `payout`.
+    pub kind: &'static str,
+    /// YES and NO tokens that came (`buy`) or went.
+    pub yes: String,
+    pub no: String,
+    /// The price of a match, for the side that was traded.
+    pub cents: Option<u8>,
+    /// USDC the wallet paid (`buy`) or got, without the fee.
+    pub usdc: String,
+    pub fee: String,
+    /// A payout that USDC refused and that the contract still keeps for the wallet.
+    pub held: bool,
+    pub at: u64,
+    pub tx: B256,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryView {
+    pub yes: SideView,
+    pub no: SideView,
+    pub merged: String,
+    pub paid_out: String,
+    /// Oldest first, the newest ones when there are many. The sums above are over all of them.
+    pub lines: Vec<LineView>,
+    /// How many older lines are left out.
+    pub older: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct HoldingView {
+    pub market: MarketView,
+    /// Tokens now, from the contract.
+    pub yes: String,
+    pub no: String,
+    /// Missing while the events do not explain the tokens.
+    pub history: Option<HistoryView>,
+}
+
+/// Everything about one wallet.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortfolioView {
+    pub wallet: Address,
+    pub usdc: String,
+    /// What its open buys can take, fees included.
+    pub needed: String,
+    /// USDC the contract keeps because USDC refused a payment. `sendUnpaid` on the exchange sends it.
+    pub held: String,
+    /// Whether every history below is known, and no market is missing.
+    pub complete: bool,
+    /// Its open orders in every market, newest first.
+    pub orders: Vec<OrderView>,
+    /// Every market it ever traded in or has an open order in, the newest trade first.
+    pub markets: Vec<HoldingView>,
+    /// Markets it traded in that this list has no words for.
+    pub other_markets: Vec<B256>,
+    pub now: u64,
+}
+
 /// The newest orders of a wallet that one answer has.
 const MOST_ORDERS: usize = 30;
+/// The newest lines of a wallet in one market.
+const MOST_LINES: usize = 100;
 
 fn status(s: MarketStatus) -> (&'static str, Option<&'static str>) {
     match s {
@@ -200,7 +283,7 @@ fn book(open: &[Record], now: u64) -> Book {
     Book { bids: bids.into_iter().rev().map(level).collect(), asks: asks.into_iter().map(level).collect() }
 }
 
-fn order_view(r: &Record, pending: Option<&Pending>, trades: &[Trade]) -> OrderView {
+fn order_view(r: &Record, pending: Option<&Pending>, events: &[Event]) -> OrderView {
     let on_its_way = pending
         .filter(|p| matches!(&p.job, Job::Match { taker, makers, .. } if *taker == r.hash || makers.contains(&r.hash)))
         .map(|p| if p.released { "sent" } else { "matched" });
@@ -210,16 +293,20 @@ fn order_view(r: &Record, pending: Option<&Pending>, trades: &[Trade]) -> OrderV
         (None, Some(Closed::Filled)) => ("done", None),
         (None, Some(why)) => ("closed", Some(closed_code(why))),
     };
-    let fills = trades.iter().filter(|t| t.maker == r.hash || t.taker == r.hash).map(|t| {
-        let newer = t.taker == r.hash;
-        FillView {
-            amount: t.amount.to_string(),
-            cents: if r.order.yes { t.yes_cents } else { 100 - t.yes_cents },
-            usdc: (if newer { t.taker_usdc } else { t.maker_usdc }).to_string(),
-            fee: (if newer { t.fee } else { 0 }).to_string(),
-            at: t.at,
-            tx: t.tx,
+    let fills = events.iter().filter_map(|e| {
+        let What::Matched(m) = &e.what else { return None };
+        if m.maker_order != r.hash && m.taker_order != r.hash {
+            return None;
         }
+        let t = trade_of(m, r.order.wallet)?;
+        Some(FillView {
+            amount: m.amount.to_string(),
+            cents: t.cents,
+            usdc: t.usdc.to_string(),
+            fee: t.fee.to_string(),
+            at: e.at,
+            tx: e.tx,
+        })
     });
     OrderView {
         hash: r.hash,
@@ -234,7 +321,89 @@ fn order_view(r: &Record, pending: Option<&Pending>, trades: &[Trade]) -> OrderV
         reason,
         placed_at: r.placed_at,
         expiry: r.order.expiry,
+        max_fee_bps: r.order.maxFeeBps,
+        epoch: r.order.epoch.to_string(),
+        salt: r.order.salt.to_string(),
         fills: fills.collect(),
+    }
+}
+
+fn side_view(s: &SideSums) -> SideView {
+    SideView {
+        bought: s.bought.to_string(),
+        paid: s.paid.to_string(),
+        sold: s.sold.to_string(),
+        got: s.got.to_string(),
+        fees: s.fees.to_string(),
+    }
+}
+
+/// `mine` are all events of the wallet, `events` those of one market.
+fn history_view(sums: &WalletSums, events: &[Event], mine: &[Event], wallet: Address) -> HistoryView {
+    let last_sent = mine.iter().rfind(|e| matches!(e.what, What::Sent { .. })).map(|e| (e.block, e.index));
+    let line = |e: &Event| {
+        let empty = LineView {
+            kind: "",
+            yes: "0".to_owned(),
+            no: "0".to_owned(),
+            cents: None,
+            usdc: "0".to_owned(),
+            fee: "0".to_owned(),
+            held: false,
+            at: e.at,
+            tx: e.tx,
+        };
+        match &e.what {
+            What::Matched(m) => {
+                let t = trade_of(m, wallet)?;
+                let (yes, no) = if t.yes { (m.amount, 0) } else { (0, m.amount) };
+                Some(LineView {
+                    kind: if t.buys { "buy" } else { "sell" },
+                    yes: yes.to_string(),
+                    no: no.to_string(),
+                    cents: Some(t.cents),
+                    usdc: t.usdc.to_string(),
+                    fee: t.fee.to_string(),
+                    ..empty
+                })
+            }
+            What::Merged { amount, .. } => {
+                let amount = amount.to_string();
+                Some(LineView { kind: "merge", yes: amount.clone(), no: amount.clone(), usdc: amount, ..empty })
+            }
+            What::PaidOut { yes, no, usdc, .. } => {
+                // The contract writes down that it keeps a payment right before the payout it belongs to.
+                let refused = mine
+                    .iter()
+                    .any(|h| matches!(h.what, What::Held { .. }) && (h.block, h.index + 1) == (e.block, e.index) && h.tx == e.tx);
+                Some(LineView {
+                    kind: "payout",
+                    yes: yes.to_string(),
+                    no: no.to_string(),
+                    usdc: usdc.to_string(),
+                    held: refused && last_sent.is_none_or(|sent| sent < (e.block, e.index)),
+                    ..empty
+                })
+            }
+            _ => None,
+        }
+    };
+    let older = events.len().saturating_sub(MOST_LINES);
+    HistoryView {
+        yes: side_view(&sums.yes),
+        no: side_view(&sums.no),
+        merged: sums.merged.to_string(),
+        paid_out: sums.paid_out.to_string(),
+        lines: events[older..].iter().filter_map(line).collect(),
+        older,
+    }
+}
+
+fn market_of(e: &Event) -> Option<B256> {
+    match &e.what {
+        What::Matched(m) => Some(m.market),
+        What::Merged { market, .. } | What::PaidOut { market, .. } => Some(*market),
+        _ => None,
     }
 }
 
@@ -274,11 +443,11 @@ impl<S: Store, C: Chain> Service<S, C> {
         let Some(terms) = self.store.terms(id).await? else { return Ok(None) };
         let there = self.chain.market(id).await?;
         let now = self.chain.now().await?;
-        let trades = self.store.trades(id).await?;
+        // Only when the events add up to what the contract holds: a part would look like the whole.
+        let known = self.history_known() || there.status == MarketStatus::New;
+        let sums = market_sums(&self.store.market_events(id).await?).filter(|s| known && s.locked == there.locked);
         let (status, outcome) = status(there.status);
         let trading = !there.paused && matches!(there.status, MarketStatus::New | MarketStatus::Open) && now < market.tradingEnds;
-        // The contract knows this market, but this list has no match in it: it does not know what happened before.
-        let complete = there.status == MarketStatus::New || !trades.is_empty();
         Ok(Some(MarketView {
             id,
             terms_text: terms.text(),
@@ -301,21 +470,25 @@ impl<S: Store, C: Chain> Service<S, C> {
             trading,
             locked: there.locked.to_string(),
             book: if trading { book(&self.store.open_orders(id).await?, now) } else { book(&[], now) },
-            last_match: trades.last().map(|t| LastMatch { yes_cents: t.yes_cents, at: t.at }),
-            volume: complete.then(|| trades.iter().map(|t| t.volume).sum::<u128>().to_string()),
+            last_match: sums.and_then(|s| s.last).map(|(yes_cents, at)| LastMatch { yes_cents, at }),
+            volume: sums.map(|s| s.volume.to_string()),
             now,
         }))
     }
 
     pub async fn order_view(&self, hash: B256) -> Answer<Option<OrderView>> {
-        let Some(r) = self.store.order(hash).await? else { return Ok(None) };
-        let trades = self.store.trades(r.order.marketId).await?;
-        Ok(Some(order_view(&r, self.store.pending().await?.as_ref(), &trades)))
+        let Some(mut r) = self.store.order(hash).await? else { return Ok(None) };
+        // The wallet may have cancelled it on Arc a moment ago.
+        if r.closed.is_none() && self.read_back(&r).await? {
+            r = self.store.order(hash).await?.unwrap_or(r);
+        }
+        let events = self.store.market_events(r.order.marketId).await?;
+        Ok(Some(order_view(&r, self.store.pending().await?.as_ref(), &events)))
     }
 
     /// The open orders of a wallet in every market, newest first.
     pub async fn open_orders_view(&self, wallet: Address) -> Answer<Vec<OrderView>> {
-        let mut mine = self.store.wallet_orders(wallet, u64::MAX).await?;
+        let mut mine = self.orders_of(wallet, u64::MAX).await?.0;
         mine.retain(|r| r.closed.is_none());
         self.order_views(mine).await
     }
@@ -324,21 +497,80 @@ impl<S: Store, C: Chain> Service<S, C> {
         records.sort_unstable_by_key(|r| std::cmp::Reverse(r.seq));
         records.truncate(MOST_ORDERS);
         let pending = self.store.pending().await?;
-        let mut trades: BTreeMap<B256, Vec<Trade>> = BTreeMap::new();
+        let mut events: BTreeMap<B256, Vec<Event>> = BTreeMap::new();
         let mut out = Vec::new();
         for r in records {
             let id = r.order.marketId;
-            if let std::collections::btree_map::Entry::Vacant(place) = trades.entry(id) {
-                place.insert(self.store.trades(id).await?);
+            if let std::collections::btree_map::Entry::Vacant(place) = events.entry(id) {
+                place.insert(self.store.market_events(id).await?);
             }
-            out.push(order_view(&r, pending.as_ref(), &trades[&id]));
+            out.push(order_view(&r, pending.as_ref(), &events[&id]));
         }
         Ok(out)
     }
 
+    /// The wallet's orders since `since`, and its epoch. The ones it cancelled all at once on Arc are closed first.
+    async fn orders_of(&self, wallet: Address, since: u64) -> Answer<(Vec<Record>, u64)> {
+        // The epoch comes with any order; the hash does not have to exist.
+        let epoch = self.chain.order(B256::ZERO, wallet).await?.epoch;
+        let mut all = self.store.wallet_orders(wallet, since).await?;
+        for r in all.iter_mut().filter(|r| r.closed.is_none() && r.order.epoch < epoch) {
+            self.store.update(r.hash, r.filled, Some(Closed::Cancelled)).await?;
+            r.closed = Some(Closed::Cancelled);
+        }
+        Ok((all, epoch))
+    }
+
+    /// `markets` is the list of `markets_view`, so many wallets can share it.
+    pub async fn portfolio_view(&self, wallet: Address, markets: &[MarketView]) -> Answer<PortfolioView> {
+        let now = self.chain.now().await?;
+        let mut open = self.orders_of(wallet, u64::MAX).await?.0;
+        open.retain(|r| r.closed.is_none() && now < r.order.expiry);
+        let needed: u128 = open.iter().map(most_it_takes).sum();
+        let known = self.history_known();
+        let mine = self.store.wallet_events(wallet).await?;
+        let mut by_market: BTreeMap<B256, Vec<Event>> = BTreeMap::new();
+        for e in &mine {
+            if let Some(id) = market_of(e) {
+                by_market.entry(id).or_default().push(e.clone());
+            }
+        }
+        let (mut complete, mut out) = (known, Vec::new());
+        for m in markets {
+            let events = by_market.remove(&m.id).unwrap_or_default();
+            // Its volume is known only when its events add up. Then a wallet without any never had tokens in it.
+            let waits = open.iter().any(|r| r.order.marketId == m.id);
+            if events.is_empty() && m.volume.is_some() && !waits {
+                continue;
+            }
+            complete &= m.volume.is_some();
+            let has = self.chain.tokens(m.id, wallet).await?;
+            if events.is_empty() && has == Tokens::default() && !waits {
+                continue;
+            }
+            let sums = wallet_sums(&events, wallet).filter(|s| known && (s.yes_now, s.no_now) == (has.yes, has.no));
+            complete &= sums.is_some();
+            let last = events.last().map(|e| (e.block, e.index));
+            let history = sums.map(|s| history_view(&s, &events, &mine, wallet));
+            out.push((last, HoldingView { market: m.clone(), yes: has.yes.to_string(), no: has.no.to_string(), history }));
+        }
+        out.sort_by_key(|(last, _)| std::cmp::Reverse(*last));
+        Ok(PortfolioView {
+            wallet,
+            usdc: self.chain.funds(wallet).await?.usdc.to_string(),
+            needed: needed.to_string(),
+            held: self.chain.unpaid(wallet).await?.to_string(),
+            complete: complete && by_market.is_empty(),
+            orders: self.order_views(open).await?,
+            markets: out.into_iter().map(|(_, holding)| holding).collect(),
+            other_markets: by_market.into_keys().collect(),
+            now,
+        })
+    }
+
     pub async fn wallet_view(&self, wallet: Address, market: B256) -> Answer<WalletView> {
         let now = self.chain.now().await?;
-        let all = self.store.wallet_orders(wallet, 0).await?;
+        let (all, epoch) = self.orders_of(wallet, 0).await?;
         let open: Vec<&Record> = all.iter().filter(|r| r.closed.is_none() && now < r.order.expiry).collect();
         let offered = |yes: bool| -> u128 {
             open.iter().filter(|r| !r.order.buy && r.order.marketId == market && r.order.yes == yes).map(|r| r.left()).sum()
@@ -346,8 +578,6 @@ impl<S: Store, C: Chain> Service<S, C> {
         let day_ago = day_before(now);
         let funds = self.chain.funds(wallet).await?;
         let tokens = self.chain.tokens(market, wallet).await?;
-        // The epoch comes with any order; the hash does not have to exist.
-        let epoch = self.chain.order(B256::ZERO, wallet).await?.epoch;
         Ok(WalletView {
             wallet,
             epoch: epoch.to_string(),

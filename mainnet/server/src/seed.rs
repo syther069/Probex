@@ -1,7 +1,7 @@
 //! Markets come from a file on this computer. No web address can add one.
 
 use probex_core::{LAUNCH_FEE_BPS, Market, Terms};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::store::Store;
 
@@ -12,7 +12,7 @@ pub struct MarketFile {
 }
 
 /// One market. Times are seconds; the rest of the numbers are whole units of USDC.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Entry {
     pub category: String,

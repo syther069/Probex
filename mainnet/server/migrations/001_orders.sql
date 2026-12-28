@@ -83,25 +83,61 @@ $$;
 create trigger exchange_orders_forward before update on exchange_orders
   for each row execute function exchange_orders_frozen();
 
--- One waiting order that was filled, as Arc did it. Everything here can be read from Arc's events again.
-create table exchange_trades (
-  nonce bigint not null,
-  maker bytea not null references exchange_orders (hash),
-  taker bytea not null references exchange_orders (hash),
-  market_id bytea not null references exchange_markets (id),
-  amount numeric(39) not null check (amount > 0),
-  yes_cents smallint not null check (yes_cents between 1 and 99),
-  maker_usdc numeric(39) not null,
-  taker_usdc numeric(39) not null,
-  fee numeric(39) not null,
-  volume numeric(39) not null,
+-- What happened on the exchange (server/src/history.rs). All of it can be read from Arc again.
+create table exchange_events (
+  block bigint not null check (block >= 0),
+  log_index bigint not null check (log_index >= 0),
   at bigint not null,
-  tx bytea check (octet_length(tx) = 32),
-  primary key (nonce, maker)
+  tx bytea not null check (octet_length(tx) = 32),
+  kind text not null check (kind in ('matched', 'merged', 'paid_out', 'held', 'sent')),
+  -- Empty for 'held' and 'sent', which belong to a wallet only.
+  market_id bytea check (octet_length(market_id) = 32),
+  -- The waiting order's wallet for 'matched'.
+  wallet bytea not null check (octet_length(wallet) = 20),
+  taker bytea check (octet_length(taker) = 20),
+  maker_order bytea check (octet_length(maker_order) = 32),
+  taker_order bytea check (octet_length(taker_order) = 32),
+  maker_buys boolean,
+  maker_yes boolean,
+  taker_buys boolean,
+  taker_yes boolean,
+  cents smallint check (cents between 1 and 99),
+  -- Tokens for 'matched' and 'merged'.
+  amount numeric(39) check (amount > 0),
+  fee numeric(39) check (fee >= 0),
+  -- Tokens given up and USDC for 'paid_out'; USDC for 'held' and 'sent'.
+  yes numeric(39) check (yes >= 0),
+  no numeric(39) check (no >= 0),
+  usdc numeric(39) check (usdc >= 0),
+  primary key (block, log_index),
+  check ((market_id is null) = (kind in ('held', 'sent'))),
+  check (kind <> 'matched' or num_nulls(taker, maker_order, taker_order, maker_buys, maker_yes, taker_buys, taker_yes, cents, amount, fee) = 0),
+  check (kind <> 'merged' or amount is not null),
+  check (kind <> 'paid_out' or num_nulls(yes, no, usdc) = 0),
+  check (kind not in ('held', 'sent') or usdc is not null)
 );
-create index exchange_trades_market on exchange_trades (market_id, at);
--- add_trades: insert into exchange_trades (...) values (...), (...) on conflict (nonce, maker) do nothing
--- trades:     select ... from exchange_trades where market_id = $1 order by at, nonce
+create index exchange_events_market on exchange_events (market_id, block, log_index);
+create index exchange_events_wallet on exchange_events (wallet, block, log_index);
+create index exchange_events_taker on exchange_events (taker, block, log_index) where taker is not null;
+
+-- One row: the first block whose events are not here.
+create table exchange_history (
+  only_row boolean primary key default true check (only_row),
+  next_block bigint not null check (next_block > 0)
+);
+-- history_next:  select next_block from exchange_history                                     (no row: 0)
+-- add_events (one statement; without a row in `moved` nothing is stored and the answer is false):
+--   with moved as (insert into exchange_history (next_block) values ($2 + 1)
+--     on conflict (only_row) do update set next_block = greatest(exchange_history.next_block, excluded.next_block)
+--       where exchange_history.next_block >= $1 returning 1),
+--   stored as (insert into exchange_events (...) select ... from unnest(...) where exists (select 1 from moved)
+--     on conflict (block, log_index) do nothing)
+--   select exists (select 1 from moved);
+-- market_events: select ... from exchange_events where market_id = $1 order by block, log_index
+-- wallet_events: select ... from exchange_events where wallet = $1 or taker = $1 order by block, log_index
+-- traders:       select wallet from exchange_orders where market_id = $1 and filled > 0
+--                union select wallet from exchange_events where market_id = $1 and kind = 'matched'
+--                union select taker from exchange_events where market_id = $1 and kind = 'matched'
 
 -- One row: who may send now, and the transaction under way. A turn runs out by itself, by the clock of the database.
 create table exchange_sender (

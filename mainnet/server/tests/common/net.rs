@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use alloy::primitives::{Address, B256, Bytes, U256};
@@ -31,6 +32,9 @@ sol! {
         function setBlocked(address who, bool value) external;
         function balanceOf(address who) external view returns (uint256);
         function cancelOrder(ChainOrder order) external;
+        function cancelAllOrders() external;
+        function merge(bytes32 marketId, uint128 amount) external;
+        function sendUnpaid(address wallet) external;
         function propose(bytes32 marketId, uint8 outcome) external;
         function finalize(bytes32 marketId) external;
         function owed() external view returns (uint256);
@@ -60,7 +64,8 @@ pub const PAUSER: usize = 4;
 pub const TREASURY: usize = 5;
 pub const USER: usize = 6;
 
-pub struct Anvil(Child, pub u16);
+/// Ends with the program that started it.
+pub struct Anvil(Child);
 impl Drop for Anvil {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -69,7 +74,11 @@ impl Drop for Anvil {
 }
 
 pub struct Net {
-    pub anvil: Anvil,
+    /// `None` when the chain ran before this program. Then it goes on after it.
+    pub anvil: Option<Anvil>,
+    pub port: u16,
+    /// Where `deploy_exchange` put the exchange.
+    pub first_block: AtomicU64,
     pub rpc: RootProvider,
 }
 
@@ -87,16 +96,27 @@ pub fn creation_code(file: &str, contract: &str) -> Vec<u8> {
 }
 
 impl Net {
+    fn at_port(port: u16) -> Self {
+        let rpc = ProviderBuilder::default().connect_http(format!("http://127.0.0.1:{port}").parse().expect("a URL"));
+        Self { anvil: None, port, first_block: AtomicU64::new(0), rpc }
+    }
+
+    /// A chain that runs already, if it is the private one.
+    pub async fn running(port: u16, chain_id: u64) -> Option<Self> {
+        let net = Self::at_port(port);
+        let version = net.rpc.get_client_version().await.ok()?;
+        let id = net.rpc.get_chain_id().await.ok()?;
+        assert!(version.starts_with("anvil") && id == chain_id, "something else answers at port {port}");
+        Some(net)
+    }
+
     pub async fn start(port: u16, chain_id: u64) -> Self {
         let child = Command::new("anvil")
             .args(["--port", &port.to_string(), "--chain-id", &chain_id.to_string(), "--silent"])
             .stdout(Stdio::null())
             .spawn()
             .expect("anvil is installed with Foundry");
-        let net = Self {
-            anvil: Anvil(child, port),
-            rpc: ProviderBuilder::default().connect_http(format!("http://127.0.0.1:{port}").parse().expect("a URL")),
-        };
+        let net = Self { anvil: Some(Anvil(child)), ..Self::at_port(port) };
         for _ in 0..100 {
             if net.rpc.get_chain_id().await.is_ok_and(|id| id == chain_id) {
                 return net;
@@ -107,7 +127,8 @@ impl Net {
     }
 
     pub fn config(&self, exchange: Address, operator: usize) -> Config {
-        Config { rpc_url: format!("http://127.0.0.1:{}", self.anvil.1), exchange, operator: key(operator) }
+        let first_block = self.first_block.load(Ordering::Relaxed);
+        Config { rpc_url: format!("http://127.0.0.1:{}", self.port), exchange, first_block, operator: key(operator) }
     }
 
     pub async fn raw(&self, method: &'static str, params: Value) -> Value {
@@ -160,6 +181,7 @@ impl Net {
         let mut code = creation_code("ProbexExchange.sol", "ProbexExchange");
         code.extend(setup.abi_encode());
         let exchange = self.send(ADMIN, None, code).await;
+        self.first_block.store(self.rpc.get_block_number().await.expect("a number"), Ordering::Relaxed);
         for i in users {
             self.send(ADMIN, Some(usdc), Calls::mintCall { to: who(i), amount: U256::from(1_000_000_000u64) }.abi_encode()).await;
             let approve = Calls::approveCall { spender: exchange, value: U256::from(500_000_000u64) };

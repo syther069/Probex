@@ -17,7 +17,8 @@ use probex_core::{
 };
 
 use crate::chain::{Chain, ChainError, MarketStatus, Outcome, Trial};
-use crate::store::{Closed, Inserted, Job, Pending, Record, Store, StoreError, Trade};
+use crate::history::Reading;
+use crate::store::{Closed, Inserted, Job, Pending, Record, Store, StoreError};
 
 /// Rules of the site. The contract does not know them.
 pub const MIN_BUY: u128 = 1_000_000;
@@ -37,6 +38,10 @@ const MAX_PLANS: usize = 100;
 pub struct Settings {
     pub chain_id: u64,
     pub exchange: Address,
+    /// The block the exchange was made in. Its history starts there.
+    pub first_block: u64,
+    /// How long a reading of the history that reached the newest block is good for.
+    pub good_for: Duration,
     /// How long a server keeps the turn. Longer than one round takes.
     pub turn: Duration,
     /// How often, and with what pause, it looks for a result before it leaves that to the next round.
@@ -47,10 +52,12 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn new(chain_id: u64, exchange: Address) -> Self {
+    pub fn new(chain_id: u64, exchange: Address, first_block: u64) -> Self {
         Self {
             chain_id,
             exchange,
+            first_block,
+            good_for: Duration::from_secs(10),
             turn: Duration::from_secs(60),
             looks: 20,
             pause: Duration::from_millis(500),
@@ -166,6 +173,7 @@ pub struct Service<S, C> {
     /// The first half of the name each round takes the turn with. The second half counts the rounds.
     me: u64,
     rounds: AtomicU32,
+    pub(crate) reading: Reading,
 }
 
 /// A match that is worked out but not sent.
@@ -194,7 +202,7 @@ impl<S: Store, C: Chain> Service<S, C> {
     /// `me` must be another number for every server that runs, for example a random one.
     pub fn new(store: S, chain: C, settings: Settings, me: u32) -> Self {
         let domain = domain(settings.chain_id, settings.exchange);
-        Self { store, chain, settings, domain, me: u64::from(me) << 32, rounds: AtomicU32::new(0) }
+        Self { store, chain, settings, domain, me: u64::from(me) << 32, rounds: AtomicU32::new(0), reading: Reading::default() }
     }
 
     pub fn settings(&self) -> &Settings {
@@ -521,7 +529,7 @@ impl<S: Store, C: Chain> Service<S, C> {
         }
     }
 
-    /// The next wallets a final market owes money. Everybody who ever traded is known here, because only we send matches.
+    /// The next wallets a final market owes money. After a restart they are known once the history is read.
     async fn next_payout(&self, id: B256, status: MarketStatus, locked: u128) -> Result<Option<Pending>, WorkError> {
         let MarketStatus::Final(outcome) = status else { return Ok(None) };
         if locked == 0 {
@@ -631,7 +639,7 @@ impl<S: Store, C: Chain> Service<S, C> {
     /// The number is used up, so nothing can happen to this transaction any more. Arc says what came of it. Everything is
     /// judged against what the orders had filled when the match was planned, so stopping halfway and repeating it is harmless.
     async fn finish(&self, me: u64, pending: Pending) -> Result<Step, WorkError> {
-        let (mut traded, mut explained, mut passed_over) = (Vec::new(), false, Vec::new());
+        let (mut traded, mut explained, mut passed_over) = (false, false, Vec::new());
         for (hash, before) in &pending.before {
             let Some(r) = self.store.order(*hash).await? else { continue };
             self.read_back(&r).await?;
@@ -639,12 +647,12 @@ impl<S: Store, C: Chain> Service<S, C> {
             // Only this function closes an order of this match as skipped, so that is no news.
             explained |= r.closed.is_some_and(|why| why != Closed::Skipped);
             if r.filled > *before {
-                traded.push((r.clone(), r.filled - before));
+                traded = true;
             } else {
                 passed_over.push(r);
             }
         }
-        if traded.is_empty() {
+        if !traded {
             // Nothing matched. Unless an order was closed meanwhile, or a trial fails now too, only a smart wallet can have
             // answered in another way when it counted. In those two cases the next round finds out what is wrong.
             passed_over.retain(|r| signer_of(order_digest(&r.order, &self.domain), &r.signature) != Some(r.order.wallet));
@@ -654,11 +662,9 @@ impl<S: Store, C: Chain> Service<S, C> {
         }
         // These would be passed over again, at our cost. A server that lost its turn may have read what a later match did, so
         // it has to show that it still has it.
-        let trades = self.trades(&pending, &traded).await?;
-        if (!passed_over.is_empty() || !trades.is_empty()) && !self.store.set_pending(me, Some(pending.clone())).await? {
+        if !passed_over.is_empty() && !self.store.set_pending(me, Some(pending.clone())).await? {
             return Ok(Step::Busy);
         }
-        self.store.add_trades(trades).await?;
         for r in passed_over {
             self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
         }
@@ -668,46 +674,12 @@ impl<S: Store, C: Chain> Service<S, C> {
         Ok(Step::Done(pending.job))
     }
 
-    /// What each waiting order got, worked out from what Arc says it has filled now and what it had before.
-    async fn trades(&self, pending: &Pending, traded: &[(Record, u128)]) -> Result<Vec<Trade>, WorkError> {
-        let Job::Match { market: id, taker, .. } = &pending.job else { return Ok(Vec::new()) };
-        let Some((newer, _)) = traded.iter().find(|(r, _)| r.hash == *taker) else { return Ok(Vec::new()) };
-        let Some(market) = self.store.market(*id).await? else { return Ok(Vec::new()) };
-        let hashes: Vec<B256> = pending.sent.iter().map(|s| s.hash).collect();
-        let mined = self.chain.mined(&hashes).await?;
-        let at = match mined {
-            Some((_, at)) => at,
-            None => self.chain.now().await?,
-        };
-        let makers = traded.iter().filter(|(r, _)| r.hash != *taker);
-        Ok(makers
-            .map(|(r, amount)| {
-                let pair = r.order.yes != newer.order.yes;
-                let maker_usdc = cost(*amount, r.order.priceCents);
-                let taker_usdc = if pair { amount - maker_usdc } else { maker_usdc };
-                Trade {
-                    nonce: pending.nonce,
-                    market: *id,
-                    maker: r.hash,
-                    taker: *taker,
-                    amount: *amount,
-                    yes_cents: if r.order.yes { r.order.priceCents } else { 100 - r.order.priceCents },
-                    maker_usdc,
-                    taker_usdc,
-                    fee: fee_of(taker_usdc, market.feeBps),
-                    volume: if pair { *amount } else { maker_usdc },
-                    at,
-                    tx: mined.map(|(hash, _)| hash),
-                }
-            })
-            .collect())
-    }
-
     /// Writes down what Arc says about an order. True when that is news.
-    async fn read_back(&self, r: &Record) -> Result<bool, WorkError> {
+    pub(crate) async fn read_back(&self, r: &Record) -> Result<bool, WorkError> {
         let there = self.chain.order(r.hash, r.order.wallet).await?;
         let filled = there.filled.unwrap_or(r.filled);
-        let closed = if there.filled.is_none() || there.epoch != r.order.epoch {
+        // The epoch only goes up. A lower one than the order's is the answer of a node that is behind.
+        let closed = if there.filled.is_none() || there.epoch > r.order.epoch {
             Some(Closed::Cancelled)
         } else if filled >= r.order.amount {
             Some(Closed::Filled)

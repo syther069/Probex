@@ -5,6 +5,7 @@ pub mod api;
 pub mod chain;
 pub mod config;
 pub mod evm;
+pub mod history;
 pub mod seed;
 pub mod service;
 pub mod store;

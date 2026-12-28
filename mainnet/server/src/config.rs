@@ -7,6 +7,7 @@ pub const ARC_MAINNET: u64 = 5042;
 
 const RPC: &str = "EXCHANGE_RPC_URL";
 const EXCHANGE: &str = "EXCHANGE_ADDRESS";
+const FIRST: &str = "EXCHANGE_FIRST_BLOCK";
 const KEY: &str = "EXCHANGE_OPERATOR_KEY";
 
 /// Read from the environment of the server only. It has no `Debug`, so neither the key nor the address of the node, which
@@ -14,6 +15,8 @@ const KEY: &str = "EXCHANGE_OPERATOR_KEY";
 pub struct Config {
     pub rpc_url: String,
     pub exchange: Address,
+    /// The block the exchange was made in.
+    pub first_block: u64,
     pub operator: PrivateKeySigner,
 }
 
@@ -24,6 +27,8 @@ pub enum ConfigError {
     Invalid(&'static str),
     MainnetClosed,
     NoExchange,
+    /// The exchange was not made in this block, so its history would have a hole or be read for hours.
+    OtherFirstBlock,
     NotOperator,
     /// The contract at this address hashes orders in another way than this server.
     OtherRules,
@@ -37,6 +42,7 @@ impl std::fmt::Display for ConfigError {
             Self::Invalid(name) => write!(f, "{name} is not valid"),
             Self::MainnetClosed => f.write_str("Arc mainnet is closed: MAINNET_OPEN in config.rs is false"),
             Self::NoExchange => write!(f, "there is no contract at {EXCHANGE}"),
+            Self::OtherFirstBlock => write!(f, "the exchange was not made in the block of {FIRST}"),
             Self::NotOperator => write!(f, "the wallet of {KEY} may not send matches to this exchange"),
             Self::OtherRules => write!(f, "the contract at {EXCHANGE} does not have the rules of this server"),
             Self::Arc(e) => e.fmt(f),
@@ -57,6 +63,7 @@ impl Config {
         Ok(Self {
             rpc_url: text(RPC)?,
             exchange: text(EXCHANGE)?.parse().map_err(|_| ConfigError::Invalid(EXCHANGE))?,
+            first_block: text(FIRST)?.parse().map_err(|_| ConfigError::Invalid(FIRST))?,
             operator: text(KEY)?.parse().map_err(|_| ConfigError::Invalid(KEY))?,
         })
     }

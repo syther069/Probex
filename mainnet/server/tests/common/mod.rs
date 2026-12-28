@@ -14,13 +14,16 @@ use probex_core::{
     domain, fee_of, market_id, order_digest, order_hash, signer_of,
 };
 use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
-use probex_server::store::{Inserted, Pending, Record, Signed, StoreError, Trade};
+use probex_server::history::{Event, Match, What};
+use probex_server::store::{Inserted, Pending, Record, Signed, StoreError};
 use probex_server::{Chain, ChainError, Closed, MemoryStore, Service, Settings, Store};
 
 pub const START: u64 = 1_800_000_000;
 pub const CHAIN: u64 = 31_337;
 pub const TOKEN: u128 = 1_000_000;
 pub const EXCHANGE: Address = Address::repeat_byte(0xE5);
+/// The block the exchange was made in.
+pub const FIRST: u64 = 100;
 
 /// What happens to the next transactions that are sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,7 +71,24 @@ pub struct World {
     pub mempool: Vec<(u64, u128, Bytes)>,
     /// Every transaction that was mined, and whether it worked.
     pub mined: Vec<(Bytes, bool)>,
-    pub mined_hashes: HashSet<B256>,
+    /// The newest block. Every mined transaction makes one.
+    pub height: u64,
+    /// The transaction that runs now.
+    pub tx: B256,
+    /// What the contract wrote down, in order.
+    pub logs: Vec<Event>,
+    /// The node gives the events of this many blocks at once, at most; 0 means no limit.
+    pub most_range: u64,
+    /// The node answers this many more questions about events, then every one fails.
+    pub log_reads: Option<u32>,
+    /// The node takes a question about events and never answers.
+    pub logs_hang: bool,
+    /// The node that is asked for events is this many blocks behind, and does not say so.
+    pub logs_behind: u64,
+    /// The ranges that were asked for.
+    pub ranges: Vec<(u64, u64)>,
+    /// USDC the contract keeps because USDC refused the payment.
+    pub unpaid: HashMap<Address, u128>,
     pub sends: u32,
     pub offline: bool,
     /// The highest fee the chain adapter signs; 0 means no limit.
@@ -101,7 +121,57 @@ impl World {
 
     /// USDC of everybody, in wallets, locked, or taken as a fee. Never changes.
     pub fn all_usdc(&self) -> u128 {
-        self.usdc.values().sum::<u128>() + self.total_locked() + self.fees
+        self.usdc.values().sum::<u128>() + self.total_locked() + self.fees + self.unpaid.values().sum::<u128>()
+    }
+
+    pub fn write_down(&mut self, what: What) {
+        let index = self.logs.iter().filter(|e| e.block == self.height).count() as u64;
+        self.logs.push(Event { block: self.height, index, at: self.now, tx: self.tx, what });
+    }
+
+    /// A transaction of a user, in a block of its own.
+    fn block(&mut self) {
+        self.height += 1;
+        self.tx = keccak256(self.height.to_be_bytes());
+    }
+
+    fn pay(&mut self, wallet: Address, usdc: u128) {
+        if self.blocked.contains(&wallet) {
+            *self.unpaid.entry(wallet).or_default() += usdc;
+            self.write_down(What::Held { wallet, usdc });
+        } else {
+            *self.usdc.entry(wallet).or_default() += usdc;
+        }
+    }
+
+    pub fn send_unpaid(&mut self, wallet: Address) {
+        self.block();
+        let usdc = self.unpaid.remove(&wallet).expect("something is kept");
+        *self.usdc.entry(wallet).or_default() += usdc;
+        self.write_down(What::Sent { wallet, usdc });
+    }
+
+    pub fn merge(&mut self, market: B256, wallet: Address, amount: u128) {
+        self.block();
+        let t = self.tokens.entry((market, wallet)).or_default();
+        t.yes -= amount;
+        t.no -= amount;
+        *self.locked.entry(market).or_default() -= amount;
+        *self.usdc.entry(wallet).or_default() += amount;
+        self.write_down(What::Merged { market, wallet, amount });
+    }
+
+    pub fn cancel_order(&mut self, order: &Order) {
+        self.block();
+        self.filled.insert(order_hash(order), None);
+        self.write_down(What::Cancelled { order: order_hash(order) });
+    }
+
+    pub fn cancel_all(&mut self, wallet: Address) {
+        self.block();
+        let epoch = self.epoch.entry(wallet).or_default();
+        *epoch += 1;
+        self.write_down(What::AllCancelled { wallet });
     }
 
     fn take(&mut self, wallet: Address, amount: u128) -> bool {
@@ -198,7 +268,22 @@ impl World {
             let taker_usdc = if pair { amount - maker_usdc } else { maker_usdc };
             left -= amount;
             usdc += taker_usdc;
-            fees += fee_of(taker_usdc, c.terms.feeBps);
+            let fee = fee_of(taker_usdc, c.terms.feeBps);
+            fees += fee;
+            self.write_down(What::Matched(Match {
+                market: id,
+                maker: maker.wallet,
+                taker: taker.wallet,
+                maker_order: order_hash(maker),
+                taker_order: order_hash(taker),
+                maker_buys: maker.buy,
+                maker_yes: maker.yes,
+                taker_buys: taker.buy,
+                taker_yes: taker.yes,
+                cents: maker.priceCents,
+                amount,
+                fee,
+            }));
         }
         let amount = wanted - left;
         if amount == 0 {
@@ -217,7 +302,7 @@ impl World {
             due.push((taker.wallet, usdc - fees));
         }
         for (wallet, sum) in due {
-            *self.usdc.entry(wallet).or_default() += sum;
+            self.pay(wallet, sum);
         }
         let f = self.filled.entry(order_hash(taker)).or_insert(Some(0));
         *f = f.map(|x| x + amount);
@@ -237,8 +322,14 @@ impl World {
                 Outcome::No => t.no,
                 Outcome::Cancelled => (t.yes + t.no) / 2,
             };
-            *self.usdc.entry(*w).or_default() += due;
+            if t == Tokens::default() {
+                continue;
+            }
+            if due > 0 {
+                self.pay(*w, due);
+            }
             *self.locked.entry(c.marketId).or_default() -= due;
+            self.write_down(What::PaidOut { market: c.marketId, wallet: *w, yes: t.yes, no: t.no, usdc: due });
         }
         Ok(())
     }
@@ -261,7 +352,8 @@ impl World {
             let Some((_, fee, call)) = next else { return };
             let nonce = self.nonce;
             let raw = [&nonce.to_be_bytes()[..], &fee.to_be_bytes()[..], &call].concat();
-            self.mined_hashes.insert(keccak256(raw));
+            self.height += 1;
+            self.tx = keccak256(raw);
             self.mempool.retain(|t| t.0 != nonce);
             self.nonce += 1;
             let ok = self.run(&call, d, true).is_ok();
@@ -403,8 +495,34 @@ impl Chain for Fake {
         raw.extend(call.iter());
         self.read(|_| Signed { hash: keccak256(&raw), raw: raw.into(), fee_per_gas: fee })
     }
-    async fn mined(&self, hashes: &[B256]) -> Result<Option<(B256, u64)>, ChainError> {
-        self.read(|w| hashes.iter().find(|h| w.mined_hashes.contains(*h)).map(|h| (*h, w.now)))
+    async fn unpaid(&self, wallet: Address) -> Result<u128, ChainError> {
+        self.read(|w| w.unpaid.get(&wallet).copied().unwrap_or(0))
+    }
+    async fn head(&self) -> Result<u64, ChainError> {
+        self.read(|w| w.height)
+    }
+    async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, ChainError> {
+        tokio::task::yield_now().await;
+        if self.lock().logs_hang {
+            tokio::time::sleep(Duration::from_secs(600)).await;
+        }
+        {
+            let mut w = self.lock();
+            match w.log_reads {
+                Some(0) => return Err(ChainError("no logs".into())),
+                Some(n) => w.log_reads = Some(n - 1),
+                None => {}
+            }
+            assert!(from <= to && to <= w.height, "{from} to {to}, but the newest is {}", w.height);
+            if w.most_range > 0 && to - from >= w.most_range {
+                return Err(ChainError("too many blocks".into()));
+            }
+            w.ranges.push((from, to));
+        }
+        self.read(|w| {
+            let to = to.min(w.height.saturating_sub(w.logs_behind));
+            w.logs.iter().filter(|e| (from..=to).contains(&e.block)).cloned().collect()
+        })
     }
     async fn send(&self, raw: &Bytes) -> Result<(), ChainError> {
         tokio::task::yield_now().await;
@@ -457,8 +575,14 @@ pub fn terms() -> Market {
 impl Town {
     pub async fn new() -> Self {
         let users: Vec<_> = (0..4).map(user).collect();
-        let mut world =
-            World { now: START, limit_market: 1_000 * TOKEN, limit_total: 1_000 * TOKEN, nonce: 7, ..Default::default() };
+        let mut world = World {
+            now: START,
+            limit_market: 1_000 * TOKEN,
+            limit_total: 1_000 * TOKEN,
+            nonce: 7,
+            height: FIRST,
+            ..Default::default()
+        };
         for u in &users {
             world.usdc.insert(u.address(), 1_000 * TOKEN);
             world.approved.insert(u.address(), u128::MAX / 2);
@@ -483,16 +607,23 @@ impl Town {
     }
 
     pub fn server_with(&self, me: u32, turn: Duration) -> Service<MemoryStore, Fake> {
-        let mut s = Settings::new(CHAIN, EXCHANGE);
+        let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
         (s.looks, s.pause, s.turn) = (2, Duration::from_millis(1), turn);
         Service::new(self.store.clone(), self.chain.clone(), s, me)
     }
 
     /// Like a real one: it waits for its turn.
     pub fn server_that_waits(&self, me: u32) -> Service<MemoryStore, Fake> {
-        let mut s = Settings::new(CHAIN, EXCHANGE);
+        let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
         (s.looks, s.pause) = (2_000, Duration::from_millis(1));
         Service::new(self.store.clone(), self.chain.clone(), s, me)
+    }
+
+    /// The program starts again: the order list is empty, Arc is as it was.
+    pub async fn restart(&mut self) {
+        self.store = MemoryStore::default();
+        self.chain.list = self.store.clone();
+        self.server(0).add_market(self.market.clone()).await.expect("stored");
     }
 
     pub fn order(&mut self, who: usize, buy: bool, yes: bool, cents: u8, hundredths: u128) -> Order {
@@ -550,11 +681,17 @@ impl Store for LosesTurn {
     async fn all_markets(&self) -> Answer<Vec<(B256, Market)>> {
         self.0.all_markets().await
     }
-    async fn add_trades(&self, trades: Vec<Trade>) -> Answer<()> {
-        self.0.add_trades(trades).await
+    async fn history_next(&self) -> Answer<u64> {
+        self.0.history_next().await
     }
-    async fn trades(&self, market: B256) -> Answer<Vec<Trade>> {
-        self.0.trades(market).await
+    async fn add_events(&self, from: u64, to: u64, events: Vec<Event>) -> Answer<bool> {
+        self.0.add_events(from, to, events).await
+    }
+    async fn market_events(&self, market: B256) -> Answer<Vec<Event>> {
+        self.0.market_events(market).await
+    }
+    async fn wallet_events(&self, wallet: Address) -> Answer<Vec<Event>> {
+        self.0.wallet_events(wallet).await
     }
     async fn markets(&self) -> Answer<Vec<(B256, Market)>> {
         self.0.markets().await

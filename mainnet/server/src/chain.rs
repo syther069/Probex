@@ -4,6 +4,7 @@ use std::future::Future;
 
 use alloy::primitives::{Address, B256, Bytes};
 
+use crate::history::Event;
 use crate::store::Signed;
 
 /// Arc did not answer, or not in a way that can be used. A transaction that was being sent may or may not have arrived.
@@ -104,6 +105,11 @@ pub trait Chain: Send + Sync {
     /// Signs a transaction and does not send it. It pays more than `above`, so it can take the place of an earlier copy.
     fn sign(&self, call: &Bytes, nonce: u64, above: Option<u128>) -> impl Future<Output = Answer<Signed>> + Send;
     fn send(&self, raw: &Bytes) -> impl Future<Output = Answer<()>> + Send;
-    /// Which of these transactions was mined, and when. `None` when Arc does not know any of them.
-    fn mined(&self, hashes: &[B256]) -> impl Future<Output = Answer<Option<(B256, u64)>>> + Send;
+
+    /// USDC the exchange keeps for a wallet, because USDC refused a payment to it.
+    fn unpaid(&self, wallet: Address) -> impl Future<Output = Answer<u128>> + Send;
+    /// The number of the newest block.
+    fn head(&self) -> impl Future<Output = Answer<u64>> + Send;
+    /// The events of the exchange in these blocks, both ends included, in their order. An error when that is too much at once.
+    fn events(&self, from: u64, to: u64) -> impl Future<Output = Answer<Vec<Event>>> + Send;
 }

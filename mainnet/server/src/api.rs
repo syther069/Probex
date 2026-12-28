@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -21,7 +22,7 @@ use tokio::sync::{Notify, Semaphore, watch};
 use crate::chain::Chain;
 use crate::service::{CancelAnswer, Placed, Reject, Service, Step, WorkError};
 use crate::store::Store;
-use crate::views::{MarketView, refusal_code};
+use crate::views::{MarketView, OrderView, refusal_code};
 
 /// A signature of 8,192 bytes is 16,384 characters.
 const MOST_BODY: usize = 24_000;
@@ -34,6 +35,8 @@ const AT_ONCE: usize = 64;
 const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
 /// How old the list of markets may be.
 const FRESH: Duration = Duration::from_secs(2);
+/// How long a page waits for the newest events. The first reading after a start can take minutes, and nobody waits for that.
+const WAIT_FOR_HISTORY: Duration = Duration::from_secs(3);
 /// A transaction without an answer is looked at again by the worker, this often and with this pause.
 const LOOK_AGAIN: (u32, Duration) = (60, Duration::from_secs(2));
 
@@ -43,26 +46,38 @@ pub struct App<S, C> {
     wake: Notify,
     /// Runs of the worker: started, finished.
     runs: watch::Sender<(u64, u64)>,
-    markets: tokio::sync::Mutex<Option<(Instant, Arc<Vec<MarketView>>)>>,
+    /// The same for the reader of the history, and when the last reading started.
+    read: Notify,
+    reads: watch::Sender<(u64, u64, Instant)>,
+    markets: tokio::sync::Mutex<Option<Kept>>,
+    /// Goes up when the list of markets is out of date. The worker only counts: it never waits for a page that is worked out.
+    changes: AtomicU64,
     callers: Mutex<HashMap<(IpAddr, bool), (Instant, u32)>>,
     room: Semaphore,
 }
 
+/// The list of markets, when it was made, and `changes` at that time.
+type Kept = (Instant, u64, Arc<Vec<MarketView>>);
 type Shared<S, C> = State<Arc<App<S, C>>>;
 
 impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
-    /// Starts the worker too, which ends with the last `Arc`.
+    /// Starts the worker and the reader too, which end with the last `Arc`.
     pub fn start(service: Service<S, C>, usdc: Address) -> Arc<Self> {
         let app = Arc::new(Self {
             service,
             usdc,
             wake: Notify::new(),
             runs: watch::Sender::new((0, 0)),
+            read: Notify::new(),
+            reads: watch::Sender::new((0, 0, Instant::now())),
             markets: tokio::sync::Mutex::new(None),
+            changes: AtomicU64::new(0),
             callers: Mutex::default(),
             room: Semaphore::new(AT_ONCE),
         });
         tokio::spawn(worker(Arc::clone(&app)));
+        tokio::spawn(reader(Arc::clone(&app)));
+        app.read.notify_one();
         app
     }
 
@@ -72,6 +87,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             .route("/v1/markets", get(markets::<S, C>))
             .route("/v1/markets/{id}", get(market::<S, C>))
             .route("/v1/wallets/{wallet}/orders", get(open_orders::<S, C>))
+            .route("/v1/wallets/{wallet}/portfolio", get(portfolio::<S, C>))
             .route("/v1/wallets/{wallet}/markets/{id}", get(wallet::<S, C>))
             .route("/v1/orders", post(place::<S, C>))
             .route("/v1/orders/{hash}", get(order::<S, C>))
@@ -94,6 +110,62 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         let next = runs.borrow().0 + 1;
         self.wake();
         let _late = tokio::time::timeout(WAIT_FOR_MATCH, runs.wait_for(|(_, finished)| *finished >= next)).await;
+    }
+
+    /// Makes sure that the history is not older than a moment, or in any case read again with `again`. False when it could not
+    /// be done in time; then there is no point in asking again for the same page.
+    async fn read_on(&self, again: bool) -> bool {
+        let age = self.service.history_age();
+        if !again && age.is_some_and(|age| age < FRESH) {
+            return true;
+        }
+        let mut reads = self.reads.subscribe();
+        let (started, finished, since) = *reads.borrow();
+        self.read.notify_one();
+        // The first reading takes long, and one that hangs was waited for already.
+        if age.is_none() || (started > finished && since.elapsed() > WAIT_FOR_HISTORY) {
+            return false;
+        }
+        tokio::time::timeout(WAIT_FOR_HISTORY, reads.wait_for(|r| r.1 > started)).await.is_ok()
+    }
+
+    /// The history can be a match behind the contract. Then it is read once more before "not known" is said.
+    async fn market_views(&self) -> Result<Vec<MarketView>, WorkError> {
+        let in_time = self.read_on(false).await;
+        let views = self.service.markets_view().await?;
+        if in_time && views.iter().any(|v| v.volume.is_none()) && self.read_on(true).await {
+            return self.service.markets_view().await;
+        }
+        Ok(views)
+    }
+
+    /// One request works the list out, the others wait for it.
+    async fn market_list(&self, again: bool) -> Result<Arc<Vec<MarketView>>, WorkError> {
+        let mut kept = self.markets.lock().await;
+        let changes = self.changes.load(Ordering::Relaxed);
+        if let Some((at, made, list)) = kept.as_ref()
+            && !again
+            && *made == changes
+            && at.elapsed() < FRESH
+        {
+            return Ok(Arc::clone(list));
+        }
+        let list = Arc::new(self.market_views().await?);
+        *kept = Some((Instant::now(), changes, Arc::clone(&list)));
+        Ok(list)
+    }
+
+    /// An order with every match that Arc has confirmed, if they can be read now.
+    async fn order_with_fills(&self, hash: B256) -> Result<Option<OrderView>, WorkError> {
+        let view = self.service.order_view(hash).await?;
+        let whole = view.as_ref().is_none_or(|v| {
+            let read = v.fills.iter().filter_map(|f| f.amount.parse::<u128>().ok()).sum::<u128>();
+            v.filled == read.to_string()
+        });
+        if whole {
+            return Ok(view);
+        }
+        if self.read_on(true).await { self.service.order_view(hash).await } else { Ok(view) }
     }
 
     fn may_call(&self, who: IpAddr, writes: bool) -> bool {
@@ -133,7 +205,10 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         app.runs.send_modify(|r| r.0 += 1);
         let result = app.service.work().await;
         app.runs.send_modify(|r| r.1 = r.0);
-        *app.markets.lock().await = None;
+        if result.as_ref().is_ok_and(|steps| steps.iter().any(|s| matches!(s, Step::Done(_)))) {
+            app.read.notify_one();
+        }
+        app.changes.fetch_add(1, Ordering::Relaxed);
         let waits = match &result {
             Ok(steps) => matches!(steps.last(), Some(Step::Waiting(_) | Step::Busy)),
             Err(e) => {
@@ -142,6 +217,27 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
             }
         };
         looks = if waits && looks < LOOK_AGAIN.0 { looks + 1 } else { 0 };
+    }
+}
+
+/// Reads on whenever it is woken: at the start, by a request, and after a match or a payout. Apart from the worker, so the
+/// orders never wait for it.
+async fn reader<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
+    let app = {
+        let weak = Arc::downgrade(&app);
+        drop(app);
+        weak
+    };
+    loop {
+        let Some(app) = app.upgrade() else { return };
+        if tokio::time::timeout(Duration::from_secs(5), app.read.notified()).await.is_err() {
+            continue;
+        }
+        app.reads.send_modify(|r| (r.0, r.2) = (r.0 + 1, Instant::now()));
+        if let Err(e) = app.service.read_history().await {
+            eprintln!("history: {}", work_code(&e));
+        }
+        app.reads.send_modify(|r| r.1 = r.0);
     }
 }
 
@@ -286,17 +382,7 @@ async fn rules<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>)
 }
 
 async fn markets<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Result<Response, Code> {
-    // One request works the list out, the others wait for it.
-    let mut kept = app.markets.lock().await;
-    let list = match kept.as_ref() {
-        Some((at, list)) if at.elapsed() < FRESH => Arc::clone(list),
-        _ => {
-            let list = Arc::new(app.service.markets_view().await?);
-            *kept = Some((Instant::now(), Arc::clone(&list)));
-            list
-        }
-    };
-    drop(kept);
+    let list = app.market_list(false).await?;
     #[derive(Serialize)]
     struct Body<'a> {
         markets: &'a [MarketView],
@@ -308,7 +394,12 @@ async fn market<S: Store + 'static, C: Chain + 'static>(
     State(app): Shared<S, C>,
     Path(market): Path<String>,
 ) -> Result<Response, Code> {
-    let view = app.service.market_view(id(&market)?).await?.ok_or(NOT_FOUND)?;
+    let market = id(&market)?;
+    let in_time = app.read_on(false).await;
+    let mut view = app.service.market_view(market).await?.ok_or(NOT_FOUND)?;
+    if in_time && view.volume.is_none() && app.read_on(true).await {
+        view = app.service.market_view(market).await?.ok_or(NOT_FOUND)?;
+    }
     if view.status == "final" && view.locked != "0" {
         // The result is there and somebody is not paid yet.
         app.wake();
@@ -322,9 +413,28 @@ async fn open_orders<S: Store + 'static, C: Chain + 'static>(
 ) -> Result<Response, Code> {
     #[derive(Serialize)]
     struct Body {
-        orders: Vec<crate::views::OrderView>,
+        orders: Vec<OrderView>,
     }
     Ok(json(StatusCode::OK, &Body { orders: app.service.open_orders_view(id(&wallet)?).await? }))
+}
+
+async fn portfolio<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    Path(wallet): Path<String>,
+) -> Result<Response, Code> {
+    let wallet = id(&wallet)?;
+    let list = app.market_list(false).await?;
+    let in_time = app.read_on(false).await;
+    let mut view = app.service.portfolio_view(wallet, &list).await?;
+    if in_time && !view.complete && app.read_on(true).await {
+        let list = app.market_list(true).await?;
+        view = app.service.portfolio_view(wallet, &list).await?;
+    }
+    if view.markets.iter().any(|m| m.market.status == "final" && m.market.locked != "0") {
+        // Somebody is not paid yet.
+        app.wake();
+    }
+    Ok(json(StatusCode::OK, &view))
 }
 
 async fn wallet<S: Store + 'static, C: Chain + 'static>(
@@ -340,7 +450,7 @@ async fn order<S: Store + 'static, C: Chain + 'static>(
     State(app): Shared<S, C>,
     Path(hash): Path<String>,
 ) -> Result<Response, Code> {
-    let view = app.service.order_view(id(&hash)?).await?.ok_or(NOT_FOUND)?;
+    let view = app.order_with_fills(id(&hash)?).await?.ok_or(NOT_FOUND)?;
     if matches!(view.state, "matched" | "sent") {
         app.wake();
     }
@@ -373,9 +483,9 @@ async fn place<S: Store + 'static, C: Chain + 'static>(
     #[derive(Serialize)]
     struct Body {
         hash: B256,
-        order: Option<crate::views::OrderView>,
+        order: Option<OrderView>,
     }
-    Ok(json(status, &Body { hash, order: app.service.order_view(hash).await.ok().flatten() }))
+    Ok(json(status, &Body { hash, order: app.order_with_fills(hash).await.ok().flatten() }))
 }
 
 async fn cancel<S: Store + 'static, C: Chain + 'static>(
@@ -392,7 +502,7 @@ async fn cancel<S: Store + 'static, C: Chain + 'static>(
         CancelAnswer::Unknown => return Err(NOT_FOUND),
         CancelAnswer::BadSignature => return Err(Code::new(StatusCode::UNPROCESSABLE_ENTITY, "bad_signature")),
     };
-    *app.markets.lock().await = None;
+    app.changes.fetch_add(1, Ordering::Relaxed);
     #[derive(Serialize)]
     struct Body {
         result: &'static str,

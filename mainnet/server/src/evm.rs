@@ -1,5 +1,6 @@
 //! Arc itself, over JSON-RPC.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use alloy::consensus::SignableTransaction;
@@ -9,16 +10,17 @@ use alloy::eips::{BlockId, BlockNumberOrTag};
 use alloy::network::TxSignerSync;
 use alloy::primitives::{Address, B256, Bytes, TxKind, U256, keccak256};
 use alloy::providers::{Provider, ProviderBuilder, RootProvider};
-use alloy::rpc::types::TransactionRequest;
+use alloy::rpc::types::{Filter, Log, TransactionRequest};
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol;
-use alloy::sol_types::SolCall;
+use alloy::sol_types::{SolCall, SolEvent, SolEventInterface};
 use alloy::transports::http::reqwest::Client;
 use alloy::transports::{RpcError, TransportErrorKind};
 use probex_core::{Exchange, Order, domain, order_digest};
 
 use crate::chain::{Chain, ChainError, Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
 use crate::config::{Config, ConfigError, MAINNET_OPEN, check_network};
+use crate::history::{Event, Match, What};
 use crate::store::Signed;
 
 sol! {
@@ -68,6 +70,37 @@ fn whole(x: U256) -> Answer<u128> {
     u128::try_from(x).map_err(|_| odd("an amount"))
 }
 
+/// An event in the words of this server.
+fn what(log: &alloy::primitives::Log) -> Answer<What> {
+    use Exchange::ExchangeEvents as E;
+    let bad = |_| odd("an event");
+    Ok(match E::decode_log(log).map_err(bad)?.data {
+        E::Matched(m) => What::Matched(Match {
+            market: m.marketId,
+            maker: m.maker,
+            taker: m.taker,
+            maker_order: m.makerHash,
+            taker_order: m.takerHash,
+            maker_buys: m.makerBuys,
+            maker_yes: m.makerYes,
+            taker_buys: m.takerBuys,
+            taker_yes: m.takerYes,
+            cents: m.priceCents,
+            amount: whole(m.amount)?,
+            fee: whole(m.takerFee)?,
+        }),
+        E::Merged(m) => What::Merged { market: m.marketId, wallet: m.wallet, amount: whole(m.amount)? },
+        E::PaidOut(p) => {
+            What::PaidOut { market: p.marketId, wallet: p.wallet, yes: whole(p.yes)?, no: whole(p.no)?, usdc: whole(p.usdc)? }
+        }
+        E::PaymentHeld(p) => What::Held { wallet: p.wallet, usdc: whole(p.usdc)? },
+        E::UnpaidSent(p) => What::Sent { wallet: p.wallet, usdc: whole(p.usdc)? },
+        E::OrderCancelled(c) => What::Cancelled { order: c.orderHash },
+        E::AllOrdersCancelled(c) => What::AllCancelled { wallet: c.wallet },
+        E::TreasuryChanged(_) => return Err(odd("an event")),
+    })
+}
+
 impl EvmChain {
     /// Connects, and refuses to start on a closed network, at a contract with other rules, or with a wallet that may not
     /// send matches.
@@ -105,6 +138,12 @@ impl EvmChain {
         if !chain.ask(&Exchange::hasRoleCall { role, account: operator }).await.map_err(ConfigError::Arc)? {
             return Err(ConfigError::NotOperator);
         }
+        // The constructor writes down the first treasury. A later start would leave out matches and nobody would see it.
+        let made = chain.logs(config.first_block, config.first_block, vec![Exchange::TreasuryChanged::SIGNATURE_HASH]);
+        let first = made.await.map_err(ConfigError::Arc)?;
+        if !first.iter().any(|l| l.log_decode::<Exchange::TreasuryChanged>().is_ok_and(|e| e.data().previous == Address::ZERO)) {
+            return Err(ConfigError::OtherFirstBlock);
+        }
         chain.usdc = chain.ask(&Exchange::usdcCall {}).await.map_err(ConfigError::Arc)?;
         Ok(chain)
     }
@@ -115,6 +154,11 @@ impl EvmChain {
 
     pub fn chain_id(&self) -> u64 {
         self.chain_id
+    }
+
+    async fn logs(&self, from: u64, to: u64, kinds: Vec<B256>) -> Answer<Vec<Log>> {
+        let filter = Filter::new().address(self.exchange).event_signature(kinds).from_block(from).to_block(to);
+        self.provider.get_logs(&filter).await.map_err(|e| unclear(&e))
     }
 
     /// Reads from the exchange.
@@ -271,14 +315,47 @@ impl Chain for EvmChain {
         Ok(Signed { hash: *signed.hash(), raw: signed.encoded_2718().into(), fee_per_gas })
     }
 
-    async fn mined(&self, hashes: &[B256]) -> Answer<Option<(B256, u64)>> {
-        for hash in hashes {
-            let Some(receipt) = self.provider.get_transaction_receipt(*hash).await.map_err(|e| unclear(&e))? else { continue };
-            let Some(number) = receipt.block_number else { continue };
-            let block = self.provider.get_block_by_number(number.into()).await.map_err(|e| unclear(&e))?;
-            return Ok(block.map(|b| (*hash, b.header.timestamp)));
+    async fn unpaid(&self, wallet: Address) -> Answer<u128> {
+        whole(self.ask(&Exchange::unpaidCall { wallet }).await?)
+    }
+
+    async fn head(&self) -> Answer<u64> {
+        self.provider.get_block_number().await.map_err(|e| unclear(&e))
+    }
+
+    async fn events(&self, from: u64, to: u64) -> Answer<Vec<Event>> {
+        let kinds = vec![
+            Exchange::Matched::SIGNATURE_HASH,
+            Exchange::Merged::SIGNATURE_HASH,
+            Exchange::PaidOut::SIGNATURE_HASH,
+            Exchange::PaymentHeld::SIGNATURE_HASH,
+            Exchange::UnpaidSent::SIGNATURE_HASH,
+            Exchange::OrderCancelled::SIGNATURE_HASH,
+            Exchange::AllOrdersCancelled::SIGNATURE_HASH,
+        ];
+        let mut out = Vec::new();
+        let mut times = HashMap::new();
+        for log in self.logs(from, to, kinds).await? {
+            let (Some(block), Some(index), Some(tx)) = (log.block_number, log.log_index, log.transaction_hash) else {
+                return Err(odd("an event"));
+            };
+            if !(from..=to).contains(&block) || log.address() != self.exchange || log.removed {
+                return Err(odd("an event"));
+            }
+            let at = match (log.block_timestamp, times.get(&block)) {
+                (Some(at), _) | (None, Some(&at)) => at,
+                (None, None) => {
+                    // Not every node puts the time into the event.
+                    let found = self.provider.get_block_by_number(block.into()).await.map_err(|e| unclear(&e))?;
+                    let at = found.ok_or_else(|| odd("the block of an event"))?.header.timestamp;
+                    times.insert(block, at);
+                    at
+                }
+            };
+            out.push(Event { block, index, at, tx, what: what(&log.inner)? });
         }
-        Ok(None)
+        out.sort_unstable_by_key(|e| (e.block, e.index));
+        Ok(out)
     }
 
     async fn send(&self, raw: &Bytes) -> Answer<()> {

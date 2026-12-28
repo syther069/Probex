@@ -16,7 +16,7 @@ async fn main() {
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env()?;
-    let exchange = config.exchange;
+    let (exchange, first_block) = (config.exchange, config.first_block);
     let listen: SocketAddr = std::env::var("EXCHANGE_LISTEN").unwrap_or_else(|_| "127.0.0.1:8797".to_owned()).parse()?;
     let file = std::env::var("EXCHANGE_MARKETS").map_err(|_| "EXCHANGE_MARKETS is not set")?;
     let markets = std::fs::read_to_string(file).map_err(|_| "the market file cannot be read")?;
@@ -24,7 +24,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (chain_id, usdc) = (chain.chain_id(), chain.usdc());
     let store = MemoryStore::default();
     let count = seed::load(&store, seed::read(&markets)?, chain.now().await?).await?;
-    let service = Service::new(store, chain, Settings::new(chain_id, exchange), rand_id());
+    let service = Service::new(store, chain, Settings::new(chain_id, exchange, first_block), rand_id());
     let app = App::start(service, usdc);
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("{count} markets on http://{listen}, chain {chain_id}. Orders are kept in memory only.");

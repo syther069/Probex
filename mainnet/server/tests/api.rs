@@ -4,7 +4,7 @@ mod common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256};
 use alloy::transports::http::reqwest::Client;
@@ -37,7 +37,11 @@ impl Site {
     async fn new() -> Self {
         let town = Town::new().await;
         town.store.set_terms(town.id, terms()).await.expect("stored");
-        let mut settings = Settings::new(common::CHAIN, EXCHANGE);
+        Self::with(town).await
+    }
+
+    async fn with(town: Town) -> Self {
+        let mut settings = Settings::new(common::CHAIN, EXCHANGE, common::FIRST);
         (settings.looks, settings.pause) = (2, Duration::from_millis(1));
         let app = App::start(Service::new(town.store.clone(), town.chain.clone(), settings, 1), Address::repeat_byte(0x36));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
@@ -227,7 +231,7 @@ async fn what_is_refused_has_a_code_and_never_a_text_from_inside() {
     }
     assert_eq!(s.post("/v1/orders", "x".repeat(30_000)).await, (413, code("too_long")));
     assert_eq!(s.post("/v1/orders", "{".into()).await, (400, code("bad_request")));
-    for path in ["/", "/v1/markets/1", "/v1/orders/0x12", "/v1/wallets/me/orders", "/v2/markets"] {
+    for path in ["/", "/v1/markets/1", "/v1/orders/0x12", "/v1/wallets/me/orders", "/v1/wallets/me/portfolio", "/v2/markets"] {
         assert_eq!(s.get(path).await, (404, code("not_found")), "{path}");
     }
     assert_eq!(s.get(&format!("/v1/markets/{}", B256::repeat_byte(9))).await, (404, code("not_found")));
@@ -251,14 +255,102 @@ async fn one_caller_cannot_ask_without_end() {
     assert_eq!(s.get(&s.market()).await.0, 200, "reading goes on");
 }
 
-/// A list that starts empty again does not say that nothing was ever traded.
+/// A restart with the same chain: the same volume and the same portfolio, as soon as the events are read. Before that, "not
+/// known".
 #[tokio::test]
-async fn volume_is_missing_when_the_list_did_not_see_the_matches() {
-    let s = Site::new().await;
-    s.town.chain.lock().status.insert(s.town.id, MarketStatus::Open);
-    s.town.chain.lock().locked.insert(s.town.id, 7 * TOKEN);
+async fn a_restart_loses_no_history_and_says_when_it_is_not_known() {
+    let mut s = Site::new().await;
+    let (a, b) = (s.town.order(0, true, true, 40, 1_000), s.town.order(1, true, false, 65, 400));
+    s.place(0, &a).await;
+    s.place(1, &b).await;
+    let path = format!("/v1/wallets/{}/portfolio", b.wallet);
+    let (_, mut before) = s.get(&path).await;
+    assert_eq!((&before["complete"], &before["held"], &before["usdc"]), (&json!(true), &json!("0"), &json!("997576000")));
+    let history = &before["markets"][0]["history"];
+    assert_eq!(history["no"], json!({ "bought": "4000000", "paid": "2400000", "sold": "0", "got": "0", "fees": "24000" }));
+    let line = &history["lines"][0];
+    assert_eq!(
+        (&line["kind"], &line["no"], &line["cents"], &line["fee"]),
+        (&json!("buy"), &json!("4000000"), &json!(60), &json!("24000"))
+    );
+    // Everything the wallet needs to cancel on Arc without us.
+    let (_, mine) = s.get(&format!("/v1/wallets/{}/portfolio", a.wallet)).await;
+    let o = &mine["orders"][0];
+    assert_eq!((&o["maxFeeBps"], &o["epoch"], &o["salt"]), (&json!(100), &json!("0"), &json!(a.salt.to_string())));
+
+    s.town.restart().await;
+    s.town.store.set_terms(s.town.id, terms()).await.expect("stored");
+    s.town.chain.lock().log_reads = Some(0);
+    let s = Site::with(s.town).await;
     let (_, m) = s.get(&s.market()).await;
-    assert_eq!((&m["volume"], &m["locked"]), (&Value::Null, &json!("7000000")));
+    assert_eq!((&m["volume"], &m["lastMatch"], &m["locked"]), (&Value::Null, &Value::Null, &json!("4000000")));
+    let (_, p) = s.get(&path).await;
+    assert_eq!(
+        (&p["complete"], &p["markets"][0]["no"], &p["markets"][0]["history"]),
+        (&json!(false), &json!("4000000"), &Value::Null)
+    );
+    // The node answers again. Asking is enough.
+    s.town.chain.lock().log_reads = None;
+    for _ in 0..200 {
+        let (_, p) = s.get(&path).await;
+        if p["complete"] == json!(true) {
+            // Only the waiting orders are gone: this list is in memory.
+            before["markets"][0]["market"]["book"]["bids"] = json!([]);
+            assert_eq!(p, before);
+            assert_eq!(s.get(&s.market()).await.1["volume"], json!("4000000"));
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("never read");
+}
+
+/// The website gives up after 12 seconds. A page waits once for the events, says what is not known, and an order goes through.
+#[tokio::test]
+async fn a_node_that_hangs_holds_up_a_page_only_once_and_no_order() {
+    let mut s = Site::new().await;
+    let a = s.town.order(0, true, true, 50, 400);
+    s.place(0, &a).await;
+    assert_eq!(s.get(&s.market()).await.1["volume"], json!("0"));
+    s.town.chain.lock().logs_hang = true;
+    let b = s.town.order(1, true, false, 50, 200);
+    let start = Instant::now();
+    let (_, answer) = s.place(1, &b).await;
+    assert_eq!((&answer["order"]["state"], &answer["order"]["fills"]), (&json!("done"), &json!([])));
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    let start = Instant::now();
+    let (_, p) = s.get(&format!("/v1/wallets/{}/portfolio", b.wallet)).await;
+    assert_eq!(
+        (&p["complete"], &p["markets"][0]["no"], &p["markets"][0]["history"]),
+        (&json!(false), &json!("2000000"), &Value::Null)
+    );
+    assert!(start.elapsed() < Duration::from_secs(7), "{:?}", start.elapsed());
+}
+
+/// Without any request in between: the winner is paid after a restart as soon as the result is final and somebody looks.
+#[tokio::test]
+async fn a_restart_before_the_payout_pays_the_winner() {
+    let mut s = Site::new().await;
+    let (a, b) = (s.town.order(0, true, true, 50, 200), s.town.order(1, true, false, 50, 200));
+    s.place(0, &a).await;
+    s.place(1, &b).await;
+    s.town.restart().await;
+    s.town.store.set_terms(s.town.id, terms()).await.expect("stored");
+    {
+        let mut w = s.town.chain.lock();
+        w.now = s.town.market.closeTime + 90_000;
+        w.status.insert(s.town.id, MarketStatus::Final(Outcome::No));
+    }
+    let s = Site::with(s.town).await;
+    for _ in 0..200 {
+        let (_, p) = s.get(&format!("/v1/wallets/{}/portfolio", b.wallet)).await;
+        if p["markets"][0]["history"]["paidOut"] == json!("2000000") {
+            assert_eq!((&p["usdc"], &p["markets"][0]["no"]), (&json!("1000990000"), &json!("0")));
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("nobody was paid");
 }
 
 #[tokio::test]
