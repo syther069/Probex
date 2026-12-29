@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BaseError, ContractFunctionRevertedError, encodeErrorResult, UserRejectedRequestError, zeroAddress, type Hex } from 'viem';
 import {
-  actions, checkAgain, CONSOLE_ABI, findWallets, groupMarkets, lastCall, prepare, readArc, rolesOf, send, stageOf, waitingWallets, type ArcMarket, type Stage,
+  actions, checkAgain, CONSOLE_ABI, findWallets, groupMarkets, lastCall, nextPart, prepare, readArc, rolesOf, send, stageOf, waitingWallets, type ArcMarket, type Stage,
 } from '@/lib/exchange/console';
 import { readMarket } from '@/lib/exchange/types';
 import { marketJson } from './fixtures/exchange';
@@ -187,6 +187,25 @@ describe('who still waits for a payout', () => {
     expect(await waitingWallets(clients, ID, [ANN, BEN], 'yes', 6_000_000n)).toEqual({ wallets: [ANN], amounts: [6_000_000n], due: 6_000_000n, whole: true });
     expect(await waitingWallets(clients, ID, [ANN, BEN], 'cancelled', 6_000_000n)).toEqual({ wallets: [ANN, BEN], amounts: [3_000_000n, 3_000_000n], due: 6_000_000n, whole: true });
     expect(await waitingWallets(clients, ID, [BEN], 'yes', 6_000_000n)).toEqual({ wallets: [], amounts: [], due: 0n, whole: false });
+  });
+  it('pays 120 wallets in three parts, and never offers one twice', async () => {
+    const all = Array.from({ length: 120 }, (_, i) => `0x${String(i + 1).padStart(40, '0')}` as const);
+    const wide = { ...clients, publicClient: { ...publicClient, multicall: ({ contracts }: { contracts: Parameters<typeof view>[0][] }) => Promise.all(contracts.map(view)) } } as unknown as typeof clients;
+    for (const w of all) arc.positions[w] = [1_000_000n, 0n];
+    events.mockResolvedValue(all.map((maker) => ({ args: { maker, taker: BEN } })));
+    const known = await findWallets(wide, ID, 'yes', 120_000_000n);
+    expect(known.seen).toEqual(expect.arrayContaining(all));
+    const parts: number[] = [];
+    for (let left = 120n; left > 0n;) {
+      // What the page does after each part: ask Arc again about the wallets it found.
+      const now = await waitingWallets(wide, ID, known.seen, 'yes', left * 1_000_000n);
+      expect(now.whole).toBe(true);
+      const { part, amount } = nextPart(now);
+      expect(amount).toBe(BigInt(part.length) * 1_000_000n);
+      parts.push(part.length); left -= BigInt(part.length);
+      for (const w of part) arc.positions[w] = [0n, 0n];
+    }
+    expect(parts).toEqual([50, 50, 20]);
   });
   it('finds them on Arc without our server, going back only as far as needed', async () => {
     arc.block = 25_000n; arc.positions = { [ANN]: [6_000_000n, 0n] };

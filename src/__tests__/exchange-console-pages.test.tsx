@@ -26,6 +26,8 @@ vi.mock('@/lib/networks', async (original) => {
 
 import Advice from '@/app/probex-console-internal/exchange/Advice';
 import Controls from '@/app/probex-console-internal/exchange/Controls';
+import PayOut from '@/app/probex-console-internal/exchange/PayOut';
+import { ConsoleState } from '@/app/probex-console-internal/exchange/useConsole';
 import Settlement from '@/app/probex-console-internal/exchange/Settlement';
 import ControlsPage from '@/app/probex-console-internal/controls/page';
 import CreationPage from '@/app/probex-console-internal/creation/page';
@@ -118,13 +120,23 @@ describe('the settlement list', () => {
 describe('while a reading that failed is tried again', () => {
   /** What react-query has then: no data, and "pending" once more. */
   const tried = (client: QueryClient, queryKey: unknown[]) => client.getQueryCache().build(client, { queryKey }).setState({ status: 'pending', fetchStatus: 'fetching', errorUpdateCount: 1, dataUpdatedAt: 0 });
-  const render = (node: ReactNode, set: (client: QueryClient) => void) => { const client = new QueryClient(); set(client); return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>).replace(/<[^>]+>/g, '|'); };
+  const render = (node: ReactNode, set: (client: QueryClient) => void, state?: ArcState) => { const client = new QueryClient(); set(client); if (state) client.setQueryData(['exchange-console', 'arc', EXCHANGE, [MARKET]], state); return renderToStaticMarkup(<QueryClientProvider client={client}>{state ? <ConsoleState ids={[MARKET]}>{node}</ConsoleState> : node}</QueryClientProvider>).replace(/<[^>]+>/g, '|'); };
   it('the payout panel stays, so a click on it is not lost', () => {
     const text = render(<Settlement sent={sent} advice={{}} />, (client) => {
       client.setQueryData(['exchange-console', 'arc', EXCHANGE, [MARKET]], arc(market({ status: 'final', outcome: 'yes' })));
       tried(client, ['exchange-console', 'waiting', MARKET, '10000000']);
     });
     expect(text).not.toContain('Reading who still waits'); expect(text).toContain('The exchange server does not answer, so it does not pay now.'); expect(text).toContain('Find the wallets on Arc');
+  });
+  it('the wallets found on Arc are asked again when a part of them is paid', () => {
+    const ann = `0x${'b1'.repeat(20)}`; const wallets = Array.from({ length: 70 }, (_, i) => `0x${String(i + 1).padStart(40, '0')}`);
+    // 120 were found; 50 are paid, and what is locked went down.
+    const text = render(<PayOut id={MARKET} outcome="yes" locked={70_000_000n} />, (client) => {
+      tried(client, ['exchange-console', 'waiting', MARKET, '70000000']);
+      client.setQueryData(['exchange-console', 'found', MARKET], [...wallets, ann]);
+      client.setQueryData(['exchange-console', 'found-waiting', MARKET, '70000000', 71], { wallets, amounts: wallets.map(() => 1_000_000n), due: 70_000_000n, whole: true });
+    }, arc(market({ status: 'final', outcome: 'yes', locked: 70_000_000n })));
+    expect(text).toContain('70 wallets wait for 70.00 USDC.'); expect(text).toContain('Pay the next 50 of 70 wallets');
   });
   it('the page still says that Arc does not answer', () => {
     expect(render(<Controls sent={sent} health={null} />, (client) => tried(client, ['exchange-console', 'arc', EXCHANGE, [MARKET]]))).toContain('Arc does not answer, so no state is shown.');

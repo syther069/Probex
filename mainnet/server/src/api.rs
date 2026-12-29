@@ -30,7 +30,8 @@ const MOST_BODY: usize = 24_000;
 /// Requests in one minute from one address. The website's own server is one address, so these are for all its visitors.
 const READS_A_MINUTE: u32 = 3_000;
 const WRITES_A_MINUTE: u32 = 300;
-/// Requests that are worked on at once: this many readers, and as many orders and cancels. They never take each other's place.
+/// Requests that are worked on at once: this many readers, as many orders and cancels, and as many visitors of the numbers, who
+/// all wait for one reading. None of the three takes a place of another.
 const AT_ONCE: usize = 64;
 /// How long the answer to a new order waits for its match.
 const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
@@ -38,6 +39,7 @@ const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
 const FRESH: Duration = Duration::from_secs(2);
 /// How long a page waits for the newest events. The first reading after a start can take minutes, and nobody waits for that.
 const WAIT_FOR_HISTORY: Duration = Duration::from_secs(3);
+const NUMBERS: &str = "/v1/analytics";
 /// How old the numbers of the Analytics page may be.
 const FRESH_ANALYTICS: Duration = Duration::from_secs(5);
 /// The same while a part of them is not known. Without it every visitor would start a new reading.
@@ -59,8 +61,8 @@ pub struct App<S, C> {
     changes: AtomicU64,
     analytics: tokio::sync::Mutex<Option<(Instant, Arc<AnalyticsView>)>>,
     callers: Mutex<HashMap<(IpAddr, bool), (Instant, u32)>>,
-    /// Places for reading and for writing.
-    rooms: [Semaphore; 2],
+    /// Places for reading, for writing, and for the numbers.
+    rooms: [Semaphore; 3],
 }
 
 /// The list of markets, when it was made, and `changes` at that time.
@@ -81,7 +83,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             changes: AtomicU64::new(0),
             analytics: tokio::sync::Mutex::new(None),
             callers: Mutex::default(),
-            rooms: [Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE)],
+            rooms: [Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE)],
         });
         tokio::spawn(worker(Arc::clone(&app)));
         tokio::spawn(reader(Arc::clone(&app)));
@@ -96,7 +98,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             .route("/v1/markets", get(markets::<S, C>))
             .route("/v1/markets/{id}", get(market::<S, C>))
             .route("/v1/markets/{id}/traders", get(traders::<S, C>))
-            .route("/v1/analytics", get(analytics::<S, C>))
+            .route(NUMBERS, get(analytics::<S, C>))
             .route("/v1/wallets/{wallet}/orders", get(open_orders::<S, C>))
             .route("/v1/wallets/{wallet}/portfolio", get(portfolio::<S, C>))
             .route("/v1/wallets/{wallet}/markets/{id}", get(wallet::<S, C>))
@@ -326,7 +328,8 @@ async fn limits<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>
     let mut response = if who.is_some_and(|ip| !app.may_call(ip, writes)) {
         Code::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests").into_response()
     } else {
-        match app.rooms[usize::from(writes)].try_acquire() {
+        let room = if request.uri().path() == NUMBERS { 2 } else { usize::from(writes) };
+        match app.rooms[room].try_acquire() {
             Ok(_place) => next.run(request).await,
             Err(_) => Code::new(StatusCode::SERVICE_UNAVAILABLE, "busy").into_response(),
         }

@@ -330,8 +330,12 @@ export async function waitingWallets({ publicClient, exchange }: Reader, id: Hex
 
 const BLOCKS = 10_000n;
 const MOST_LOOKS = 400;
+/** The wallets of the next transaction and what they get together. */
+export const nextPart = ({ wallets, amounts }: Waiting): { part: Address[]; amount: bigint } =>
+  ({ part: wallets.slice(0, PAY_AT_ONCE), amount: amounts.slice(0, PAY_AT_ONCE).reduce((a, b) => a + b, 0n) });
+
 /** The same without our server: the matches on Arc, from the newest back until every USDC is explained. */
-export async function findWallets(clients: Reader, id: Hex, outcome: Outcome, locked: bigint, goOn: () => boolean = () => true): Promise<Waiting> {
+export async function findWallets(clients: Reader, id: Hex, outcome: Outcome, locked: bigint, goOn: () => boolean = () => true): Promise<Waiting & { /** Every wallet that had a match, for asking Arc again after a part is paid. */ seen: Address[] }> {
   const { publicClient, exchange } = clients;
   const seen = new Set<Address>();
   let found: Waiting = { wallets: [], amounts: [], due: 0n, whole: locked === 0n };
@@ -345,5 +349,5 @@ export async function findWallets(clients: Reader, id: Hex, outcome: Outcome, lo
     if (from === 0n) break;
     to = from - 1n;
   }
-  return found;
+  return { ...found, seen: [...seen] };
 }
