@@ -39,6 +39,8 @@ Amounts are text with whole units (1 USDC is `"1000000"`), prices whole cents, t
 |---|---|
 | `GET /v1/rules` | Chain, exchange, USDC, step, fee and limits: what a page needs to build an order |
 | `GET /v1/markets`, `/v1/markets/{id}` | The words and the text that was hashed, times, state, result, waiting orders per price, last match, volume |
+| `GET /v1/markets/{id}/traders` | Every wallet that had a match in this market. Who still gets something, Arc says |
+| `GET /v1/health` | For the owner's console: chain, exchange, the operator wallet, and how many seconds ago every event was read (null: never). It answers while Arc does not |
 | `GET /v1/analytics` | The numbers of the Analytics page: the markets, what was traded in all and per day, the USDC of the contract against what it owes, and when each result was proposed, disputed and final. `trading` and `settlements` are null while a part is not known |
 | `GET /v1/wallets/{wallet}/orders` | Open orders of a wallet |
 | `GET /v1/wallets/{wallet}/portfolio` | Everything about a wallet: USDC, open orders, and for each market it traded in or has an order in: the tokens now, what it paid and got, the fees, and each trade, merge and payout. `complete` is false while a part is not known; `history` is then null for the markets concerned |

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
+import { useNetwork } from '@/components/network/NetworkProvider';
 import CopyButton from '@/components/ui/CopyButton';
 import WalletModal from '@/components/wallet/WalletModal';
 import { shortAddress } from '@/lib/account/format';
@@ -20,6 +21,7 @@ export function SigningWallet() {
   const [open, setOpen] = useState(false);
   const { account, roles } = useConsole();
   const { wrong, name, change } = useWrongNetwork();
+  const site = useNetwork();
   return <div className="space-y-1.5 text-sm">
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-ink-2">Your wallet</span>
@@ -31,6 +33,7 @@ export function SigningWallet() {
         : roles.length ? `Role on the exchange: ${roles.map((r) => `${r}, which ${ROLE_TEXT[r]}`).join('; ')}.`
           : 'This wallet has no role on the exchange. It can still do what anyone can: finalize, cancel what is past its last moment, pay and send the fees.'}</p>
     {account ? <p className={note}>The roles belong to different wallets. Change the account in your wallet to change what you can do here.</p> : null}
+    {account && site.network !== 'mainnet' ? <p className={note}>The bar at the top of the site is about {site.config.name}, which the site shows now. For this console your wallet belongs on {name}.</p> : null}
     <WalletModal isOpen={open} onClose={() => setOpen(false)} />
   </div>;
 }

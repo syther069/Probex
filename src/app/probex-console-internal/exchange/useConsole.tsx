@@ -48,11 +48,14 @@ export function ConsoleState({ ids, children }: { ids: Hex[]; children: ReactNod
     queryKey: ['exchange-console', 'roles', exchange, address], enabled: ready && Boolean(address), refetchInterval: 60_000, retry: 1,
     queryFn: () => rolesOf({ publicClient: publicClient!, exchange }, address!),
   });
+  // While a failed reading is tried again it counts as pending. It is still not known.
+  const old = state.isError || (state.errorUpdateCount > 0 && !state.data);
+  const reading = state.isPending && !old;
   const value = useMemo<Console>(() => ({
-    arc: state.data, old: state.isError, reading: state.isPending, refresh: () => { void queries.invalidateQueries({ queryKey: ['exchange-console'] }); },
+    arc: state.data, old, reading, refresh: () => { void queries.invalidateQueries({ queryKey: ['exchange-console'] }); },
     account: address, roles: roles.isError ? undefined : roles.data, reader: publicClient ? { publicClient, exchange } : null,
     clients: publicClient && walletClient && address ? { chain, exchange, usdc, publicClient, walletClient, account: address } : null, busy, setBusy,
-  }), [state.data, state.isError, state.isPending, queries, address, roles.isError, roles.data, publicClient, walletClient, chain, exchange, usdc, busy]);
+  }), [state.data, old, reading, queries, address, roles.isError, roles.data, publicClient, walletClient, chain, exchange, usdc, busy]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

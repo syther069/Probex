@@ -8,11 +8,12 @@ import type { ArcMarket, ArcState, Role } from '@/lib/exchange/console';
 
 /** The mainnet console as the owner sees it. The state is put in by hand; reading and sending are in exchange-console.test.ts. */
 const EXCHANGE = `0x${'e5'.repeat(20)}` as const; const ME = `0x${'a1'.repeat(20)}` as const;
-const h = vi.hoisted(() => ({ wallet: null as string | null, open: true, client: {} as object, fetch: vi.fn() }));
+const h = vi.hoisted(() => ({ wallet: null as string | null, open: true, site: 'testnet', client: {} as object, fetch: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {} }), usePathname: () => '/' }));
 vi.mock('@/lib/admin/guard', () => ({ requireAdminSession: async () => ({ config: { slug: 'console' }, session: { passkeyId: 'p', expiresAt: new Date(1.8e12) }, store: { listPasskeys: async () => [], recentEvents: async () => [] } }) }));
 vi.mock('wagmi', () => ({ useAccount: () => ({ address: h.wallet ?? undefined }), usePublicClient: () => h.client, useWalletClient: () => ({ data: h.wallet ? {} : undefined }) }));
 vi.mock('@/hooks/useWallet', () => ({ useWallet: () => ({ isWrongNetwork: false, switchChain() {} }) }));
+vi.mock('@/components/network/NetworkProvider', () => ({ useNetwork: () => ({ network: h.site, config: { name: 'Arc Testnet' } }) }));
 vi.mock('@/components/wallet/WalletModal', () => ({ default: () => null }));
 vi.mock('@/components/network/TradeNetwork', () => ({
   MarketNetwork: ({ children }: { children: ReactNode }) => children,
@@ -50,7 +51,7 @@ function look(node: ReactNode, state?: ArcState, roles: Role[] = [], ids: Hex[] 
 }
 const queue = (m: ArcMarket, roles: Role[] = [], over: Partial<ArcState> = {}, advice: Record<string, ReactNode> = {}) => look(<Settlement sent={sent} advice={advice} />, arc(m, over), roles);
 
-beforeEach(() => { h.wallet = ME; h.open = true; h.fetch.mockReset(); vi.stubGlobal('fetch', h.fetch); vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); });
+beforeEach(() => { h.wallet = ME; h.open = true; h.site = 'testnet'; h.fetch.mockReset(); vi.stubGlobal('fetch', h.fetch); vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('while the exchange is closed', () => {
@@ -81,6 +82,11 @@ describe('the settlement list', () => {
     expect(text).toContain('Pause all matches: needs the PAUSER role, which your connected wallet does not have.');
     expect(buttons.filter((b) => /Pause|Resume|Lower/.test(b))).toEqual([]);
   });
+  it('explains the bar of the site when the site itself shows the other network', () => {
+    expect(queue(market()).text).toContain('The bar at the top of the site is about Arc Testnet, which the site shows now. For this console your wallet belongs on Arc.');
+    h.site = 'mainnet';
+    expect(queue(market()).text).not.toContain('The bar at the top');
+  });
   it('asks for a wallet when none is connected', () => {
     h.wallet = null;
     const { text, buttons } = look(<Controls sent={sent} health={null} />, arc(market()));
@@ -106,6 +112,22 @@ describe('the settlement list', () => {
   it('still lists the state when the server is off, and says that the question is not known', () => {
     const { text } = look(<Settlement sent={null} advice={{}} />, arc(market(), { markets: new Map() }), [], []);
     expect(text).toContain('The exchange server does not answer, and this browser never got its markets.'); expect(text).toContain('by its id');
+  });
+});
+
+describe('while a reading that failed is tried again', () => {
+  /** What react-query has then: no data, and "pending" once more. */
+  const tried = (client: QueryClient, queryKey: unknown[]) => client.getQueryCache().build(client, { queryKey }).setState({ status: 'pending', fetchStatus: 'fetching', errorUpdateCount: 1, dataUpdatedAt: 0 });
+  const render = (node: ReactNode, set: (client: QueryClient) => void) => { const client = new QueryClient(); set(client); return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>).replace(/<[^>]+>/g, '|'); };
+  it('the payout panel stays, so a click on it is not lost', () => {
+    const text = render(<Settlement sent={sent} advice={{}} />, (client) => {
+      client.setQueryData(['exchange-console', 'arc', EXCHANGE, [MARKET]], arc(market({ status: 'final', outcome: 'yes' })));
+      tried(client, ['exchange-console', 'waiting', MARKET, '10000000']);
+    });
+    expect(text).not.toContain('Reading who still waits'); expect(text).toContain('The exchange server does not answer, so it does not pay now.'); expect(text).toContain('Find the wallets on Arc');
+  });
+  it('the page still says that Arc does not answer', () => {
+    expect(render(<Controls sent={sent} health={null} />, (client) => tried(client, ['exchange-console', 'arc', EXCHANGE, [MARKET]]))).toContain('Arc does not answer, so no state is shown.');
   });
 });
 
