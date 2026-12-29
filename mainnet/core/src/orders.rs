@@ -66,6 +66,11 @@ sol! {
         event OrderCancelled(bytes32 indexed orderHash, address indexed wallet);
         event AllOrdersCancelled(address indexed wallet, uint64 epoch);
         event TreasuryChanged(address indexed previous, address indexed current);
+        event OutcomeProposed(bytes32 indexed marketId, uint8 outcome, uint64 disputeUntil, address indexed proposer);
+        event OutcomeDisputed(bytes32 indexed marketId, address indexed disputer, uint128 bond);
+        event OutcomeFinal(bytes32 indexed marketId, uint8 outcome);
+        event BondLost(bytes32 indexed marketId, address indexed disputer, uint128 bond);
+        event FeesSent(address indexed treasury, uint256 usdc);
 
         function matchOrders(Market terms, Order taker, bytes takerSignature, Order[] makers, bytes[] makerSignatures) external;
         function payOut(bytes32 marketId, address[] wallets) external;
@@ -76,6 +81,9 @@ sol! {
         function unpaid(address wallet) external view returns (uint256);
         function limits() external view returns (uint128 order, uint128 market, uint128 total);
         function totalLocked() external view returns (uint256);
+        function totalBonds() external view returns (uint256);
+        function totalUnpaid() external view returns (uint256);
+        function feesOwed() external view returns (uint256);
         function paused() external view returns (bool);
         function marketPaused(bytes32 marketId) external view returns (bool);
         function hasRole(bytes32 role, address account) external view returns (bool);

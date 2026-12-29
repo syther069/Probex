@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use alloy::primitives::{Address, U256, keccak256};
 use alloy::sol_types::SolCall;
-use net::{ADMIN, Calls, ChainOrder, Net, OPERATOR, PROPOSER, USER, sign, who};
-use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, cancel_digest, domain, order_digest, order_hash};
+use net::{ADMIN, ARBITER, Calls, ChainOrder, Net, OPERATOR, PROPOSER, USER, sign, who};
+use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, Terms, cancel_digest, domain, order_digest, order_hash};
+use probex_server::analytics::{AnalyticsView, SettlementView};
 use probex_server::chain::{Chain, MarketStatus, Outcome};
 use probex_server::history::{Event, What, market_sums, wallet_sums};
 use probex_server::service::WorkError;
@@ -234,6 +235,106 @@ async fn the_whole_path_on_a_private_chain() {
     assert!(s.store.markets().await.expect("answers").is_empty(), "finished");
     // Only the fees are left in the contract.
     assert_eq!(money_of(&net, usdc, exchange).await, net.call(exchange, Calls::owedCall {}).await);
+}
+
+/// Two disputed results with the real contract: one ruling changes the result, one does not and the bond is lost.
+#[tokio::test]
+#[ignore = "needs anvil and the compiled contract"]
+async fn the_analytics_agree_with_the_real_contract() {
+    const CHAIN: u64 = 31_337;
+    let net = Net::start(8_553, CHAIN).await;
+    let (usdc, exchange) = net.deploy().await;
+    let server = async |me: u32| {
+        let chain = EvmChain::start(net.config(exchange, OPERATOR)).await.expect("starts");
+        Service::new(MemoryStore::default(), chain, Settings::new(CHAIN, exchange, net.first_block.load(Ordering::Relaxed)), me)
+    };
+    let s = server(1).await;
+    let start = s.chain.now().await.expect("answers");
+    let domain = domain(CHAIN, exchange);
+    let words = |n: u8| Terms {
+        category: "economics".into(),
+        question: format!("Question {n}?"),
+        rule: "YES or NO.".into(),
+        if_unclear: "It is cancelled.".into(),
+        source_name: "The office".into(),
+        source_url: "https://office.example".into(),
+    };
+    let mut ids = Vec::new();
+    for n in 0..2 {
+        let market = Market {
+            termsHash: words(n).hash(),
+            tradingEnds: start + 86_400,
+            closeTime: start + 86_400,
+            cancelTime: start + 7 * 86_400,
+            disputeWindow: 86_400,
+            bond: 50_000_000,
+            feeBps: LAUNCH_FEE_BPS,
+        };
+        let id = s.add_market(market).await.expect("stored");
+        s.store.set_terms(id, words(n)).await.expect("stored");
+        ids.push(id);
+        for (salt, (user, yes)) in [(USER, true), (USER + 1, false)].into_iter().enumerate() {
+            let o = Order {
+                wallet: who(user),
+                marketId: id,
+                buy: true,
+                yes,
+                priceCents: 50,
+                amount: 400 * LOT,
+                maxFeeBps: LAUNCH_FEE_BPS,
+                expiry: start + 80_000,
+                epoch: 0,
+                salt: U256::from(salt),
+            };
+            s.place(o.clone(), sign(user, order_digest(&o, &domain))).await.expect("accepted");
+            s.work().await.expect("works");
+        }
+    }
+    let numbers = async |s: &Service<MemoryStore, EvmChain>| {
+        s.read_history().await.expect("reads");
+        let markets = s.markets_view().await.expect("answers");
+        let a = s.analytics_view(&markets).await.expect("answers");
+        let money = a.money.as_ref().expect("read");
+        assert_eq!(money.owed, net.call(exchange, Calls::owedCall {}).await.to_string(), "the parts are the contract's owed()");
+        assert_eq!(money.held, money_of(&net, usdc, exchange).await.to_string());
+        a
+    };
+    let a = numbers(&s).await;
+    let t = a.trading.expect("known");
+    assert_eq!((t.volume.as_str(), t.matches, t.wallets, t.fees.as_str()), ("8000000", 2, 2, "40000"));
+
+    net.at(start + 86_400).await;
+    let cem = USER + 2;
+    for id in &ids {
+        net.send(PROPOSER, Some(exchange), Calls::proposeCall { marketId: *id, outcome: 1 }.abi_encode()).await;
+        net.send(cem, Some(exchange), Calls::disputeCall { marketId: *id }.abi_encode()).await;
+    }
+    let a = numbers(&s).await;
+    assert_eq!((a.money.expect("read").bonds.as_str(), a.trading.is_some()), ("100000000", true));
+    assert!(a.settlements.expect("known").iter().all(|x| x.disputed.is_some() && x.result.is_none()));
+    // The first ruling says NO, so the bond comes back. The second one says YES as proposed, and the bond is lost.
+    for (id, outcome) in ids.iter().zip([2, 1]) {
+        net.send(ARBITER, Some(exchange), Calls::ruleCall { marketId: *id, outcome }.abi_encode()).await;
+    }
+    s.work().await.expect("pays");
+    let a = numbers(&s).await;
+    assert_eq!(a.trading.as_ref().expect("known").fees, "40000");
+    assert_eq!(a.money.as_ref().expect("read").fees, "50040000");
+    let of = |id| a.settlements.as_ref().expect("known").iter().find(|x| x.market == id).expect("there");
+    let short = |x: &SettlementView| (x.proposed.as_ref().map(|p| p.outcome), x.result.as_ref().map(|r| r.outcome));
+    assert_eq!((short(of(ids[0])), short(of(ids[1]))), ((Some("yes"), Some("no")), (Some("yes"), Some("yes"))));
+
+    // The fees leave, and a server that starts now says the same.
+    net.send(ADMIN, Some(exchange), Calls::sendFeesCall {}.abi_encode()).await;
+    let fresh = server(2).await;
+    for (n, id) in (0..2).zip(&ids) {
+        fresh.store.add_market(*id, s.store.market(*id).await.expect("answers").expect("there")).await.expect("stored");
+        fresh.store.set_terms(*id, words(n)).await.expect("stored");
+    }
+    let (b, c) = (numbers(&fresh).await, numbers(&s).await);
+    let text = |v: &AnalyticsView| serde_json::to_string(v).expect("JSON");
+    assert_eq!(text(&b), text(&c));
+    assert_eq!(b.money.expect("read").held, "0");
 }
 
 async fn money_of(net: &Net, usdc: Address, who: Address) -> U256 {

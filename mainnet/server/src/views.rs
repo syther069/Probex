@@ -7,7 +7,8 @@ use alloy::primitives::{Address, B256};
 use probex_core::{LAUNCH_FEE_BPS, LOT, Market};
 use serde::Serialize;
 
-use crate::chain::{Chain, MarketStatus, Outcome, Tokens};
+use crate::analytics::outcome_code;
+use crate::chain::{Chain, MarketStatus, Tokens};
 use crate::history::{Event, SideSums, WalletSums, What, market_sums, trade_of, wallet_sums};
 use crate::service::{MAX_BUYS_A_DAY, MAX_OPEN_ORDERS, MIN_BUY, Service, WorkError, day_before, most_it_takes};
 use crate::store::{Closed, Job, Pending, Record, Store};
@@ -235,9 +236,7 @@ fn status(s: MarketStatus) -> (&'static str, Option<&'static str>) {
         MarketStatus::New => ("new", None),
         MarketStatus::Open => ("open", None),
         MarketStatus::Settling => ("settling", None),
-        MarketStatus::Final(Outcome::Yes) => ("final", Some("yes")),
-        MarketStatus::Final(Outcome::No) => ("final", Some("no")),
-        MarketStatus::Final(Outcome::Cancelled) => ("final", Some("cancelled")),
+        MarketStatus::Final(outcome) => ("final", Some(outcome_code(outcome))),
     }
 }
 

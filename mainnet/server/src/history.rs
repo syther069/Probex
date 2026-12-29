@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use alloy::primitives::{Address, B256};
 use probex_core::cost;
 
-use crate::chain::{Chain, ChainError};
+use crate::chain::{Chain, ChainError, Outcome};
 use crate::service::{Service, WorkError};
 use crate::store::Store;
 
@@ -54,6 +54,27 @@ pub enum What {
     /// Everything that was kept for the wallet was sent.
     Sent {
         wallet: Address,
+        usdc: u128,
+    },
+    /// A result was proposed. Anyone can dispute it for a while.
+    Proposed {
+        market: B256,
+        outcome: Outcome,
+    },
+    Disputed {
+        market: B256,
+    },
+    /// The result is final. Without a proposal before it, nobody settled the market in time.
+    Final {
+        market: B256,
+        outcome: Outcome,
+    },
+    /// The bond of a dispute that changed nothing. It joins the fees.
+    BondLost {
+        usdc: u128,
+    },
+    /// All fees and lost bonds went to the treasury.
+    FeesSent {
         usdc: u128,
     },
     /// These two only make the list look at the orders again. They are not kept.

@@ -5,6 +5,8 @@
 //!
 //! The chain is at 127.0.0.1:8545 with the number 31337, the API at 127.0.0.1:8797. Stop it with Ctrl+C.
 //!
+//! `-- empty` at the end of the command starts an exchange without markets and orders.
+//!
 //! To try a restart of the server alone, start the chain yourself first, in another window: `anvil --chain-id 31337`. It is
 //! then left running, and the next start finds the same exchange and markets there. The orders are gone, as after any restart.
 
@@ -110,7 +112,10 @@ async fn main() {
         eprintln!("Set EXCHANGE_OUT to the absolute path of the out folder of forge build.");
         std::process::exit(1);
     }
-    let sample: Sample = serde_json::from_str(include_str!("../../local/sample.json")).expect("the sample can be read");
+    let mut sample: Sample = serde_json::from_str(include_str!("../../local/sample.json")).expect("the sample can be read");
+    if std::env::args().any(|a| a == "empty") {
+        sample.markets.clear();
+    }
     let net = match Net::running(8_545, CHAIN).await {
         Some(net) => net,
         None => Net::start(8_545, CHAIN).await,

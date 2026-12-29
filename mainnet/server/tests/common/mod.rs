@@ -13,7 +13,7 @@ use probex_core::{
     Eip712Domain, Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, Terms, cancel_digest, check_order, cost, crosses,
     domain, fee_of, market_id, order_digest, order_hash, signer_of,
 };
-use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
+use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
 use probex_server::history::{Event, Match, What};
 use probex_server::store::{Inserted, Pending, Record, Signed, StoreError};
 use probex_server::{Chain, ChainError, Closed, MemoryStore, Service, Settings, Store};
@@ -87,6 +87,12 @@ pub struct World {
     pub logs_behind: u64,
     /// The ranges that were asked for.
     pub ranges: Vec<(u64, u64)>,
+    /// USDC of disputes that are not decided.
+    pub bonds: u128,
+    /// USDC that is missing in the contract. It can never happen; a page has to show it if it does.
+    pub missing: u128,
+    /// The contract's money cannot be read.
+    pub money_offline: bool,
     /// USDC the contract keeps because USDC refused the payment.
     pub unpaid: HashMap<Address, u128>,
     pub sends: u32,
@@ -159,6 +165,37 @@ impl World {
         *self.locked.entry(market).or_default() -= amount;
         *self.usdc.entry(wallet).or_default() += amount;
         self.write_down(What::Merged { market, wallet, amount });
+    }
+
+    pub fn propose(&mut self, market: B256, outcome: Outcome) {
+        self.block();
+        self.status.insert(market, MarketStatus::Settling);
+        self.write_down(What::Proposed { market, outcome });
+    }
+
+    pub fn dispute(&mut self, market: B256, wallet: Address, bond: u128) {
+        self.block();
+        *self.usdc.get_mut(&wallet).expect("has USDC") -= bond;
+        self.bonds += bond;
+        self.write_down(What::Disputed { market });
+    }
+
+    /// `lost` is the bond of a dispute that changed nothing. It joins the fees.
+    pub fn finalize(&mut self, market: B256, outcome: Outcome, lost: u128) {
+        self.block();
+        self.status.insert(market, MarketStatus::Final(outcome));
+        self.write_down(What::Final { market, outcome });
+        if lost > 0 {
+            self.bonds -= lost;
+            self.fees += lost;
+            self.write_down(What::BondLost { usdc: lost });
+        }
+    }
+
+    pub fn send_fees(&mut self) {
+        self.block();
+        let usdc = std::mem::take(&mut self.fees);
+        self.write_down(What::FeesSent { usdc });
     }
 
     pub fn cancel_order(&mut self, order: &Order) {
@@ -498,6 +535,15 @@ impl Chain for Fake {
     async fn unpaid(&self, wallet: Address) -> Result<u128, ChainError> {
         self.read(|w| w.unpaid.get(&wallet).copied().unwrap_or(0))
     }
+    async fn money(&self) -> Result<MoneyNow, ChainError> {
+        self.read(|w| {
+            let parts =
+                MoneyNow { held: 0, locked: w.total_locked(), bonds: w.bonds, kept: w.unpaid.values().sum(), fees: w.fees };
+            let held = parts.owed() - w.missing;
+            (!w.money_offline).then_some(MoneyNow { held, ..parts })
+        })?
+        .ok_or_else(|| ChainError("no money".into()))
+    }
     async fn head(&self) -> Result<u64, ChainError> {
         self.read(|w| w.height)
     }
@@ -689,6 +735,9 @@ impl Store for LosesTurn {
     }
     async fn market_events(&self, market: B256) -> Answer<Vec<Event>> {
         self.0.market_events(market).await
+    }
+    async fn events(&self) -> Answer<Vec<Event>> {
+        self.0.events().await
     }
     async fn wallet_events(&self, wallet: Address) -> Answer<Vec<Event>> {
         self.0.wallet_events(wallet).await

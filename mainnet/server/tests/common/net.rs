@@ -38,6 +38,9 @@ sol! {
         function propose(bytes32 marketId, uint8 outcome) external;
         function finalize(bytes32 marketId) external;
         function owed() external view returns (uint256);
+        function dispute(bytes32 marketId) external;
+        function rule(bytes32 marketId, uint8 outcome) external;
+        function sendFees() external;
         function grantRole(bytes32 role, address account) external;
         function revokeRole(bytes32 role, address account) external;
     }

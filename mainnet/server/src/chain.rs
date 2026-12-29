@@ -75,6 +75,24 @@ pub struct Funds {
     pub approved: u128,
 }
 
+/// The USDC of the exchange and what it owes, all at the same block.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MoneyNow {
+    pub held: u128,
+    pub locked: u128,
+    pub bonds: u128,
+    /// Payments that USDC refused.
+    pub kept: u128,
+    pub fees: u128,
+}
+
+impl MoneyNow {
+    /// The contract's `owed()`.
+    pub fn owed(&self) -> u128 {
+        self.locked + self.bonds + self.kept + self.fees
+    }
+}
+
 /// The answer to a call that is only tried.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trial {
@@ -108,6 +126,8 @@ pub trait Chain: Send + Sync {
 
     /// USDC the exchange keeps for a wallet, because USDC refused a payment to it.
     fn unpaid(&self, wallet: Address) -> impl Future<Output = Answer<u128>> + Send;
+    /// Read at one block: a match between two questions would look like missing USDC.
+    fn money(&self) -> impl Future<Output = Answer<MoneyNow>> + Send;
     /// The number of the newest block.
     fn head(&self) -> impl Future<Output = Answer<u64>> + Send;
     /// The events of the exchange in these blocks, both ends included, in their order. An error when that is too much at once.

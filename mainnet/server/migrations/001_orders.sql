@@ -89,11 +89,11 @@ create table exchange_events (
   log_index bigint not null check (log_index >= 0),
   at bigint not null,
   tx bytea not null check (octet_length(tx) = 32),
-  kind text not null check (kind in ('matched', 'merged', 'paid_out', 'held', 'sent')),
-  -- Empty for 'held' and 'sent', which belong to a wallet only.
+  kind text not null check (kind in ('matched', 'merged', 'paid_out', 'held', 'sent', 'proposed', 'disputed', 'final', 'bond_lost', 'fees_sent')),
+  -- Empty for 'held' and 'sent', which belong to a wallet only, and for 'bond_lost' and 'fees_sent'.
   market_id bytea check (octet_length(market_id) = 32),
-  -- The waiting order's wallet for 'matched'.
-  wallet bytea not null check (octet_length(wallet) = 20),
+  -- The waiting order's wallet for 'matched'. Empty for what is about no single wallet's money.
+  wallet bytea check (octet_length(wallet) = 20),
   taker bytea check (octet_length(taker) = 20),
   maker_order bytea check (octet_length(maker_order) = 32),
   taker_order bytea check (octet_length(taker_order) = 32),
@@ -105,16 +105,20 @@ create table exchange_events (
   -- Tokens for 'matched' and 'merged'.
   amount numeric(39) check (amount > 0),
   fee numeric(39) check (fee >= 0),
-  -- Tokens given up and USDC for 'paid_out'; USDC for 'held' and 'sent'.
+  -- For 'proposed' and 'final'.
+  outcome text check (outcome in ('yes', 'no', 'cancelled')),
+  -- Tokens given up and USDC for 'paid_out'; USDC for 'held', 'sent', 'bond_lost' and 'fees_sent'.
   yes numeric(39) check (yes >= 0),
   no numeric(39) check (no >= 0),
   usdc numeric(39) check (usdc >= 0),
   primary key (block, log_index),
-  check ((market_id is null) = (kind in ('held', 'sent'))),
+  check ((market_id is null) = (kind in ('held', 'sent', 'bond_lost', 'fees_sent'))),
+  check ((wallet is not null) = (kind in ('matched', 'merged', 'paid_out', 'held', 'sent'))),
+  check ((outcome is not null) = (kind in ('proposed', 'final'))),
   check (kind <> 'matched' or num_nulls(taker, maker_order, taker_order, maker_buys, maker_yes, taker_buys, taker_yes, cents, amount, fee) = 0),
   check (kind <> 'merged' or amount is not null),
   check (kind <> 'paid_out' or num_nulls(yes, no, usdc) = 0),
-  check (kind not in ('held', 'sent') or usdc is not null)
+  check (kind not in ('held', 'sent', 'bond_lost', 'fees_sent') or usdc is not null)
 );
 create index exchange_events_market on exchange_events (market_id, block, log_index);
 create index exchange_events_wallet on exchange_events (wallet, block, log_index);
@@ -133,6 +137,7 @@ create table exchange_history (
 --   stored as (insert into exchange_events (...) select ... from unnest(...) where exists (select 1 from moved)
 --     on conflict (block, log_index) do nothing)
 --   select exists (select 1 from moved);
+-- events:        select ... from exchange_events order by block, log_index
 -- market_events: select ... from exchange_events where market_id = $1 order by block, log_index
 -- wallet_events: select ... from exchange_events where wallet = $1 or taker = $1 order by block, log_index
 -- traders:       select wallet from exchange_orders where market_id = $1 and filled > 0

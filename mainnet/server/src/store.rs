@@ -133,6 +133,8 @@ pub trait Store: Send + Sync {
     /// Stores the events of these blocks, both ends included, and that they were read. One that is there already, by its block
     /// and its index, stays as it is. False, and nothing changes, when blocks before `from` were never read.
     fn add_events(&self, from: u64, to: u64, events: Vec<Event>) -> impl Future<Output = Answer<bool>> + Send;
+    /// Everything that is kept, oldest first.
+    fn events(&self) -> impl Future<Output = Answer<Vec<Event>>> + Send;
     /// Matches, merges and payouts of a market. Oldest first, as in the next one.
     fn market_events(&self, market: B256) -> impl Future<Output = Answer<Vec<Event>>> + Send;
     /// Everything that is about a wallet, in every market.
@@ -216,6 +218,10 @@ impl Store for MemoryStore {
         }
         m.next_block = m.next_block.max(Some(to + 1));
         Ok(true)
+    }
+
+    async fn events(&self) -> Answer<Vec<Event>> {
+        Ok(self.lock().events.values().cloned().collect())
     }
 
     async fn market_events(&self, market: B256) -> Answer<Vec<Event>> {

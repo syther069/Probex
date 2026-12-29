@@ -19,6 +19,7 @@ use probex_core::Order;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, Semaphore, watch};
 
+use crate::analytics::AnalyticsView;
 use crate::chain::Chain;
 use crate::service::{CancelAnswer, Placed, Reject, Service, Step, WorkError};
 use crate::store::Store;
@@ -37,6 +38,8 @@ const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
 const FRESH: Duration = Duration::from_secs(2);
 /// How long a page waits for the newest events. The first reading after a start can take minutes, and nobody waits for that.
 const WAIT_FOR_HISTORY: Duration = Duration::from_secs(3);
+/// How old the numbers of the Analytics page may be.
+const FRESH_ANALYTICS: Duration = Duration::from_secs(5);
 /// A transaction without an answer is looked at again by the worker, this often and with this pause.
 const LOOK_AGAIN: (u32, Duration) = (60, Duration::from_secs(2));
 
@@ -52,6 +55,7 @@ pub struct App<S, C> {
     markets: tokio::sync::Mutex<Option<Kept>>,
     /// Goes up when the list of markets is out of date. The worker only counts: it never waits for a page that is worked out.
     changes: AtomicU64,
+    analytics: tokio::sync::Mutex<Option<(Instant, Arc<AnalyticsView>)>>,
     callers: Mutex<HashMap<(IpAddr, bool), (Instant, u32)>>,
     room: Semaphore,
 }
@@ -72,6 +76,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             reads: watch::Sender::new((0, 0, Instant::now())),
             markets: tokio::sync::Mutex::new(None),
             changes: AtomicU64::new(0),
+            analytics: tokio::sync::Mutex::new(None),
             callers: Mutex::default(),
             room: Semaphore::new(AT_ONCE),
         });
@@ -86,6 +91,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             .route("/v1/rules", get(rules::<S, C>))
             .route("/v1/markets", get(markets::<S, C>))
             .route("/v1/markets/{id}", get(market::<S, C>))
+            .route("/v1/analytics", get(analytics::<S, C>))
             .route("/v1/wallets/{wallet}/orders", get(open_orders::<S, C>))
             .route("/v1/wallets/{wallet}/portfolio", get(portfolio::<S, C>))
             .route("/v1/wallets/{wallet}/markets/{id}", get(wallet::<S, C>))
@@ -388,6 +394,25 @@ async fn markets<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C
         markets: &'a [MarketView],
     }
     Ok(json(StatusCode::OK, &Body { markets: &list }))
+}
+
+async fn analytics<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Result<Response, Code> {
+    let mut kept = app.analytics.lock().await;
+    if let Some((at, view)) = kept.as_ref()
+        && at.elapsed() < FRESH_ANALYTICS
+    {
+        return Ok(json(StatusCode::OK, view.as_ref()));
+    }
+    let list = app.market_list(false).await?;
+    let in_time = app.read_on(false).await;
+    let mut view = app.service.analytics_view(&list).await?;
+    if in_time && (view.trading.is_none() || view.settlements.is_none()) && app.read_on(true).await {
+        view = app.service.analytics_view(app.market_list(true).await?.as_ref()).await?;
+    }
+    let view = Arc::new(view);
+    // What is not known is asked for again by the next visitor.
+    *kept = (view.trading.is_some() && view.settlements.is_some()).then(|| (Instant::now(), Arc::clone(&view)));
+    Ok(json(StatusCode::OK, view.as_ref()))
 }
 
 async fn market<S: Store + 'static, C: Chain + 'static>(

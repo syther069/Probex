@@ -305,6 +305,36 @@ async fn a_restart_loses_no_history_and_says_when_it_is_not_known() {
     panic!("never read");
 }
 
+/// One answer for all visitors, for a moment.
+#[tokio::test]
+async fn the_analytics_are_public_and_survive_a_restart() {
+    let mut s = Site::new().await;
+    let (a, b) = (s.town.order(0, true, true, 40, 1_000), s.town.order(1, true, false, 65, 400));
+    s.place(0, &a).await;
+    s.place(1, &b).await;
+    let (status, before) = s.get("/v1/analytics").await;
+    assert_eq!((status, &before["trading"]["volume"], &before["trading"]["matches"]), (200, &json!("4000000"), &json!(1)));
+    assert_eq!(
+        (&before["money"]["held"], &before["money"]["owed"], &before["settlements"]),
+        (&json!("4024000"), &json!("4024000"), &json!([]))
+    );
+    assert_eq!(before["markets"][0]["question"], json!("Will it rain?"));
+    s.town.restart().await;
+    s.town.store.set_terms(s.town.id, terms()).await.expect("stored");
+    let s = Site::with(s.town).await;
+    for _ in 0..200 {
+        let (_, now) = s.get("/v1/analytics").await;
+        if !now["trading"].is_null() {
+            for part in ["trading", "money", "settlements"] {
+                assert_eq!(now[part], before[part]);
+            }
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("never read");
+}
+
 /// The website gives up after 12 seconds. A page waits once for the events, says what is not known, and an order goes through.
 #[tokio::test]
 async fn a_node_that_hangs_holds_up_a_page_only_once_and_no_order() {

@@ -18,7 +18,7 @@ use alloy::transports::http::reqwest::Client;
 use alloy::transports::{RpcError, TransportErrorKind};
 use probex_core::{Exchange, Order, domain, order_digest};
 
-use crate::chain::{Chain, ChainError, Funds, LimitsNow, MarketNow, MarketStatus, OnChain, Outcome, Tokens, Trial};
+use crate::chain::{Chain, ChainError, Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
 use crate::config::{Config, ConfigError, MAINNET_OPEN, check_network};
 use crate::history::{Event, Match, What};
 use crate::store::Signed;
@@ -70,6 +70,15 @@ fn whole(x: U256) -> Answer<u128> {
     u128::try_from(x).map_err(|_| odd("an amount"))
 }
 
+fn outcome(number: u8) -> Answer<Outcome> {
+    match number {
+        1 => Ok(Outcome::Yes),
+        2 => Ok(Outcome::No),
+        3 => Ok(Outcome::Cancelled),
+        _ => Err(odd("a result")),
+    }
+}
+
 /// An event in the words of this server.
 fn what(log: &alloy::primitives::Log) -> Answer<What> {
     use Exchange::ExchangeEvents as E;
@@ -97,6 +106,11 @@ fn what(log: &alloy::primitives::Log) -> Answer<What> {
         E::UnpaidSent(p) => What::Sent { wallet: p.wallet, usdc: whole(p.usdc)? },
         E::OrderCancelled(c) => What::Cancelled { order: c.orderHash },
         E::AllOrdersCancelled(c) => What::AllCancelled { wallet: c.wallet },
+        E::OutcomeProposed(p) => What::Proposed { market: p.marketId, outcome: outcome(p.outcome)? },
+        E::OutcomeDisputed(d) => What::Disputed { market: d.marketId },
+        E::OutcomeFinal(f) => What::Final { market: f.marketId, outcome: outcome(f.outcome)? },
+        E::BondLost(b) => What::BondLost { usdc: b.bond },
+        E::FeesSent(f) => What::FeesSent { usdc: whole(f.usdc)? },
         E::TreasuryChanged(_) => return Err(odd("an event")),
     })
 }
@@ -167,8 +181,12 @@ impl EvmChain {
     }
 
     async fn ask_at<T: SolCall + Sync>(&self, to: Address, call: &T) -> Answer<T::Return> {
+        self.ask_in(BlockId::latest(), to, call).await
+    }
+
+    async fn ask_in<T: SolCall + Sync>(&self, block: BlockId, to: Address, call: &T) -> Answer<T::Return> {
         let request = TransactionRequest::default().to(to).input(call.abi_encode().into());
-        let out = self.provider.call(request).await.map_err(|e| unclear(&e))?;
+        let out = self.provider.call(request).block(block).await.map_err(|e| unclear(&e))?;
         T::abi_decode_returns(&out).map_err(|_| odd(T::SIGNATURE))
     }
 
@@ -202,13 +220,11 @@ impl Chain for EvmChain {
     async fn market(&self, id: B256) -> Answer<MarketNow> {
         let m = self.ask(&Exchange::marketCall { marketId: id }).await?;
         let paused = self.ask(&Exchange::pausedCall {}).await? || self.ask(&Exchange::marketPausedCall { marketId: id }).await?;
-        let status = match (m.status, m.outcome) {
-            (0, _) => MarketStatus::New,
-            (1, _) => MarketStatus::Open,
-            (2 | 3, _) => MarketStatus::Settling,
-            (4, 1) => MarketStatus::Final(Outcome::Yes),
-            (4, 2) => MarketStatus::Final(Outcome::No),
-            (4, 3) => MarketStatus::Final(Outcome::Cancelled),
+        let status = match m.status {
+            0 => MarketStatus::New,
+            1 => MarketStatus::Open,
+            2 | 3 => MarketStatus::Settling,
+            4 => MarketStatus::Final(outcome(m.outcome)?),
             _ => return Err(odd("the state of a market")),
         };
         Ok(MarketNow { status, locked: m.locked, paused })
@@ -319,6 +335,18 @@ impl Chain for EvmChain {
         whole(self.ask(&Exchange::unpaidCall { wallet }).await?)
     }
 
+    async fn money(&self) -> Answer<MoneyNow> {
+        let block = BlockId::number(self.head().await?);
+        let held = self.ask_in(block, self.usdc, &Usdc::balanceOfCall { account: self.exchange }).await?;
+        Ok(MoneyNow {
+            held: whole(held)?,
+            locked: whole(self.ask_in(block, self.exchange, &Exchange::totalLockedCall {}).await?)?,
+            bonds: whole(self.ask_in(block, self.exchange, &Exchange::totalBondsCall {}).await?)?,
+            kept: whole(self.ask_in(block, self.exchange, &Exchange::totalUnpaidCall {}).await?)?,
+            fees: whole(self.ask_in(block, self.exchange, &Exchange::feesOwedCall {}).await?)?,
+        })
+    }
+
     async fn head(&self) -> Answer<u64> {
         self.provider.get_block_number().await.map_err(|e| unclear(&e))
     }
@@ -332,6 +360,11 @@ impl Chain for EvmChain {
             Exchange::UnpaidSent::SIGNATURE_HASH,
             Exchange::OrderCancelled::SIGNATURE_HASH,
             Exchange::AllOrdersCancelled::SIGNATURE_HASH,
+            Exchange::OutcomeProposed::SIGNATURE_HASH,
+            Exchange::OutcomeDisputed::SIGNATURE_HASH,
+            Exchange::OutcomeFinal::SIGNATURE_HASH,
+            Exchange::BondLost::SIGNATURE_HASH,
+            Exchange::FeesSent::SIGNATURE_HASH,
         ];
         let mut out = Vec::new();
         let mut times = HashMap::new();

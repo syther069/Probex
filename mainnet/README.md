@@ -28,7 +28,8 @@ That starts a private chain (127.0.0.1:8545, number 31337) with the real contrac
 pages, start the website with `EXCHANGE_LOCAL_URL=http://127.0.0.1:8797` (see `.env.example`) and switch it to mainnet.
 
 To try a restart of the server alone, start the chain yourself first, in another window, with `anvil --chain-id 31337`. The
-example then uses it and leaves it running, and the next start finds the same exchange and markets there.
+example then uses it and leaves it running, and the next start finds the same exchange and markets there. With `-- empty` after
+the command a fresh chain gets an exchange without markets and orders.
 
 ## The JSON
 
@@ -38,6 +39,7 @@ Amounts are text with whole units (1 USDC is `"1000000"`), prices whole cents, t
 |---|---|
 | `GET /v1/rules` | Chain, exchange, USDC, step, fee and limits: what a page needs to build an order |
 | `GET /v1/markets`, `/v1/markets/{id}` | The words and the text that was hashed, times, state, result, waiting orders per price, last match, volume |
+| `GET /v1/analytics` | The numbers of the Analytics page: the markets, what was traded in all and per day, the USDC of the contract against what it owes, and when each result was proposed, disputed and final. `trading` and `settlements` are null while a part is not known |
 | `GET /v1/wallets/{wallet}/orders` | Open orders of a wallet |
 | `GET /v1/wallets/{wallet}/portfolio` | Everything about a wallet: USDC, open orders, and for each market it traded in or has an order in: the tokens now, what it paid and got, the fees, and each trade, merge and payout. `complete` is false while a part is not known; `history` is then null for the markets concerned |
 | `GET /v1/wallets/{wallet}/markets/{id}` | One wallet in one market: USDC, permission, tokens, orders |
