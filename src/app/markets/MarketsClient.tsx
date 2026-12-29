@@ -221,8 +221,9 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
 
   const statusOf = useCallback((m: EnrichedMarket) => {
     const isResolved = m.resolved || m.status === 'RESOLVED';
-    const isPending = !isResolved && (m.status === 'PENDING_RESOLUTION' || m.resolutionTime <= nowUnix);
-    const isOpen = !isResolved && !isPending && m.status !== 'CLOSED';
+    const isUnused = m.exchange?.unused === true;
+    const isPending = !isResolved && !isUnused && (m.status === 'PENDING_RESOLUTION' || m.resolutionTime <= nowUnix);
+    const isOpen = !isResolved && !isUnused && !isPending && m.status !== 'CLOSED';
     return { isResolved, isOpen, isClosingSoon: isOpen && m.resolutionTime - nowUnix <= 3600 };
   }, [nowUnix]);
   const inView = useCallback((m: EnrichedMarket, view: MarketView) => {

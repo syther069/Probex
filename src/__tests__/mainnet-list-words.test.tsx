@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,9 +13,10 @@ import { marketJson } from './fixtures/exchange';
 const s = vi.hoisted(() => ({ trade: {} as Record<string, unknown> }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }), usePathname: () => '/markets' }));
 vi.mock('next/dynamic', () => ({ default: () => (p: { sorts?: readonly string[] }) => (p.sorts ? <i>{`drawer:${p.sorts.join(',')}`}</i> : null) }));
-vi.mock('wagmi', () => ({ useReadContracts: () => ({ data: undefined }) }));
+vi.mock('wagmi', () => ({ useReadContracts: () => ({ data: undefined }), useAccount: () => ({}), usePublicClient: () => ({}), useWalletClient: () => ({}) }));
+vi.mock('@/hooks/useWallet', () => ({ useWallet: () => ({ isWrongNetwork: false }) }));
 vi.mock('@/components/markets/LiveActivity', () => ({ default: () => null }));
-vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => s.trade }));
+vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => s.trade, useWalletNetwork: () => ({ id: 'mainnet' }) }));
 const { default: MarketsClient } = await import('@/app/markets/MarketsClient');
 const { default: NetworkPill } = await import('@/components/layout/NetworkPill');
 const { NetworkProvider } = await import('@/components/network/NetworkProvider');
@@ -36,6 +38,24 @@ describe('the Markets list on mainnet', () => {
     expect(shown).toContain('your waiting orders');
     expect(shown).toContain('No price yet');
     expect(shown).not.toMatch(/\bAI\b|X lean|disagree|claim|forecast/i);
+  });
+  it('says that a market ended without a trade, and never that it waits for a result', async () => {
+    const { MarketRow } = await import('@/components/markets/MarketRow');
+    const { default: ExchangeMarketClient } = await import('@/components/exchange/ExchangeMarketClient');
+    const END = 1_800_090_000;
+    const json = { ...marketJson(), trading: false, now: END };
+    const text = (node: ReactNode) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+    s.trade = { version: 'exchange', testnet: false, local: false, accounts: false, exchange: null, chain: { id: 5042, name: 'Arc' }, settlement: { live: true, singleOperator: false, arbiterMultisig: false } };
+    const row = (over: object) => text(<MarketRow market={toListedMarket(readMarket({ ...json, ...over }))} onFollow={() => {}} onFade={() => {}} now={END} />);
+    expect(row({ status: 'new' })).toMatch(/\|Ended\|.*\|Ended without a trade\|.*View market/);
+    expect(row({ status: 'new' })).not.toMatch(/result|Resolution/i);
+    expect(row({ status: 'open' })).toContain('Awaiting result');
+    const page = (over: object) => text(<ExchangeMarketClient initial={readMarket({ ...json, ...over })} renderedAt={END} />);
+    expect(page({ status: 'new' })).toContain('This market ended without a trade. Nobody has anything in it, so it needs no result.');
+    expect(page({ status: 'new' })).not.toMatch(/Awaiting the recorded result|Pending resolution|Waiting for the result/);
+    expect(page({ status: 'open' })).toContain('Awaiting the recorded result');
+    // The market page has no forecast to speak of, open or closed.
+    for (const over of [{ status: 'new' }, { status: 'open' }, { status: 'open', trading: true, now: NOW }]) expect(page(over)).not.toMatch(/\bAI\b|forecast/i);
   });
   it('stays as it is on testnet', () => {
     const shown = page({ version: 'v2_1', testnet: true });

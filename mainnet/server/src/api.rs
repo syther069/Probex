@@ -30,7 +30,7 @@ const MOST_BODY: usize = 24_000;
 /// Requests in one minute from one address. The website's own server is one address, so these are for all its visitors.
 const READS_A_MINUTE: u32 = 3_000;
 const WRITES_A_MINUTE: u32 = 300;
-/// Requests that are worked on at once.
+/// Requests that are worked on at once: this many readers, and as many orders and cancels. They never take each other's place.
 const AT_ONCE: usize = 64;
 /// How long the answer to a new order waits for its match.
 const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
@@ -40,6 +40,8 @@ const FRESH: Duration = Duration::from_secs(2);
 const WAIT_FOR_HISTORY: Duration = Duration::from_secs(3);
 /// How old the numbers of the Analytics page may be.
 const FRESH_ANALYTICS: Duration = Duration::from_secs(5);
+/// The same while a part of them is not known. Without it every visitor would start a new reading.
+const FRESH_INCOMPLETE: Duration = Duration::from_secs(2);
 /// A transaction without an answer is looked at again by the worker, this often and with this pause.
 const LOOK_AGAIN: (u32, Duration) = (60, Duration::from_secs(2));
 
@@ -57,7 +59,8 @@ pub struct App<S, C> {
     changes: AtomicU64,
     analytics: tokio::sync::Mutex<Option<(Instant, Arc<AnalyticsView>)>>,
     callers: Mutex<HashMap<(IpAddr, bool), (Instant, u32)>>,
-    room: Semaphore,
+    /// Places for reading and for writing.
+    rooms: [Semaphore; 2],
 }
 
 /// The list of markets, when it was made, and `changes` at that time.
@@ -78,7 +81,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             changes: AtomicU64::new(0),
             analytics: tokio::sync::Mutex::new(None),
             callers: Mutex::default(),
-            room: Semaphore::new(AT_ONCE),
+            rooms: [Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE)],
         });
         tokio::spawn(worker(Arc::clone(&app)));
         tokio::spawn(reader(Arc::clone(&app)));
@@ -321,7 +324,7 @@ async fn limits<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>
     let mut response = if who.is_some_and(|ip| !app.may_call(ip, writes)) {
         Code::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests").into_response()
     } else {
-        match app.room.try_acquire() {
+        match app.rooms[usize::from(writes)].try_acquire() {
             Ok(_place) => next.run(request).await,
             Err(_) => Code::new(StatusCode::SERVICE_UNAVAILABLE, "busy").into_response(),
         }
@@ -397,9 +400,11 @@ async fn markets<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C
 }
 
 async fn analytics<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Result<Response, Code> {
+    let whole = |v: &AnalyticsView| v.trading.is_some() && v.settlements.is_some() && v.money.is_some();
+    // One visitor makes the reading, and the others take what it finds, complete or not.
     let mut kept = app.analytics.lock().await;
     if let Some((at, view)) = kept.as_ref()
-        && at.elapsed() < FRESH_ANALYTICS
+        && at.elapsed() < if whole(view) { FRESH_ANALYTICS } else { FRESH_INCOMPLETE }
     {
         return Ok(json(StatusCode::OK, view.as_ref()));
     }
@@ -414,8 +419,7 @@ async fn analytics<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S,
         app.wake();
     }
     let view = Arc::new(view);
-    // What is not known is asked for again by the next visitor.
-    *kept = (view.trading.is_some() && view.settlements.is_some()).then(|| (Instant::now(), Arc::clone(&view)));
+    *kept = Some((Instant::now(), Arc::clone(&view)));
     Ok(json(StatusCode::OK, view.as_ref()))
 }
 

@@ -21,7 +21,7 @@ import { formatUsd, usdcUnit } from '@/components/ui/format';
 import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { fetchMarket, fetchRules, fetchWallet } from '@/lib/exchange/orders';
-import { statusOf } from '@/lib/exchange/listed';
+import { statusOf, unusedMarket } from '@/lib/exchange/listed';
 import { bestCents, withoutOwn, yesPrice, type Token } from '@/lib/exchange/trade';
 import type { ExchangeMarket } from '@/lib/exchange/types';
 import { amountText } from '@/lib/exchange/words';
@@ -71,6 +71,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
   const status = statusOf({ ...market, now: Math.max(now, market.now) });
   const isOpen = status === 'OPEN' && market.trading;
   const resolved = market.status === 'final';
+  const unused = unusedMarket(market, Math.max(now, market.now));
   const price = isOpen ? yesPrice(market.book) : null;
   const model = detailPriceModel({ isV2: true, prediction: null, followPoolRaw: 0n, fadePoolRaw: 0n, v2YesProbability: price, v2Unfunded: price === null });
   const book = withoutOwn(market.book, wallet?.orders ?? []);
@@ -82,6 +83,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
     ? [market.outcome === 'cancelled' ? 'Cancelled' : 'Resolved', market.outcome === 'cancelled' ? 'neutral' : 'info',
       market.outcome === 'cancelled' ? 'This market was cancelled. Every YES or NO token pays 0.50 USDC, sent to the wallets by itself.'
         : `The result is ${RESULT[market.outcome ?? 'yes']}. Every winning token pays 1 USDC, sent to the wallets by itself.`]
+    : unused ? ['Ended', 'neutral', 'This market ended without a trade. Nobody has anything in it, so it needs no result.']
     : status === 'PENDING_RESOLUTION' ? ['Pending resolution', 'warning', market.status === 'settling' ? 'A result is proposed or disputed on Arc. It is not final yet.' : 'This market has closed. The result is read from its official source next.']
       : status === 'CLOSED' ? ['Closed', 'warning', 'Trading has closed. The result comes next.']
         : market.paused ? ['Paused', 'warning', 'New matches are stopped for now. You keep what you hold, and results and payouts go on.'] : ['Open', 'success', ''];
@@ -140,7 +142,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
   );
 
   const title = resolved ? 'Settlement' : isOpen ? 'Trade' : 'Trading closed';
-  const subtitle = resolved ? 'The recorded outcome.' : isOpen ? 'Your order is matched with somebody else’s.' : 'Waiting for the result to be recorded.';
+  const subtitle = resolved ? 'The recorded outcome.' : unused ? 'Nobody traded here.' : isOpen ? 'Your order is matched with somebody else’s.' : 'Waiting for the result to be recorded.';
   const fact = (name: string, value: string, mono = true) => (
     <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
       <dt className="text-xs text-ink-3">{name}</dt>
@@ -175,14 +177,14 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
                   closes={(
                     <span className="inline-flex items-center gap-1.5">
                       <Clock aria-hidden size={15} className="text-ink-3" />
-                      {resolved ? 'Settled' : status === 'PENDING_RESOLUTION' ? 'Awaiting the recorded result' : closesInLabel(market.closeTime - now)}
+                      {resolved ? 'Settled' : unused ? 'Ended without a trade' : status === 'PENDING_RESOLUTION' ? 'Awaiting the recorded result' : closesInLabel(market.closeTime - now)}
                       <span aria-hidden className="text-ink-3">·</span>
                       <span className="text-ink-3">{formatDateTime(market.closeTime * 1000)}</span>
                     </span>
                   )}
                   actions={<ShareMenu marketId={market.id} question={market.question} aiPick={null} aiConfidence={null} marketYes={price} />}
                 />
-                <GapCard price={price} priceKind="price" ai={null} xLean={null} showX={false} />
+                <GapCard price={price} priceKind="price" ai={null} xLean={null} showX={false} marketOnly />
                 <dl className="grid grid-cols-2 gap-3 text-sm">
                   {fact('USDC in this market', usd(market.locked))}
                   {fact('Traded so far', market.volume === null ? 'Not known' : usd(market.volume), market.volume !== null)}
@@ -195,7 +197,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
                   isV2: true, settlementLive: true, singleOperator: trade.settlement.singleOperator, arbiterMultisig: trade.settlement.arbiterMultisig,
                   category: market.category, intentSource: market.sourceName, livenessSeconds: market.disputeWindow, voidAfterSeconds: market.cancelTime - market.closeTime,
                 }}
-                steps={(
+                steps={unused ? null : (
                   <MarketTimeline now={now} resolutionTime={market.closeTime} resolved={resolved} status={status}
                     outcome={market.outcome === 'cancelled' ? 'CANCELLED' : undefined} tradingCutoff={market.closeTime - market.tradingEnds} livenessSeconds={market.disputeWindow} />
                 )}

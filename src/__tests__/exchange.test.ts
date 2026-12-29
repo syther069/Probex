@@ -61,6 +61,13 @@ describe('prices', () => {
     expect(withoutOwn(book, mine)).toEqual({ bids: [{ cents: 40, amount: 5n * T }, book.bids[1]], asks: [book.asks[1]] });
   });
 
+  it('tell a market that ended without a match from one that waits for a result', () => {
+    const at = (over: object) => toListedMarket(readMarket({ ...marketJson(), trading: false, now: 1_800_090_000, ...over })).exchange;
+    expect(at({ status: 'new' })).toMatchObject({ unused: true });
+    expect(at({ status: 'open' })).toMatchObject({ unused: false });
+    expect(at({ status: 'new', trading: true, now: 1_800_000_000 })).toMatchObject({ unused: false });
+  });
+
   it('say the state of a market', () => {
     const at = { status: 'open' as const, outcome: null, now: 10, tradingEnds: 20, closeTime: 30 };
     expect([statusOf(at), statusOf({ ...at, now: 20 }), statusOf({ ...at, now: 30 }), statusOf({ ...at, status: 'settling' })]).toEqual(['OPEN', 'CLOSED', 'PENDING_RESOLUTION', 'PENDING_RESOLUTION']);

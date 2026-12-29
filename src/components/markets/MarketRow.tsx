@@ -86,9 +86,10 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const xIntent = market.analysis?.source === X_INTENT_SOURCE ? parseXIntentDisplay(market.analysis) : null;
 
   const isResolved = market.resolved || market.status === 'RESOLVED';
-  const isPending = !isResolved && (market.status === 'PENDING_RESOLUTION' || market.resolutionTime <= now);
-  const isClosed = !isResolved && !isPending && market.status === 'CLOSED';
-  const isOpen = !isResolved && !isPending && !isClosed;
+  const isUnused = market.exchange?.unused === true;
+  const isPending = !isResolved && !isUnused && (market.status === 'PENDING_RESOLUTION' || market.resolutionTime <= now);
+  const isClosed = !isResolved && !isUnused && !isPending && market.status === 'CLOSED';
+  const isOpen = !isResolved && !isUnused && !isPending && !isClosed;
 
   // Only a real Probex forecast is shown as AI output; mirrored markets carry a venue price or the old heuristic.
   const hasForecast = hasArcSignalForecast(market.analysis);
@@ -117,6 +118,8 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
     status = market.outcome === 'CANCELLED'
       ? { label: 'Cancelled', tone: 'neutral', note: 'Market was cancelled or voided. Refund availability depends on the deployed contract version.' }
       : { label: 'Resolved', tone: 'info', note: winner ? `Settlement recorded (${winner} won). Winnings claimable.` : 'Settlement recorded.' };
+  } else if (isUnused) {
+    status = { label: 'Ended', tone: 'neutral', note: 'Trading ended without a match. Nobody has anything in this market, so it needs no result.' };
   } else if (isPending) {
     status = { label: 'Pending resolution', tone: 'warning', note: 'Closed and waiting for the recorded result. Trading is disabled until then.' };
   } else if (isClosed) {
@@ -126,6 +129,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const href = `/market/${market.marketId}`;
   const panelId = `trade-${market.marketId}`;
   const closesText = isResolved ? (winner && market.outcome !== 'CANCELLED' ? `${winner} won` : 'Settled')
+    : isUnused ? 'Ended without a trade'
     : isPending ? 'Awaiting result'
     : isClosed ? 'Closed'
     : closesInLabel(market.resolutionTime - now);

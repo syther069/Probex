@@ -380,6 +380,36 @@ async fn a_node_that_hangs_holds_up_a_page_only_once_and_no_order() {
     assert!(start.elapsed() < Duration::from_secs(7), "{:?}", start.elapsed());
 }
 
+/// A public page must never cost anybody an order: many visitors wait for one reading, and orders have places of their own.
+#[tokio::test]
+async fn many_visitors_of_the_numbers_cause_one_reading_and_block_no_order() {
+    let mut s = Site::new().await;
+    s.get("/v1/analytics").await;
+    tokio::time::sleep(Duration::from_millis(5_100)).await;
+    // From now on a part is never known, and each look at the events takes its full time.
+    s.town.chain.lock().logs_hang = true;
+    s.town.chain.lock().money_offline = true;
+    s.town.chain.lock().money_reads = 0;
+    let url = format!("{}/v1/analytics", s.url);
+    let visitors: Vec<_> = (0..90).map(|_| tokio::spawn(s.http.get(&url).send())).collect();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let o = s.town.order(0, true, true, 40, 300);
+    let start = Instant::now();
+    assert_eq!(s.place(0, &o).await.0, 201, "an order goes through while they wait");
+    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    let mut answered = 0;
+    for v in visitors {
+        answered += u32::from(v.await.expect("ends").expect("answers").status() == 200);
+    }
+    // There are 64 places for readers. The rest is told to come back.
+    assert!(answered >= 60, "{answered}");
+    assert_eq!(s.town.chain.lock().money_reads, 1);
+    // An incomplete answer is kept for a moment only.
+    tokio::time::sleep(Duration::from_millis(2_100)).await;
+    s.get("/v1/analytics").await;
+    assert_eq!(s.town.chain.lock().money_reads, 2);
+}
+
 /// Without any request in between: the winner is paid after a restart as soon as the result is final and somebody looks.
 #[tokio::test]
 async fn a_restart_before_the_payout_pays_the_winner() {

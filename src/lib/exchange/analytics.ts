@@ -5,6 +5,7 @@
 import { everyDay, isRight, scoreOf, type Analytics, type MarketResult } from '@/lib/analytics';
 import { MARKET_CATEGORIES, marketTopic } from '@/lib/market-categories';
 import { median } from '@/lib/signal-intelligence/forecast-summary';
+import { unusedMarket } from './listed';
 import type { ExchangeMarket, ExchangeNumbers } from './types';
 
 const NEXT_MARKETS = 5;
@@ -23,11 +24,10 @@ export type ExchangeAnalytics = {
 
 type Status = 'open' | 'waiting' | 'resolved' | 'cancelled' | 'unused';
 
-/** The first match records a market in the contract. Without one there is nothing to propose and nobody to pay. */
 function statusOf(m: ExchangeMarket, now: number): Status {
   if (m.status === 'final') return m.outcome === 'cancelled' ? 'cancelled' : 'resolved';
-  if (m.status !== 'settling' && now < m.tradingEnds) return 'open';
-  return m.status === 'new' ? 'unused' : 'waiting';
+  if (unusedMarket(m, now)) return 'unused';
+  return m.status !== 'settling' && now < m.tradingEnds ? 'open' : 'waiting';
 }
 
 export function buildExchangeAnalytics(numbers: ExchangeNumbers): ExchangeAnalytics {

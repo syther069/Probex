@@ -93,6 +93,8 @@ pub struct World {
     pub missing: u128,
     /// The contract's money cannot be read.
     pub money_offline: bool,
+    /// How often it was asked for.
+    pub money_reads: u32,
     /// USDC the contract keeps because USDC refused the payment.
     pub unpaid: HashMap<Address, u128>,
     pub sends: u32,
@@ -536,6 +538,7 @@ impl Chain for Fake {
         self.read(|w| w.unpaid.get(&wallet).copied().unwrap_or(0))
     }
     async fn money(&self) -> Result<MoneyNow, ChainError> {
+        self.lock().money_reads += 1;
         self.read(|w| {
             let parts =
                 MoneyNow { held: 0, locked: w.total_locked(), bonds: w.bonds, kept: w.unpaid.values().sum(), fees: w.fees };

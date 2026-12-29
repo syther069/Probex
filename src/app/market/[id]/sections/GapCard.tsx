@@ -44,7 +44,7 @@ function Figure({ label, value, tone, hint }: { label: string; value: number | n
  * AI-to-market gap shaded in gold. Markers slide in from 0; every number is also text.
  */
 export default function GapCard({
-  price, priceKind, ai, xLean, showX,
+  price, priceKind, ai, xLean, showX, marketOnly = false,
 }: {
   price: number | null;
   priceKind: ScalePriceKind;
@@ -52,6 +52,8 @@ export default function GapCard({
   xLean: number | null;
   /** X Intent markets show an X column even before an X reading exists (as a dash). */
   showX: boolean;
+  /** Mainnet: there is no forecast to compare with, so only the price is shown. */
+  marketOnly?: boolean;
 }) {
   const p = valid(price) ? price : null;
   const a = valid(ai) ? ai : null;
@@ -61,11 +63,11 @@ export default function GapCard({
   const bandTo = a !== null && p !== null ? Math.max(pct(a), pct(p)) : null;
 
   return (
-    <section aria-label="Market, AI and X" className="rounded-xl border border-rule bg-panel p-5 sm:p-6">
-      <div className={cx('grid gap-4', showX ? 'grid-cols-3' : 'grid-cols-2')}>
+    <section aria-label={marketOnly ? 'Market price' : 'Market, AI and X'} className="rounded-xl border border-rule bg-panel p-5 sm:p-6">
+      <div className={cx('grid gap-4', showX ? 'grid-cols-3' : marketOnly ? 'grid-cols-1' : 'grid-cols-2')}>
         <Figure label={priceKind === 'pool' ? 'Pool says' : 'Market says'} value={p} tone="ink"
           hint={priceKind === 'pool' ? 'Share of stakes on YES. Not a probability.' : 'The cost of one YES share. A winning share pays 1.'} />
-        <Figure label="AI says" value={a} tone="ai" hint="The Probex agents' median chance of YES." />
+        {!marketOnly && <Figure label="AI says" value={a} tone="ai" hint="The Probex agents' median chance of YES." />}
         {showX && <Figure label="X leans" value={x} tone="x" hint="Share of relevant posts on X expecting YES. Not a forecast." />}
       </div>
 
@@ -82,10 +84,10 @@ export default function GapCard({
       <p className="mt-4 max-w-reading text-[15px] leading-relaxed">
         {sentence
           ? <><strong className="font-semibold text-ai">{sentence.lead}</strong><span className="text-ink-2">{sentence.rest}</span></>
-          : <span className="text-ink-2">{a === null ? 'No Probex forecast for this market yet.' : 'The market price is loading.'}</span>}
+          : <span className="text-ink-2">{marketOnly ? (p === null ? 'No price yet. A price needs orders that wait on both sides.' : 'The middle of the best waiting orders for YES and NO.') : a === null ? 'No Probex forecast for this market yet.' : 'The market price is loading.'}</span>}
       </p>
       <p className="mt-2 text-xs text-ink-3">
-        Each number is the chance of YES.{showX ? ' X is the share of relevant posts expecting YES, not a forecast.' : ''}
+        {marketOnly ? 'A price is the chance of YES that people pay for.' : 'Each number is the chance of YES.'}{showX ? ' X is the share of relevant posts expecting YES, not a forecast.' : ''}
         {showX && x === null ? ' No X reading for this market yet.' : ''}
       </p>
     </section>
