@@ -52,6 +52,8 @@ async fn every_match_counts_once_on_its_day_and_the_money_is_the_contracts() {
     t.store.set_terms(t.id, words("Will it rain?")).await.expect("stored");
     put(&mut t, 0, BUY, YES, 55, 200).await;
     put(&mut t, 2, BUY, YES, 50, 200).await;
+    // The last second of the UTC day.
+    t.chain.lock().now = (START / DAY + 1) * DAY - 1;
     // One order meets two: two matches.
     put(&mut t, 1, BUY, !YES, 60, 300).await;
     // The first second of the next UTC day, and a sale: the price changes hands, not 1 USDC.
@@ -106,6 +108,22 @@ async fn a_missing_match_is_noticed_also_when_it_moved_only_tokens() {
     assert!(a.trading.is_none());
 }
 
+/// A merge has no fee. The locked USDC shows when one is missing.
+#[tokio::test]
+async fn a_missing_merge_is_noticed_too() {
+    let mut t = Town::new().await;
+    put(&mut t, 0, BUY, YES, 50, 400).await;
+    put(&mut t, 1, BUY, !YES, 50, 400).await;
+    put(&mut t, 1, BUY, YES, 50, 200).await;
+    put(&mut t, 0, BUY, !YES, 50, 200).await;
+    let ann = t.users[0].address();
+    t.chain.lock().merge(t.id, ann, 2 * TOKEN);
+    assert!(numbers(&t.server(1)).await.trading.is_some());
+    t.restart().await;
+    t.chain.lock().logs.pop();
+    assert!(numbers(&t.server(2)).await.trading.is_none());
+}
+
 #[tokio::test]
 async fn a_result_says_when_it_was_proposed_disputed_and_final() {
     let mut t = Town::new().await;
@@ -126,7 +144,9 @@ async fn a_result_says_when_it_was_proposed_disputed_and_final() {
     t.chain.lock().now = close + 200;
     t.chain.lock().dispute(t.id, ben, 50 * TOKEN);
     let a = numbers(&s).await;
-    assert_eq!((a.money.expect("read").bonds.as_str(), a.trading.is_some()), ("50000000", true));
+    let money = a.money.expect("read");
+    assert_eq!((money.bonds.as_str(), a.trading.is_some()), ("50000000", true));
+    assert_eq!((money.owed.as_str(), money.held.as_str()), ("52010000", "52010000"));
     t.chain.lock().now = close + 300;
     t.chain.lock().finalize(t.id, Outcome::No, 0);
     let a = numbers(&s).await;

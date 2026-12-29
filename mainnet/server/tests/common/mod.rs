@@ -539,7 +539,8 @@ impl Chain for Fake {
         self.read(|w| {
             let parts =
                 MoneyNow { held: 0, locked: w.total_locked(), bonds: w.bonds, kept: w.unpaid.values().sum(), fees: w.fees };
-            let held = parts.owed() - w.missing;
+            // Counted here, so a wrong sum in `owed` shows.
+            let held = parts.locked + parts.bonds + parts.kept + parts.fees - w.missing;
             (!w.money_offline).then_some(MoneyNow { held, ..parts })
         })?
         .ok_or_else(|| ChainError("no money".into()))
