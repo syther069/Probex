@@ -8,7 +8,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Segmented from '@/components/ui/Segmented';
 import Skeleton from '@/components/ui/Skeleton';
 import { StatCard } from '@/components/ui/StatCard';
-import { formatUsd, formatUsdc } from '@/components/ui/format';
+import { formatUsd, formatUsdc, wholeCents } from '@/components/ui/format';
 import { Coins, Trend, Trophy, Wallet } from '@/components/ui/icons';
 import { useArcUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
@@ -110,7 +110,7 @@ export default function WalletPortfolio({ wallet, brief = false }: { wallet?: st
     <section className="space-y-5" aria-label={wallet ? 'Positions and history of your wallet' : 'Your positions and history'}>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard icon={<Trend size={18} />} label="Positions value" value={allRead || positions.length ? usdc(total(positions.flatMap(sidesOf).map((side) => side.valueRaw)) ?? 0) : '—'} hint="What your YES and NO shares are worth at the market price now, or what they pay once the result is in." />
-        <StatCard icon={<Wallet size={18} />} label="Cash" value={usdc(cash === null || cash === undefined ? null : Number(cash) / 1e6)} hint={`USDC in your ${usingAccount ? 'Probex account' : 'wallet'}. Claims are paid into it.`} />
+        <StatCard icon={<Wallet size={18} />} label="Cash" value={usdc(cash === null || cash === undefined ? null : wholeCents(cash))} hint={`USDC in your ${usingAccount ? 'Probex account' : 'wallet'}. Claims are paid into it.`} />
         <StatCard
           icon={<Coins size={18} />} label="Profit and loss" tone={!pnl ? 'neutral' : pnl > 0 ? 'success' : 'danger'}
           value={pnl === null ? '—' : `${pnl > 0 ? '+' : ''}${usdc(pnl)}`}

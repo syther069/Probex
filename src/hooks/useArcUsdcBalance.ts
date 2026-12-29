@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWalletNetwork } from '@/components/network/TradeNetwork';
+import { wholeCents } from '@/components/ui/format';
 import { networkPath } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
 
@@ -13,6 +14,9 @@ export type ArcWalletUsdcSnapshot = {
   usdc: string;
   nativeUsdc: string;
 };
+
+/** The balance as the header writes it: cut to cents, never rounded up, as everywhere else. */
+export const balanceText = (raw: bigint): string => wholeCents(raw).toFixed(2);
 
 async function fetchArcWalletUsdc(address: string, network: NetworkId): Promise<ArcWalletUsdcSnapshot> {
   const response = await fetch(networkPath(`/api/wallet/balance?address=${encodeURIComponent(address)}`, network));
@@ -45,7 +49,7 @@ export function useArcUsdcBalance(address?: string) {
     nativeWei: query.data ? BigInt(query.data.nativeWei) : undefined,
     erc20Raw: query.data ? BigInt(query.data.erc20Raw) : undefined,
     allowanceRaw: query.data ? BigInt(query.data.allowanceRaw) : undefined,
-    display: query.data ? Number(query.data.usdc).toFixed(2) : null,
+    display: query.data ? balanceText(BigInt(query.data.erc20Raw)) : null,
     error: query.error instanceof Error ? query.error.message : null,
     isLoading: query.isLoading,
     refetch: query.refetch,

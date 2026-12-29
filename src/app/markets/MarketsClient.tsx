@@ -14,7 +14,7 @@ import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import { cx } from '@/components/ui/cx';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
-import { compareMarkets, marketYesShare, MARKET_SORT_LABELS, type SortableMarket } from '@/lib/market-sort';
+import { compareMarkets, defaultSort, marketYesShare, MARKET_SORT_LABELS, sortsOf, type SortableMarket } from '@/lib/market-sort';
 import { followSideOf } from '@/lib/market-display';
 import { aiPicksYes, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 import { aiRecordText } from '@/lib/market-scale';
@@ -140,14 +140,18 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
   const [selectedCategory, setSelectedCategory] = useState<MarketCategoryKey>('all');
   const [selectedTimeframe, setSelectedTimeframe] = useState<string | null>(null);
   const [selectedView, setSelectedView] = useState<MarketView>('live');
-  const [sortBy, setSortBy] = useState<MarketSort>('disagreement');
+  const [chosenSort, setSortBy] = useState<MarketSort | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [stakeModal, setStakeModal] = useState<{ market: Market; side: StakeSide } | null>(null);
   const [v2Trade, setV2Trade] = useState<{ marketAddress: `0x${string}`; question: string; buyYes: boolean } | null>(null);
 
-
+  // Mainnet: no AI forecast, no X lean and nothing to claim, so the page does not speak of them.
+  const exchange = trade.version === 'exchange';
+  const sorts = sortsOf(exchange);
+  // A choice from the other network may not exist here.
+  const sortBy = chosenSort && sorts.includes(chosenSort) ? chosenSort : defaultSort(exchange);
   const nowUnix = useMarketBoundaryTime(markets, renderedAt);
 
   const selectSource = useCallback((source: MarketSource) => {
@@ -170,7 +174,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     setSelectedCategory('all');
     setSelectedTimeframe(null);
     setSelectedView('live');
-    setSortBy('disagreement');
+    setSortBy(null);
   }, []);
 
   const handleOpenPosition = useCallback((market: SerializableMarket, side: StakeSide) => {
@@ -306,7 +310,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     : selectedView === 'closingSoon'
       ? { title: 'No markets closing soon', message: 'No markets close in the next hour.' }
       : selectedView === 'resolved'
-        ? { title: 'No resolved markets yet', message: 'Settled markets and claims will be listed here.' }
+        ? { title: 'No resolved markets yet', message: exchange ? 'Settled markets will be listed here.' : 'Settled markets and claims will be listed here.' }
         : { title: 'No open markets right now', message: 'New markets are added regularly. Check back soon.' };
 
   const record = aiRecordText(aiRecord);
@@ -320,10 +324,10 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               <div>
                 <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">Markets</h1>
                 <p className="mt-1 max-w-reading text-sm text-ink-2">
-                  Where the AI, X and the price disagree. {trade.testnet ? 'Trades use test USDC on Arc Testnet.' : trade.local ? 'Local copy of Arc mainnet with test USDC.' : 'Trades use real USDC on Arc mainnet.'}
+                  {exchange ? '' : 'Where the AI, X and the price disagree. '}{trade.testnet ? 'Trades use test USDC on Arc Testnet.' : trade.local ? 'Local copy of Arc mainnet with test USDC.' : 'Trades use real USDC on Arc mainnet.'}
                 </p>
               </div>
-              <Legend />
+              {!exchange && <Legend />}
             </header>
 
             <div className="space-y-3">
@@ -363,7 +367,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                     hideLabel
                     value={sortBy}
                     onChange={setSortBy}
-                    options={(Object.keys(MARKET_SORT_LABELS) as MarketSort[]).map((key) => ({ value: key, label: MARKET_SORT_LABELS[key] }))}
+                    options={sorts.map((key) => ({ value: key, label: MARKET_SORT_LABELS[key] }))}
                     className="hidden w-44 sm:block"
                   />
                   <button
@@ -437,7 +441,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                 </p>
                 {sortedMarkets.length > 0 ? (
                   <div className="overflow-hidden rounded-xl border border-rule bg-panel pt-3 [&>article:last-child]:border-b-0">
-                    <MarketRowHeader />
+                    <MarketRowHeader priceOnly={exchange} />
                     {sortedMarkets.map((market) => (
                       <MarketRow
                         key={market.marketId}
@@ -466,7 +470,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               </section>
           </div>
 
-          <aside className="space-y-3 xl:sticky xl:top-20 xl:self-start" aria-label="Your positions, AI record and recent trades">
+          <aside className="space-y-3 xl:sticky xl:top-20 xl:self-start" aria-label={exchange ? 'Your positions' : 'Your positions, AI record and recent trades'}>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
               {record && (
                 <RailCard title="AI track record">
@@ -480,7 +484,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                 </RailCard>
               )}
               <RailCard title="Your positions">
-                <p className="text-sm text-ink-2">See what you hold and what you can claim.</p>
+                <p className="text-sm text-ink-2">{exchange ? 'See what you hold, your waiting orders and your history.' : 'See what you hold and what you can claim.'}</p>
                 <Link href="/portfolio" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-ink underline-offset-2 hover:underline">
                   Open portfolio <ArrowRight aria-hidden size={14} />
                 </Link>
@@ -506,6 +510,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
         onSelectView={setSelectedView}
         selectedTimeframe={selectedTimeframe}
         onSelectTimeframe={setSelectedTimeframe}
+        sorts={sorts}
         sortBy={sortBy}
         onSelectSort={setSortBy}
         onReset={handleResetFilters}

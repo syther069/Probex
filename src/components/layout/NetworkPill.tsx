@@ -79,7 +79,7 @@ export default function NetworkPill({ className }: { className?: string }) {
 }
 
 function NetworkMenu({ className }: { className?: string }) {
-  const { network } = useNetwork();
+  const { network, ready } = useNetwork();
   const switchTo = useNetworkSwitch();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -97,6 +97,17 @@ function NetworkMenu({ className }: { className?: string }) {
     };
   }, [open]);
 
+  // The server does not know the network of the visitor. It sends both, and globals.css shows the one of <html data-network>,
+  // which is set before the first picture.
+  if (!ready) {
+    return (
+      <span className={cx('inline-flex', className)}>
+        {NETWORK_IDS.map((id) => (
+          <span key={id} data-only-network={id} className="inline-flex"><NetworkPillView network={id} open={false} onToggle={() => {}} onChoose={() => {}} /></span>
+        ))}
+      </span>
+    );
+  }
   return (
     <span ref={ref} className={cx('inline-flex', className)}>
       <NetworkPillView

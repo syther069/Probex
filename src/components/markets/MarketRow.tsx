@@ -55,11 +55,11 @@ function getTimeframe(marketId: string) {
 }
 
 /** Column labels above the rows (desktop only). */
-export function MarketRowHeader() {
+export function MarketRowHeader({ priceOnly = false }: { priceOnly?: boolean }) {
   return (
     <div className={cx(MARKET_ROW_GRID, 'hidden border-b border-rule px-4 pb-2 text-xs font-medium text-ink-3 lg:grid')} aria-hidden>
       <span>Market</span>
-      <span>Market, AI and X</span>
+      <span>{priceOnly ? 'Market price' : 'Market, AI and X'}</span>
       <span className="text-right">Trade</span>
     </div>
   );
@@ -109,7 +109,11 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
   const buyCents = market.exchange ? { yes: market.exchange.buyYesCents, no: market.exchange.buyNoCents } : { yes: cents, no: cents === null ? null : 100 - cents };
 
   let status: { label: string; tone: ChipTone; note: string } | null = null;
-  if (isResolved) {
+  if (isResolved && market.exchange) {
+    status = market.outcome === 'CANCELLED'
+      ? { label: 'Cancelled', tone: 'neutral', note: 'This market was cancelled. Every token pays 0.50 USDC, sent to the wallets by itself.' }
+      : { label: 'Resolved', tone: 'info', note: `Settlement recorded${winner ? ` (${winner} won)` : ''}. Winners are paid by themselves.` };
+  } else if (isResolved) {
     status = market.outcome === 'CANCELLED'
       ? { label: 'Cancelled', tone: 'neutral', note: 'Market was cancelled or voided. Refund availability depends on the deployed contract version.' }
       : { label: 'Resolved', tone: 'info', note: winner ? `Settlement recorded (${winner} won). Winnings claimable.` : 'Settlement recorded.' };
@@ -155,7 +159,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
         <div data-cell="price" className="min-w-0">
           <span className="sr-only">{priceLabel} {priceText ? priceText.text : unfunded || market.exchange ? 'No price yet' : isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
           {forecastDisplay && <span className="sr-only">{forecastDisplay.label} {forecastDisplay.text}</span>}
-          <MarketScale price={yesNumber} priceKind={isV2 ? 'price' : 'pool'} ai={forecast} xLean={xIntent?.xLean ?? null} />
+          <MarketScale price={yesNumber} priceKind={isV2 ? 'price' : 'pool'} ai={forecast} xLean={xIntent?.xLean ?? null} priceOnly={market.exchange !== undefined} />
         </div>
 
         {/* Toggle */}
@@ -215,7 +219,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
                   )}
                   . AI output can be wrong. Not financial advice.
                 </>
-              ) : 'No Probex forecast for this market.'}
+              ) : market.exchange ? 'An order waits until someone takes the other side.' : 'No Probex forecast for this market.'}
             </span>
             <Link href={href} className="text-ink-2 underline-offset-2 hover:text-ink hover:underline">Rules and details</Link>
           </p>

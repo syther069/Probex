@@ -24,6 +24,8 @@ interface MarketFiltersDrawerProps {
   onSelectView: (view: MarketView) => void;
   selectedTimeframe: string | null;
   onSelectTimeframe: (tf: string | null) => void;
+  /** The sorts this network has. */
+  sorts: readonly MarketSort[];
   sortBy: MarketSort;
   onSelectSort: (sort: MarketSort) => void;
   onReset: () => void;
@@ -72,6 +74,7 @@ export function MarketFiltersDrawer({
   onSelectView,
   selectedTimeframe,
   onSelectTimeframe,
+  sorts,
   sortBy,
   onSelectSort,
   onReset,
@@ -143,7 +146,7 @@ export function MarketFiltersDrawer({
 
         <Group title="Sort">
           <div className="space-y-2" role="radiogroup" aria-label="Sort markets">
-            {(Object.keys(MARKET_SORT_LABELS) as MarketSort[]).map((key) => (
+            {sorts.map((key) => (
               <button
                 key={key}
                 type="button"
