@@ -15,7 +15,7 @@ const TONE: Record<HistoryStatus, ChipTone> = {
   open: 'neutral', waiting: 'warning', won: 'success', claimed: 'success', lost: 'danger', refund: 'warning', refunded: 'neutral', sold: 'neutral',
 };
 const DID: Record<TradeKind, string> = {
-  buy: 'Bought', sell: 'Sold', merge: 'Merged pairs', claim: 'Claimed', refund: 'Refund', received: 'Received by transfer', sent: 'Sent by transfer',
+  buy: 'Bought', sell: 'Sold', merge: 'Merged pairs', claim: 'Claimed', refund: 'Refund', received: 'Received by transfer', sent: 'Sent by transfer', payout: 'Paid out',
 };
 const FIRST = 10;
 

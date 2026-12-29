@@ -48,10 +48,31 @@ export type Fill = { amount: bigint; cents: number; usdc: bigint; fee: bigint; a
 export type OrderView = {
   hash: Hex; market: Hex; wallet: Address; buy: boolean; yes: boolean; priceCents: number; amount: bigint; filled: bigint;
   state: OrderState; reason: string | null; placedAt: number; expiry: number; fills: Fill[];
+  /** The rest of what was signed: with it the wallet can cancel the order on Arc without our server. */
+  maxFeeBps: number; epoch: bigint; salt: bigint;
 };
 export type WalletView = {
   wallet: Address; epoch: bigint; usdc: bigint; approved: bigint; needed: bigint; boughtToday: bigint; openOrders: number;
   yes: bigint; no: bigint; yesOffered: bigint; noOffered: bigint; orders: OrderView[];
+};
+
+/** One side of a market for one wallet. USDC is without the fees. */
+export type SideSums = { bought: bigint; paid: bigint; sold: bigint; got: bigint; fees: bigint };
+export type HistoryLine = {
+  kind: 'buy' | 'sell' | 'merge' | 'payout'; yes: bigint; no: bigint; cents: number | null; usdc: bigint; fee: bigint;
+  /** USDC refused this payout, and the exchange still keeps it for the wallet. */
+  held: boolean; at: number; tx: Hex;
+};
+export type Holding = {
+  market: ExchangeMarket; yes: bigint; no: bigint;
+  /** Null while the server cannot explain the tokens by the events on Arc. */
+  history: { yes: SideSums; no: SideSums; merged: bigint; paidOut: bigint; lines: HistoryLine[]; older: number } | null;
+};
+export type ExchangePortfolio = {
+  wallet: Address; usdc: bigint; needed: bigint; held: bigint; complete: boolean; orders: OrderView[];
+  /** Markets it traded in or has an open order in, the newest trade first. */
+  markets: Holding[];
+  otherMarkets: Hex[]; now: number;
 };
 
 /** The server's answer is not what this site knows. Nothing of it is shown. */
@@ -117,6 +138,7 @@ export function readOrder(v: unknown): OrderView {
     hash: hash(o.hash), market: hash(o.market), wallet: address(o.wallet), buy: flag(o.buy), yes: flag(o.yes), priceCents: cents(o.priceCents),
     amount: whole(o.amount), filled: whole(o.filled), state: one(o.state, ['waiting', 'matched', 'sent', 'done', 'closed']),
     reason: o.reason === null ? null : text(o.reason), placedAt: int(o.placedAt), expiry: int(o.expiry),
+    maxFeeBps: int(o.maxFeeBps), epoch: whole(o.epoch), salt: whole(o.salt),
     fills: list(o.fills).map(object).map((f) => ({
       amount: whole(f.amount), cents: cents(f.cents), usdc: whole(f.usdc), fee: whole(f.fee), at: int(f.at), tx: f.tx === null ? null : hash(f.tx),
     })),
@@ -133,3 +155,30 @@ export function readWallet(v: unknown): WalletView {
 }
 
 export const readMarkets = (v: unknown): ExchangeMarket[] => list(object(v).markets).map(readMarket);
+
+const readSide = (v: unknown): SideSums => {
+  const s = object(v);
+  return { bought: whole(s.bought), paid: whole(s.paid), sold: whole(s.sold), got: whole(s.got), fees: whole(s.fees) };
+};
+const readHolding = (v: unknown): Holding => {
+  const h = object(v);
+  const past = h.history === null ? null : object(h.history);
+  return {
+    market: readMarket(h.market), yes: whole(h.yes), no: whole(h.no),
+    history: past && {
+      yes: readSide(past.yes), no: readSide(past.no), merged: whole(past.merged), paidOut: whole(past.paidOut), older: int(past.older),
+      lines: list(past.lines).map(object).map((l) => ({
+        kind: one(l.kind, ['buy', 'sell', 'merge', 'payout']), yes: whole(l.yes), no: whole(l.no), cents: l.cents === null ? null : cents(l.cents),
+        usdc: whole(l.usdc), fee: whole(l.fee), held: flag(l.held), at: int(l.at), tx: hash(l.tx),
+      })),
+    },
+  };
+};
+
+export function readPortfolio(v: unknown): ExchangePortfolio {
+  const p = object(v);
+  return {
+    wallet: address(p.wallet), usdc: whole(p.usdc), needed: whole(p.needed), held: whole(p.held), complete: flag(p.complete),
+    orders: list(p.orders).map(readOrder), markets: list(p.markets).map(readHolding), otherMarkets: list(p.otherMarkets).map(hash), now: int(p.now),
+  };
+}

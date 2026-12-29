@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recoverTypedDataAddress, UserRejectedRequestError, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { cancelOrder, placeOrder } from '@/lib/exchange/orders';
-import { CANCEL_TYPES, ORDER_TYPES, orderDomain, orderHash, readRules } from '@/lib/exchange/types';
+import { cancelAllOnArc, cancelOnArc, cancelOrder, placeOrder, sendHeld } from '@/lib/exchange/orders';
+import { CANCEL_TYPES, ORDER_TYPES, orderDomain, orderHash, readOrder, readRules } from '@/lib/exchange/types';
 import { MARKET, orderJson } from './fixtures/exchange';
 
 const T = 1_000_000n;
@@ -11,9 +11,9 @@ const rules = readRules({ chainId: 31337, exchange: `0x${'e5'.repeat(20)}`, usdc
 const market = { id: MARKET, feeBps: 100, tradingEnds: 1_800_086_400 };
 const wallet = (change: object = {}) => ({ wallet: account.address, epoch: '3', usdc: '100000000', approved: '0', needed: '0', boughtToday: '0', openOrders: 0, yes: '0', no: '0', yesOffered: '0', noOffered: '0', orders: [], ...change });
 
-const site = vi.fn(); const approve = vi.fn(); const sign = vi.fn(); const receipt = vi.fn(); const steps: string[] = [];
+const site = vi.fn(); const approve = vi.fn(); const sign = vi.fn(); const receipt = vi.fn(); const simulate = vi.fn(); const steps: string[] = [];
 const clients = {
-  chain: { id: 31337 }, account: account.address, publicClient: { waitForTransactionReceipt: receipt },
+  chain: { id: 31337 }, account: account.address, publicClient: { waitForTransactionReceipt: receipt, simulateContract: simulate },
   walletClient: { writeContract: approve, signTypedData: sign },
 } as unknown as Parameters<typeof placeOrder>[0];
 const place = (change: object = {}) => placeOrder(clients, { market, rules, side: { buy: true, yes: true }, tokens: 6n * T, cents: 40, local: true, onStep: (s) => steps.push(s), ...change });
@@ -21,7 +21,7 @@ const sent = () => JSON.parse(site.mock.calls.find(([path]) => path === '/api/ex
 const rejected = () => new UserRejectedRequestError(new Error('no'));
 
 beforeEach(() => {
-  steps.length = 0; for (const f of [site, approve, sign, receipt]) f.mockReset();
+  steps.length = 0; for (const f of [site, approve, sign, receipt, simulate]) f.mockReset();
   vi.stubGlobal('fetch', site);
   site.mockImplementation(async (path: string) => Response.json(path.includes('/wallets/') ? wallet() : { hash: orderJson().hash, order: orderJson() }));
   approve.mockResolvedValue('0x1'); receipt.mockResolvedValue({ status: 'success' });
@@ -108,5 +108,53 @@ describe('cancelling', () => {
     sign.mockRejectedValueOnce(rejected());
     await expect(cancelOrder(clients, { rules, hash, local: true })).rejects.toThrow('your order still waits');
     expect(site).not.toHaveBeenCalled();
+  });
+});
+
+describe('without our server', () => {
+  const signed = { wallet: account.address, marketId: MARKET, buy: true, yes: true, priceCents: 40, amount: 10n * T, maxFeeBps: 100, expiry: 1_800_086_400n, epoch: 3n, salt: 7n };
+  const order = readOrder({ ...orderJson(), wallet: account.address, epoch: '3', hash: orderHash(signed) });
+  const answer = (state: string, filled = '0') => site.mockImplementation(async () => Response.json({ ...orderJson(), wallet: account.address, epoch: '3', hash: order.hash, state, reason: state === 'closed' ? 'cancelled' : null, filled }));
+
+  it('cancels one order with exactly the terms that were signed, and waits for Arc', async () => {
+    answer('closed');
+    expect(await cancelOnArc(clients, { rules, order, local: true })).toBe('Your order is cancelled on Arc.');
+    expect(approve.mock.calls[0][0]).toMatchObject({ address: rules.exchange, functionName: 'cancelOrder', args: [signed] });
+    expect(sign).not.toHaveBeenCalled();
+    answer('closed', '4000000');
+    expect(await cancelOnArc(clients, { rules, order, local: true })).toContain('What was matched before stays');
+    answer('done', '10000000');
+    expect(await cancelOnArc(clients, { rules, order, local: true })).toContain('already filled');
+    // It is cancelled whether our server answers or not.
+    site.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(await cancelOnArc(clients, { rules, order, local: true })).toBe('Your order is cancelled on Arc.');
+  });
+
+  it('cancels everything, and sends a held payment to its own wallet', async () => {
+    expect(await cancelAllOnArc(clients, { rules, local: true })).toContain('Every order you signed until now is cancelled');
+    expect(approve.mock.calls[0][0]).toMatchObject({ address: rules.exchange, functionName: 'cancelAllOrders', args: [] });
+    expect(await sendHeld(clients, { rules, local: true })).toContain('sent to your wallet');
+    expect(approve.mock.calls[1][0]).toMatchObject({ functionName: 'sendUnpaid', args: [account.address] });
+    expect(site).not.toHaveBeenCalled();
+  });
+
+  it('opens the wallet only for an order that is this one, on this network, and that Arc would take', async () => {
+    await expect(cancelOnArc(clients, { rules, order: { ...order, salt: 8n }, local: true })).rejects.toThrow('could not be checked');
+    await expect(cancelOnArc(clients, { rules, order: { ...order, wallet: rules.exchange }, local: true })).rejects.toThrow('could not be checked');
+    await expect(cancelAllOnArc(clients, { rules, local: false })).rejects.toThrow('not on the network');
+    await expect(cancelAllOnArc(clients, { rules: { ...rules, chainId: 1 }, local: true })).rejects.toThrow('not on the network');
+    simulate.mockRejectedValueOnce(new Error('execution reverted'));
+    await expect(sendHeld(clients, { rules, local: true })).rejects.toThrow('USDC still refuses');
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it('never says cancelled when it is not known', async () => {
+    approve.mockRejectedValueOnce(rejected());
+    await expect(cancelAllOnArc(clients, { rules, local: true })).rejects.toThrow('You did not confirm');
+    approve.mockResolvedValue('0x1');
+    receipt.mockResolvedValueOnce({ status: 'reverted' });
+    await expect(cancelAllOnArc(clients, { rules, local: true })).rejects.toThrow('did not go through');
+    receipt.mockRejectedValueOnce(new Error('timeout'));
+    await expect(cancelAllOnArc(clients, { rules, local: true })).rejects.toThrow('not known yet');
   });
 });

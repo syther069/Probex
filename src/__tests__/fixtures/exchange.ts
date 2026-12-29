@@ -21,5 +21,15 @@ export const marketJson = (): Record<string, unknown> => ({
 
 export const orderJson = (): Record<string, unknown> => ({
   hash: `0x${'cd'.repeat(32)}`, market: MARKET, wallet: `0x${'1'.repeat(40)}`, buy: true, yes: true, priceCents: 40, amount: '10000000', filled: '0',
-  state: 'waiting', reason: null, placedAt: START, expiry: START + 86_400, fills: [],
+  state: 'waiting', reason: null, placedAt: START, expiry: START + 86_400, maxFeeBps: 100, epoch: '0', salt: '7', fills: [],
+});
+
+export const WALLET = `0x${'1'.repeat(40)}`;
+const NONE = { bought: '0', paid: '0', sold: '0', got: '0', fees: '0' };
+export const lineJson = (over: object = {}) => ({ kind: 'buy', yes: '4000000', no: '0', cents: 40, usdc: '1600000', fee: '16000', held: false, at: START, tx: `0x${'ab'.repeat(32)}`, ...over });
+/** 4 YES bought at 40 cents, with a fee. */
+export const historyJson = (over: object = {}) => ({ yes: { ...NONE, bought: '4000000', paid: '1600000', fees: '16000' }, no: NONE, merged: '0', paidOut: '0', lines: [lineJson()], older: 0, ...over });
+export const holdingJson = (over: object = {}, market: object = {}) => ({ market: { ...marketJson(), status: 'open', locked: '4000000', volume: '4000000', ...market }, yes: '4000000', no: '0', history: historyJson(), ...over });
+export const portfolioJson = (over: object = {}): Record<string, unknown> => ({
+  wallet: WALLET, usdc: '98384999', needed: '0', held: '0', complete: true, orders: [], markets: [holdingJson()], otherMarkets: [], now: START, ...over,
 });

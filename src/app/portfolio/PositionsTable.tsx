@@ -74,7 +74,7 @@ export default function PositionsTable({ positions, now, claimOf, onClaim, busy,
                       </Link>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
                         {p.facts && <Chip className="h-5 px-2 capitalize">{p.facts.category.toLowerCase()}</Chip>}
-                        <span>{stageText(p, now)}</span>
+                        <span>{p.note ?? stageText(p, now)}</span>
                       </div>
                       {/* A phone has no room for the last column, and a claim must never need scrolling. */}
                       {button && <div className="mt-2.5 sm:hidden">{button}</div>}

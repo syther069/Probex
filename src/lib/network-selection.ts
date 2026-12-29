@@ -74,7 +74,7 @@ export function isPrelaunchGatedPath(pathname: string): boolean {
 }
 
 /** Pages that show the exchange on mainnet. The others say that they are not on mainnet yet. */
-const NETWORK_AWARE_PREFIXES = ['/markets', '/market'];
+const NETWORK_AWARE_PREFIXES = ['/markets', '/market', '/portfolio'];
 
 /** A page that would show testnet data in mainnet mode: gated, and not built for both networks yet. */
 export function isTestnetOnlyPath(pathname: string): boolean {

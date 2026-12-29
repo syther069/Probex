@@ -189,6 +189,8 @@ export type PortfolioPosition = {
   claim: { kind: Claim['kind']; payoutRaw: string; yesRaw: string; noRaw: string; amountRaw: string } | null;
   /** V2.1: the market as the Markets page shows it. */
   facts?: MarketFacts;
+  /** Mainnet: where the market stands, when the usual words do not fit. */
+  note?: string;
 };
 
 /** One market's row, or null when the wallet holds neither token. */

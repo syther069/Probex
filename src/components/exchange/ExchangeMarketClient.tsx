@@ -4,7 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
+import { useAccount } from 'wagmi';
 import { CheckCircle2, ChevronDown, ChevronRight, Clock, Gavel, ShieldCheck, XCircle } from 'lucide-react';
 import { detailPriceModel, PriceBar } from '@/components/markets/DetailTradeSummary';
 import { MarketTimeline } from '@/components/markets/MarketTimeline';
@@ -20,19 +20,18 @@ import Sheet from '@/components/ui/Sheet';
 import { formatUsd, usdcUnit } from '@/components/ui/format';
 import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
-import { useWallet } from '@/hooks/useWallet';
-import { cancelOrder, fetchMarket, fetchRules, fetchWallet } from '@/lib/exchange/orders';
+import { fetchMarket, fetchRules, fetchWallet } from '@/lib/exchange/orders';
 import { statusOf } from '@/lib/exchange/listed';
 import { bestCents, withoutOwn, yesPrice, type Token } from '@/lib/exchange/trade';
-import type { ExchangeMarket, OrderView } from '@/lib/exchange/types';
+import type { ExchangeMarket } from '@/lib/exchange/types';
 import { amountText } from '@/lib/exchange/words';
 import { formatDateTime } from '@/lib/format-time';
 import { closesInLabel } from '@/lib/market-scale';
-import { PlainError } from '@/lib/v2-trade-ui';
 import GapCard from '@/app/market/[id]/sections/GapCard';
 import MarketHeader from '@/app/market/[id]/sections/MarketHeader';
 import SettlementSection from '@/app/market/[id]/sections/SettlementSection';
 import WaitingOrders from './WaitingOrders';
+import { useOrderActions } from './useOrderActions';
 import YourOrders from './YourOrders';
 
 const ExchangeTradeSheet = dynamic(() => import('./ExchangeTradeSheet'), { ssr: false });
@@ -52,9 +51,6 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
   const client = useQueryClient();
   const refreshBalance = useRefreshUsdcBalance();
   const { address } = useAccount();
-  const { data: walletClient } = useWalletClient();
-  const { isWrongNetwork } = useWallet();
-  const publicClient = usePublicClient({ chainId: trade.chain.id });
   const [sheet, setSheet] = useState<{ buy: boolean; token: Token } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
 
@@ -67,6 +63,8 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
     for (const key of ['exchange-market', 'exchange-wallet', 'exchange-order']) void client.invalidateQueries({ queryKey: [key] });
     void refreshBalance();
   };
+
+  const actions = useOrderActions(rules, refresh);
 
   const now = useGlobalTime(renderedAt);
   const unit = usdcUnit(trade.testnet || trade.local);
@@ -87,14 +85,6 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
     : status === 'PENDING_RESOLUTION' ? ['Pending resolution', 'warning', market.status === 'settling' ? 'A result is proposed or disputed on Arc. It is not final yet.' : 'This market has closed. The result is read from its official source next.']
       : status === 'CLOSED' ? ['Closed', 'warning', 'Trading has closed. The result comes next.']
         : market.paused ? ['Paused', 'warning', 'New matches are stopped for now. You keep what you hold, and results and payouts go on.'] : ['Open', 'success', ''];
-
-  const cancel = async (order: OrderView): Promise<string> => {
-    if (!address || !walletClient || !publicClient || !rules) throw new PlainError('Connect your wallet first.');
-    if (isWrongNetwork) throw new PlainError(`Switch your wallet to ${trade.chain.name} first.`);
-    try {
-      return await cancelOrder({ chain: trade.chain, publicClient, walletClient, account: address }, { rules, hash: order.hash, local: trade.local });
-    } finally { refresh(); }
-  };
 
   const controls = (
     <div className="space-y-5">
@@ -142,7 +132,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
           </dl>
         </div>
       )}
-      {wallet && <YourOrders orders={wallet.orders} unit={unit} onCancel={cancel} />}
+      {wallet && <YourOrders orders={wallet.orders} unit={unit} actions={actions} />}
       {(fresh.isError || (address && own.isError)) && (
         <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-[13px] text-warning">The exchange does not answer right now. The numbers here are from its last answer.</p>
       )}

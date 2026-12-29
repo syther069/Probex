@@ -156,12 +156,12 @@ describe('the route to the exchange', () => {
   const HASH = `0x${'ab'.repeat(32)}`; const WALLET = `0x${'1'.repeat(40)}`;
 
   it('passes on only the questions it knows', async () => {
-    for (const path of ['rules', `markets/${HASH}`, `orders/${HASH}`, `wallets/${WALLET}/orders`, `wallets/${WALLET}/markets/${HASH}`]) {
+    for (const path of ['rules', `markets/${HASH}`, `orders/${HASH}`, `wallets/${WALLET}/orders`, `wallets/${WALLET}/portfolio`, `wallets/${WALLET}/markets/${HASH}`]) {
       expect((await call('GET', path))[0], path).toBe(200);
       expect(calls.mock.lastCall![0]).toBe(`http://127.0.0.1:8797/v1/${path}`);
     }
     calls.mockClear();
-    for (const path of ['', 'markets', '../secret', 'markets/..', `markets/${HASH}/x`, `markets/${HASH}?x`, 'orders', 'rules/', '//evil.example']) expect((await call('GET', path))[0], path).toBe(404);
+    for (const path of ['', 'markets', '../secret', 'markets/..', `markets/${HASH}/x`, `markets/${HASH}?x`, 'orders', 'rules/', '//evil.example', 'wallets/me/portfolio', `wallets/${WALLET}/portfolio/x`]) expect((await call('GET', path))[0], path).toBe(404);
     for (const path of ['markets', 'rules', `orders/${HASH}`]) expect((await call('POST', path, '{}'))[0], path).toBe(404);
     expect(calls).not.toHaveBeenCalled();
   });

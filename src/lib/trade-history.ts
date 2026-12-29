@@ -12,11 +12,14 @@ export type WalletEvent = { eventName: string; payload: unknown; hash: string; l
 export type WalletTransfer = { token: string; from: string; to: string; amount: string | bigint; hash: string; logIndex: number; block: number };
 
 export type Token = 'YES' | 'NO';
-export type TradeKind = 'buy' | 'sell' | 'merge' | 'claim' | 'refund' | 'received' | 'sent';
+/** `payout`: the exchange on mainnet sent it by itself. */
+export type TradeKind = 'buy' | 'sell' | 'merge' | 'claim' | 'refund' | 'received' | 'sent' | 'payout';
 export type TradeLine = {
   kind: TradeKind; side: Token | 'BOTH'; tokensRaw: string;
   /** USDC paid (buy) or received. Null when tokens moved without a trade. */
   usdcRaw: string | null;
+  /** Mainnet: the fee of this match, not part of `usdcRaw`. */
+  feeRaw?: string;
   hash: string; block: number;
   /** Unix seconds, or null when the block's time could not be read. */
   at: number | null;
@@ -53,6 +56,12 @@ export type HistoryEntry = {
   lastBlock: number | null;
   /** Oldest first. */
   trades: TradeLine[];
+  /** Mainnet: all fees, not part of `paidRaw` or `receivedRaw`. */
+  feesRaw?: string | null;
+  /** How many older transactions are left out of `trades`. */
+  older?: number;
+  /** Mainnet: its own label and sentence, because nothing is claimed there. */
+  words?: { label: string; text: string | null };
 };
 
 export type HistoryInput = {

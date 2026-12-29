@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import ExchangePortfolio from '@/components/exchange/ExchangePortfolio';
 import { MarketNetwork } from '@/components/network/TradeNetwork';
 import { marketScope } from '@/lib/market-scope';
 import { getRequestNetwork } from '@/lib/request-network';
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 export default async function PortfolioPage() {
   const scope = marketScope(await getRequestNetwork());
   // In prelaunch NetworkGate shows the prelaunch panel.
-  if (scope.version === 'exchange' || (scope.version === 'v3' && !scope.live)) return null;
+  if (scope.version !== 'v2_1' && !scope.live) return null;
+  if (scope.version === 'exchange') return <MarketNetwork id={scope.network}><ExchangePortfolio /></MarketNetwork>;
   return <MarketNetwork id={scope.network}><PortfolioClient /></MarketNetwork>;
 }

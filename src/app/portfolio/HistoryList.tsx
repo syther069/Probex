@@ -19,11 +19,13 @@ const TONE: Record<HistoryStatus, ChipTone> = {
   open: 'neutral', waiting: 'warning', won: 'success', claimed: 'success', lost: 'danger', refund: 'warning', refunded: 'neutral', sold: 'neutral',
 };
 const DID: Record<TradeKind, string> = {
-  buy: 'Bought', sell: 'Sold', merge: 'Merged pairs', claim: 'Claimed', refund: 'Refund', received: 'Received by transfer', sent: 'Sent by transfer',
+  buy: 'Bought', sell: 'Sold', merge: 'Merged pairs', claim: 'Claimed', refund: 'Refund', received: 'Received by transfer', sent: 'Sent by transfer', payout: 'Paid out',
 };
 
 export const usd = (raw: string | null) => (raw === null ? UNKNOWN : formatUsd(Number(raw) / 1e6));
 export const shares = (raw: string) => formatNumber(Number(raw) / 1e6, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** A fee is often less than a cent, so it is written to the last unit. */
+const feeText = (raw: string) => `$${formatNumber(Number(raw) / 1e6, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
 /** An average price paid, in the cents the Markets page uses. */
 export const cents = (micro: string | null | undefined) => (micro ? `${Math.round(Number(micro) / 1e4)}¢` : UNKNOWN);
 
@@ -48,7 +50,7 @@ const Fact = ({ label, children }: { label: string; children: React.ReactNode })
   </div>
 );
 
-function Trade({ trade, explorer }: { trade: TradeLine; explorer: string }) {
+function Trade({ trade, explorer }: { trade: TradeLine; explorer: string | null }) {
   const price = trade.usdcRaw && (trade.kind === 'buy' || trade.kind === 'sell') && Number(trade.tokensRaw) > 0
     ? ` at ${cents(String((BigInt(trade.usdcRaw) * 1_000_000n) / BigInt(trade.tokensRaw)))}` : '';
   return (
@@ -57,18 +59,18 @@ function Trade({ trade, explorer }: { trade: TradeLine; explorer: string }) {
         <p className="text-ink">
           {DID[trade.kind]} <span className="font-mono num">{shares(trade.tokensRaw)}</span> {trade.side === 'BOTH' ? 'YES and NO' : trade.side}{price}
         </p>
-        <p className="mt-0.5 text-xs text-ink-3">{trade.at === null ? 'Time unknown' : formatDateTime(trade.at * 1000)}</p>
+        <p className="mt-0.5 text-xs text-ink-3">{trade.at === null ? 'Time unknown' : formatDateTime(trade.at * 1000)}{trade.feeRaw && trade.feeRaw !== '0' ? `, fee ${feeText(trade.feeRaw)}` : ''}</p>
       </div>
       <div className="flex items-baseline gap-4">
         <span className="font-mono text-ink num">{trade.usdcRaw === null ? 'No USDC' : `${trade.kind === 'buy' ? '−' : '+'}${usd(trade.usdcRaw)}`}</span>
-        <InkLink href={`${explorer}/tx/${trade.hash}`} external className="text-xs">Transaction</InkLink>
+        {explorer && <InkLink href={`${explorer}/tx/${trade.hash}`} external className="text-xs">Transaction</InkLink>}
       </div>
     </li>
   );
 }
 
 export function HistoryRow({ entry, explorer, now, claim, action }: {
-  entry: WalletHistoryEntry; explorer: string; now: number;
+  entry: WalletHistoryEntry; explorer: string | null; now: number;
   /** What the chain lets this wallet claim right now. */
   claim: ClaimItem['claim'] | null;
   action?: React.ReactNode;
@@ -79,27 +81,28 @@ export function HistoryRow({ entry, explorer, now, claim, action }: {
     <li className="px-4 py-5 sm:px-5">
       <div className="flex flex-wrap items-center gap-1.5">
         <Chip className="capitalize">{facts.category.toLowerCase()}</Chip>
-        <Chip tone={TONE[entry.status]}>{HISTORY_LABEL[entry.status]}</Chip>
+        <Chip tone={TONE[entry.status]}>{entry.words?.label ?? HISTORY_LABEL[entry.status]}</Chip>
       </div>
       <div className="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 max-w-reading">
           <Link href={`/market/${entry.marketId}`} className="break-words text-[15px] font-medium leading-snug text-ink underline-offset-2 hover:underline">{facts.question}</Link>
-          <p className="mt-1 text-[13px] text-ink-2">{historyText(entry) ?? market.time}</p>
+          <p className="mt-1 text-[13px] text-ink-2">{(entry.words ? entry.words.text : historyText(entry)) ?? market.time}</p>
         </div>
         {claim && action}
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4 xl:grid-cols-8">
+      <dl className={cx('mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4', entry.feesRaw === undefined ? 'xl:grid-cols-8' : 'xl:grid-cols-9')}>
         <Fact label="Your side"><SideChip side={entry.side} /></Fact>
         <Fact label="Shares">{entry.sides.map((s) => <span key={s.token} className="block">{shares(s.boughtRaw === '0' ? s.heldRaw : s.boughtRaw)}{entry.side === 'BOTH' ? ` ${s.token}` : ''}</span>)}</Fact>
         <Fact label="Average price">{entry.sides.map((s) => <span key={s.token} className="block">{cents(s.avgPriceMicro)}{entry.side === 'BOTH' ? ` ${s.token}` : ''}</span>)}</Fact>
         <Fact label="Paid">{usd(entry.paidRaw)}</Fact>
+        {entry.feesRaw !== undefined && <Fact label="Fees">{entry.feesRaw === null ? UNKNOWN : feeText(entry.feesRaw)}</Fact>}
         <Fact label="Received">{usd(entry.receivedRaw)}</Fact>
         <Fact label="Market result">{entry.result === null ? 'None yet' : entry.result === 'CANCELLED' ? 'Cancelled' : entry.result}</Fact>
         <Fact label={entry.final ? 'Profit or loss' : 'Profit or loss so far'}><Pnl raw={entry.pnlRaw} /></Fact>
         <Fact label="Date">{entry.firstAt === null ? UNKNOWN : formatDate(entry.firstAt * 1000)}</Fact>
       </dl>
-      {!entry.known && <p className="mt-3 text-xs text-ink-3">Some shares came or went without a trade we could read, so the amounts for this market are unknown.</p>}
+      {!entry.known && <p className="mt-3 text-xs text-ink-3">{entry.words ? 'The trades of this market have not been read completely, so its amounts are unknown for now.' : 'Some shares came or went without a trade we could read, so the amounts for this market are unknown.'}</p>}
 
       {entry.trades.length > 0 && (
         <details className="group mt-3">
@@ -110,6 +113,7 @@ export function HistoryRow({ entry, explorer, now, claim, action }: {
           <ul className="mt-1 divide-y divide-rule border-t border-rule text-[13px]">
             {entry.trades.map((trade, index) => <Trade key={`${trade.hash}-${index}`} trade={trade} explorer={explorer} />)}
           </ul>
+          {entry.older ? <p className="mt-2 text-xs text-ink-3">{entry.older} older {entry.older === 1 ? 'one is' : 'ones are'} not listed. The amounts above count {entry.older === 1 ? 'it' : 'them'}.</p> : null}
         </details>
       )}
     </li>
@@ -118,7 +122,7 @@ export function HistoryRow({ entry, explorer, now, claim, action }: {
 
 /** Every market the wallet traded, newest activity first. A wallet with none gets EmptyPortfolio.tsx instead. */
 export default function HistoryList({ entries, explorer, now, claimOf, onClaim, busy, ready }: {
-  entries: WalletHistoryEntry[]; explorer: string; now: number;
+  entries: WalletHistoryEntry[]; /** Null on a private chain, which has none. */ explorer: string | null; now: number;
   claimOf: (marketId: string) => ClaimItem | null; onClaim: (item: ClaimItem) => void; busy: (marketId: string) => boolean; ready: boolean;
 }) {
   return (

@@ -26,6 +26,9 @@ export function formatUsdc(n: number | null | undefined, { test, compact = false
   return `${(compact ? usdCompact : usd).format(n)} ${test ? 'test USDC' : 'USDC'}`;
 }
 
+/** USDC units (6 decimals) as dollars, cut to whole cents: a balance never looks larger than it is. */
+export const wholeCents = (raw: bigint): number => Number(raw / 10_000n) / 100;
+
 /** The unit for USDC amounts: "test USDC" on testnet, "USDC" on mainnet. */
 export function usdcUnit(test: boolean): string {
   return test ? 'test USDC' : 'USDC';
