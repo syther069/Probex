@@ -1,0 +1,148 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { readFileSync } from 'node:fs';
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { zeroAddress, type Hex } from 'viem';
+import type { ArcMarket, ArcState, Role } from '@/lib/exchange/console';
+
+/** The mainnet console as the owner sees it. The state is put in by hand; reading and sending are in exchange-console.test.ts. */
+const EXCHANGE = `0x${'e5'.repeat(20)}` as const; const ME = `0x${'a1'.repeat(20)}` as const;
+const h = vi.hoisted(() => ({ wallet: null as string | null, open: true, client: {} as object, fetch: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {} }), usePathname: () => '/' }));
+vi.mock('@/lib/admin/guard', () => ({ requireAdminSession: async () => ({ config: { slug: 'console' }, session: { passkeyId: 'p', expiresAt: new Date(1.8e12) }, store: { listPasskeys: async () => [], recentEvents: async () => [] } }) }));
+vi.mock('wagmi', () => ({ useAccount: () => ({ address: h.wallet ?? undefined }), usePublicClient: () => h.client, useWalletClient: () => ({ data: h.wallet ? {} : undefined }) }));
+vi.mock('@/hooks/useWallet', () => ({ useWallet: () => ({ isWrongNetwork: false, switchChain() {} }) }));
+vi.mock('@/components/wallet/WalletModal', () => ({ default: () => null }));
+vi.mock('@/components/network/TradeNetwork', () => ({
+  MarketNetwork: ({ children }: { children: ReactNode }) => children,
+  useTradeNetwork: () => ({ id: 'mainnet', chain: { id: 5042, name: 'Arc' }, exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, local: false }),
+}));
+vi.mock('@/lib/networks', async (original) => {
+  const real = await original<typeof import('@/lib/networks')>();
+  return { ...real, pagesOpen: (c: { id: string }) => (c.id === 'mainnet' ? h.open : true), getNetwork: (id: 'testnet' | 'mainnet') => ({ ...real.getNetwork(id), ...(id === 'mainnet' && h.open ? { exchange: `0x${'e5'.repeat(20)}` } : {}) }) };
+});
+
+import Advice from '@/app/probex-console-internal/exchange/Advice';
+import Controls from '@/app/probex-console-internal/exchange/Controls';
+import Settlement from '@/app/probex-console-internal/exchange/Settlement';
+import ControlsPage from '@/app/probex-console-internal/controls/page';
+import CreationPage from '@/app/probex-console-internal/creation/page';
+import HomePage from '@/app/probex-console-internal/page';
+import SettlementPage from '@/app/probex-console-internal/settlement/page';
+import { marketJson, MARKET } from './fixtures/exchange';
+import { streamedHtml } from './helpers/server-tree';
+
+const T = marketJson() as { closeTime: number; cancelTime: number; disputeWindow: number; question: string };
+const market = (over: Partial<ArcMarket> = {}): ArcMarket => ({ closeTime: T.closeTime, cancelTime: T.cancelTime, disputeWindow: T.disputeWindow, proposedAt: 0, bondHeldAt: 0, status: 'open', outcome: null, locked: 10_000_000n, bond: 50_000_000n, disputer: zeroAddress, paused: false, ...over });
+const arc = (m: ArcMarket, over: Partial<ArcState> = {}): ArcState => ({
+  now: T.closeTime, block: 9n, paused: false, limits: { order: 100_000_000n, market: 500_000_000n, total: 1_000_000_000n }, raise: null, treasury: ME, newTreasury: null,
+  money: { held: 10_000_000n, owed: 10_000_000n, locked: 10_000_000n, bonds: 0n, kept: 0n, fees: 0n }, markets: new Map([[MARKET as Hex, m]]), ...over,
+});
+const sent = { markets: [marketJson()] };
+/** Text with "|" between elements, and the buttons. */
+function look(node: ReactNode, state?: ArcState, roles: Role[] = [], ids: Hex[] = [MARKET]) {
+  const client = new QueryClient();
+  if (state) client.setQueryData(['exchange-console', 'arc', EXCHANGE, ids], state);
+  if (h.wallet) client.setQueryData(['exchange-console', 'roles', EXCHANGE, h.wallet], roles);
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  return { html, text: html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'), buttons: [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, '')).filter(Boolean) };
+}
+const queue = (m: ArcMarket, roles: Role[] = [], over: Partial<ArcState> = {}, advice: Record<string, ReactNode> = {}) => look(<Settlement sent={sent} advice={advice} />, arc(m, over), roles);
+
+beforeEach(() => { h.wallet = ME; h.open = true; h.fetch.mockReset(); vi.stubGlobal('fetch', h.fetch); vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe('while the exchange is closed', () => {
+  it('every view says so, has nothing to press and asks nobody', async () => {
+    h.open = false;
+    h.client = new Proxy({}, { get() { throw new Error('Arc was asked'); } });
+    for (const page of [SettlementPage, ControlsPage, CreationPage]) {
+      const html = await streamedHtml(await page({ searchParams: Promise.resolve({ net: 'mainnet' }) }));
+      expect(html).toContain('is not open yet, so there is nothing to show or to sign here.');
+      expect(html).not.toMatch(/<button|<select|<input/);
+    }
+    const home = await streamedHtml(await HomePage({ searchParams: Promise.resolve({ net: 'mainnet' }) }));
+    expect(home).toContain('is not open yet'); expect(home).toContain('Recent sign-in activity');
+    expect(h.fetch).not.toHaveBeenCalled();
+    h.client = {};
+  });
+});
+
+describe('the settlement list', () => {
+  it('offers a result only to the PROPOSER, with nothing chosen', () => {
+    const { text, html } = queue(market(), ['PROPOSER']);
+    expect(text).toContain('Needs you now (1)'); expect(text).toContain(T.question); expect(text).toMatch(/The last moment for a result is/);
+    expect(html).toMatch(/<option value="" selected="">Choose<\/option>/);
+    expect(html).not.toMatch(/Propose (YES|NO|Cancelled)/);
+  });
+  it('names the missing role instead of a button that fails', () => {
+    const { text, buttons } = look(<Controls sent={sent} health={null} />, arc(market({ status: 'none' }), { now: T.closeTime - 90_000 }), ['PROPOSER']);
+    expect(text).toContain('Pause all matches: needs the PAUSER role, which your connected wallet does not have.');
+    expect(buttons.filter((b) => /Pause|Resume|Lower/.test(b))).toEqual([]);
+  });
+  it('asks for a wallet when none is connected', () => {
+    h.wallet = null;
+    const { text, buttons } = look(<Controls sent={sent} health={null} />, arc(market()));
+    expect(text).toContain('Pause all matches: connect the wallet with the PAUSER role first.'); expect(buttons).toContain('Connect wallet');
+  });
+  it('warns loudly when the source says something else than the proposal', () => {
+    const advice = (answer: 'YES' | 'NO' | null) => ({ [MARKET]: <Advice id={MARKET} readAt="2026-12-29T10:00:00Z" reading={{ answer, value: null, sourceUrl: 'https://www.bls.gov/', reason: 'Read.' }} /> });
+    const proposed = market({ status: 'proposed', outcome: 'yes', proposedAt: T.closeTime });
+    expect(queue(proposed, [], {}, advice('NO')).html).toMatch(/role="alert"[^>]*>The proposal looks wrong\. The source says NO, and YES is proposed\. Without a dispute it becomes final\./);
+    expect(queue(proposed, [], {}, advice('NO')).text).toContain('dispute(bytes32 marketId)');
+    expect(queue(proposed, [], {}, advice('YES')).text).toContain('The proposed result matches the source.');
+    expect(queue(proposed, [], {}, advice(null)).text).toContain('Compare the proposed result with the source yourself');
+    // Advice is never a choice.
+    expect(queue(market(), ['PROPOSER'], {}, advice('NO')).html).toMatch(/<option value="" selected="">Choose/);
+  });
+  it('lets anyone finalize and cancel, and lists an unused market apart', () => {
+    expect(queue(market({ status: 'proposed', outcome: 'no', proposedAt: T.closeTime }), [], { now: T.closeTime + T.disputeWindow }).buttons).toContain('Finalize');
+    const late = queue(market(), [], { now: T.cancelTime });
+    expect(late.buttons).toContain('Cancel this market'); expect(late.text).toContain('makes every token pay 0.50 USDC');
+    const unused = queue(market({ status: 'none', closeTime: 0, cancelTime: 0, locked: 0n }));
+    expect(unused.text).toContain('Nothing to do: ended without a trade (1)'); expect(unused.buttons.filter((b) => !/Show it/.test(b))).toEqual([]);
+  });
+  it('still lists the state when the server is off, and says that the question is not known', () => {
+    const { text } = look(<Settlement sent={null} advice={{}} />, arc(market(), { markets: new Map() }), [], []);
+    expect(text).toContain('The exchange server does not answer, and this browser never got its markets.'); expect(text).toContain('by its id');
+  });
+});
+
+describe('controls', () => {
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: 3 };
+  it('has both buttons while the state is not known', () => {
+    const { text, buttons } = look(<Controls sent={sent} health={health} />, undefined, ['PAUSER']);
+    expect(text).toContain('Now: |Unknown'); expect(buttons).toEqual(expect.arrayContaining(['Pause all matches', 'Resume all matches', 'Pause', 'Resume']));
+  });
+  it('has one of them when it is', () => {
+    const { buttons } = look(<Controls sent={sent} health={health} />, arc(market({ status: 'none' }), { now: 1, paused: true }), ['PAUSER']);
+    expect(buttons).toContain('Resume all matches'); expect(buttons).not.toContain('Pause all matches');
+  });
+  it('says loudly when the exchange holds less than it owes, or the server is not right', () => {
+    const short = arc(market(), { money: { held: 1_000_000n, owed: 3_500_000n, locked: 3_500_000n, bonds: 0n, kept: 0n, fees: 0n } });
+    expect(look(<Controls sent={sent} health={health} />, short).text).toContain('The exchange holds 2.50 USDC less than it owes.');
+    expect(look(<Controls sent={sent} health={null} />, short).text).toContain('Does not answer');
+    expect(look(<Controls sent={sent} health={{ ...health, chainId: 1 }} />, short).text).toContain('Is for another exchange');
+    expect(look(<Controls sent={sent} health={{ ...health, historyAge: 7_200 }} />, short).text).toContain('Its history was 2 hours old. It could not read Arc in that time.');
+  });
+});
+
+it('reads the server as far as it answers, and nothing of an answer that is not right', async () => {
+  vi.stubEnv('NODE_ENV', 'development'); vi.stubEnv('NEXT_PUBLIC_EXCHANGE_LOCAL', 'true'); vi.stubEnv('EXCHANGE_LOCAL_URL', 'http://127.0.0.1:8797');
+  const { exchangeForConsole } = await import('@/lib/exchange/server');
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: null };
+  h.fetch.mockImplementation(async (url: string) => Response.json(url.endsWith('/health') ? health : sent));
+  expect(await exchangeForConsole()).toEqual({ markets: sent, health });
+  h.fetch.mockImplementation(async (url: string) => (url.endsWith('/health') ? Promise.reject(new Error('off')) : Response.json({ markets: [{ ...marketJson(), question: 'Another question?' }] })));
+  expect(await exchangeForConsole()).toEqual({ markets: null, health: null });
+  quiet.mockRestore();
+});
+
+it('has no server route and never reloads by itself', () => {
+  for (const f of ['Controls', 'ExchangeView', 'MarketItem', 'PayOut', 'Settlement', 'Sign', 'useConsole', 'Advice']) {
+    const code = readFileSync(`src/app/probex-console-internal/exchange/${f}.tsx`, 'utf8');
+    expect(code).not.toMatch(/\/actions\/|router\.refresh|getSql|PRIVATE_KEY/);
+  }
+});

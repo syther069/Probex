@@ -8,6 +8,7 @@ import type { NetworkId } from '@/lib/networks';
 import { readOrNull } from './ActionList';
 import { SessionControls } from './ConsoleForms';
 import { ConsoleShell, Loading, NotConfigured, Section, Table, Unread, usdc, when } from './ConsoleShell';
+import ExchangeView, { onExchange } from './exchange/ExchangeView';
 import NeedsYou from './NeedsYou';
 import SiteData from './SiteData';
 
@@ -69,6 +70,13 @@ export default async function ConsoleHome({ searchParams }: Props) {
   const { session, config, store } = await requireAdminSession('', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
+  const signedIn = <>
+    <Suspense fallback={<Loading what="Reading the sign-in activity" />}>
+      <SignIns store={store} passkeyId={session.passkeyId} until={session.expiresAt.toISOString().slice(11, 16)} />
+    </Suspense>
+    <SessionControls base={base} />
+  </>;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="">{signedIn}</ExchangeView>;
   const ready = networkDatabaseReady(network);
   return <ConsoleShell base={base} network={network} view="">
     <h1 className="text-3xl font-semibold">Probex console</h1>
@@ -77,9 +85,6 @@ export default async function ConsoleHome({ searchParams }: Props) {
       <SiteData base={base} network={network} />
     </> : null}
     {ready ? <Suspense fallback={<Loading what="Reading the overview" />}><Overview network={network} /></Suspense> : <NotConfigured network={network} />}
-    <Suspense fallback={<Loading what="Reading the sign-in activity" />}>
-      <SignIns store={store} passkeyId={session.passkeyId} until={session.expiresAt.toISOString().slice(11, 16)} />
-    </Suspense>
-    <SessionControls base={base} />
+    {signedIn}
   </ConsoleShell>;
 }

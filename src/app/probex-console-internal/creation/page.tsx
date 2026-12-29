@@ -11,6 +11,7 @@ import type { NetworkId } from '@/lib/networks';
 import { xaiConfigured } from '@/lib/xai';
 import { LatestActions, readOrNull } from '../ActionList';
 import { ConsoleShell, Loading, NotConfigured, Notice, Unread } from '../ConsoleShell';
+import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 import DraftReview from './DraftReview';
 import IntentReview from './IntentReview';
 import PromotionReview from './PromotionReview';
@@ -47,6 +48,7 @@ export default async function ConsoleCreation({ searchParams }: Props) {
   const { config } = await requireAdminSession('/creation', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/creation" />;
   const shell = { base, network, view: '/creation' };
   const title = <h1 className="text-2xl font-semibold">Creation queue</h1>;
   if (!networkDatabaseReady(network)) return <ConsoleShell {...shell}>{title}<NotConfigured network={network} /></ConsoleShell>;

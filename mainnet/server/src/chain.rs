@@ -102,6 +102,8 @@ pub enum Trial {
 }
 
 pub trait Chain: Send + Sync {
+    /// The wallet that sends the matches and the payouts, and pays Arc's fees for them.
+    fn operator(&self) -> Address;
     /// The time of the newest block, which is what the contract goes by.
     fn now(&self) -> impl Future<Output = Answer<u64>> + Send;
     fn order(&self, hash: B256, wallet: Address) -> impl Future<Output = Answer<OnChain>> + Send;

@@ -410,6 +410,27 @@ async fn many_visitors_of_the_numbers_cause_one_reading_and_block_no_order() {
     assert_eq!(s.town.chain.lock().money_reads, 2);
 }
 
+/// What the owner's console asks: who sends the matches, how old the history is, and who traded in a market.
+#[tokio::test]
+async fn the_console_learns_the_operator_the_age_of_the_history_and_the_wallets_of_a_market() {
+    let mut s = Site::new().await;
+    s.get("/v1/analytics").await;
+    let (status, health) = s.get("/v1/health").await;
+    assert_eq!(status, 200);
+    assert_eq!((&health["chainId"], &health["exchange"]), (&json!(common::CHAIN), &json!(EXCHANGE)));
+    assert_eq!(health["operator"], json!(common::OPERATOR));
+    assert!(health["historyAge"].as_u64().is_some_and(|age| age < 5), "{health}");
+    let id = s.town.id;
+    assert_eq!(s.get(&format!("/v1/markets/{id}/traders")).await, (200, json!({ "wallets": [] })));
+    for (who, yes, cents) in [(0, true, 40), (1, false, 60)] {
+        let o = s.town.order(who, true, yes, cents, 300);
+        assert_eq!(s.place(who, &o).await.0, 201);
+    }
+    let (_, body) = s.get(&format!("/v1/markets/{id}/traders")).await;
+    assert_eq!(body["wallets"].as_array().map(Vec::len), Some(2), "{body}");
+    assert_eq!(s.get(&format!("/v1/markets/0x{}/traders", "9".repeat(64))).await.0, 404);
+}
+
 /// Without any request in between: the winner is paid after a restart as soon as the result is final and somebody looks.
 #[tokio::test]
 async fn a_restart_before_the_payout_pays_the_winner() {

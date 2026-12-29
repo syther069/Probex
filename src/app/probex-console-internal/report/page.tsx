@@ -9,6 +9,7 @@ import { buildIntentReport } from '@/lib/x-intents-report';
 import { loadReportInput } from '@/lib/x-intents-report-store';
 import { readOrNull } from '../ActionList';
 import { ConsoleShell, Loading, NotConfigured, Notice } from '../ConsoleShell';
+import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 import NavLink from '../NavLink';
 import ReportBody from './ReportBody';
 
@@ -27,6 +28,7 @@ export default async function ConsoleReport({ searchParams }: Props) {
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/report" />;
   const shell = { base, network, view: '/report' };
   const title = <h1 className="text-2xl font-semibold">X Intents report</h1>;
   if (!networkDatabaseReady(network)) return <ConsoleShell {...shell}>{title}<NotConfigured network={network} /></ConsoleShell>;

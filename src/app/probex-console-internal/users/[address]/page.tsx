@@ -4,6 +4,7 @@ import { requireAdminSession } from '@/lib/admin/guard';
 import { addressParam, consoleNetwork, getUserDetail, networkDatabaseReady } from '@/lib/admin/views';
 import { buildNetwork } from '@/lib/network-selection';
 import { ConsoleShell, ExplorerLink, NotConfigured, Section, shares, Table, usdc, when } from '../../ConsoleShell';
+import ExchangeView, { onExchange } from '../../exchange/ExchangeView';
 
 type Props = {
   params: Promise<{ address: string }>;
@@ -20,6 +21,7 @@ export default async function ConsoleUser({ params, searchParams }: Props) {
   const { session, config } = await requireAdminSession(`/users/${address}`, searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/users" />;
   if (!networkDatabaseReady(network)) {
     return <ConsoleShell base={base} network={network} view="/users"><NotConfigured network={network} /></ConsoleShell>;
   }

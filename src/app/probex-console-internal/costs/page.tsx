@@ -8,6 +8,7 @@ import { buildNetwork } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
 import { ConsoleShell, Loading, NotConfigured, Section, Table, Unread, when } from '../ConsoleShell';
+import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 import CostReport from './CostReport';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -41,6 +42,7 @@ export default async function ConsoleCosts({ searchParams }: Props) {
   const { config } = await requireAdminSession('/costs', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/costs" />;
   return <ConsoleShell base={base} network={network} view="/costs">
     <h1 className="text-2xl font-semibold">Costs</h1>
     {networkDatabaseReady(network) ? <Suspense fallback={<Loading what="Reading the costs" />}><Costs network={network} /></Suspense> : <NotConfigured network={network} />}

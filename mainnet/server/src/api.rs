@@ -92,8 +92,10 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
     pub fn router(self: &Arc<Self>) -> Router {
         Router::new()
             .route("/v1/rules", get(rules::<S, C>))
+            .route("/v1/health", get(health::<S, C>))
             .route("/v1/markets", get(markets::<S, C>))
             .route("/v1/markets/{id}", get(market::<S, C>))
+            .route("/v1/markets/{id}/traders", get(traders::<S, C>))
             .route("/v1/analytics", get(analytics::<S, C>))
             .route("/v1/wallets/{wallet}/orders", get(open_orders::<S, C>))
             .route("/v1/wallets/{wallet}/portfolio", get(portfolio::<S, C>))
@@ -388,6 +390,24 @@ fn id<T: std::str::FromStr>(text: &str) -> Result<T, Code> {
 
 async fn rules<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Result<Response, Code> {
     Ok(json(StatusCode::OK, &app.service.rules_view(app.usdc).await?))
+}
+
+async fn health<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Response {
+    // The history is read when somebody asks for it. After this an old one means that Arc does not answer.
+    let _in_time = app.read_on(false).await;
+    json(StatusCode::OK, &app.service.health_view())
+}
+
+async fn traders<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    Path(market): Path<String>,
+) -> Result<Response, Code> {
+    let wallets = app.service.traders_of(id(&market)?).await?.ok_or(NOT_FOUND)?;
+    #[derive(Serialize)]
+    struct Body {
+        wallets: Vec<Address>,
+    }
+    Ok(json(StatusCode::OK, &Body { wallets }))
 }
 
 async fn markets<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Result<Response, Code> {

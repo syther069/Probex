@@ -113,6 +113,8 @@ pub struct World {
     pub no_estimate: Option<B256>,
 }
 
+pub const OPERATOR: Address = Address::repeat_byte(0x0b);
+
 /// `AccessControlUnauthorizedAccount`, as OpenZeppelin sends it.
 pub fn no_role() -> Bytes {
     let mut out = vec![0xe2, 0x51, 0x7d, 0x3f];
@@ -431,6 +433,9 @@ impl Fake {
 }
 
 impl Chain for Fake {
+    fn operator(&self) -> Address {
+        OPERATOR
+    }
     async fn now(&self) -> Result<u64, ChainError> {
         self.read(|w| w.now)
     }

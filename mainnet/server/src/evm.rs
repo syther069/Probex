@@ -206,6 +206,10 @@ impl EvmChain {
 }
 
 impl Chain for EvmChain {
+    fn operator(&self) -> Address {
+        self.operator.address()
+    }
+
     async fn now(&self) -> Answer<u64> {
         let block = self.provider.get_block_by_number(BlockNumberOrTag::Latest).await.map_err(|e| unclear(&e))?;
         Ok(block.ok_or_else(|| odd("the newest block"))?.header.timestamp)

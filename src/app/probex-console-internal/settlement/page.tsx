@@ -5,6 +5,7 @@ import { consoleNetwork, networkDatabaseReady } from '@/lib/admin/views';
 import { buildNetwork } from '@/lib/network-selection';
 import { LatestActions } from '../ActionList';
 import { ConsoleShell, Loading, NotConfigured, Notice } from '../ConsoleShell';
+import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 import SiteData from '../SiteData';
 import Queue from './Queue';
 
@@ -15,6 +16,7 @@ export default async function ConsoleSettlement({ searchParams }: Props) {
   const { config } = await requireAdminSession('/settlement', searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/settlement" />;
   const shell = { base, network, view: '/settlement' };
   const title = <h1 className="text-2xl font-semibold">Settlement queue</h1>;
   if (!networkDatabaseReady(network)) return <ConsoleShell {...shell}>{title}<NotConfigured network={network} /></ConsoleShell>;

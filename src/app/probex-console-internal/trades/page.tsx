@@ -6,6 +6,7 @@ import { buildNetwork } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
 import { AddressLink, ConsoleShell, ExplorerLink, Loading, NotConfigured, Pager, Section, shares, Table, Unread, usdc, when } from '../ConsoleShell';
+import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -31,6 +32,7 @@ export default async function ConsoleTrades({ searchParams }: Props) {
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/trades" />;
   const page = pageParam(search);
   const market = addressParam(search.market);
   const trader = addressParam(search.trader);

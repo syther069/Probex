@@ -8,6 +8,7 @@ import { ActionButton } from '../ActionConfirm';
 import type { NetworkId } from '@/lib/networks';
 import { LatestActions, readOrNull } from '../ActionList';
 import { ConsoleShell, ExplorerLink, Loading, NotConfigured, Notice, Pager, Section, Table, Unread } from '../ConsoleShell';
+import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -56,6 +57,7 @@ export default async function ConsoleControls({ searchParams }: Props) {
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/controls" />;
   const shown = { base, network };
   const shell = { ...shown, view: '/controls' };
   const title = <h1 className="text-2xl font-semibold">Controls</h1>;

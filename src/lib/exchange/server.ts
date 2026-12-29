@@ -3,7 +3,7 @@
  * only address there can be is one on this computer, for the development server (exchange/local.ts).
  */
 import { exchangeLocal } from './local';
-import { readAnalytics, readMarket, readMarkets, type ExchangeMarket, type ExchangeNumbers } from './types';
+import { readAnalytics, readHealth, readMarket, readMarkets, type ExchangeHealth, type ExchangeMarket, type ExchangeNumbers } from './types';
 
 const HERE = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const TIMEOUT_MS = 12_000;
@@ -47,6 +47,25 @@ export async function exchangeNumbers(): Promise<ExchangeNumbers> {
   const { status, json } = await askExchange('analytics');
   if (status !== 200) throw new ExchangeUnavailable(String(status));
   return readAnalytics(json);
+}
+
+/**
+ * For the owner's console: the list of markets as the server sent it, checked, and what the server says about itself. Each is
+ * null when it cannot be read, because the console works without the server too.
+ */
+export async function exchangeForConsole(): Promise<{ markets: unknown; health: ExchangeHealth | null }> {
+  const ask = async <T>(path: string, read: (json: unknown) => T): Promise<T | null> => {
+    try {
+      const { status, json } = await askExchange(path);
+      if (status !== 200) throw new ExchangeUnavailable(String(status));
+      return read(json);
+    } catch (error) {
+      console.error(`Exchange ${path} for the console:`, error instanceof ExchangeUnavailable ? error.message : 'not readable');
+      return null;
+    }
+  };
+  const [markets, health] = await Promise.all([ask('markets', (json) => { readMarkets(json); return json; }), ask('health', readHealth)]);
+  return { markets, health };
 }
 
 /** One market, or null when the exchange does not have it. */

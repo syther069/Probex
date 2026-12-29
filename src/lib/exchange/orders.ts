@@ -7,7 +7,7 @@ import { USDC_ABI } from '@/lib/usdc';
 import { PlainError } from '@/lib/v2-trade-ui';
 import { exchangeMessage, UNAVAILABLE } from './messages';
 import { mostItTakes, type Side } from './trade';
-import { CANCEL_TYPES, ORDER_TYPES, orderDomain, orderHash, readMarket, readOrder, readPortfolio, readRules, readWallet, type ExchangeMarket, type ExchangeOrder, type ExchangePortfolio, type ExchangeRules, type OrderView, type WalletView } from './types';
+import { CANCEL_TYPES, ORDER_TYPES, orderDomain, orderHash, readMarket, readOrder, readPortfolio, readRules, readTraders, readWallet, type ExchangeMarket, type ExchangeOrder, type ExchangePortfolio, type ExchangeRules, type OrderView, type WalletView } from './types';
 
 export class ExchangeError extends PlainError {
   constructor(readonly code: string) { super(exchangeMessage(code)); }
@@ -30,6 +30,7 @@ export const fetchRules = async (): Promise<ExchangeRules> => readRules(await as
 export const fetchMarket = async (id: Hex): Promise<ExchangeMarket> => readMarket(await ask(`markets/${id}`));
 export const fetchWallet = async (wallet: Address, id: Hex): Promise<WalletView> => readWallet(await ask(`wallets/${wallet}/markets/${id}`));
 export const fetchPortfolio = async (wallet: Address): Promise<ExchangePortfolio> => readPortfolio(await ask(`wallets/${wallet}/portfolio`));
+export const fetchTraders = async (id: Hex): Promise<Address[]> => readTraders(await ask(`markets/${id}/traders`));
 export const fetchOrder = async (hash: Hex): Promise<OrderView> => readOrder(await ask(`orders/${hash}`));
 
 export type PlaceStep = 'checking' | 'approving' | 'confirming' | 'signing' | 'placing';
@@ -38,7 +39,8 @@ export type Clients = { chain: Chain; exchange: Address | null; usdc: Address; p
 
 /** 128 random bits: enough that two orders of a wallet are never the same. */
 const newSalt = (): bigint => crypto.getRandomValues(new Uint8Array(16)).reduce((n, byte) => n << 8n | BigInt(byte), 0n);
-const rejected = (error: unknown): boolean => {
+/** The person said no in the wallet. */
+export const rejected = (error: unknown): boolean => {
   for (let e = error as { name?: string; code?: number; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
     if (e instanceof UserRejectedRequestError || e.code === 4001 || e.name === 'UserRejectedRequestError') return true;
   }
@@ -48,7 +50,7 @@ const rejected = (error: unknown): boolean => {
 const same = (a: Address, b: Address) => a.toLowerCase() === b.toLowerCase();
 
 /** The exchange of this site. Without an address in its code nothing is signed and nothing is sent. */
-function siteExchange({ exchange }: Pick<Clients, 'exchange'>): Address {
+export function siteExchange({ exchange }: Pick<Clients, 'exchange'>): Address {
   if (!exchange) throw new PlainError('The exchange is not open yet. Nothing was signed.');
   return exchange;
 }

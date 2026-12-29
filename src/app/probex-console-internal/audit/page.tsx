@@ -5,6 +5,7 @@ import { buildNetwork } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
 import { ConsoleShell, ExplorerLink, Loading, NotConfigured, Pager, Section, Table, Unread, when } from '../ConsoleShell';
+import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -28,6 +29,7 @@ export default async function ConsoleAudit({ searchParams }: Props) {
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/audit" />;
   const page = pageParam(search);
   return <ConsoleShell base={base} network={network} view="/audit">
     <h1 className="text-2xl font-semibold">Audit log</h1>

@@ -170,6 +170,14 @@ export function readWallet(v: unknown): WalletView {
   };
 }
 
+/** What the server says about itself, for the owner's console. `historyAge`: seconds since it read every event, null when it never did. */
+export type ExchangeHealth = { chainId: number; exchange: Address; operator: Address; historyAge: number | null };
+export function readHealth(v: unknown): ExchangeHealth {
+  const h = object(v);
+  return { chainId: int(h.chainId), exchange: address(h.exchange), operator: address(h.operator), historyAge: h.historyAge === null ? null : int(h.historyAge) };
+}
+export const readTraders = (v: unknown): Address[] => list(object(v).wallets).map(address);
+
 export const readMarkets = (v: unknown): ExchangeMarket[] => list(object(v).markets).map(readMarket);
 
 const readSide = (v: unknown): SideSums => {

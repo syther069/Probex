@@ -34,6 +34,18 @@ pub struct RulesView {
     pub now: u64,
 }
 
+/// For the owner's console. Nothing here is asked of Arc, so it answers while Arc does not.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthView {
+    pub chain_id: u64,
+    pub exchange: Address,
+    /// The wallet that needs USDC for Arc's fees.
+    pub operator: Address,
+    /// Seconds since every event was read. Null when that never happened since the start.
+    pub history_age: Option<u64>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Level {
     pub cents: u8,
@@ -420,6 +432,23 @@ impl<S: Store, C: Chain> Service<S, C> {
             order_limit: self.chain.limits().await?.order.to_string(),
             now: self.chain.now().await?,
         })
+    }
+
+    pub fn health_view(&self) -> HealthView {
+        HealthView {
+            chain_id: self.settings().chain_id,
+            exchange: self.settings().exchange,
+            operator: self.chain.operator(),
+            history_age: self.history_age().map(|age| age.as_secs()),
+        }
+    }
+
+    /// Every wallet that ever had a match in this market, or none when there is no such market.
+    pub async fn traders_of(&self, id: B256) -> Answer<Option<Vec<Address>>> {
+        if self.store.market(id).await?.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(self.store.traders(id).await?))
     }
 
     /// Every market that has words. One without them is not shown, because nobody could read what it is about.

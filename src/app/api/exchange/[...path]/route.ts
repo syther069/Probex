@@ -18,7 +18,7 @@ const refuse = (error: string, status: number) => NextResponse.json({ error }, {
 const HASH = '0x[0-9a-f]{64}';
 const WALLET = '0x[0-9a-fA-F]{40}';
 /** The only questions this site passes on. */
-const GETS = new RegExp(`^(?:rules|markets/${HASH}|orders/${HASH}|wallets/${WALLET}/orders|wallets/${WALLET}/portfolio|wallets/${WALLET}/markets/${HASH})$`);
+const GETS = new RegExp(`^(?:rules|markets/${HASH}|markets/${HASH}/traders|orders/${HASH}|wallets/${WALLET}/orders|wallets/${WALLET}/portfolio|wallets/${WALLET}/markets/${HASH})$`);
 const POSTS = new RegExp(`^(?:orders|orders/${HASH}/cancel)$`);
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -33,7 +33,7 @@ async function pass(path: string, body?: string) {
   }
 }
 
-/** Reads of the exchange for the mainnet pages: rules, one market, one wallet, its portfolio, one order. */
+/** Reads of the exchange for the mainnet pages: rules, one market and who traded in it, one wallet, its portfolio, one order. */
 export async function GET(req: Request, { params }: Context) {
   const path = (await params).path.join('/');
   if (!exchangeUrl() || !GETS.test(path)) return refuse('not_found', 404);
