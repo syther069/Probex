@@ -9,7 +9,7 @@ use std::time::Duration;
 use alloy::primitives::{Address, U256, keccak256};
 use alloy::sol_types::SolCall;
 use net::{ADMIN, ARBITER, Calls, ChainOrder, Net, OPERATOR, PROPOSER, USER, sign, who};
-use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, Terms, cancel_digest, domain, order_digest, order_hash};
+use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, Terms, cancel_digest, domain, market_id, order_digest, order_hash};
 use probex_server::analytics::{AnalyticsView, SettlementView};
 use probex_server::chain::{Chain, MarketStatus, Outcome};
 use probex_server::history::{Event, What, market_sums, wallet_sums};
@@ -270,8 +270,8 @@ async fn the_analytics_agree_with_the_real_contract() {
             bond: 50_000_000,
             feeBps: LAUNCH_FEE_BPS,
         };
-        let id = s.add_market(market).await.expect("stored");
-        s.store.set_terms(id, words(n)).await.expect("stored");
+        let id = market_id(&market);
+        s.store.add_market(id, market, Some(words(n))).await.expect("stored");
         ids.push(id);
         for (salt, (user, yes)) in [(USER, true), (USER + 1, false)].into_iter().enumerate() {
             let o = Order {
@@ -328,8 +328,8 @@ async fn the_analytics_agree_with_the_real_contract() {
     net.send(ADMIN, Some(exchange), Calls::sendFeesCall {}.abi_encode()).await;
     let fresh = server(2).await;
     for (n, id) in (0..2).zip(&ids) {
-        fresh.store.add_market(*id, s.store.market(*id).await.expect("answers").expect("there")).await.expect("stored");
-        fresh.store.set_terms(*id, words(n)).await.expect("stored");
+        let market = s.store.market(*id).await.expect("answers").expect("there");
+        fresh.store.add_market(*id, market, Some(words(n))).await.expect("stored");
     }
     let (b, c) = (numbers(&fresh).await, numbers(&s).await);
     let text = |v: &AnalyticsView| serde_json::to_string(v).expect("JSON");

@@ -83,8 +83,7 @@ pub async fn load<S: Store>(store: &S, file: MarketFile, now: u64) -> Result<usi
     let count = built.len();
     for (market, terms) in built {
         let id = probex_core::market_id(&market);
-        store.add_market(id, market).await.map_err(|e| e.to_string())?;
-        store.set_terms(id, terms).await.map_err(|e| e.to_string())?;
+        store.add_market(id, market, Some(terms)).await.map_err(|e| e.to_string())?;
     }
     Ok(count)
 }

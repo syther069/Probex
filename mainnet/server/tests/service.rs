@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use alloy::primitives::{Address, Bytes};
 use alloy::sol_types::{SolCall, SolError};
-use common::{CHAIN, EXCHANGE, LosesTurn, Post, START, Smart, TOKEN, Town, no_role, sign, user};
+use common::stores::LosesTurn;
+use common::{CHAIN, EXCHANGE, Post, START, Smart, TOKEN, Town, no_role, sign, user};
 use probex_core::{Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, crosses, order_digest, order_hash};
 use probex_server::chain::{MarketStatus, Outcome};
 use probex_server::history::{market_sums, wallet_sums};

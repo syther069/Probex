@@ -211,7 +211,7 @@ impl<S: Store, C: Chain> Service<S, C> {
 
     pub async fn add_market(&self, market: Market) -> Result<B256, StoreError> {
         let id = market_id(&market);
-        self.store.add_market(id, market).await?;
+        self.store.add_market(id, market, None).await?;
         Ok(id)
     }
 
@@ -260,6 +260,7 @@ impl<S: Store, C: Chain> Service<S, C> {
             match self.store.insert(record.clone(), version).await? {
                 Inserted::Stored => return Ok(Placed::Accepted(hash)),
                 Inserted::AlreadyThere => return Ok(Placed::AlreadyThere(hash)),
+                Inserted::NoMarket => return Err(Reject::UnknownMarket),
                 Inserted::WalletChanged => {}
             }
         }

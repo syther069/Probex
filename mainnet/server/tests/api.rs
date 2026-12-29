@@ -8,16 +8,17 @@ use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256};
 use alloy::transports::http::reqwest::Client;
+use common::stores::AnyStore;
 use common::{EXCHANGE, Fake, Post, START, TOKEN, Town};
 use probex_core::{Order, Terms, order_hash};
 use probex_server::api::App;
 use probex_server::chain::{MarketStatus, Outcome};
-use probex_server::{MemoryStore, Service, Settings, Store, seed};
+use probex_server::{Service, Settings, Store, seed};
 use serde_json::{Value, json};
 
 struct Site {
     town: Town,
-    app: Arc<App<MemoryStore, Fake>>,
+    app: Arc<App<AnyStore, Fake>>,
     url: String,
     http: Client,
 }
@@ -36,7 +37,7 @@ fn terms() -> Terms {
 impl Site {
     async fn new() -> Self {
         let town = Town::new().await;
-        town.store.set_terms(town.id, terms()).await.expect("stored");
+        town.words(terms()).await;
         Self::with(town).await
     }
 
@@ -279,7 +280,7 @@ async fn a_restart_loses_no_history_and_says_when_it_is_not_known() {
     assert_eq!((&o["maxFeeBps"], &o["epoch"], &o["salt"]), (&json!(100), &json!("0"), &json!(a.salt.to_string())));
 
     s.town.restart().await;
-    s.town.store.set_terms(s.town.id, terms()).await.expect("stored");
+    s.town.words(terms()).await;
     s.town.chain.lock().log_reads = Some(0);
     let s = Site::with(s.town).await;
     let (_, m) = s.get(&s.market()).await;
@@ -343,7 +344,7 @@ async fn the_analytics_are_public_and_survive_a_restart() {
     );
     assert_eq!(before["markets"][0]["question"], json!("Will it rain?"));
     s.town.restart().await;
-    s.town.store.set_terms(s.town.id, terms()).await.expect("stored");
+    s.town.words(terms()).await;
     let s = Site::with(s.town).await;
     for _ in 0..200 {
         let (_, now) = s.get("/v1/analytics").await;
@@ -442,7 +443,7 @@ async fn a_restart_before_the_payout_pays_the_winner() {
     s.place(0, &a).await;
     s.place(1, &b).await;
     s.town.restart().await;
-    s.town.store.set_terms(s.town.id, terms()).await.expect("stored");
+    s.town.words(terms()).await;
     {
         let mut w = s.town.chain.lock();
         w.now = s.town.market.closeTime + 90_000;

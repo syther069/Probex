@@ -1,6 +1,8 @@
 //! A chain in memory with the rules of the contract, which can lose transactions, keep them back and answer with errors.
 #![allow(dead_code)]
 
+pub mod stores;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -15,8 +17,9 @@ use probex_core::{
 };
 use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
 use probex_server::history::{Event, Match, What};
-use probex_server::store::{Inserted, Pending, Record, Signed, StoreError};
-use probex_server::{Chain, ChainError, Closed, MemoryStore, Service, Settings, Store};
+use probex_server::store::{Record, Signed};
+use probex_server::{Chain, ChainError, Closed, Service, Settings, Store};
+use stores::{AnyStore, new_store};
 
 pub const START: u64 = 1_800_000_000;
 pub const CHAIN: u64 = 31_337;
@@ -406,13 +409,13 @@ impl World {
 #[derive(Clone)]
 pub struct Fake {
     /// An order of the same wallet that another server stores while its USDC is looked at.
-    pub stored_meanwhile: Arc<Mutex<Option<(MemoryStore, Record)>>>,
+    pub stored_meanwhile: Arc<Mutex<Option<(AnyStore, Record)>>>,
     /// An order that its wallet cancels in the moment a transaction is signed.
-    pub cancelled_at_signing: Arc<Mutex<Option<(MemoryStore, B256)>>>,
+    pub cancelled_at_signing: Arc<Mutex<Option<(AnyStore, B256)>>>,
     /// A wallet whose USDC leaves in the moment a match is tried.
     pub spent_at_trial: Arc<Mutex<Option<Address>>>,
     /// The order list. Whatever is sent must be written there first, as released.
-    pub list: MemoryStore,
+    pub list: AnyStore,
     pub world: Arc<Mutex<World>>,
     pub domain: Eip712Domain,
 }
@@ -604,7 +607,7 @@ impl Chain for Fake {
 /// Four wallets with 1,000 USDC, one market, and as many servers as a test wants.
 pub struct Town {
     pub chain: Fake,
-    pub store: MemoryStore,
+    pub store: AnyStore,
     pub market: Market,
     pub id: B256,
     pub users: Vec<PrivateKeySigner>,
@@ -643,7 +646,7 @@ impl Town {
             world.approved.insert(u.address(), u128::MAX / 2);
         }
         let market = terms();
-        let store = MemoryStore::default();
+        let store = new_store().await;
         let chain = Fake {
             stored_meanwhile: Arc::default(),
             cancelled_at_signing: Arc::default(),
@@ -657,18 +660,18 @@ impl Town {
         town
     }
 
-    pub fn server(&self, me: u32) -> Service<MemoryStore, Fake> {
+    pub fn server(&self, me: u32) -> Service<AnyStore, Fake> {
         self.server_with(me, Duration::from_secs(60))
     }
 
-    pub fn server_with(&self, me: u32, turn: Duration) -> Service<MemoryStore, Fake> {
+    pub fn server_with(&self, me: u32, turn: Duration) -> Service<AnyStore, Fake> {
         let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
         (s.looks, s.pause, s.turn) = (2, Duration::from_millis(1), turn);
         Service::new(self.store.clone(), self.chain.clone(), s, me)
     }
 
     /// Like a real one: it waits for its turn.
-    pub fn server_that_waits(&self, me: u32) -> Service<MemoryStore, Fake> {
+    pub fn server_that_waits(&self, me: u32) -> Service<AnyStore, Fake> {
         let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
         (s.looks, s.pause) = (2_000, Duration::from_millis(1));
         Service::new(self.store.clone(), self.chain.clone(), s, me)
@@ -676,9 +679,14 @@ impl Town {
 
     /// The program starts again: the order list is empty, Arc is as it was.
     pub async fn restart(&mut self) {
-        self.store = MemoryStore::default();
+        self.store = new_store().await;
         self.chain.list = self.store.clone();
         self.server(0).add_market(self.market.clone()).await.expect("stored");
+    }
+
+    /// Gives the market its words.
+    pub async fn words(&self, words: Terms) {
+        self.store.add_market(self.id, self.market.clone(), Some(words)).await.expect("stored");
     }
 
     pub fn order(&mut self, who: usize, buy: bool, yes: bool, cents: u8, hundredths: u128) -> Order {
@@ -713,87 +721,4 @@ impl Town {
 
 pub fn sign(key: &PrivateKeySigner, digest: B256) -> Bytes {
     key.sign_hash_sync(&digest).expect("signs").as_bytes().to_vec().into()
-}
-
-/// The list as a slow server sees it: right after it stored a match that is not released, another server has the turn.
-pub struct LosesTurn(pub MemoryStore);
-
-type Answer<T> = Result<T, StoreError>;
-
-impl Store for LosesTurn {
-    async fn add_market(&self, id: B256, market: Market) -> Answer<()> {
-        self.0.add_market(id, market).await
-    }
-    async fn market(&self, id: B256) -> Answer<Option<Market>> {
-        self.0.market(id).await
-    }
-    async fn set_terms(&self, id: B256, terms: Terms) -> Answer<()> {
-        self.0.set_terms(id, terms).await
-    }
-    async fn terms(&self, id: B256) -> Answer<Option<Terms>> {
-        self.0.terms(id).await
-    }
-    async fn all_markets(&self) -> Answer<Vec<(B256, Market)>> {
-        self.0.all_markets().await
-    }
-    async fn history_next(&self) -> Answer<u64> {
-        self.0.history_next().await
-    }
-    async fn add_events(&self, from: u64, to: u64, events: Vec<Event>) -> Answer<bool> {
-        self.0.add_events(from, to, events).await
-    }
-    async fn market_events(&self, market: B256) -> Answer<Vec<Event>> {
-        self.0.market_events(market).await
-    }
-    async fn events(&self) -> Answer<Vec<Event>> {
-        self.0.events().await
-    }
-    async fn wallet_events(&self, wallet: Address) -> Answer<Vec<Event>> {
-        self.0.wallet_events(wallet).await
-    }
-    async fn markets(&self) -> Answer<Vec<(B256, Market)>> {
-        self.0.markets().await
-    }
-    async fn finish_market(&self, id: B256) -> Answer<()> {
-        self.0.finish_market(id).await
-    }
-    async fn wallet_version(&self, wallet: Address) -> Answer<u64> {
-        self.0.wallet_version(wallet).await
-    }
-    async fn insert(&self, record: Record, version: u64) -> Answer<Inserted> {
-        self.0.insert(record, version).await
-    }
-    async fn order(&self, hash: B256) -> Answer<Option<Record>> {
-        self.0.order(hash).await
-    }
-    async fn open_orders(&self, market: B256) -> Answer<Vec<Record>> {
-        self.0.open_orders(market).await
-    }
-    async fn wallet_orders(&self, wallet: Address, since: u64) -> Answer<Vec<Record>> {
-        self.0.wallet_orders(wallet, since).await
-    }
-    async fn traders(&self, market: B256) -> Answer<Vec<Address>> {
-        self.0.traders(market).await
-    }
-    async fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> Answer<()> {
-        self.0.update(hash, filled, closed).await
-    }
-    async fn take_turn(&self, who: u64, time: Duration) -> Answer<bool> {
-        self.0.take_turn(who, time).await
-    }
-    async fn end_turn(&self, who: u64) -> Answer<()> {
-        self.0.end_turn(who).await
-    }
-    async fn pending(&self) -> Answer<Option<Pending>> {
-        self.0.pending().await
-    }
-    async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
-        let lost = pending.as_ref().is_some_and(|p| !p.released);
-        let stored = self.0.set_pending(who, pending).await?;
-        if lost {
-            self.0.end_turn(who).await?;
-            assert!(self.0.take_turn(9, Duration::from_secs(5)).await?);
-        }
-        Ok(stored)
-    }
 }

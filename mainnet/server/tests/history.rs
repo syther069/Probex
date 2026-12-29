@@ -3,12 +3,13 @@
 mod common;
 
 use alloy::primitives::{Address, B256};
+use common::stores::{AnyStore, new_store};
 use common::{EXCHANGE, FIRST, Fake, START, TOKEN, Town};
 use probex_core::{Order, Terms, order_hash};
 use probex_server::chain::{MarketStatus, Outcome};
 use probex_server::history::{What, market_sums, wallet_sums};
 use probex_server::views::{MarketView, PortfolioView};
-use probex_server::{Closed, Job, MemoryStore, Placed, Service, Settings, Step, Store};
+use probex_server::{Closed, Job, Placed, Service, Settings, Step, Store};
 use std::time::Duration;
 
 const BUY: bool = true;
@@ -37,13 +38,13 @@ async fn words(t: &Town) {
         source_name: "The office".into(),
         source_url: "https://weather.example".into(),
     };
-    t.store.set_terms(t.id, words).await.expect("stored");
+    t.words(words).await;
 }
 
-async fn market(s: &Service<MemoryStore, Fake>, id: B256) -> MarketView {
+async fn market(s: &Service<AnyStore, Fake>, id: B256) -> MarketView {
     s.market_view(id).await.expect("answers").expect("is there")
 }
-async fn portfolio(s: &Service<MemoryStore, Fake>, wallet: Address) -> PortfolioView {
+async fn portfolio(s: &Service<AnyStore, Fake>, wallet: Address) -> PortfolioView {
     let markets = s.markets_view().await.expect("answers");
     s.portfolio_view(wallet, &markets).await.expect("answers")
 }
@@ -329,7 +330,7 @@ async fn an_event_is_stored_once_and_no_block_is_jumped_over() {
     put(&mut t, 0, BUY, YES, 50, 200).await;
     put(&mut t, 1, BUY, NO, 50, 200).await;
     let all = t.chain.lock().logs.clone();
-    let store = MemoryStore::default();
+    let store = new_store().await;
     assert_eq!(store.history_next().await, Ok(0));
     assert_eq!(store.add_events(0, 100, all.clone()).await, Ok(true));
     assert_eq!(store.add_events(90, 120, all.clone()).await, Ok(true));
