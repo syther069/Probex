@@ -305,6 +305,29 @@ async fn a_restart_loses_no_history_and_says_when_it_is_not_known() {
     panic!("never read");
 }
 
+/// Whoever looks at the numbers sees to it that winners are paid.
+#[tokio::test]
+async fn looking_at_the_analytics_pays_the_winners_too() {
+    let mut s = Site::new().await;
+    let (a, b) = (s.town.order(0, true, true, 50, 200), s.town.order(1, true, false, 50, 200));
+    s.place(0, &a).await;
+    s.place(1, &b).await;
+    {
+        let mut w = s.town.chain.lock();
+        w.now = s.town.market.closeTime + 90_000;
+        w.propose(s.town.id, Outcome::No);
+        w.finalize(s.town.id, Outcome::No, 0);
+    }
+    s.get("/v1/analytics").await;
+    for _ in 0..200 {
+        if s.town.chain.lock().total_locked() == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("nobody was paid");
+}
+
 /// One answer for all visitors, for a moment.
 #[tokio::test]
 async fn the_analytics_are_public_and_survive_a_restart() {

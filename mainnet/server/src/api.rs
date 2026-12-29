@@ -409,6 +409,10 @@ async fn analytics<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S,
     if in_time && (view.trading.is_none() || view.settlements.is_none()) && app.read_on(true).await {
         view = app.service.analytics_view(app.market_list(true).await?.as_ref()).await?;
     }
+    if view.markets.iter().any(|m| m.status == "final" && m.locked != "0") {
+        // Somebody is not paid yet.
+        app.wake();
+    }
     let view = Arc::new(view);
     // What is not known is asked for again by the next visitor.
     *kept = (view.trading.is_some() && view.settlements.is_some()).then(|| (Instant::now(), Arc::clone(&view)));

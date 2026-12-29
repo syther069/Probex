@@ -56,8 +56,12 @@ export type MarketResult = {
   marketId: string; question: string; result: 'YES' | 'NO' | 'CANCELLED';
   sourceName: string | null; sourceUrl: string | null; rule: string | null;
   observed: { provider: string | null; value: string; at: string | null } | null;
-  closedAt: number; finalAt: number | null; secondsToFinal: number | null; disputeSeconds: number; disputed: boolean;
+  closedAt: number; finalAt: number | null; secondsToFinal: number | null; disputeSeconds: number;
+  /** Null when it is not known. */
+  disputed: boolean | null;
   proposedTx: string | null; finalTx: string | null;
+  /** Mainnet: the first proposal and when; null when nobody proposed a result, undefined when that is not known. */
+  proposal?: { result: 'YES' | 'NO' | 'CANCELLED'; at: number } | null;
   /** What each side said before trading stopped; null where there was no real reading, or the market was cancelled. */
   x: Reading | null; market: (Reading & { trades: number }) | null; ai: (Reading & { agents: number }) | null;
 };
@@ -67,7 +71,7 @@ export type TradeDay = { day: string; usdc: number; trades: number };
 
 export type Analytics = {
   indexed: AnalyticsInput['indexed'];
-  markets: { total: number; open: number; waiting: number; resolved: number; cancelled: number; fromX: number; picks: number };
+  markets: { total: number; open: number; waiting: number; resolved: number; cancelled: number; fromX: number; picks: number; /** Mainnet: trading ended without a match, so there is nothing to settle. */ unused?: number };
   trading: {
     usdc: number; trades: number; wallets: number; marketsTraded: number;
     byMarket: { marketId: string; question: string; usdc: number; trades: number; wallets: number }[];
@@ -79,7 +83,7 @@ export type Analytics = {
   results: MarketResult[];
   medianSecondsToFinal: number | null;
   /** `results`: markets that ended YES or NO. `allThree`: those where X, the market and the AI all had a reading. */
-  record: { x: Score; market: Score; ai: Score | null; results: number; allThree: number };
+  record: { x: Score; market: Score | null; ai: Score | null; results: number; allThree: number };
   live: { topics: { key: MarketCategoryKey; label: string; count: number }[]; next: LiveMarket[]; waiting: LiveMarket[] };
   olderPools: IndexedTotals | null;
 };
@@ -145,7 +149,7 @@ function aiReading(rows: NonNullable<AnalyticsInput['forecasts']>, stop: number)
 }
 
 /** 50% or more counts as YES, the rule the AI leaderboard states. */
-const isRight = (yes: number, result: 'YES' | 'NO') => (yes >= 0.5) === (result === 'YES');
+export const isRight = (yes: number, result: 'YES' | 'NO') => (yes >= 0.5) === (result === 'YES');
 
 function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -153,18 +157,23 @@ function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
   return groups;
 }
 
-function tradesByDay(trades: { block: number; usdc: bigint }[], days: Record<string, string> | null, indexedAt: string): TradeDay[] | null {
-  if (!days || trades.some((t) => !days[t.block])) return null;
-  if (!trades.length) return [];
-  const groups = groupBy(trades, (t) => days[t.block]);
-  const known = [...groups.keys()].sort();
-  const end = Date.parse([indexedAt.slice(0, 10), known[known.length - 1]].sort()[1]);
+/** Every day from the first one with trades (30 at most) to `until`, a UTC day, with the empty days between them. */
+export function everyDay(rows: TradeDay[], until: string): TradeDay[] {
+  if (!rows.length) return [];
+  const byDay = new Map(rows.map((r) => [r.day, r]));
+  const known = [...byDay.keys()].sort();
+  const end = Date.parse([until, known[known.length - 1]].sort()[1]);
   const start = Math.max(Date.parse(known[0]), end - (CHART_DAYS - 1) * DAY_MS);
   return Array.from({ length: (end - start) / DAY_MS + 1 }, (_, i) => {
     const day = new Date(start + i * DAY_MS).toISOString().slice(0, 10);
-    const rows = groups.get(day) ?? [];
-    return { day, usdc: usdc(rows.reduce((sum, t) => sum + t.usdc, 0n)), trades: rows.length };
+    return byDay.get(day) ?? { day, usdc: 0, trades: 0 };
   });
+}
+
+function tradesByDay(trades: { block: number; usdc: bigint }[], days: Record<string, string> | null, indexedAt: string): TradeDay[] | null {
+  if (!days || trades.some((t) => !days[t.block])) return null;
+  const rows = [...groupBy(trades, (t) => days[t.block])].map(([day, own]) => ({ day, usdc: usdc(own.reduce((sum, t) => sum + t.usdc, 0n)), trades: own.length }));
+  return everyDay(rows, indexedAt.slice(0, 10));
 }
 
 function tradingOf(input: AnalyticsInput, markets: AnalyticsMarket[]): Analytics['trading'] {
@@ -208,7 +217,7 @@ function resultOf(m: AnalyticsMarket, input: AnalyticsInput, own: AnalyticsEvent
   };
 }
 
-function scoreOf(readings: (Reading | null)[]): Score {
+export function scoreOf(readings: (Reading | null)[]): Score {
   const known = readings.filter((r) => r !== null);
   return { right: known.filter((r) => r.right).length, total: known.length };
 }
@@ -262,11 +271,11 @@ export function buildAnalytics(input: AnalyticsInput, now: number): Analytics {
   };
 }
 
-/** What a record over `results` finished markets is worth. */
-export function recordNote(results: number): string {
+/** What a record over `results` finished markets is worth. `alone`: only one side has a record, so nobody is compared. */
+export function recordNote(results: number, alone = false): string {
   if (results === 0) return 'No market has a final result yet, so there is no record to judge.';
   const count = `${results} result${results === 1 ? '' : 's'} so far`;
-  if (results < SMALL_SAMPLE) return `Only ${count}. That is far too few to say who forecasts best.`;
+  if (results < SMALL_SAMPLE) return `Only ${count}. That is far too few to say ${alone ? 'how good it is' : 'who forecasts best'}.`;
   return results < EARLY_SAMPLE ? `${count}: an early sign, not proof.` : `${count}.`;
 }
 

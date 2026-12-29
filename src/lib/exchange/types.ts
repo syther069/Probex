@@ -75,6 +75,22 @@ export type ExchangePortfolio = {
   otherMarkets: Hex[]; now: number;
 };
 
+export type Outcome = 'yes' | 'no' | 'cancelled';
+type Moment = { at: number; tx: Hex };
+/** How a market got its result. Without a proposal nobody settled it in time, and it was cancelled. */
+export type Settlement = { market: Hex; proposed: (Moment & { outcome: Outcome }) | null; disputed: Moment | null; result: (Moment & { outcome: Outcome }) | null };
+export type ExchangeNumbers = {
+  markets: ExchangeMarket[];
+  /** Null while the server has not read everything. */
+  trading: {
+    volume: bigint; matches: number; wallets: number; fees: bigint; days: { day: number; volume: bigint; matches: number }[];
+    markets: { id: Hex; volume: bigint; matches: number; wallets: number }[]; otherMarkets: number;
+  } | null;
+  /** The USDC of the contract and the four parts of what it owes, at one block. Null when it could not be read. */
+  money: { held: bigint; owed: bigint; locked: bigint; bonds: bigint; kept: bigint; fees: bigint } | null;
+  settlements: Settlement[] | null; now: number;
+};
+
 /** The server's answer is not what this site knows. Nothing of it is shown. */
 export class BadAnswer extends Error {}
 
@@ -180,5 +196,31 @@ export function readPortfolio(v: unknown): ExchangePortfolio {
   return {
     wallet: address(p.wallet), usdc: whole(p.usdc), needed: whole(p.needed), held: whole(p.held), complete: flag(p.complete),
     orders: list(p.orders).map(readOrder), markets: list(p.markets).map(readHolding), otherMarkets: list(p.otherMarkets).map(hash), now: int(p.now),
+  };
+}
+
+const moment = (v: unknown): Moment => { const m = object(v); return { at: int(m.at), tx: hash(m.tx) }; };
+const resultOf = (v: unknown) => ({ ...moment(v), outcome: one(object(v).outcome, ['yes', 'no', 'cancelled']) });
+const maybe = <T>(v: unknown, read: (v: unknown) => T): T | null => (v === null ? null : read(v));
+
+export function readAnalytics(v: unknown): ExchangeNumbers {
+  const a = object(v);
+  return {
+    markets: list(a.markets).map(readMarket), now: int(a.now),
+    trading: maybe(a.trading, (raw) => {
+      const t = object(raw);
+      return {
+        volume: whole(t.volume), matches: int(t.matches), wallets: int(t.wallets), fees: whole(t.fees), otherMarkets: int(t.otherMarkets),
+        days: list(t.days).map(object).map((d) => ({ day: int(d.day), volume: whole(d.volume), matches: int(d.matches) })),
+        markets: list(t.markets).map(object).map((m) => ({ id: hash(m.id), volume: whole(m.volume), matches: int(m.matches), wallets: int(m.wallets) })),
+      };
+    }),
+    money: maybe(a.money, (raw) => {
+      const m = object(raw);
+      return { held: whole(m.held), owed: whole(m.owed), locked: whole(m.locked), bonds: whole(m.bonds), kept: whole(m.kept), fees: whole(m.fees) };
+    }),
+    settlements: maybe(a.settlements, (raw) => list(raw).map(object).map((s) => ({
+      market: hash(s.market), proposed: maybe(s.proposed, resultOf), disputed: maybe(s.disputed, moment), result: maybe(s.result, resultOf),
+    }))),
   };
 }

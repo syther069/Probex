@@ -34,3 +34,5 @@ export const TIPS = {
   wallets: { label: 'Wallets', text: 'Different wallets that traded. One person can use more than one.' },
   older: { label: 'First version of Probex', text: 'The first version used shared pools. These numbers are separate and not part of the totals above.' },
 } satisfies Record<string, Tip>;
+/** The same labels with other words, for a network that counts in another way. */
+export type Tips = Record<keyof typeof TIPS, Tip>;

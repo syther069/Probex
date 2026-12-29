@@ -3,7 +3,7 @@
  * only address there can be is one on this computer, for the development server (exchange/local.ts).
  */
 import { exchangeLocal } from './local';
-import { readMarket, readMarkets, type ExchangeMarket } from './types';
+import { readAnalytics, readMarket, readMarkets, type ExchangeMarket, type ExchangeNumbers } from './types';
 
 const HERE = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const TIMEOUT_MS = 12_000;
@@ -40,6 +40,13 @@ export async function exchangeMarkets(): Promise<ExchangeMarket[]> {
   const { status, json } = await askExchange('markets');
   if (status !== 200) throw new ExchangeUnavailable(String(status));
   return readMarkets(json);
+}
+
+/** The numbers of the Analytics page. Throws when they cannot be read. */
+export async function exchangeNumbers(): Promise<ExchangeNumbers> {
+  const { status, json } = await askExchange('analytics');
+  if (status !== 200) throw new ExchangeUnavailable(String(status));
+  return readAnalytics(json);
 }
 
 /** One market, or null when the exchange does not have it. */

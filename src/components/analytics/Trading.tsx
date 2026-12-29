@@ -5,11 +5,11 @@ import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import type { Analytics, TradeDay } from '@/lib/analytics';
 import { formatShortDate } from '@/lib/format-time';
 import { Fold, InfoTip, MarketLink, PANEL, plural, RowHead } from './parts';
-import { TIPS } from './tips';
+import { TIPS, type Tips } from './tips';
 
 const MARKETS = 5;
 
-function Days({ days }: { days: TradeDay[] | null }) {
+function Days({ days, counted }: { days: TradeDay[] | null; counted: string }) {
   if (!days) return <p className="mt-2 text-sm text-ink-2">The dates of the trades could not be read from Arc just now. The totals above are complete.</p>;
   const traded = days.filter((d) => d.trades > 0);
   // One bar is not a trend: a chart needs two days that really had trades.
@@ -25,7 +25,7 @@ function Days({ days }: { days: TradeDay[] | null }) {
       <Fold title="Show the days as a table" className="mt-2">
         <Table>
           <caption className="sr-only">Days with trades</caption>
-          <thead className="border-b border-rule"><tr><Th>Day</Th><Th numeric>Traded</Th><Th numeric>Trades</Th></tr></thead>
+          <thead className="border-b border-rule"><tr><Th>Day</Th><Th numeric>Traded</Th><Th numeric>{counted}</Th></tr></thead>
           <tbody>
             {traded.map((d) => <Tr key={d.day}><RowHead>{formatShortDate(d.day)}</RowHead><Td numeric>{formatUsd(d.usdc)}</Td><Td numeric>{d.trades}</Td></Tr>)}
           </tbody>
@@ -35,7 +35,7 @@ function Days({ days }: { days: TradeDay[] | null }) {
   );
 }
 
-export default function Trading({ trading, startingLiquidity: seed, testnet }: Pick<Analytics, 'trading' | 'startingLiquidity'> & { testnet: boolean }) {
+export default function Trading({ trading, startingLiquidity: seed, testnet, words = TIPS, counted = 'Trades' }: Pick<Analytics, 'trading' | 'startingLiquidity'> & { testnet: boolean; words?: Tips; counted?: string }) {
   if (!trading) return <p className="text-[15px] text-ink-2">Trades were not read from Arc yet, so trading is unknown.</p>;
   return (
     <>
@@ -43,16 +43,16 @@ export default function Trading({ trading, startingLiquidity: seed, testnet }: P
         <div className="grid items-start gap-3 sm:gap-4 lg:grid-cols-2">
           <div className={cx(PANEL, 'min-w-0 p-5 sm:p-6')}>
             <div className="flex items-center gap-1.5">
-              <h3 className="text-[15px] font-semibold text-ink">{TIPS.daily.label}</h3>
-              <InfoTip tip={TIPS.daily} />
+              <h3 className="text-[15px] font-semibold text-ink">{words.daily.label}</h3>
+              <InfoTip tip={words.daily} />
             </div>
-            <Days days={trading.byDay} />
+            <Days days={trading.byDay} counted={counted} />
           </div>
           <div className={cx(PANEL, 'min-w-0 overflow-hidden')}>
             <Table>
               <caption className="px-3 pb-1 pt-4 text-left text-[15px] font-semibold text-ink sm:px-5">Most traded markets</caption>
               <thead className="border-b border-rule">
-                <tr><Th className="sm:pl-5">Market</Th><Th numeric>Traded</Th><Th numeric className="hidden sm:table-cell">Trades</Th><Th numeric className="sm:pr-5" aria-label={TIPS.wallets.label}>{TIPS.wallets.label}<InfoTip tip={TIPS.wallets} /></Th></tr>
+                <tr><Th className="sm:pl-5">Market</Th><Th numeric>Traded</Th><Th numeric className="hidden sm:table-cell">{counted}</Th><Th numeric className="sm:pr-5" aria-label={words.wallets.label}>{words.wallets.label}<InfoTip tip={words.wallets} /></Th></tr>
               </thead>
               <tbody>
                 {trading.byMarket.slice(0, MARKETS).map((m) => (

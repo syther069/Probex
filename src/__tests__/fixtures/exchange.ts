@@ -33,3 +33,15 @@ export const holdingJson = (over: object = {}, market: object = {}) => ({ market
 export const portfolioJson = (over: object = {}): Record<string, unknown> => ({
   wallet: WALLET, usdc: '98384999', needed: '0', held: '0', complete: true, orders: [], markets: [holdingJson()], otherMarkets: [], now: START, ...over,
 });
+
+/** Two traders, one pair market, nothing settled. `now` is a day after START. */
+export const analyticsJson = (over: object = {}): Record<string, unknown> => ({
+  markets: [{ ...marketJson(), status: 'open', locked: '4000000', volume: '4000000', lastMatch: { yesCents: 40, at: START } }],
+  trading: { volume: '4000000', matches: 1, wallets: 2, fees: '24000', days: [{ day: START - START % 86_400, volume: '4000000', matches: 1 }], markets: [{ id: MARKET, volume: '4000000', matches: 1, wallets: 2 }], otherMarkets: 0 },
+  money: { held: '4024000', owed: '4024000', locked: '4000000', bonds: '0', kept: '0', fees: '24000' },
+  settlements: [], now: START + 100, ...over,
+});
+export const emptyAnalytics = (): Record<string, unknown> => ({
+  markets: [], trading: { volume: '0', matches: 0, wallets: 0, fees: '0', days: [], markets: [], otherMarkets: 0 },
+  money: { held: '0', owed: '0', locked: '0', bonds: '0', kept: '0', fees: '0' }, settlements: [], now: START,
+});
