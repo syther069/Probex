@@ -20,7 +20,7 @@ import { Activity, Coins, Trend, Wallet } from '@/components/ui/icons';
 import ConnectWalletButton from '@/components/wallet/ConnectWalletButton';
 import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
-import { fetchPortfolio, fetchRules } from '@/lib/exchange/orders';
+import { fetchPortfolio } from '@/lib/exchange/orders';
 import { toHistory, toPosition } from '@/lib/exchange/portfolio';
 import { friendlyError } from '@/lib/v2-trade-ui';
 import { useOrderActions } from './useOrderActions';
@@ -60,10 +60,9 @@ function WalletOnExchange({ address }: { address: `0x${string}` }) {
   const client = useQueryClient();
   const refreshBalance = useRefreshUsdcBalance();
   const [view, setView] = useState<View>('positions');
-  const [sending, setSending] = useState(false);
+  const [busy, setBusy] = useState<'held' | 'all' | null>(null);
   const { data, error, isPending, isFetching, refetch } = useQuery({ queryKey: ['exchange-portfolio', address], queryFn: () => fetchPortfolio(address), staleTime: 5_000, refetchInterval: 15_000, retry: 1 });
-  const rules = useQuery({ queryKey: ['exchange-rules'], queryFn: fetchRules, staleTime: 60_000, retry: 2 }).data ?? null;
-  const actions = useOrderActions(rules, () => {
+  const actions = useOrderActions(() => {
     void client.invalidateQueries({ queryKey: ['exchange-portfolio'] });
     void refreshBalance();
   });
@@ -83,9 +82,9 @@ function WalletOnExchange({ address }: { address: `0x${string}` }) {
   const shown = view === 'positions' ? positions.length : view === 'orders' ? orders.length : history.length;
   const other = data?.otherMarkets.length ?? 0;
 
-  const send = async () => {
-    setSending(true);
-    try { toast.success(await actions.sendHeld()); } catch (e) { toast.error(friendlyError(e)); } finally { setSending(false); }
+  const run = async (what: 'held' | 'all', act: () => Promise<string>) => {
+    setBusy(what);
+    try { toast.success(await act()); } catch (e) { toast.error(friendlyError(e)); } finally { setBusy(null); }
   };
 
   return (
@@ -95,7 +94,7 @@ function WalletOnExchange({ address }: { address: `0x${string}` }) {
           <p className="max-w-reading">
             <strong className="font-medium">USDC refused a payment to this wallet.</strong> The exchange keeps {usdc(wholeCents(data.held))} for you. It can only go to this wallet, and anyone can ask to send it again. That costs a small network fee.
           </p>
-          <Button size="sm" loading={sending} disabled={sending || !rules} onClick={() => void send()}>Send it to my wallet</Button>
+          <Button size="sm" loading={busy === 'held'} disabled={busy !== null} onClick={() => void run('held', actions.sendHeld)}>Send it to my wallet</Button>
         </div>
       )}
 
@@ -141,6 +140,14 @@ function WalletOnExchange({ address }: { address: `0x${string}` }) {
           : history.length
             ? <EmptyState title="No open positions" body="The markets you finished are in your history, with their results." action={<Button variant="secondary" onClick={() => setView('history')}>Show history</Button>} />
             : <NoTrades address={address} network={trade.chain.name} usingAccount={false} hasHistory olderPools={0} />)}
+
+      {/* Always here, also when nothing above could be read: it is the one way to stop every order without us. */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-5">
+        <p className="max-w-reading text-[13px] leading-relaxed text-ink-3">
+          <strong className="font-medium text-ink-2">Stop every order you signed until now, in every market.</strong> It needs only your wallet and Arc, not our server. It costs a small network fee. What was matched before stays.
+        </p>
+        <Button size="sm" variant="secondary" loading={busy === 'all'} disabled={busy !== null} onClick={() => void run('all', actions.cancelAll)}>Cancel all on Arc</Button>
+      </div>
     </section>
   );
 }

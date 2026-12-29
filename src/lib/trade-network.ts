@@ -19,6 +19,9 @@ export type TradeNetwork = {
   /** The factory that knows which markets are Probex markets. */
   factory: Address | null;
   router: Address | null;
+  /** The exchange the mainnet pages sign for and send to. Null while the network is closed, whatever its address is. */
+  exchange: Address | null;
+  usdc: Address;
   explorer: string;
   testnet: boolean;
   /** A private chain on this computer with test data. Never in a production build. */
@@ -54,6 +57,7 @@ export function tradeNetwork(id: NetworkId): TradeNetwork {
     id, version: onExchange ? 'exchange' : markets.version, chain: isBuild ? arcChain : chain,
     factory: onExchange ? null : markets.version === 'v3' ? markets.factory : ARCSIGNAL_V2_1_FACTORY_ADDRESS,
     router: onExchange ? null : markets.version === 'v3' ? markets.router : ARCSIGNAL_V2_1_ROUTER_ADDRESS,
+    exchange: onExchange && pagesOpen(config) ? config.exchange : null, usdc: config.usdc,
     explorer: isBuild ? activeArcNetwork.explorer : explorer,
     testnet, local, live: pagesOpen(config), accounts: ACCOUNTS_ENABLED && circleClientPath !== null,
     // Said in the most careful way until the wallets of the exchange are set up: one team decides a dispute.

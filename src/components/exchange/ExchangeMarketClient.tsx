@@ -64,7 +64,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
     void refreshBalance();
   };
 
-  const actions = useOrderActions(rules, refresh);
+  const actions = useOrderActions(refresh);
 
   const now = useGlobalTime(renderedAt);
   const unit = usdcUnit(trade.testnet || trade.local);
@@ -215,11 +215,11 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
                   <dl className="grid gap-3 rounded-lg bg-sunken p-4 text-xs sm:grid-cols-2">
                     {hash('Hash of the text', market.termsHash)}
                     {hash('Market ID', market.id)}
-                    {rules && hash('Exchange contract', rules.exchange)}
+                    {trade.exchange && hash('Exchange contract', trade.exchange)}
                     <div><dt className="text-ink-2">Trading fee</dt><dd className="mt-1 font-mono text-ink">{market.feeBps / 100}%, paid by the newer order of a match</dd></div>
                     <div><dt className="text-ink-2">Deposit to dispute a result</dt><dd className="mt-1 font-mono text-ink">{amountText(market.bond, 'USDC')}</dd></div>
                   </dl>
-                  {!trade.local && rules && <InkLink href={`${trade.explorer}/address/${rules.exchange}`} external>See the contract on the Arc explorer</InkLink>}
+                  {!trade.local && trade.exchange && <InkLink href={`${trade.explorer}/address/${trade.exchange}`} external>See the contract on the Arc explorer</InkLink>}
                 </div>
               </details>
             </div>

@@ -8,7 +8,7 @@ import { historyJson, holdingJson, lineJson, MARKET, marketJson, orderJson, port
 const s = vi.hoisted(() => ({ wallet: undefined as string | undefined, wrong: false }));
 vi.mock('wagmi', () => ({ useAccount: () => ({ address: s.wallet }), usePublicClient: () => ({}), useWalletClient: () => ({ data: {} }) }));
 vi.mock('@/hooks/useWallet', () => ({ useWallet: () => ({ isWrongNetwork: s.wrong, switchChain: () => undefined }) }));
-vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => ({ id: 'mainnet', version: 'exchange', local: true, testnet: false, live: true, explorer: 'https://explorer.test', chain: { id: 31337, name: 'Arc' } }), useWalletNetwork: () => ({ id: 'mainnet' }) }));
+vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => ({ id: 'mainnet', version: 'exchange', local: true, testnet: false, live: true, explorer: 'https://explorer.test', exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, chain: { id: 31337, name: 'Arc' } }), useWalletNetwork: () => ({ id: 'mainnet' }) }));
 vi.mock('@/components/wallet/ConnectWalletButton', () => ({ default: () => <button>Sign in</button> }));
 const { default: ExchangePortfolio } = await import('@/components/exchange/ExchangePortfolio');
 
@@ -108,6 +108,19 @@ describe('the page', () => {
     // A position without a price is left out of the sum, and the page says so.
     expect(words(portfolioJson())).toMatch(/1 market has no price now/);
     expect(words(portfolioJson({ otherMarkets: [MARKET] }))).toContain('1 market you traded in is not on this site');
+  });
+  it('has "Cancel all on Arc" at any time: without orders, and when our server never answered', async () => {
+    const all = 'Cancel all on Arc';
+    expect(words(portfolioJson())).toContain(all);
+    expect(words(portfolioJson({ markets: [] }))).toContain(all);
+    client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
+    await client.prefetchQuery({ queryKey: ['exchange-portfolio', WALLET], queryFn: () => Promise.reject(new Error('down')), retry: false });
+    const down = words();
+    expect(down).toContain('Try again');
+    expect(down).toContain('It needs only your wallet and Arc, not our server.');
+    expect(down.split(all)).toHaveLength(2);
+    s.wallet = undefined;
+    expect(words()).not.toContain(all);
   });
   it('offers to send a held payment, and says why it is held', () => {
     const shown = words(portfolioJson({ held: '4000000' }));

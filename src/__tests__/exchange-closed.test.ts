@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exchangeLocal } from '@/lib/exchange/local';
 import { exchangeUrl } from '@/lib/exchange/server';
-import { buildNetworkRegistry, pagesOpen } from '@/lib/networks';
+import { LOCAL_CHAIN } from '@/lib/exchange/local';
+import { buildNetworkRegistry, MAINNET_EXCHANGE, pagesOpen } from '@/lib/networks';
 
 const URL_HERE = 'http://127.0.0.1:8797';
 beforeEach(() => {
@@ -65,6 +66,19 @@ describe('mainnet stays closed', () => {
     vi.stubEnv('EXCHANGE_LOCAL_URL', '');
     expect(config('phase-development-server').env).toBeUndefined();
     expect(await csp('phase-development-server')).not.toContain('127.0.0.1');
+  });
+
+  it('has no exchange address, so nothing can be signed or sent, and the local copy has its own in the code', async () => {
+    expect(MAINNET_EXCHANGE).toBeNull();
+    expect(buildNetworkRegistry({ activeNetwork: 'testnet' }).mainnet.exchange).toBeNull();
+    expect(buildNetworkRegistry({ activeNetwork: 'testnet', exchangeLocal: true }).mainnet.exchange).toBe(LOCAL_CHAIN.exchange);
+    // The program that makes the private chain stops when its exchange is somewhere else.
+    expect(readFileSync('mainnet/server/examples/local.rs', 'utf8')).toContain(`address!("${LOCAL_CHAIN.exchange}")`);
+    vi.stubEnv('NODE_ENV', 'production'); vi.stubEnv('NEXT_PUBLIC_EXCHANGE_LOCAL', 'true'); vi.stubEnv('EXCHANGE_LOCAL_URL', URL_HERE);
+    vi.resetModules();
+    const { tradeNetwork } = await import('@/lib/trade-network');
+    expect(tradeNetwork('mainnet')).toMatchObject({ version: 'exchange', live: false, exchange: null });
+    expect(tradeNetwork('testnet').exchange).toBeNull();
   });
 
   it('is closed in the Rust server too', () => {

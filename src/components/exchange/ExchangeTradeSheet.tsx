@@ -85,8 +85,8 @@ export default function ExchangeTradeSheet({ market, rules, wallet, walletError,
     reset();
     if (asksTerms) acceptTerms(address);
     try {
-      const { order } = await placeOrder({ chain: trade.chain, publicClient, walletClient, account: address },
-        { market, rules, side, tokens, cents, local: trade.local, onStep: setStep });
+      const { order } = await placeOrder({ chain: trade.chain, exchange: trade.exchange, usdc: trade.usdc, publicClient, walletClient, account: address },
+        { market, rules, side, tokens, cents, onStep: setStep });
       setPlaced(order); setAmount('');
       if (!order) setError('Your order is on the list. Its state could not be read just now; it shows under your orders in a moment.');
     } catch (e) {

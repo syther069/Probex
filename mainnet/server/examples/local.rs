@@ -31,6 +31,8 @@ const USDC: Address = address!("0x3600000000000000000000000000000000000000");
 const VISITORS: std::ops::Range<usize> = USER..USER + 2;
 /// Test wallets whose orders are in the sample.
 const TRADERS: std::ops::Range<usize> = USER + 2..USER + 4;
+/// Where a fresh private chain puts the exchange. The website has the same address in `src/lib/exchange/local.ts`.
+const EXCHANGE: Address = address!("0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512");
 const HOUR: u64 = 3_600;
 
 #[derive(Deserialize)]
@@ -120,6 +122,10 @@ async fn main() {
         None => make(&net, &sample).await,
     };
     let exchange = made.exchange;
+    if exchange != EXCHANGE {
+        eprintln!("The exchange is at {exchange}, and the website expects it at {EXCHANGE}. Start again with a fresh chain.");
+        std::process::exit(1);
+    }
     net.first_block.store(made.first_block, Ordering::Relaxed);
 
     let chain = EvmChain::start(net.config(exchange, OPERATOR)).await.expect("starts");

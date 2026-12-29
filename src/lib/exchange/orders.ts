@@ -33,7 +33,8 @@ export const fetchPortfolio = async (wallet: Address): Promise<ExchangePortfolio
 export const fetchOrder = async (hash: Hex): Promise<OrderView> => readOrder(await ask(`orders/${hash}`));
 
 export type PlaceStep = 'checking' | 'approving' | 'confirming' | 'signing' | 'placing';
-export type Clients = { chain: Chain; publicClient: PublicClient; walletClient: WalletClient; account: Address };
+/** The wallet, and what the site itself knows: chain, exchange and USDC. The server is never asked for these three. */
+export type Clients = { chain: Chain; exchange: Address | null; usdc: Address; publicClient: PublicClient; walletClient: WalletClient; account: Address };
 
 /** 128 random bits: enough that two orders of a wallet are never the same. */
 const newSalt = (): bigint => crypto.getRandomValues(new Uint8Array(16)).reduce((n, byte) => n << 8n | BigInt(byte), 0n);
@@ -44,17 +45,28 @@ const rejected = (error: unknown): boolean => {
   return false;
 };
 
-/** Signs only on the chain the page is for. The rules say which contract; on the real network that address belongs into the code. */
-function checkRules(rules: ExchangeRules, { chain }: Pick<Clients, 'chain'>, local: boolean): void {
-  if (rules.chainId !== chain.id || !local) throw new PlainError('The exchange is not on the network of this page. Nothing was signed.');
+const same = (a: Address, b: Address) => a.toLowerCase() === b.toLowerCase();
+
+/** The exchange of this site. Without an address in its code nothing is signed and nothing is sent. */
+function siteExchange({ exchange }: Pick<Clients, 'exchange'>): Address {
+  if (!exchange) throw new PlainError('The exchange is not open yet. Nothing was signed.');
+  return exchange;
 }
 
-export async function placeOrder(clients: Clients, { market, rules, side, tokens, cents, local, onStep }: {
-  market: Pick<ExchangeMarket, 'id' | 'feeBps' | 'tradingEnds'>; rules: ExchangeRules; side: Side; tokens: bigint; cents: number; local: boolean; onStep: (step: PlaceStep) => void;
+/** The server must be for the same chain, exchange and USDC as this site. */
+function checkRules(rules: ExchangeRules, clients: Clients): void {
+  if (rules.chainId !== clients.chain.id || !same(rules.exchange, siteExchange(clients)) || !same(rules.usdc, clients.usdc)) {
+    throw new PlainError('The exchange server is not for the network of this page. Nothing was signed.');
+  }
+}
+
+export async function placeOrder(clients: Clients, { market, rules, side, tokens, cents, onStep }: {
+  market: Pick<ExchangeMarket, 'id' | 'feeBps' | 'tradingEnds'>; rules: ExchangeRules; side: Side; tokens: bigint; cents: number; onStep: (step: PlaceStep) => void;
 }): Promise<{ hash: Hex; order: OrderView | null }> {
-  const { chain, publicClient, walletClient, account } = clients;
+  const { chain, usdc, publicClient, walletClient, account } = clients;
+  const exchange = siteExchange(clients);
   onStep('checking');
-  checkRules(rules, clients, local);
+  checkRules(rules, clients);
   const wallet = await fetchWallet(account, market.id);
   let approvedNow = false;
   if (side.buy) {
@@ -64,7 +76,7 @@ export async function placeOrder(clients: Clients, { market, rules, side, tokens
     if (need > wallet.approved) {
       onStep('approving');
       try {
-        const hash = await walletClient.writeContract({ address: rules.usdc, abi: USDC_ABI, functionName: 'approve', args: [rules.exchange, need], account, chain });
+        const hash = await walletClient.writeContract({ address: usdc, abi: USDC_ABI, functionName: 'approve', args: [exchange, need], account, chain });
         onStep('confirming');
         const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
         if (receipt.status !== 'success') throw new PlainError('The USDC permission did not go through. No order was placed.');
@@ -81,7 +93,7 @@ export async function placeOrder(clients: Clients, { market, rules, side, tokens
   onStep('signing');
   let signature: Hex;
   try {
-    signature = await walletClient.signTypedData({ account, domain: orderDomain(rules), types: ORDER_TYPES, primaryType: 'Order', message: order });
+    signature = await walletClient.signTypedData({ account, domain: orderDomain({ chainId: chain.id, exchange }), types: ORDER_TYPES, primaryType: 'Order', message: order });
   } catch (error) {
     throw rejected(error) ? new PlainError(`You did not sign the order, so nothing was placed.${approvedNow ? ' The USDC permission stays until you use or change it.' : ''}`) : error;
   }
@@ -103,11 +115,11 @@ export async function placeOrder(clients: Clients, { market, rules, side, tokens
 }
 
 /** Asks our server to take an order off its list. The signature costs nothing. */
-export async function cancelOrder(clients: Clients, { rules, hash, local }: { rules: ExchangeRules; hash: Hex; local: boolean }): Promise<string> {
-  checkRules(rules, clients, local);
+export async function cancelOrder(clients: Clients, hash: Hex): Promise<string> {
+  const domain = orderDomain({ chainId: clients.chain.id, exchange: siteExchange(clients) });
   let signature: Hex;
   try {
-    signature = await clients.walletClient.signTypedData({ account: clients.account, domain: orderDomain(rules), types: CANCEL_TYPES, primaryType: 'Cancel', message: { orderHash: hash } });
+    signature = await clients.walletClient.signTypedData({ account: clients.account, domain, types: CANCEL_TYPES, primaryType: 'Cancel', message: { orderHash: hash } });
   } catch (error) {
     throw rejected(error) ? new PlainError('You did not sign, so your order still waits.') : error;
   }
@@ -127,8 +139,13 @@ const EXCHANGE_ABI = parseAbi([
 type Call = { functionName: 'cancelOrder'; args: [ExchangeOrder] } | { functionName: 'cancelAllOrders'; args: [] } | { functionName: 'sendUnpaid'; args: [Address] };
 
 /** Tries the call, asks the wallet to send it, and waits until Arc has done it. Returns only then. */
-async function onArc({ chain, publicClient, walletClient, account }: Clients, rules: ExchangeRules, call: Call, refused: string): Promise<void> {
-  const request = { address: rules.exchange, abi: EXCHANGE_ABI, ...call, account, chain } as Parameters<WalletClient['writeContract']>[0];
+async function onArc(clients: Clients, call: Call, refused: string): Promise<void> {
+  const { chain, publicClient, walletClient, account } = clients;
+  const exchange = siteExchange(clients);
+  // An address without a contract takes every transaction and does nothing.
+  const code = await publicClient.getCode({ address: exchange }).catch(() => { throw new PlainError('Arc does not answer right now. Nothing was sent. Try again in a moment.'); });
+  if (!code || code === '0x') throw new PlainError('There is no exchange at its address on this network. Nothing was sent.');
+  const request = { address: exchange, abi: EXCHANGE_ABI, ...call, account, chain } as Parameters<WalletClient['writeContract']>[0];
   try {
     await publicClient.simulateContract(request as Parameters<PublicClient['simulateContract']>[0]);
   } catch {
@@ -147,30 +164,27 @@ async function onArc({ chain, publicClient, walletClient, account }: Clients, ru
 const NOT_TAKEN = 'Arc would not accept this right now. Nothing was sent. Try again in a moment.';
 
 /** Cancels an order on Arc. It holds whatever our server does. */
-export async function cancelOnArc(clients: Clients, { rules, order: o, local }: { rules: ExchangeRules; order: OrderView; local: boolean }): Promise<string> {
-  checkRules(rules, clients, local);
+export async function cancelOnArc(clients: Clients, o: OrderView): Promise<string> {
   const order: ExchangeOrder = {
     wallet: o.wallet, marketId: o.market, buy: o.buy, yes: o.yes, priceCents: o.priceCents, amount: o.amount, maxFeeBps: o.maxFeeBps, expiry: BigInt(o.expiry), epoch: o.epoch, salt: o.salt,
   };
   // With one other value it would cancel an order that does not exist, and this one would go on.
-  if (orderHash(order) !== o.hash || o.wallet.toLowerCase() !== clients.account.toLowerCase()) throw new PlainError('This order could not be checked, so nothing was sent. "Cancel all on Arc" always works.');
-  await onArc(clients, rules, { functionName: 'cancelOrder', args: [order] }, NOT_TAKEN);
+  if (orderHash(order) !== o.hash || !same(o.wallet, clients.account)) throw new PlainError('This order could not be checked, so nothing was sent. "Cancel all on Arc" always works.');
+  await onArc(clients, { functionName: 'cancelOrder', args: [order] }, NOT_TAKEN);
   // Asking also makes the server look at Arc and take the order off its list.
   const now = await fetchOrder(o.hash).catch(() => null);
   if (now?.state === 'done') return 'Your order was already filled before the cancel arrived.';
   return now && now.filled > 0n ? 'The rest of your order is cancelled on Arc. What was matched before stays.' : 'Your order is cancelled on Arc.';
 }
 
-/** Cancels every order the wallet signed until now, in every market. Needs nothing from our server but the address. */
-export async function cancelAllOnArc(clients: Clients, { rules, local }: { rules: ExchangeRules; local: boolean }): Promise<string> {
-  checkRules(rules, clients, local);
-  await onArc(clients, rules, { functionName: 'cancelAllOrders', args: [] }, NOT_TAKEN);
+/** Cancels every order the wallet signed until now, in every market. Needs nothing from our server. */
+export async function cancelAllOnArc(clients: Clients): Promise<string> {
+  await onArc(clients, { functionName: 'cancelAllOrders', args: [] }, NOT_TAKEN);
   return 'Every order you signed until now is cancelled on Arc. What was matched before stays.';
 }
 
 /** Asks the exchange to send again what USDC refused before. It can only go to this wallet. */
-export async function sendHeld(clients: Clients, { rules, local }: { rules: ExchangeRules; local: boolean }): Promise<string> {
-  checkRules(rules, clients, local);
-  await onArc(clients, rules, { functionName: 'sendUnpaid', args: [clients.account] }, 'USDC still refuses payments to this wallet. The exchange goes on keeping the amount for you.');
+export async function sendHeld(clients: Clients): Promise<string> {
+  await onArc(clients, { functionName: 'sendUnpaid', args: [clients.account] }, 'USDC still refuses payments to this wallet. The exchange goes on keeping the amount for you.');
   return 'The payment was sent to your wallet.';
 }

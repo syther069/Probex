@@ -48,6 +48,12 @@ const REFUSED_MAINNET_MARKET_ADDRESSES = new Set([
   '0xbb8422502be9160c77afd72a865c4790a0c1eb44',
 ]);
 
+/**
+ * The exchange contract on Arc mainnet. Empty until it is deployed, and then nothing can be signed or sent on the mainnet pages.
+ * It is set by a reviewed change of this line: never by a setting, and never by an answer of the exchange server.
+ */
+export const MAINNET_EXCHANGE: `0x${string}` | null = null;
+
 export type MarketContracts = {
   /** Contract generation: testnet runs V2.1 today; mainnet gets a fresh V3 set (plan 6.5). */
   version: 'v2_1' | 'v3';
@@ -77,6 +83,8 @@ export type NetworkConfig = {
    * `markets` still names the V3 contracts of mainnet for the console, which no page shows.
    */
   source: 'contracts' | 'exchange';
+  /** The exchange every order is signed for and every call is sent to. Null where there is none. */
+  exchange: `0x${string}` | null;
   /** A private chain on this computer stands in for this network (exchange/local.ts). Never in a production build. */
   local: boolean;
   testnet: boolean;
@@ -176,6 +184,7 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
       chainlinkFeeds: {},
       status: 'live',
       source: 'contracts',
+      exchange: null,
       local: false,
       testnet: true,
     },
@@ -199,6 +208,7 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
       chainlinkFeeds: CHAINLINK_ARC_MAINNET_FEEDS,
       status: 'prelaunch',
       source: 'exchange',
+      exchange: local ? LOCAL_CHAIN.exchange : MAINNET_EXCHANGE,
       local,
       testnet: false,
     },

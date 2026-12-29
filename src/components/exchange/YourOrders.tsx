@@ -52,8 +52,8 @@ export default function YourOrders({ orders, unit, actions, questionOf, most = 8
       {orders.some((o) => o.state === 'waiting') && (
         <p className="text-xs leading-relaxed text-ink-3">
           Cancel is free: you sign, and our server takes the order off its list. Cancel on Arc costs a small network fee and holds in any case, also when our server does not answer.{' '}
-          <button type="button" disabled={busy !== null} onClick={() => void run('all', actions.cancelAll)} className={quiet}>{busy === 'all' ? 'Cancelling…' : 'Cancel all on Arc'}</button>{' '}
-          ends every order you signed until now, in every market.
+          {questionOf ? null : <><button type="button" disabled={busy !== null} onClick={() => void run('all', actions.cancelAll)} className={quiet}>{busy === 'all' ? 'Cancelling…' : 'Cancel all on Arc'}</button>{' '}
+          ends every order you signed until now, in every market. If this page cannot be opened, you find it in the <Link href="/portfolio" className="underline underline-offset-2 hover:text-ink">Portfolio</Link>.</>}
         </p>
       )}
     </section>
