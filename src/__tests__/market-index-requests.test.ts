@@ -25,6 +25,8 @@ let committed: string[];
 let updates: { text: string; values: unknown[] }[];
 let callBlocks: string[];
 let receiptBlock: number | null;
+/** Requests and pauses in the order they happened. */
+let order: string[];
 
 const functions = [...ARCSIGNAL_MARKET_V2_1_ABI, ...ARCSIGNAL_FACTORY_V2_1_ABI, ...USDC_ABI] as unknown as Abi;
 const bySelector = new Map(functions.filter((x): x is AbiFunction => x.type === 'function').map((f) => [toFunctionSelector(f), f]));
@@ -67,12 +69,13 @@ function answer(method: string, params: never[]): unknown {
 }
 
 beforeEach(() => {
-  requests = []; logs = []; refuse = null; committed = []; updates = []; callBlocks = []; receiptBlock = 900_500;
+  requests = []; logs = []; refuse = null; committed = []; updates = []; callBlocks = []; receiptBlock = 900_500; order = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
     const { id, method, params } = JSON.parse(init.body);
     const addresses = method === 'eth_getLogs' ? [params[0].address].flat() : [];
     requests.push({ method, addresses });
+    order.push(method);
     const error = refuse?.(method) ?? (addresses.length > MAX_ADDRESSES ? { code: -32602, message: 'requested range too large' } : null);
     return new Response(JSON.stringify({ jsonrpc: '2.0', id, ...(error ? { error } : { result: answer(method, params) }) }), { headers: { 'content-type': 'application/json' } });
   }));
@@ -106,6 +109,9 @@ function target(known: number): IndexerTarget {
   };
 }
 
+/** One step, with pauses that are only written down. */
+const step = (t: IndexerTarget) => indexNextBlocks(t, 10_000n, async (ms) => { order.push(`pause ${ms}`); });
+
 function event(address: Address, abi: Abi, eventName: string, known: Record<string, unknown>): Log {
   const item = abi.find((x): x is AbiEvent => x.type === 'event' && x.name === eventName)!;
   const value = (p: { name?: string; type: string }) => known[p.name!] ?? (p.type === 'address' ? addr(1) : p.type === 'bytes32' ? pad('0x1', { size: 32 }) : p.type === 'string' ? 'x' : p.type === 'bool' ? true : /^uint(8|16|32)$/.test(p.type) ? 1 : 1n);
@@ -119,7 +125,7 @@ function event(address: Address, abi: Abi, eventName: string, known: Record<stri
 
 describe('how many requests one step of the market index makes', () => {
   it('stays small, and below the contract limit of a log query, with 12 markets', async () => {
-    const { body } = await indexNextBlocks(target(12), 10_000n);
+    const { body } = await step(target(12));
     expect(body).toMatchObject({ indexed: true, marketsHydrated: 12 });
     const queries = requests.filter((r) => r.method === 'eth_getLogs');
     expect(Math.max(...queries.map((q) => q.addresses.length))).toBeLessThanOrEqual(MAX_ADDRESSES);
@@ -130,8 +136,17 @@ describe('how many requests one step of the market index makes', () => {
     expect(requests.length).toBeLessThanOrEqual(10);
   });
 
+  it('pauses after every log query, because Arc refuses about five of them in a row', async () => {
+    const { body } = await step(target(20));
+    expect(body).toMatchObject({ indexed: true, marketsHydrated: 20 });
+    const after = order.flatMap((what, i) => (what === 'eth_getLogs' ? [order[i + 1]] : []));
+    expect(after.length).toBeGreaterThanOrEqual(5);
+    // Half a second was enough when measured on 2026-12-29, a quarter was not.
+    for (const next of after) expect(Number(/^pause (\d+)$/.exec(next)?.[1])).toBeGreaterThanOrEqual(500);
+  });
+
   it('still checks every open market against its collateral in each step', async () => {
-    await indexNextBlocks(target(12), 10_000n);
+    await step(target(12));
     expect(committed.filter((q) => q.startsWith('insert into market_reconciliation_v2'))).toHaveLength(12);
     expect(committed.filter((q) => q.startsWith('insert into markets_v2'))).toHaveLength(12);
   });
@@ -142,7 +157,7 @@ describe('how many requests one step of the market index makes', () => {
       event(FACTORY, ARCSIGNAL_FACTORY_V2_1_ABI as Abi, 'MarketCreatedV2_1', { marketId: fresh.id, market: fresh.market, amm: fresh.amm }),
       event(fresh.market, ARCSIGNAL_MARKET_V2_1_ABI as Abi, 'MarketInitialized', { marketId: fresh.id, yesToken: fresh.yes, noToken: fresh.no }),
     ];
-    const { body } = await indexNextBlocks(target(1), 10_000n);
+    const { body } = await step(target(1));
     expect(body).toMatchObject({ indexed: true, events: 2, marketsHydrated: 2 });
     const asked = requests.flatMap((r) => r.addresses.map((a) => a.toLowerCase()));
     for (const a of [fresh.market, fresh.amm, fresh.yes, fresh.no]) expect(asked).toContain(a.toLowerCase());
@@ -151,7 +166,7 @@ describe('how many requests one step of the market index makes', () => {
 
   it('says when the RPC refused because of its request limit, and does not ask again at once', async () => {
     refuse = (method) => (method === 'eth_getLogs' ? { code: -32005, message: 'rate limit exceeded' } : null);
-    const { body, status } = await indexNextBlocks(target(1), 10_000n);
+    const { body, status } = await step(target(1));
     expect(status).toBe(500);
     expect(body).toMatchObject({ throttled: true, error: expect.any(String) });
     expect(requests.filter((r) => r.method === 'eth_getLogs')).toHaveLength(1);
@@ -159,7 +174,7 @@ describe('how many requests one step of the market index makes', () => {
 
   it('does not call any other refusal a request limit', async () => {
     refuse = (method) => (method === 'eth_getLogs' ? { code: -32602, message: 'requested range too large' } : null);
-    expect((await indexNextBlocks(target(1), 10_000n)).body.throttled).toBeFalsy();
+    expect((await step(target(1))).body.throttled).toBeFalsy();
   });
 });
 
