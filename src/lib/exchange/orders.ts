@@ -47,6 +47,21 @@ export const rejected = (error: unknown): boolean => {
   return false;
 };
 
+export const INSTEAD = 'Your wallet sent something else in its place, so this did not happen.';
+/**
+ * Waits for this transaction. A wallet can cancel or replace one that waits, and viem then gives the receipt of the other one,
+ * which went through. Only the same call at another fee is still ours. Null: not known yet.
+ */
+export async function confirmed(publicClient: PublicClient, hash: Hex): Promise<{ result: 'success' | 'reverted' | 'instead'; hash: Hex } | null> {
+  let instead = false;
+  try {
+    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000, onReplaced: ({ reason }) => { instead = reason !== 'repriced'; } });
+    return { result: instead ? 'instead' : receipt.status, hash: receipt.transactionHash ?? hash };
+  } catch {
+    return null;
+  }
+}
+
 const same = (a: Address, b: Address) => a.toLowerCase() === b.toLowerCase();
 
 /** The exchange of this site. Without an address in its code nothing is signed and nothing is sent. */
@@ -80,8 +95,10 @@ export async function placeOrder(clients: Clients, { market, rules, side, tokens
       try {
         const hash = await walletClient.writeContract({ address: usdc, abi: USDC_ABI, functionName: 'approve', args: [exchange, need], account, chain });
         onStep('confirming');
-        const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
-        if (receipt.status !== 'success') throw new PlainError('The USDC permission did not go through. No order was placed.');
+        const sent = await confirmed(publicClient, hash);
+        if (!sent) throw new PlainError('Arc has not confirmed the USDC permission yet. No order was placed. Try again in a minute.');
+        if (sent.result === 'instead') throw new PlainError(`${INSTEAD} No order was placed.`);
+        if (sent.result !== 'success') throw new PlainError('The USDC permission did not go through. No order was placed.');
         approvedNow = true;
       } catch (error) {
         throw rejected(error) ? new PlainError('You did not give the USDC permission. No order was placed.') : error;
@@ -159,9 +176,10 @@ async function onArc(clients: Clients, call: Call, refused: string): Promise<voi
   } catch (error) {
     throw rejected(error) ? new PlainError('You did not confirm it in your wallet, so nothing changed.') : error;
   }
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 }).catch(() => null);
-  if (!receipt) throw new PlainError('Arc has not confirmed it yet, so it is not known yet whether it went through. Look at this page again in a minute.');
-  if (receipt.status !== 'success') throw new PlainError('The transaction did not go through on Arc. Nothing changed.');
+  const sent = await confirmed(publicClient, hash);
+  if (!sent) throw new PlainError('Arc has not confirmed it yet, so it is not known yet whether it went through. Look at this page again in a minute.');
+  if (sent.result === 'instead') throw new PlainError(INSTEAD);
+  if (sent.result !== 'success') throw new PlainError('The transaction did not go through on Arc. Nothing changed.');
 }
 const NOT_TAKEN = 'Arc would not accept this right now. Nothing was sent. Try again in a moment.';
 

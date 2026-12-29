@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BaseError, ContractFunctionRevertedError, encodeErrorResult, UserRejectedRequestError, zeroAddress, type Hex } from 'viem';
 import {
-  actions, checkAgain, CONSOLE_ABI, findWallets, groupMarkets, lastCall, nextPart, prepare, readArc, rolesOf, send, stageOf, waitingWallets, type ArcMarket, type Stage,
+  actions, checkAgain, CONSOLE_ABI, findMarkets, findWallets, groupMarkets, keepWords, keptWords, lastCall, missingUsdc, nextPart, prepare, readArc, rolesOf, send, stageOf, waitingWallets, type ArcMarket, type Stage,
 } from '@/lib/exchange/console';
 import { readMarket } from '@/lib/exchange/types';
 import { marketJson } from './fixtures/exchange';
@@ -13,15 +13,15 @@ const EXCHANGE = `0x${'e5'.repeat(20)}` as const; const USDC = `0x36${'0'.repeat
 
 /** The contract in memory: enough of it to see that a second transaction is refused or changes nothing. */
 const arc = {
-  now: words.closeTime, block: 100n, market: {} as Record<string, unknown>, paused: false, marketPaused: false, roles: ['PROPOSER'] as string[], limits: [100n, 500n, 1000n] as readonly bigint[],
-  fees: 7n, positions: {} as Record<string, readonly [bigint, bigint]>, code: '0x6001' as Hex | undefined, chain: 31337, walletChain: 31337, refuse: null as string | null, offline: false,
+  now: words.closeTime, block: 100n, market: {} as Record<string, unknown>, other: null as object | null, paused: false, marketPaused: false, roles: ['PROPOSER'] as string[], limits: [100n, 500n, 1000n] as readonly bigint[],
+  unpaid: 0n, fees: 7n, positions: {} as Record<string, readonly [bigint, bigint]>, code: '0x6001' as Hex | undefined, chain: 31337, walletChain: 31337, refuse: null as string | null, offline: false,
 };
 const state = (over: object = {}) => ({ closeTime: words.closeTime, cancelTime: words.cancelTime, disputeWindow: words.disputeWindow, proposedAt: 0, bondHeldAt: 0, status: 1, outcome: 0, locked: 10_000_000n, bond: words.bond, disputer: zeroAddress, ...over });
 const ROLE_NAMES = ['OPERATOR', 'PROPOSER', 'ARBITER', 'PAUSER', 'ADMIN'];
 const view = async ({ functionName, args = [] }: { functionName: string; args?: readonly unknown[] }) => {
   if (arc.offline) throw new Error('no connection');
   switch (functionName) {
-    case 'market': return args[0] === ID ? arc.market : state({ closeTime: 0, cancelTime: 0, disputeWindow: 0, status: 0, locked: 0n, bond: 0n });
+    case 'market': return args[0] === ID ? arc.market : arc.other ? arc.other : state({ closeTime: 0, cancelTime: 0, disputeWindow: 0, status: 0, locked: 0n, bond: 0n });
     case 'marketPaused': return arc.marketPaused;
     case 'paused': return arc.paused;
     case 'limits': return arc.limits;
@@ -32,6 +32,7 @@ const view = async ({ functionName, args = [] }: { functionName: string; args?: 
     case 'totalLocked': return 10_000_000n;
     case 'totalBonds': case 'totalUnpaid': return 0n;
     case 'feesOwed': return arc.fees;
+    case 'unpaid': return arc.unpaid;
     case 'balanceOf': return 10_000_007n;
     case 'positions': return arc.positions[args[1] as string] ?? [0n, 0n];
     case 'hasRole': return args[1] === ME && arc.roles.includes(ROLE_NAMES[roleIndex.indexOf(args[0] as string)]);
@@ -53,7 +54,7 @@ const revert = (errorName: string, args: unknown[] = []) => {
 };
 
 beforeEach(async () => {
-  Object.assign(arc, { now: words.closeTime, market: state(), paused: false, marketPaused: false, roles: ['PROPOSER'], limits: [100n, 500n, 1000n], fees: 7n, positions: {}, code: '0x6001', chain: 31337, walletChain: 31337, offline: false });
+  Object.assign(arc, { block: 100n, other: null, unpaid: 0n, now: words.closeTime, market: state(), paused: false, marketPaused: false, roles: ['PROPOSER'], limits: [100n, 500n, 1000n], fees: 7n, positions: {}, code: '0x6001', chain: 31337, walletChain: 31337, offline: false });
   for (const f of [write, receipt, found, simulate, events]) f.mockReset();
   roleIndex.splice(0, 5, ...(await import('@/lib/exchange/console')).ROLE_IDS);
   simulate.mockResolvedValue({}); receipt.mockResolvedValue({ status: 'success' });
@@ -157,6 +158,14 @@ describe('sending', () => {
     write.mockRejectedValueOnce(new UserRejectedRequestError(new Error('no')));
     await expect(send(clients, propose())).rejects.toThrow(/did not confirm.*nothing changed/);
   });
+  it('says that something else was sent, when the wallet cancelled or replaced it', async () => {
+    const instead = (reason: string) => { arc.market = state(); write.mockResolvedValueOnce('0xabc'); receipt.mockImplementationOnce(async ({ onReplaced }) => { onReplaced?.({ reason }); return { status: 'success', transactionHash: '0xdef' }; }); };
+    for (const reason of ['cancelled', 'replaced']) {
+      instead(reason); const r = await send(clients, propose());
+      expect(r).toMatchObject({ state: 'failed' }); expect(r.text).toBe('Your wallet sent something else in its place, so this did not happen.');
+    }
+    instead('repriced'); expect(await send(clients, propose())).toMatchObject({ state: 'done', hash: '0xdef' });
+  });
   it('looks again before a second try', async () => {
     found.mockRejectedValue(new Error('not found'));
     expect(await checkAgain(clients, propose(), '0xabc')).toMatchObject({ state: 'unknown' });
@@ -173,11 +182,44 @@ describe('sending', () => {
     await expect(send(clients, actions.pause(true))).rejects.toThrow(/already done/);
     expect(write).toHaveBeenCalledTimes(1);
   });
+  it('sends USDC that was kept for a wallet, only when there is some', async () => {
+    const again = () => actions.sendUnpaid(ANN, 2_000_000n);
+    arc.unpaid = 0n; await expect(prepare(clients, again())).rejects.toThrow(/already done/);
+    arc.unpaid = 2_000_000n; await prepare(clients, again());
+    expect(again()).toMatchObject({ role: null, functionName: 'sendUnpaid', args: [ANN] });
+    simulate.mockRejectedValueOnce(revert('NothingToDo')); await expect(prepare(clients, again())).rejects.toThrow(/nothing to do/i);
+    simulate.mockRejectedValueOnce(new BaseError('failed', { cause: new ContractFunctionRevertedError({ abi: CONSOLE_ABI, functionName: 'x', message: 'blocked' }) as unknown as Error }));
+    await expect(prepare(clients, again())).rejects.toThrow('USDC still refuses payments to this wallet. The exchange goes on keeping the amount for it. Nothing was sent.');
+  });
   it('needs no role for what anyone can do', () => {
     for (const a of [actions.finalize(ID, words, 'yes'), actions.cancelExpired(ID, words), actions.sendFees(1n, BEN), actions.payOut(ID, [ANN], 1n)]) expect(a.role).toBeNull();
     expect(actions.cancelExpired(ID, words).summary.flat().join(' ')).toContain('0.50 USDC');
     expect(actions.rule(ID, words, 'yes', 'no').role).toBe('ARBITER');
     expect(actions.lowerLimits({ order: 1n, market: 2n, total: 3n }, { order: 1n, market: 2n, total: 4n }).role).toBe('PAUSER');
+  });
+});
+
+describe('markets that are not on the list', () => {
+  const OTHER = `0x${'9'.repeat(64)}` as Hex;
+  it('are seen by the USDC that the listed ones do not explain', async () => {
+    arc.market = state({ locked: 4_000_000n });
+    expect(missingUsdc(await readArc(clients, [ID]))).toBe(6_000_000n);
+    arc.market = state({ locked: 10_000_000n });
+    expect(missingUsdc(await readArc(clients, [ID]))).toBe(0n);
+  });
+  it('keep their words in this browser, also when the server sends a shorter list', () => {
+    const first = keepWords(null, { markets: [marketJson()] }, '2026-12-29T10:00:00Z');
+    const later = keptWords(keepWords(first, { markets: [] }, '2026-12-30T10:00:00Z'));
+    expect(later.markets.map((m) => m.id)).toEqual([ID]); expect(later.at).toBe('2026-12-30T10:00:00Z');
+    // A copy that was changed does not fit its id, so it is dropped, and a broken one is no copy.
+    expect(keptWords(keepWords(null, { markets: [{ ...marketJson(), question: 'Another?' }] }, 'x')).markets).toEqual([]);
+    for (const broken of [null, '', '{', '[]', '{"at":1}']) expect(keptWords(broken)).toEqual({ markets: [], at: '' });
+  });
+  it('are found by their matches on Arc, back to where they explain it', async () => {
+    arc.block = 35_000n; arc.other = state({ locked: 6_000_000n });
+    events.mockImplementation(async ({ args, fromBlock }: { args?: object; fromBlock: bigint }) => { expect(args).toBeUndefined(); return fromBlock === 15_001n ? [{ args: { marketId: ID } }, { args: { marketId: OTHER } }] : []; });
+    expect(await findMarkets(clients, [ID], 6_000_000n)).toMatchObject({ ids: [OTHER], whole: true });
+    expect(events).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -215,5 +257,15 @@ describe('who still waits for a payout', () => {
     arc.positions = {}; events.mockClear();
     expect(await findWallets(clients, ID, 'yes', 6_000_000n)).toMatchObject({ whole: false });
     expect(events.mock.calls.at(-1)![0].fromBlock).toBe(0n);
+  });
+  it('goes on from where it stopped, because one search covers only some weeks of Arc', async () => {
+    arc.block = 9_000_000n; arc.positions = { [ANN]: [3_000_000n, 0n], [BEN]: [3_000_000n, 0n] };
+    events.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => (fromBlock === 8_990_001n ? [{ args: { maker: BEN, taker: ME } }] : fromBlock === 990_001n ? [{ args: { maker: ANN, taker: ME } }] : []));
+    let at = await findWallets(clients, ID, 'yes', 6_000_000n);
+    expect(at).toMatchObject({ wallets: [BEN], whole: false, next: 5_000_000n });
+    at = await findWallets(clients, ID, 'yes', 6_000_000n, at); expect(at).toMatchObject({ whole: false, next: 1_000_000n });
+    at = await findWallets(clients, ID, 'yes', 6_000_000n, at); expect(at).toMatchObject({ whole: true }); expect(new Set(at.wallets)).toEqual(new Set([ANN, BEN]));
+    // The same block is never read twice.
+    const from = events.mock.calls.map(([q]) => q.fromBlock); expect(new Set(from).size).toBe(from.length);
   });
 });

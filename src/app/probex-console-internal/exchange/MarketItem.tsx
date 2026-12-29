@@ -123,7 +123,7 @@ export default function MarketItem({ row, advice }: { row: Row; advice?: ReactNo
     {words ? <>
       <p className="text-xs">{words.rule}</p>
       <p className={note}>If unclear: {words.ifUnclear}</p>
-    </> : <p className="text-xs font-bold text-danger">Only the id is known. The question, the rule and the source come from the exchange server, which does not answer.</p>}
+    </> : <p className="text-xs font-bold text-danger">Only the id is known here. The exchange server did not give the question, the rule and the source.</p>}
     <p className={note}>
       {words ? <>Source: <a className="underline" href={words.sourceUrl} target="_blank" rel="noopener noreferrer nofollow">{words.sourceName}</a> · </> : null}
       Results from {unixTime(m.closeTime || words?.closeTime || 0)} UTC · {exactText(m.locked, 'USDC')} locked

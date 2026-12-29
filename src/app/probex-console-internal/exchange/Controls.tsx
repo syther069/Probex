@@ -1,18 +1,18 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import React, { useMemo, useState } from 'react';
-import { formatUnits, type Hex } from 'viem';
+import React, { useState, type ReactNode } from 'react';
+import { formatUnits, isAddress, type Address, type Hex } from 'viem';
 import Chip from '@/components/ui/Chip';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
-import { actions, limitsProblem, rolesOf, type Limits } from '@/lib/exchange/console';
+import { actions, limitsProblem, rolesOf, unpaidOf, type Limits } from '@/lib/exchange/console';
 import type { ExchangeHealth, ExchangeMarket } from '@/lib/exchange/types';
 import { exactText } from '@/lib/exchange/words';
 import { parseUsdc } from '@/lib/v2-trade-ui';
 import { Section, Table, unixTime } from '../ConsoleShell';
-import { ArcNote, WordsNote } from './Settlement';
+import { ArcNote, Missing, WordsNote } from './Settlement';
 import { SignButton, SigningWallet } from './Sign';
-import { ConsoleState, useConsole, useWords } from './useConsole';
+import { ConsoleState, useAnswer, useConsole, useMarketList, type Answer } from './useConsole';
 
 const note = 'text-xs text-ink-2';
 const usdcText = (raw: bigint) => exactText(raw, 'USDC');
@@ -37,10 +37,10 @@ function Everything() {
   </Section>;
 }
 
-function OneMarket({ id, words }: { id: Hex; words: ExchangeMarket }) {
+function OneMarket({ id, words }: { id: Hex; words: ExchangeMarket | null }) {
   const paused = usePaused((a) => a.markets.get(id)?.paused);
   return <div className="space-y-2 border-t border-rule pt-3 text-sm first-of-type:border-t-0 first-of-type:pt-0">
-    <p className="font-medium">{words.question}</p>
+    <p className="font-medium [overflow-wrap:anywhere]">{words?.question ?? `The question is not known here: ${id}`}</p>
     <p className={note}>Now: <strong className="text-ink">{word(paused)}</strong></p>
     <div className="flex flex-wrap gap-2">
       {paused !== true ? <SignButton action={actions.pauseMarket(id, words, true)} tone="danger" /> : null}
@@ -50,11 +50,14 @@ function OneMarket({ id, words }: { id: Hex; words: ExchangeMarket }) {
 }
 
 /** Only markets that can still have a match, or that were left paused. */
-function EachMarket({ markets }: { markets: ExchangeMarket[] }) {
+function EachMarket({ ids, words }: { ids: Hex[]; words: Map<Hex, ExchangeMarket> }) {
   const { arc } = useConsole();
-  const shown = markets.filter((m) => { const on = arc?.markets.get(m.id); return !arc || !on || on.paused || ((on.status === 'none' || on.status === 'open') && arc.now < m.tradingEnds); });
+  const shown = ids.filter((id) => {
+    const on = arc?.markets.get(id); const ends = words.get(id)?.tradingEnds ?? on?.closeTime ?? 0;
+    return !arc || !on || on.paused || ((on.status === 'none' || on.status === 'open') && arc.now < ends);
+  });
   return <Section title="One market">
-    {shown.length === 0 ? <p className="text-sm text-ink-2">No market is open for matches now.</p> : shown.map((m) => <OneMarket key={m.id} id={m.id} words={m} />)}
+    {shown.length === 0 ? <p className="text-sm text-ink-2">No market is open for matches now.</p> : shown.map((id) => <OneMarket key={id} id={id} words={words.get(id) ?? null} />)}
   </Section>;
 }
 
@@ -110,9 +113,29 @@ function Money({ words }: { words: Map<Hex, ExchangeMarket> }) {
   </Section>;
 }
 
+/** USDC refused a payment, so the exchange keeps it. Anyone can send it again, and it can only go to that wallet. */
+function KeptForWallets() {
+  const [text, setText] = useState('');
+  const { arc, reader } = useConsole();
+  const kept = arc?.money.kept ?? 0n;
+  const wallet = isAddress(text.trim(), { strict: false }) ? text.trim() as Address : null;
+  const amount = useQuery({ queryKey: ['exchange-console', 'unpaid', wallet, kept.toString()], enabled: Boolean(reader && wallet && kept > 0n), retry: 1, queryFn: () => unpaidOf(reader!, wallet!) });
+  if (kept === 0n) return null;
+  return <Section title="Refused payments">
+    <p className="text-sm">{usdcText(kept)} are kept, because USDC refused the payment.</p>
+    <p className={note}>USDC does that for a blocked address. When the wallet is free again, anyone can send it what is kept. Type the wallet to see its amount.</p>
+    <label className="block text-xs">Wallet
+      <input className="mt-1 w-full rounded-lg border border-rule bg-sunken px-3 py-2 font-mono text-sm text-ink outline-none focus:border-ink" value={text} autoComplete="off" spellCheck={false} placeholder="0x" onChange={(e) => setText(e.target.value)} />
+    </label>
+    {!wallet ? null : amount.data === undefined ? <p role="status" className={note}>{amount.isError ? 'Arc did not answer. Try again in a moment.' : 'Reading what is kept for this wallet'}</p>
+      : amount.data === 0n ? <p className={note}>Nothing is kept for this wallet.</p>
+        : <><p className="text-sm">{usdcText(amount.data)} are kept for this wallet.</p><SignButton key={wallet} action={actions.sendUnpaid(wallet, amount.data)} tone="primary" /></>}
+  </Section>;
+}
+
 const age = (seconds: number) => (seconds < 120 ? `${seconds} seconds` : seconds < 7_200 ? `${Math.floor(seconds / 60)} minutes` : `${Math.floor(seconds / 3_600)} hours`);
 
-function Server({ health }: { health: ExchangeHealth | null }) {
+function Server({ health }: { health: ExchangeHealth | null | undefined }) {
   const { reader } = useConsole();
   const { chain, exchange, local } = useTradeNetwork();
   const operator = health?.operator;
@@ -120,6 +143,7 @@ function Server({ health }: { health: ExchangeHealth | null }) {
     queryKey: ['exchange-console', 'operator', exchange, operator], enabled: Boolean(reader && operator), refetchInterval: 60_000, retry: 1,
     queryFn: async () => ({ left: await reader!.publicClient.getBalance({ address: operator! }), right: (await rolesOf(reader!, operator!)).includes('OPERATOR') }),
   });
+  if (health === undefined) return <Section title="Exchange server"><p role="status" className={note}>Asking the exchange server</p></Section>;
   if (!health) return <Section title="Exchange server">
     <p className="text-sm"><Chip tone="danger">Does not answer</Chip></p>
     <p className={note}>Without it there are no new orders, no matches and no payouts by themselves. Pausing, proposing, finalizing and paying still work from this console. Its operator wallet is not known until it answers. Reload the page to ask it again.</p>
@@ -137,19 +161,22 @@ function Server({ health }: { health: ExchangeHealth | null }) {
   </Section>;
 }
 
-/** Pause, limits and fees, and whether everything works. */
-export default function Controls({ sent, health }: { sent: unknown; health: ExchangeHealth | null }) {
-  const { markets, since } = useWords(sent);
-  const words = useMemo(() => new Map(markets.map((m) => [m.id, m])), [markets]);
-  const ids = useMemo(() => markets.map((m) => m.id), [markets]);
+/** Pause, limits and fees, and whether everything works. Only the last section waits for the exchange server. */
+export default function Controls({ children, ...first }: Answer & { children?: ReactNode }) {
+  const { sent, health, later } = useAnswer(first);
+  const { words, since, ids, add } = useMarketList(sent);
+  const asking = sent === undefined;
   return <ConsoleState ids={ids}>
     <Section title="Who signs"><SigningWallet /></Section>
     <ArcNote />
     <Everything />
-    <WordsNote since={since} />
-    <EachMarket markets={markets} />
+    <WordsNote since={since} asking={asking} />
+    <Missing ids={ids} asking={asking} onFound={add} />
+    <EachMarket ids={ids} words={words} />
     <Money words={words} />
+    <KeptForWallets />
     <LimitsAndTreasury />
     <Server health={health} />
+    {later(children)}
   </ConsoleState>;
 }

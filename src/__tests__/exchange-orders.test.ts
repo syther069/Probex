@@ -77,6 +77,18 @@ describe('placing an order', () => {
     expect(site).not.toHaveBeenCalled(); expect(sign).not.toHaveBeenCalled();
   });
 
+  it('never takes another transaction for its own, when the wallet cancelled or replaced it', async () => {
+    // viem gives the receipt of the other one, which went through.
+    const instead = (reason: string) => receipt.mockImplementationOnce(async ({ onReplaced }) => { onReplaced?.({ reason }); return { status: 'success', transactionHash: '0x2' }; });
+    for (const reason of ['cancelled', 'replaced']) {
+      instead(reason); await expect(cancelAllOnArc(clients)).rejects.toThrow('Your wallet sent something else in its place, so this did not happen.');
+      instead(reason); await expect(place()).rejects.toThrow('Your wallet sent something else in its place, so this did not happen. No order was placed.');
+    }
+    expect(sign).not.toHaveBeenCalled();
+    // The same call at a higher fee is the same call.
+    instead('repriced'); await expect(cancelAllOnArc(clients)).resolves.toMatch(/is cancelled on Arc/);
+  });
+
   it('passes on why the exchange refused', async () => {
     site.mockImplementation(async (path: string) => (path.includes('/wallets/') ? Response.json(wallet()) : Response.json({ error: 'day_limit' }, { status: 422 })));
     await expect(place()).rejects.toThrow('the limit for buys in 24 hours');

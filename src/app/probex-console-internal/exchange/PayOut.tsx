@@ -1,9 +1,9 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import React from 'react';
 import type { Hex } from 'viem';
-import { actions, findWallets, nextPart, PAY_AT_ONCE, waitingWallets, type Waiting } from '@/lib/exchange/console';
+import { actions, findWallets, nextPart, PAY_AT_ONCE, waitingWallets, type FoundWallets, type Waiting } from '@/lib/exchange/console';
 import { fetchMarket, fetchTraders } from '@/lib/exchange/orders';
 import type { Outcome } from '@/lib/exchange/types';
 import { exactText } from '@/lib/exchange/words';
@@ -25,8 +25,16 @@ export default function PayOut({ id, outcome, locked }: { id: Hex; outcome: Outc
     },
   });
   // Without the server: the names once, on a click, and what each of them still gets again whenever a part is paid.
-  const found = useQuery({ queryKey: ['exchange-console', 'found', id], enabled: false, retry: false, staleTime: Infinity, queryFn: async () => (await findWallets(reader!, id, outcome, locked)).seen });
-  const seen = found.data;
+  const queries = useQueryClient();
+  const place = ['exchange-console', 'found', id];
+  const found = useQuery({
+    queryKey: place, enabled: false, retry: false, staleTime: Infinity,
+    queryFn: async (): Promise<Pick<FoundWallets, 'seen' | 'next'>> => {
+      const { seen, next } = await findWallets(reader!, id, outcome, locked, queries.getQueryData(place));
+      return { seen, next };
+    },
+  });
+  const seen = found.data?.seen;
   const onArc = useQuery({
     queryKey: ['exchange-console', 'found-waiting', id, locked.toString(), seen?.length], enabled: Boolean(reader && seen), refetchInterval: 15_000, retry: 1,
     queryFn: () => waitingWallets(reader!, id, seen!, outcome, locked),
@@ -41,7 +49,7 @@ export default function PayOut({ id, outcome, locked }: { id: Hex; outcome: Outc
     <p className="text-sm">{list?.whole ? `${list.wallets.length} ${list.wallets.length === 1 ? 'wallet waits' : 'wallets wait'} for ${exactText(list.due, 'USDC')}.` : `${exactText(locked, 'USDC')} still wait for their wallets.`}
       {off ? ' The exchange server does not answer, so it does not pay now.' : ' The exchange server pays by itself.'}</p>
     {list && !list.whole ? <p className="text-xs text-warning">Not every wallet is known: {list.wallets.length} of them, with {exactText(list.due, 'USDC')}. These can be paid already.</p> : null}
-    {!list?.whole ? <button type="button" className={button('plain')} disabled={!reader || found.isFetching} onClick={() => void found.refetch()}>{found.isFetching ? 'Looking through the matches on Arc' : 'Find the wallets on Arc'}</button> : null}
+    {!list?.whole ? <button type="button" className={button('plain')} disabled={!reader || found.isFetching} onClick={() => void found.refetch()}>{found.isFetching ? 'Looking through the matches on Arc' : !found.data ? 'Find the wallets on Arc' : found.data.next === null ? 'Look through all matches again' : 'Look further back on Arc'}</button> : null}
     {found.isError && !found.isFetching ? <p role="alert" className="text-xs text-danger">Arc did not answer. Try again in a moment.</p> : null}
     {part.length ? <>
       <p className={note}>{parts > 1 ? `If the server does not pay, you can, in ${parts} parts of at most ${PAY_AT_ONCE} wallets.` : 'If the server does not pay, you can.'} Any wallet can send it. Nobody is paid twice.</p>

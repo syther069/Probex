@@ -5,11 +5,12 @@ import { exchangeForConsole } from '@/lib/exchange/server';
 import { readMarkets, type ExchangeMarket } from '@/lib/exchange/types';
 import { getNetwork, pagesOpen, type NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
-import { ConsoleShell, Loading, Notice, Section } from '../ConsoleShell';
+import { ConsoleShell, Notice, Section } from '../ConsoleShell';
 import NavLink from '../NavLink';
 import Advice from './Advice';
 import Controls from './Controls';
 import Settlement, { Summary } from './Settlement';
+import { Arrived } from './useConsole';
 
 /**
  * The console of the exchange (mainnet). The page around it has checked the passkey session, and that is all the passkey
@@ -39,28 +40,22 @@ async function Source({ market }: { market: ExchangeMarket }) {
   return <Advice id={market.id} reading={reading} readAt={new Date().toISOString()} />;
 }
 
-async function SettlementData() {
-  const { markets } = await exchangeForConsole();
-  const ended = markets ? readMarkets(markets).filter((m) => m.status !== 'new' && m.status !== 'final' && m.now >= m.closeTime) : [];
-  const advice = Object.fromEntries(ended.map((m) => [m.id, <Suspense key={m.id} fallback={<p role="status" className="text-xs text-ink-2">Reading the source</p>}><Source market={m} /></Suspense>]));
-  return <Settlement sent={markets} advice={advice} />;
-}
-async function ControlsData() {
+/** What the exchange server says. It comes after the page, which already works without it. */
+async function FromServer({ withAdvice }: { withAdvice: boolean }) {
   const { markets, health } = await exchangeForConsole();
-  return <Controls sent={markets} health={health} />;
-}
-async function HomeData({ base }: { base: string }) {
-  const { markets } = await exchangeForConsole();
-  return <Summary base={base} sent={markets} />;
+  const ended = markets && withAdvice ? readMarkets(markets).filter((m) => m.status !== 'new' && m.status !== 'final' && m.now >= m.closeTime) : [];
+  const advice = Object.fromEntries(ended.map((m) => [m.id, <Suspense key={m.id} fallback={<p role="status" className="text-xs text-ink-2">Reading the source</p>}><Source market={m} /></Suspense>]));
+  return <Arrived sent={markets} health={health} advice={advice} />;
 }
 
 function Body({ base, view }: { base: string; view: View }): ReactNode {
   const elsewhere = NOT_HERE[view];
   if (elsewhere) return <Section title="Not here"><p className="text-sm text-ink-2">{elsewhere}</p>
     {view === '/markets' ? <NavLink className="text-sm underline" href={`${base}/settlement?net=mainnet`}>Open Settlement</NavLink> : null}</Section>;
-  return <MarketNetwork id="mainnet"><Suspense fallback={<Loading what="Asking the exchange server" />}>
-    {view === '/settlement' ? <SettlementData /> : view === '/controls' ? <ControlsData /> : <HomeData base={base} />}
-  </Suspense></MarketNetwork>;
+  const later = <Suspense fallback={null}><FromServer withAdvice={view === '/settlement'} /></Suspense>;
+  return <MarketNetwork id="mainnet">
+    {view === '/settlement' ? <Settlement>{later}</Settlement> : view === '/controls' ? <Controls>{later}</Controls> : <Summary base={base}>{later}</Summary>}
+  </MarketNetwork>;
 }
 
 /** One view of the mainnet console. While the exchange is closed it says so, asks nobody and has no button. */

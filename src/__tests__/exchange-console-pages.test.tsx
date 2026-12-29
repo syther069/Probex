@@ -108,7 +108,7 @@ describe('the settlement list', () => {
     expect(queue(market({ status: 'proposed', outcome: 'no', proposedAt: T.closeTime }), [], { now: T.closeTime + T.disputeWindow }).buttons).toContain('Finalize');
     const late = queue(market(), [], { now: T.cancelTime });
     expect(late.buttons).toContain('Cancel this market'); expect(late.text).toContain('makes every token pay 0.50 USDC');
-    const unused = queue(market({ status: 'none', closeTime: 0, cancelTime: 0, locked: 0n }));
+    const unused = queue(market({ status: 'none', closeTime: 0, cancelTime: 0, locked: 0n }), [], { money: { held: 0n, owed: 0n, locked: 0n, bonds: 0n, kept: 0n, fees: 0n } });
     expect(unused.text).toContain('Nothing to do: ended without a trade (1)'); expect(unused.buttons.filter((b) => !/Show it/.test(b))).toEqual([]);
   });
   it('still lists the state when the server is off, and says that the question is not known', () => {
@@ -133,13 +133,32 @@ describe('while a reading that failed is tried again', () => {
     // 120 were found; 50 are paid, and what is locked went down.
     const text = render(<PayOut id={MARKET} outcome="yes" locked={70_000_000n} />, (client) => {
       tried(client, ['exchange-console', 'waiting', MARKET, '70000000']);
-      client.setQueryData(['exchange-console', 'found', MARKET], [...wallets, ann]);
+      client.setQueryData(['exchange-console', 'found', MARKET], { seen: [...wallets, ann], next: null });
       client.setQueryData(['exchange-console', 'found-waiting', MARKET, '70000000', 71], { wallets, amounts: wallets.map(() => 1_000_000n), due: 70_000_000n, whole: true });
     }, arc(market({ status: 'final', outcome: 'yes', locked: 70_000_000n })));
     expect(text).toContain('70 wallets wait for 70.00 USDC.'); expect(text).toContain('Pay the next 50 of 70 wallets');
   });
   it('the page still says that Arc does not answer', () => {
     expect(render(<Controls sent={sent} health={null} />, (client) => tried(client, ['exchange-console', 'arc', EXCHANGE, [MARKET]]))).toContain('Arc does not answer, so no state is shown.');
+  });
+});
+
+describe('before the exchange server answers', () => {
+  it('the owner can already pause, and lower the limits', () => {
+    const { text, buttons } = look(<Controls />, arc(market(), { markets: new Map(), now: 1 }), ['PAUSER'], []);
+    expect(buttons).toContain('Pause all matches'); expect(text).toContain('Limits'); expect(text).toContain('Asking the exchange server');
+    expect(text).not.toContain('Does not answer');
+  });
+});
+
+describe('USDC that the list does not explain', () => {
+  it('is said loudly in the settlement list and in the controls', () => {
+    const less = arc(market({ locked: 4_000_000n }));
+    for (const node of [<Settlement key="s" sent={sent} advice={{}} />, <Controls key="c" sent={sent} health={null} />]) {
+      const { text, buttons } = look(node, less);
+      expect(text).toContain('6.00 USDC are locked in markets that are not on this list.'); expect(buttons).toContain('Find these markets on Arc');
+    }
+    expect(look(<Settlement sent={sent} advice={{}} />, arc(market())).text).not.toContain('not on this list.');
   });
 });
 
@@ -152,6 +171,11 @@ describe('controls', () => {
   it('has one of them when it is', () => {
     const { buttons } = look(<Controls sent={sent} health={health} />, arc(market({ status: 'none' }), { now: 1, paused: true }), ['PAUSER']);
     expect(buttons).toContain('Resume all matches'); expect(buttons).not.toContain('Pause all matches');
+  });
+  it('offers a next step for USDC that was refused, and only then', () => {
+    const kept = arc(market(), { money: { held: 12_000_000n, owed: 12_000_000n, locked: 10_000_000n, bonds: 0n, kept: 2_000_000n, fees: 0n } });
+    expect(look(<Controls sent={sent} health={health} />, kept).text).toContain('2.00 USDC are kept, because USDC refused the payment.');
+    expect(look(<Controls sent={sent} health={health} />, arc(market())).text).not.toContain('because USDC refused the payment');
   });
   it('says loudly when the exchange holds less than it owes, or the server is not right', () => {
     const short = arc(market(), { money: { held: 1_000_000n, owed: 3_500_000n, locked: 3_500_000n, bonds: 0n, kept: 0n, fees: 0n } });
