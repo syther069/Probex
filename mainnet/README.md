@@ -155,7 +155,7 @@ const types = {
 | `EXCHANGE_ADDRESS` | The exchange contract |
 | `EXCHANGE_FIRST_BLOCK` | The block the exchange was made in. The server checks it and does not start with another one |
 | `EXCHANGE_OPERATOR_KEY` | The key that may send matches. Server only. It cannot take money or decide a result |
-| `EXCHANGE_DATABASE_URL` | The Postgres database, `postgres://…`. Server only. Its main address, never the one of a copy that only reads. Never shown in a log or an error |
+| `EXCHANGE_DATABASE_URL` | The Postgres database, `postgres://…`. Server only. Its main, direct address: not one of a copy that only reads, and not one with a pooler in front, which was never tried. Never shown in a log or an error |
 | `EXCHANGE_MARKET_REQUESTS` | `on` lets the owner add and hide markets by a signed request. Off if not set |
 | `EXCHANGE_MARKETS` | A file with markets to put on the list at the start, see `server/src/seed.rs`. Not needed |
 | `EXCHANGE_LISTEN` | Where it listens, `127.0.0.1:8797` if not set |
