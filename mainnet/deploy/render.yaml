@@ -8,7 +8,8 @@ services:
     plan: 0.5c-512mb
     # One server. Two would be safe with the Postgres store, but there is no reason for it.
     numInstances: 1
-    branch: main
+    # The branch of the trial, on which the server may run on Arc mainnet. `main` for the public opening.
+    branch: mainnet-trial
     # A push never changes the running server. The owner presses Manual Deploy.
     autoDeployTrigger: 'off'
     dockerfilePath: ./mainnet/deploy/Dockerfile
@@ -18,6 +19,9 @@ services:
     envVars:
       - key: PORT
         value: '10000'
+      # Lets the owner add and hide markets with a request signed by the proposer wallet.
+      - key: EXCHANGE_MARKET_REQUESTS
+        value: 'on'
       # Render asks for each of these once and never shows it in this file.
       - key: EXCHANGE_RPC_URL
         sync: false

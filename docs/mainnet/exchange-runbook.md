@@ -12,7 +12,8 @@ The trial: only the owner's own wallets, about 50 USDC, one week. Everything was
 |---|---|
 | The review of the contract is finished and every change it asked for is in | The commit it names. That is `EXCHANGE_REVIEWED_COMMIT` |
 | The server keeps orders in Postgres, takes orders only from listed wallets and answers only our site | [private-trial.md](private-trial.md) |
-| The website can use a server that is not on the same computer | A reviewed change, see step 6 |
+| The website can use a server that is not on the same computer, and the console has a form to add a market | Reviewed changes. Neither is built yet |
+| There is a branch `mainnet-trial` on GitHub (**Owner:** yes to the push). Only there the server and the site may use Arc mainnet | Four reviewed lines, see step 3 |
 
 Rules for every step: no private key and no password in a chat, a file of this repository, a command or a screenshot. Never use
 `0x93c55fDC841835fB61b944C6970f334AD4A2A5d6` or `0xA53Ad24909d9E5f4eE015b90EAA0fbA5C0B9A9a5`: they are compromised.
@@ -35,9 +36,9 @@ The contract needs five different ones; the treasury may be the admin Safe. That
 | Two or three wallets to trade with | Any of the owner's own, none from above | Buy, sell, dispute | 45 in all |
 | One signer of the Safes | | Sends what two have signed, and pays the network fee | 0.20 |
 
-- **Safe works on Arc mainnet.** Its web app at `app.safe.global` lists Arc (chain 5042), and its contracts 1.4.1 and 1.5.0 are there.
-  Making one Safe costs under 0.01 USDC. On Arc the app takes browser wallets only: it has switched off WalletConnect, its phone app, Ledger and
-  Trezor there. So the three signers are three accounts that can be opened in a browser wallet.
+- **Safe is on Arc mainnet.** Safe's own list of networks has Arc (chain 5042) with its service for signatures, and its contracts 1.4.1 and 1.5.0 are there. A Safe
+  made with them was used on a private copy of Arc; the web app at `app.safe.global` itself was not tried. Making one costs under 0.01 USDC. On Arc the app has switched off
+  WalletConnect, its phone app and the direct connection to Ledger and Trezor. So plan with three accounts in browser wallets.
 - Keep the three signers in three places, for example this computer, a second device and a written copy in a safe place. Three accounts of one
   wallet with one recovery phrase are one signer, not three. A signer is used for nothing else.
 - The pauser must work when everything else is down. Make it in the browser wallet, then import it once here as well:
@@ -81,12 +82,18 @@ gives exactly the deployed code was checked in the practice run.
 
 Afterwards send what is left in the deploying wallet to the operator. It is not needed any more.
 
-## 3. The database (Owner)
+## 3. The branch of the trial
+
+After the deployment, on the branch `mainnet-trial` and not on `main`, one reviewed change: `MAINNET_OPEN` in the server, and for the site the exchange address
+(`MAINNET_EXCHANGE`), mainnet open for that copy, and the address of the server. **Owner:** yes to pushing it.
+
+## 4. The database (Owner)
 
 A new project in Neon, only for the exchange: Postgres 17, region AWS US East (Virginia). Not a branch of the testnet project. Copy its
 **direct** address, the one without `-pooler`.
 
 ```bash
+export PG_BIN=<the folder with psql and pg_dump, version 17>
 bash scripts/deploy/exchange-database.sh try      # makes every table and takes it back
 bash scripts/deploy/exchange-database.sh apply    # for good, after the word YES
 bash scripts/deploy/exchange-database.sh check
@@ -101,7 +108,7 @@ refuses one that belongs to another. The website never gets this address.
 **A copy** before each new version of the server and once a week: `bash scripts/deploy/exchange-database.sh backup <a folder outside the project>`.
 The orders in it are signed and still valid, so keep it private.
 
-## 4. The server (Owner)
+## 5. The server (Owner)
 
 Where and why: [hosting.md](hosting.md). In Render: New, Blueprint, this repository, path `mainnet/deploy/render.yaml`. Render needs the code on GitHub. It asks for these values; type
 them there and nowhere else.
@@ -111,13 +118,13 @@ them there and nowhere else.
 | `EXCHANGE_RPC_URL` | `https://rpc.mainnet.arc.io` for the trial. A private Arc address before the opening |
 | `EXCHANGE_ADDRESS`, `EXCHANGE_FIRST_BLOCK` | From the record |
 | `EXCHANGE_OPERATOR_KEY` | The key of the operator wallet. The only secret that can sign. It cannot take USDC from anybody or decide a result |
-| `EXCHANGE_DATABASE_URL` | The address from step 3 |
+| `EXCHANGE_DATABASE_URL` | The address from step 4 |
 | `EXCHANGE_WALLETS`, `EXCHANGE_SITE_SECRET` | See [private-trial.md](private-trial.md). They do not exist in the server yet |
 
 **Check:** the log says how many wallets may trade, that orders are kept in the database, and chain 5042. A server with a wrong first block, a wallet without the role or
-a database of another exchange says so and does not start. Run step 3's `check` again: it now names our exchange.
+a database of another exchange says so and does not start. Run step 4's `check` again: it now names our exchange.
 
-## 5. Try to stop it, before any money is in (Owner)
+## 6. Try to stop it, before any money is in (Owner)
 
 ```bash
 export RPC=https://rpc.mainnet.arc.io EX=<the exchange, from the record>
@@ -126,27 +133,38 @@ cast call $EX "paused()(bool)" --rpc-url $RPC          # true
 cast send $EX "setPaused(bool)" false --account probex-pauser --rpc-url $RPC
 ```
 
-## 6. The website for the trial
+## 7. The website and the first markets (Owner)
 
-`theprobex.xyz` stays as it is, with mainnet closed. The trial site runs on the owner's computer from a branch of its own, in which three reviewed lines
-are different: the exchange address (`MAINNET_EXCHANGE`), mainnet open for that copy, and the address of the server. The same goes for `MAINNET_OPEN` in the server. None
-of it goes to `main` before the public opening.
+`theprobex.xyz` stays as it is, with mainnet closed. The trial site runs on the owner's computer from the branch
+`mainnet-trial`. None of it goes to `main` before the public opening.
 
-**Check:** `theprobex.xyz` still says that mainnet is not open. The local site shows the empty mainnet list.
+Then put four markets on the list. The owner signs each one with the **proposer** wallet; the server asks Arc whether it has the role. All four: 24 hours to dispute, a bond of
+25 USDC, a cancel time 4 days after the close (the shortest there is), and a question whose answer is known at the close.
 
-## 7. The trial week (Owner)
+| Market | Closes on | For |
+|---|---|---|
+| A | Day 2 | The normal way: right result, nobody disputes |
+| B | Day 2 | A wrong result, a dispute and a ruling |
+| C | Day 6 | Selling and merging |
+| D | Day 1 | No result at all |
+
+**Check:** `theprobex.xyz` still says that mainnet is not open. The local site shows the four markets with the right words, times and bond. The words can never be changed. A market with a mistake can be
+hidden until its first match.
+
+## 8. The trial week (Owner)
 
 | Day | Do | Must be true afterwards |
 |---|---|---|
-| 1 | Give the exchange permission for 10 USDC, not more. Two wallets take opposite sides for 5 USDC | Both see their tokens. The USDC of the exchange equals what it owes |
+| 1 | Give the exchange permission for 10 USDC, not more, from two wallets. In each market they take opposite sides, for a few USDC | Both see their tokens. The USDC of the exchange equals what it owes |
 | 1 | Place an order and cancel it. Place one from a wallet that is not on the list | Cancelled; refused |
 | 1 | Restart the server while an order waits | The order is still there |
 | 2 | Market A closes. Propose the right result | The site shows how long it can be disputed: 24 hours |
-| 2 | Market B closes. Propose a **wrong** result, dispute it with a trading wallet (bond 25 USDC), rule it right with the arbiter Safe | The right side is paid and the bond is back |
+| 2 | Market B closes. Propose a **wrong** result, dispute it with a trading wallet (bond 25 USDC) | The site shows the dispute. Nobody is paid |
+| 3 | Rule market B right with the arbiter Safe | The right side is paid and the bond is back |
 | 3 | Finalize market A | The winner is paid without doing anything |
 | 3 | Sell tokens in market C. Merge a YES and a NO | USDC in the wallet, equal to the portfolio page |
 | 5 | Switch the server off. Pause and propose without it | Both work |
-| 5 | Market D closed on day 1 and got no result. After its cancel time, 4 days after the close, cancel it | Every token pays 0.50 |
+| 5 | Market D got no result, and its cancel time has come. Cancel it | Every token pays 0.50 |
 | 5 | If all is well: the admin Safe calls `scheduleLimitRaise` with the limits of the opening ([how](exchange-emergency.md#send-something-from-a-safe)) | They can be applied 2 days later, with `applyLimitRaise` |
 
 Every evening, compare two numbers. The first may never be smaller than the second:
@@ -158,10 +176,10 @@ cast call $EX "owed()(uint256)" --rpc-url $RPC
 
 If one step fails: pause, and go to [exchange-emergency.md](exchange-emergency.md).
 
-## 8. After the trial
+## 9. After the trial
 
 Opening is a decision of its own, with its own review: the list of wallets, the paid database plan, a private Arc address, the texts of the site, and the reviewed
-lines of step 6 on `main`. Start with 3 to 5 markets.
+lines of step 3 on `main`. Start with 3 to 5 markets.
 
 ## What it costs
 

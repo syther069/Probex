@@ -20,7 +20,7 @@ Prices and rules below are from the official pages, read on 30 December 2026, in
 
 | | Fits? | Per month |
 |---|---|---|
-| **[Neon](https://neon.com/pricing), a project of its own** | **Yes.** The server works with it as it is, and Probex uses Neon already | **0 for the trial.** Then the Launch plan: about 0.027 for each hour it is awake at the smallest size, so at most about 20 if it never sleeps |
+| **[Neon](https://neon.com/pricing), a project of its own** | **Yes.** The server asks for a certificate that can be checked, which Neon has, and Probex uses Neon already. The server was tried with an ordinary Postgres 17, not yet with Neon | **0 for the trial.** Then the Launch plan: about 0.027 for each hour it is awake at the smallest size, so at most about 20 if it never sleeps |
 | [Render Postgres](https://render.com/docs/postgresql-creating-connecting.md), 256 MB | Not yet. Inside Render it uses a certificate nobody can check, and the server refuses that | 6 |
 
 The free Neon plan can go back 6 hours, the Launch plan up to 7 days. That is why Launch comes before the public opening.
@@ -33,7 +33,7 @@ The free Neon plan can go back 6 hours, the Launch plan up to 7 days. That is wh
   servers run. The database lets only one of them send at a time (`exchange_sender`), so this is safe only with the Postgres
   store. **Never run the server with orders in memory on a host.**
 - Stopping in the middle of a match loses nothing with the Postgres store: the signed transaction is stored before it is sent, and
-  the next server looks it up on Arc. The tests of the server cover this; it was not tried on Render.
+  the next server looks it up on Arc. The tests of the server cover this. Nothing was tried on Render yet: not the container, not the settings file.
 - How much memory the server needs was not measured. 512 MB is much for a program of this kind; Render shows it.
 - Render's own proxy stands in front of the server, so the server sees one address for all callers. Its limits per address then
   count everybody together. The site must therefore show a secret of its own, and the server must refuse everyone else. See

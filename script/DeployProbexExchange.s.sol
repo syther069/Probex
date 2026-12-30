@@ -26,7 +26,7 @@ contract DeployProbexExchange is Script {
     uint256 public constant MOST_TOTAL = 1_000;
 
     /// Safe 1.4.1 and 1.5.0 on Arc mainnet: the code hash of a Safe made by their factory, and the contracts it may use. The
-    /// same values as in DeployProbexV3.s.sol, read again from Arc on 2026-12-29. A look-alike has another code hash.
+    /// same values as in DeployProbexV3.s.sol. 1.5.0 was used again on a copy of Arc on 2026-12-30. A look-alike has another hash.
     bytes32 public constant SAFE_141_CODEHASH = 0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c;
     address internal constant SAFE_141 = 0x41675C099F32341bf84BFc5382aF534df5C7461a;
     address internal constant SAFE_L2_141 = 0x29fcB43b46531BcA003ddC8FCB67FFE91900C762;
