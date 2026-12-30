@@ -16,9 +16,27 @@ fn read_from(rpc: &str, exchange: &str, first: &str, key: &str) -> Result<Config
 #[test]
 fn arc_mainnet_is_closed_in_the_code() {
     const { assert!(!MAINNET_OPEN) };
-    assert_eq!(check_network(ARC_MAINNET, MAINNET_OPEN), Err(ConfigError::MainnetClosed));
-    assert_eq!(check_network(5_042_002, MAINNET_OPEN), Ok(()));
-    assert_eq!(check_network(ARC_MAINNET, true), Ok(()));
+    for has_database in [true, false] {
+        assert_eq!(check_network(ARC_MAINNET, MAINNET_OPEN, has_database), Err(ConfigError::MainnetClosed));
+        assert_eq!(check_network(5_042_002, MAINNET_OPEN, has_database), Ok(()));
+    }
+}
+
+#[test]
+fn arc_mainnet_never_runs_with_orders_in_memory_only() {
+    assert_eq!(check_network(ARC_MAINNET, true, false), Err(ConfigError::MainnetNeedsDatabase));
+    assert_eq!(check_network(ARC_MAINNET, true, true), Ok(()));
+    let with = |url: &'static str| {
+        let all = [("EXCHANGE_RPC_URL", "x"), ("EXCHANGE_FIRST_BLOCK", "1"), ("EXCHANGE_OPERATOR_KEY", KEY)];
+        let exchange = Address::repeat_byte(5).to_string();
+        let get = move |name: &str| match name {
+            "EXCHANGE_ADDRESS" => Some(exchange.clone()),
+            "EXCHANGE_DATABASE_URL" => Some(url.to_owned()),
+            _ => all.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned()),
+        };
+        Config::read(get).ok().expect("complete").database
+    };
+    assert_eq!((with(" \t"), with(" postgres://a ")), (None, Some("postgres://a".to_owned())));
 }
 
 #[test]

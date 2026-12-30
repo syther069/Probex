@@ -9,15 +9,18 @@ const RPC: &str = "EXCHANGE_RPC_URL";
 const EXCHANGE: &str = "EXCHANGE_ADDRESS";
 const FIRST: &str = "EXCHANGE_FIRST_BLOCK";
 const KEY: &str = "EXCHANGE_OPERATOR_KEY";
+const DATABASE: &str = "EXCHANGE_DATABASE_URL";
 
-/// Read from the environment of the server only. It has no `Debug`, so neither the key nor the address of the node, which
-/// can hold a password, ends up in a log.
+/// Read from the environment of the server only. It has no `Debug`, so neither the key nor the addresses of the node and
+/// the database, which can hold a password, end up in a log.
 pub struct Config {
     pub rpc_url: String,
     pub exchange: Address,
     /// The block the exchange was made in.
     pub first_block: u64,
     pub operator: PrivateKeySigner,
+    /// The address of the Postgres database. Without one everything is kept in memory.
+    pub database: Option<String>,
 }
 
 /// Names the setting and never its value.
@@ -26,6 +29,8 @@ pub enum ConfigError {
     Missing(&'static str),
     Invalid(&'static str),
     MainnetClosed,
+    /// Orders for real money must survive a restart.
+    MainnetNeedsDatabase,
     NoExchange,
     /// The exchange was not made in this block, so its history would have a hole or be read for hours.
     OtherFirstBlock,
@@ -41,6 +46,9 @@ impl std::fmt::Display for ConfigError {
             Self::Missing(name) => write!(f, "{name} is not set"),
             Self::Invalid(name) => write!(f, "{name} is not valid"),
             Self::MainnetClosed => f.write_str("Arc mainnet is closed: MAINNET_OPEN in config.rs is false"),
+            Self::MainnetNeedsDatabase => {
+                write!(f, "{DATABASE} is not set, and on Arc mainnet orders are never kept in memory only")
+            }
             Self::NoExchange => write!(f, "there is no contract at {EXCHANGE}"),
             Self::OtherFirstBlock => write!(f, "the exchange was not made in the block of {FIRST}"),
             Self::NotOperator => write!(f, "the wallet of {KEY} may not send matches to this exchange"),
@@ -57,19 +65,23 @@ impl Config {
     }
 
     pub fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let text = |name: &'static str| {
-            get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).ok_or(ConfigError::Missing(name))
-        };
+        let given = |name| get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let text = |name: &'static str| given(name).ok_or(ConfigError::Missing(name));
         Ok(Self {
             rpc_url: text(RPC)?,
             exchange: text(EXCHANGE)?.parse().map_err(|_| ConfigError::Invalid(EXCHANGE))?,
             first_block: text(FIRST)?.parse().map_err(|_| ConfigError::Invalid(FIRST))?,
             operator: text(KEY)?.parse().map_err(|_| ConfigError::Invalid(KEY))?,
+            database: given(DATABASE),
         })
     }
 }
 
 /// Every start goes through here first.
-pub fn check_network(chain_id: u64, mainnet_open: bool) -> Result<(), ConfigError> {
-    if chain_id == ARC_MAINNET && !mainnet_open { Err(ConfigError::MainnetClosed) } else { Ok(()) }
+pub fn check_network(chain_id: u64, mainnet_open: bool, has_database: bool) -> Result<(), ConfigError> {
+    match chain_id {
+        ARC_MAINNET if !mainnet_open => Err(ConfigError::MainnetClosed),
+        ARC_MAINNET if !has_database => Err(ConfigError::MainnetNeedsDatabase),
+        _ => Ok(()),
+    }
 }

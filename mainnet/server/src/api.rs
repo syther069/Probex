@@ -88,6 +88,8 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         tokio::spawn(worker(Arc::clone(&app)));
         tokio::spawn(reader(Arc::clone(&app)));
         app.read.notify_one();
+        // The program that ran before may have left orders that match, or a transaction under way.
+        app.wake.notify_one();
         app
     }
 
@@ -204,7 +206,7 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         drop(app);
         weak
     };
-    let mut looks = 0;
+    let (mut looks, mut trouble) = (0, None);
     loop {
         let Some(app) = app.upgrade() else { return };
         if looks == 0 {
@@ -224,12 +226,19 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         app.changes.fetch_add(1, Ordering::Relaxed);
         let waits = match &result {
             Ok(steps) => matches!(steps.last(), Some(Step::Waiting(_) | Step::Busy)),
-            Err(e) => {
-                eprintln!("work: {}", work_code(e));
-                matches!(e, WorkError::Arc(_))
-            }
+            Err(e) => matches!(e, WorkError::Arc(_) | WorkError::Store(_)),
         };
-        looks = if waits && looks < LOOK_AGAIN.0 { looks + 1 } else { 0 };
+        let now = result.as_ref().err().map(work_code);
+        if let Some(code) = now.filter(|_| now != trouble) {
+            eprintln!("work: {code}");
+        }
+        trouble = now;
+        looks = match &result {
+            // Without the store nobody knows what is under way, so this never gives up. One question at a time.
+            Err(WorkError::Store(_)) => 1,
+            _ if waits && looks < LOOK_AGAIN.0 => looks + 1,
+            _ => 0,
+        };
     }
 }
 

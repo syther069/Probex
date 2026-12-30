@@ -4,15 +4,17 @@ mod common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256};
 use alloy::transports::http::reqwest::Client;
-use common::stores::AnyStore;
+use common::stores::{AnyStore, Moody};
 use common::{EXCHANGE, Fake, Post, START, TOKEN, Town};
 use probex_core::{Order, Terms, order_hash};
 use probex_server::api::App;
 use probex_server::chain::{MarketStatus, Outcome};
+use probex_server::service::{Reject, WorkError};
 use probex_server::{Service, Settings, Store, seed};
 use serde_json::{Value, json};
 
@@ -516,4 +518,65 @@ async fn markets_come_from_a_file_that_must_be_right() {
         assert!(load(bad).await.is_err(), "{field}");
     }
     assert_eq!(s.app.service.markets_view().await.expect("answers").len(), 2);
+}
+
+/// Waits for something the worker does by itself.
+async fn soon(what: &str, there: impl AsyncFn() -> bool) {
+    for _ in 0..100 {
+        if there().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{what} never happened");
+}
+
+#[tokio::test]
+async fn a_server_that_starts_goes_on_with_what_it_finds() {
+    let mut town = Town::new().await;
+    town.words(terms()).await;
+    let (a, b) = (town.order(0, true, true, 50, 200), town.order(1, true, false, 50, 200));
+    for (who, o) in [(0, &a), (1, &b)] {
+        town.server(1).place(o.clone(), town.sign(who, o)).await.expect("accepted");
+    }
+    let s = Site::with(town).await;
+    soon("the match", async || s.town.tokens(0).0 == 2 * TOKEN).await;
+    // One that was sent and had no answer when the server stopped.
+    let mut town = s.town;
+    town.chain.lock().post = Post::Silent;
+    let (a, b) = (town.order(0, true, true, 50, 300), town.order(1, true, false, 50, 300));
+    for (who, o) in [(0, &a), (1, &b)] {
+        town.server(2).place(o.clone(), town.sign(who, o)).await.expect("accepted");
+    }
+    town.server(2).work().await.expect("works");
+    assert!(town.store.pending().await.expect("answers").is_some());
+    town.chain.lock().post = Post::Mined;
+    town.chain.mine();
+    let s = Site::with(town).await;
+    soon("the end", async || s.town.store.pending().await.expect("answers").is_none()).await;
+    assert_eq!(s.town.store.order(order_hash(&b)).await.expect("answers").expect("is there").filled, 3 * TOKEN);
+}
+
+#[tokio::test]
+async fn without_its_store_the_server_accepts_and_sends_nothing_and_then_goes_on_by_itself() {
+    let mut town = Town::new().await;
+    town.words(terms()).await;
+    let off = Arc::new(AtomicBool::new(true));
+    let mut settings = Settings::new(common::CHAIN, EXCHANGE, common::FIRST);
+    (settings.looks, settings.pause) = (2, Duration::from_millis(1));
+    let store = Moody(town.store.clone(), Arc::clone(&off));
+    let app = App::start(Service::new(store, town.chain.clone(), settings, 1), Address::ZERO);
+    let (a, b, c) = (town.order(0, true, true, 50, 200), town.order(1, true, false, 50, 200), town.order(2, true, true, 40, 300));
+    for (who, o) in [(0, &a), (1, &b)] {
+        town.server(2).place(o.clone(), town.sign(who, o)).await.expect("accepted");
+    }
+    assert!(matches!(app.service.place(c.clone(), town.sign(2, &c)).await, Err(Reject::Store(_))));
+    let h = order_hash(&a);
+    assert!(matches!(app.service.cancel(h, &town.sign_cancel(0, h)).await, Err(WorkError::Store(_))));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(town.chain.lock().sends, 0);
+    assert!(town.store.order(order_hash(&c)).await.expect("answers").is_none());
+    off.store(false, Ordering::Relaxed);
+    soon("the match", async || town.tokens(0).0 == 2 * TOKEN).await;
+    assert_eq!(town.chain.lock().sends, 1);
 }

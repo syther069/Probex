@@ -14,7 +14,7 @@ use rustls::ClientConfig;
 use rustls_platform_verifier::BuilderVerifierExt;
 use serde::Serialize;
 use tokio::sync::Semaphore;
-use tokio_postgres::config::{Host, SslMode, TargetSessionAttrs};
+use tokio_postgres::config::{Host, SslMode};
 use tokio_postgres::types::{FromSql, ToSql, Type};
 use tokio_postgres::{Client, Config, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
@@ -67,7 +67,7 @@ pub enum OpenError {
 impl std::fmt::Display for OpenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Invalid => f.write_str("the address of the database is not valid"),
+            Self::Invalid => f.write_str("EXCHANGE_DATABASE_URL is not the address of a Postgres database"),
             Self::NoTables => f.write_str("the tables are not in the database: see server/migrations"),
             Self::Version(found) => write!(f, "the tables have version {found}, and this server needs {VERSION}"),
             Self::OtherExchange => f.write_str("the database belongs to another exchange"),
@@ -144,7 +144,6 @@ impl PgStore {
         }
         config.connect_timeout(CONNECT_WITHIN);
         config.keepalives_idle(Duration::from_secs(30));
-        config.target_session_attrs(TargetSessionAttrs::ReadWrite);
         let store = Self(Arc::new(Inner {
             config,
             tls: MakeRustlsConnect::new(tls),
@@ -174,15 +173,9 @@ impl PgStore {
         Ok(())
     }
 
-    async fn connect(&self) -> Result<Client, OpenError> {
-        let (client, connection) = self.0.config.connect(self.0.tls.clone()).await.map_err(|e| {
-            // The driver says it like this when a server that only reads is asked for one that writes.
-            if e.code().is_none() && std::error::Error::source(&e).is_some_and(|why| why.to_string().contains("read-write")) {
-                OpenError::NotMain
-            } else {
-                unclear(&e).into()
-            }
-        })?;
+    async fn connect(&self) -> Answer<Client> {
+        let connected = self.0.config.connect(self.0.tls.clone()).await;
+        let (client, connection) = connected.map_err(|e| unclear(&e))?;
         // It ends with the client. What goes wrong is also the answer to the statement that waits.
         tokio::spawn(async move { connection.await.unwrap_or(()) });
         Ok(client)
@@ -233,7 +226,7 @@ impl PgStore {
             OpenError::NoAnswer(e) => e,
             other => StoreError(other.to_string()),
         };
-        let client = self.connect().await.map_err(store_error)?;
+        let client = self.connect().await?;
         self.check(&client, false).await.map_err(store_error)?;
         Ok(client)
     }

@@ -124,7 +124,7 @@ impl EvmChain {
         let provider = ProviderBuilder::default().connect_reqwest(client, url);
         let arc = |e: RpcError<TransportErrorKind>| ConfigError::Arc(unclear(&e));
         let chain_id = provider.get_chain_id().await.map_err(arc)?;
-        check_network(chain_id, MAINNET_OPEN)?;
+        check_network(chain_id, MAINNET_OPEN, config.database.is_some())?;
         if provider.get_code_at(config.exchange).await.map_err(arc)?.is_empty() {
             return Err(ConfigError::NoExchange);
         }

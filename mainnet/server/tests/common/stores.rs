@@ -1,7 +1,7 @@
 //! The two stores behind one type, so the same test can run on both, and stores that go wrong on purpose.
 #![allow(dead_code)]
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -122,6 +122,15 @@ every_method!(
     }
 );
 
+/// The store a test can switch off.
+pub struct Moody(pub AnyStore, pub Arc<AtomicBool>);
+
+impl Moody {
+    fn there(&self) -> Answer<&AnyStore> {
+        if self.1.load(Ordering::Relaxed) { Err(StoreError("switched off".into())) } else { Ok(&self.0) }
+    }
+}
+
 /// A program that is killed: the store and the chain it uses share one, and at the chosen step nothing goes on any more.
 #[derive(Clone, Default)]
 pub struct Life(Arc<(Mutex<Steps>, Notify)>);
@@ -210,5 +219,22 @@ every_method!(
             assert!(self.0.take_turn(9, Duration::from_secs(5)).await?);
         }
         Ok(stored)
+    }
+);
+
+macro_rules! moody {
+    ([$set_pending:item] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
+        impl Store for Moody {
+            $set_pending
+            $(async fn $name(&self, $($arg: $kind),*) -> Answer<$out> {
+                self.there()?.$name($($arg),*).await
+            })*
+        }
+    };
+}
+every_method!(
+    moody,
+    async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
+        self.there()?.set_pending(who, pending).await
     }
 );
