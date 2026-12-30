@@ -22,3 +22,6 @@ never meets itself. A new pair fills up to the room under the limit, in steps of
 At 1% nothing is rounded, because orders come in steps of 0.01 token.
 
 Costs on Arc: see the top of `measure-gas.mjs`.
+
+`ExchangeLedger.t.sol` keeps a second bookkeeping from the events alone and compares it after every step. `ExchangeArcNode.t.sol`
+runs the contract inside Arc's own node, with the real USDC and precompiles, as a read-only call (needs `ARC_MAINNET_RPC_URL`).
