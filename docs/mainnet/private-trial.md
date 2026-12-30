@@ -1,6 +1,6 @@
 # Keeping the trial private
 
-**Not built yet.** This is the design for the server in `mainnet/server`.
+How the trial stays closed to everybody but the owner. The server has the list and the secret; nothing of it is deployed.
 
 ## Why a list in the server is enough
 
@@ -9,42 +9,38 @@ do there needs no protection: finalize a result, start a payout (it goes to the 
 
 There are three locks, and each one holds alone:
 
-1. **The server takes orders only from listed wallets.** This is the new part.
+1. **The server takes orders only from listed wallets.** 
 2. **The contract holds at most 50 USDC** during the trial, 25 in one market. It is set at the deployment, and raising it takes 2 signatures and 2 days.
 3. **The public website keeps mainnet closed.** The trial site runs on the owner's computer.
 
 ## 1. The list of wallets
 
-`EXCHANGE_WALLETS`: addresses separated by commas, or the one word `everyone`.
+`EXCHANGE_WALLETS`: addresses with commas between them, or the one word `everyone`.
 
-- On Arc mainnet the server **does not start** when it is missing, empty, or has one part that is not an address. No setting ever means "open" by being forgotten. On
-  the private chain of a developer, missing means everyone.
-- `everyone` together with addresses is a mistake, and the server does not start.
-- `POST /v1/orders` with another wallet: status 403, code `not_invited`. It is checked first, before the signature is looked at and before anything is
-  stored or asked from Arc.
-- It is checked **again when orders are matched**, for both sides. An order that was stored before the list became shorter must not match. It is left out of the
-  match, not closed.
-- Everything else stays open to every wallet: cancelling, reading, payouts, merging. A person who is taken off the list keeps their tokens and gets paid.
-- The first line of the log says `3 wallets may trade` or `Everyone may trade`. `GET /v1/health` gives the number (`null` for everyone), so the owner's console can
-  show it.
+- On Arc mainnet the server **does not start** without it, or when one part of it is wrong. No setting ever means "open" by being forgotten.
+- An order of another wallet gets status 403, `not_invited`, before anything else is looked at. Nothing is stored.
+- The list counts again when orders are matched. When a wallet is taken off, its waiting orders meet nobody and are not in the prices.
+- Everything else stays open to every wallet: reading, cancelling, merging, payouts. Whoever is taken off the list keeps their tokens and gets paid.
+- The log says how many may trade, and `GET /v1/health` has it as `tradingWallets` (`null` means everyone).
 
 ## 2. Only our site talks to the server
 
-`EXCHANGE_SITE_SECRET`: at least 32 characters, the same in the website's server and here.
+`EXCHANGE_SITE_SECRET`: at least 32 characters, the same in the website's server and here. Without it the server does not start on Arc mainnet.
 
-- On Arc mainnet the server does not start without it. Every request must carry it in the header `Authorization: Bearer ...`; otherwise status 401, code `unauthorized`. No
-  exception, `/v1/health` included: the host only looks whether the port is open.
-- Compare it without stopping at the first wrong character. Never write it to a log.
-- The reason: behind a host every caller has the same address, so the limits per address count strangers and our site together. A stranger could use up all 300 writes a
-  minute, and nobody could trade or cancel.
-- The website adds the header in `askExchange` (`src/lib/exchange/server.ts`), on its server only. That function reaches only this computer today; for the trial it needs a second
-  setting that takes `https` addresses.
+- Every request must carry it in the header `Authorization: Bearer ...`, otherwise it gets status 401, `unauthorized`. There is no exception, `/v1/health` and `/v1/work` included.
+- The production address on Vercel is open to the internet, so this is what keeps strangers out. It also keeps them from using up the free plan with real work, though not from sending requests: each
+  refused one still counts as a request.
+- A browser never gets the secret. Only the server of the website sends it.
 
-## Tests that must fail without it
+## 3. The website
 
-A wallet not on the list (nothing stored) · a listed wallet with other upper and lower case · an order stored, then the wallet taken off, then a matching order: no match · cancel
-by a wallet that is not on the list · mainnet without the setting, with `everyone,0x...`, with a broken address: no start · no header, a wrong one, a right one · no secret in any answer or log.
+`theprobex.xyz` does not know the exchange. The trial site runs on the owner's computer, from the branch `mainnet-trial`, with the secret in its `.env.local`. That branch switches off
+its own previews on Vercel, see step 3 of the [runbook](exchange-runbook.md).
+
+## Try it before any money is in
+
+An order from a wallet that is not on the list is refused. The address of the server answers `unauthorized` in a browser. `theprobex.xyz` says that mainnet is not open.
 
 ## Later
 
-For the opening the setting becomes `everyone`. That is a change on the host which the owner makes, and it is written in the log.
+For the opening `EXCHANGE_WALLETS` becomes `everyone`. The owner makes that change on Vercel and redeploys, and it is written in the log.

@@ -12,7 +12,8 @@ The trial: only the owner's own wallets, about 50 USDC, one week. Everything was
 |---|---|
 | The review of the contract is finished and every change it asked for is in | The commit it names. That is `EXCHANGE_REVIEWED_COMMIT` |
 | The server keeps orders in Postgres, takes orders only from listed wallets and answers only our site | [private-trial.md](private-trial.md) |
-| The website can use a server that is not on the same computer, and the console has a form to add a market | Reviewed changes. Neither is built yet |
+| The server finishes its work inside a request, and the website asks for that (`POST /v1/work`, see [hosting.md](hosting.md)) | A reviewed change |
+| The website can use a server that is not on the same computer, and the console has a form to add a market | Reviewed changes |
 | There is a branch `mainnet-trial` on GitHub (**Owner:** yes to the push). Only there the server and the site may use Arc mainnet | Four reviewed lines, see step 3 |
 
 Rules for every step: no private key and no password in a chat, a file of this repository, a command or a screenshot. Never use
@@ -85,7 +86,12 @@ Afterwards send what is left in the deploying wallet to the operator. It is not 
 ## 3. The branch of the trial
 
 After the deployment, on the branch `mainnet-trial` and not on `main`, one reviewed change: `MAINNET_OPEN` in the server, and for the site the exchange address
-(`MAINNET_EXCHANGE`), mainnet open for that copy, and the address of the server. **Owner:** yes to pushing it.
+(`MAINNET_EXCHANGE`), mainnet open for that copy, and the address of the server.
+
+On the same branch the `vercel.json` in the main folder gets `"git": { "deploymentEnabled": { "mainnet-trial": false } }`. Without it the project of the website would build a preview
+of the site with mainnet open. **Owner:** yes to pushing the branch.
+
+**Check** after the push: the website's project on Vercel shows no new deployment.
 
 ## 4. The database (Owner)
 
@@ -110,19 +116,29 @@ The orders in it are signed and still valid, so keep it private.
 
 ## 5. The server (Owner)
 
-Where and why: [hosting.md](hosting.md). In Render: New, Blueprint, this repository, path `mainnet/deploy/render.yaml`. Render needs the code on GitHub. It asks for these values; type
-them there and nowhere else.
+Why Vercel, and the page behind every setting: [hosting.md](hosting.md).
 
-| Name | Value |
-|---|---|
-| `EXCHANGE_RPC_URL` | `https://rpc.mainnet.arc.io` for the trial. A private Arc address before the opening |
-| `EXCHANGE_ADDRESS`, `EXCHANGE_FIRST_BLOCK` | From the record |
-| `EXCHANGE_OPERATOR_KEY` | The key of the operator wallet. The only secret that can sign. It cannot take USDC from anybody or decide a result |
-| `EXCHANGE_DATABASE_URL` | The address from step 4 |
-| `EXCHANGE_WALLETS`, `EXCHANGE_SITE_SECRET` | See [private-trial.md](private-trial.md). They do not exist in the server yet |
+1. In Vercel: Add New, Project, this repository. Give it a name of its own, and `mainnet` as root folder. **Do not touch the project of the website.**
+2. In its settings: Environments, Production, branch `mainnet-trial`. Build and Deployment, Ignored Build Step, "Only build production". Deployment Protection, Standard Protection.
+3. Under Environment Variables, only for Production. Type the secret ones there and nowhere else, as type **Secret**: afterwards nobody can read them, not even you.
 
-**Check:** the log says how many wallets may trade, that orders are kept in the database, and chain 5042. A server with a wrong first block, a wallet without the role or
-a database of another exchange says so and does not start. Run step 4's `check` again: it now names our exchange.
+| Name | Type | Value |
+|---|---|---|
+| `PORT` | Config | `10000` |
+| `EXCHANGE_RPC_URL` | Secret | `https://rpc.mainnet.arc.io` for the trial. A private Arc address before the opening |
+| `EXCHANGE_ADDRESS`, `EXCHANGE_FIRST_BLOCK` | Config | From the record |
+| `EXCHANGE_WALLETS` | Config | The trading wallets of the trial, with commas between them |
+| `EXCHANGE_MARKET_REQUESTS` | Config | `on`, so the owner can add markets with a signature of the proposer wallet |
+| `EXCHANGE_OPERATOR_KEY` | Secret | The key of the operator wallet. The only secret that can sign. It cannot take USDC from anybody or decide a result |
+| `EXCHANGE_DATABASE_URL` | Secret | The address from step 4 |
+| `EXCHANGE_SITE_SECRET` | Secret | A new random one: `openssl rand -hex 32`. The same goes into the settings of the trial site |
+
+4. Deployments, Redeploy. A changed setting counts only after a new deployment.
+
+**Check:** the build is green and from the branch `mainnet-trial`. The address of the project answers `unauthorized` in a browser, because a browser has no secret. In the console of the trial
+site the server answers, says how many wallets may trade, and names the operator wallet. Run step 4's `check` again: it now names our exchange. The website's project is unchanged.
+
+A server with a wrong first block, a wallet without the role, a database of another exchange, no list or no secret does not start. Its log on Vercel says why. The free plan keeps the log for one hour.
 
 ## 6. Try to stop it, before any money is in (Owner)
 
@@ -157,17 +173,18 @@ hidden until its first match.
 |---|---|---|
 | 1 | Give the exchange permission for 10 USDC, not more, from two wallets. In each market they take opposite sides, for a few USDC | Both see their tokens. The USDC of the exchange equals what it owes |
 | 1 | Place an order and cancel it. Place one from a wallet that is not on the list | Cancelled; refused |
-| 1 | Restart the server while an order waits | The order is still there |
+| 1 | Let an order wait and do nothing for 10 minutes, so that Vercel ends the server. Then open the page | The order is still there. The first answer may take a little longer |
+| 1 | Match two orders and close the browser at once. Open it again after 2 minutes | The match is done, once |
 | 2 | Market A closes. Propose the right result | The site shows how long it can be disputed: 24 hours |
 | 2 | Market B closes. Propose a **wrong** result, dispute it with a trading wallet (bond 25 USDC) | The site shows the dispute. Nobody is paid |
 | 3 | When the 24 hours of market B are over, not before: rule it right with the arbiter Safe | The right side is paid and the bond is back |
 | 3 | Finalize market A | The winner is paid without doing anything |
 | 3 | Sell tokens in market C. Merge a YES and a NO | USDC in the wallet, equal to the portfolio page |
-| 5 | Switch the server off. Pause and propose without it | Both work |
+| 5 | Switch the server off (Vercel, the project, "Pause Project"). Pause the exchange and propose without it | Both work |
 | 5 | Market D got no result, and its cancel time has come. Cancel it | Every token pays 0.50 |
 | 5 | If all is well: the admin Safe calls `scheduleLimitRaise` with the limits of the opening ([how](exchange-emergency.md#send-something-from-a-safe)) | They can be applied 2 days later, with `applyLimitRaise` |
 
-Every evening, compare two numbers. The first may never be smaller than the second:
+Every evening look at Usage on Vercel: the free plan is shared with theprobex.xyz, and when it is used up both stop. Then compare two numbers. The first may never be smaller than the second:
 
 ```bash
 cast call 0x3600000000000000000000000000000000000000 "balanceOf(address)(uint256)" $EX --rpc-url $RPC
@@ -178,7 +195,7 @@ If one step fails: pause, and go to [exchange-emergency.md](exchange-emergency.m
 
 ## 9. After the trial
 
-Opening is a decision of its own, with its own review: the list of wallets, the paid database plan, a private Arc address, the texts of the site, and the reviewed
+Opening is a decision of its own, with its own review: the list of wallets, Vercel Pro and the paid database plan (both before the first stranger trades), a private Arc address, the texts of the site, and the reviewed
 lines of step 3 on `main`. Start with 3 to 5 markets.
 
 ## What it costs
@@ -198,4 +215,4 @@ Measured on a private copy of Arc mainnet and on Arc's own node (estimates only,
 | Propose, pause | about 0.001 | The wallet that does it |
 | Dispute, rule | about 0.003 | The disputer, the arbiter |
 
-2 USDC in the operator wallet are enough for more than 200 matches. Hosting is 7 dollars a month, and the database 0 during the trial.
+2 USDC in the operator wallet are enough for more than 200 matches. Hosting and the database cost nothing during the trial. From the opening on about 20 to 40 dollars a month: [hosting.md](hosting.md).

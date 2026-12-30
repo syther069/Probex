@@ -26,12 +26,13 @@ Without this computer: open the pauser wallet in any browser, go to the contract
 
 | What | What still works | Do this |
 |---|---|---|
-| The website | Everything on Arc. The server still finishes what it has begun | Nothing is lost. Go back to the last good version on Vercel |
-| The server | Results, payouts by hand, cancelling on Arc. No new matches | Look at its log in Render: it says why it does not start. Restart it once. If it stays down for longer, pause. Pay winners with the commands in [claim-from-the-contract.md](claim-from-the-contract.md) |
+| The website | Everything on Arc. No new orders, and what the server has begun waits in the database | Nothing is lost. Go back to the last good version on Vercel |
+| The server | Results, payouts by hand, cancelling on Arc. No new matches | Look at its log on Vercel within the hour: it says why it does not start. Redeploy once. If it stays down for longer, pause. Pay winners with the commands in [claim-from-the-contract.md](claim-from-the-contract.md) |
+| Vercel, or our account there is paused | The same: website and server are both down | Pause the exchange. On Vercel, Usage and Billing say why. A paused free account does not come back by itself |
 | The database | The same as when the server is down | Neon, "Restore". Read "Going back" below first |
 | Arc or its public address | Nothing moves, for nobody | Wait and look at `https://status.arc.io`. When it is back, look at open disputes first: their time went on |
 | The operator wallet is empty | Everything except matches and payouts by the server | Send it 1 USDC |
-| This computer | The server goes on by itself | Pause from another device if in doubt. The keystore files can be made again from the wallets |
+| This computer | The public site and the server. During the trial the site runs here, so then only Arc | Pause from another device if in doubt. The keystore files can be made again from the wallets |
 
 ## A wrong result was proposed
 
@@ -55,7 +56,7 @@ After the time to dispute nothing can be changed any more. Tell the people who l
 
 | Wallet | Lost | Stolen: the worst | Do this |
 |---|---|---|---|
-| Operator | No matches | Matches orders to its own advantage, but only inside what people signed. Spends its fee money | Pause. Stop the server. Admin Safe: give the role to a new wallet, take it from the old one. New key in Render |
+| Operator | No matches | Matches orders to its own advantage, but only inside what people signed. Spends its fee money | Pause. Stop the server: Vercel, the project of the server, Settings, "Pause Project". Admin Safe: give the role to a new wallet, take it from the old one. New `EXCHANGE_OPERATOR_KEY` on Vercel, redeploy, resume the project |
 | Proposer | No results. After the cancel time every token pays 0.50 | Proposes wrong results. If nobody disputes in time, they pay | Dispute every wrong one. Admin Safe: change the role |
 | Pauser | Nobody can pause | Pauses, and lowers the limits to almost nothing. Takes nothing | Admin Safe: change the role, then resume. Raising the limits again takes 2 days |
 | Arbiter Safe (2 signers) | Disputes end in a cancel | **Decides disputes wrongly, also ones it starts itself. It can move everything that is locked to the wrong side.** Never before the time to dispute is over, so there are up to 24 hours or more to stop it | Admin Safe at once: take the role away. Pause. Then name a new arbiter |
@@ -104,9 +105,16 @@ This way was practised with a real Safe 1.5.0 on a private copy of Arc. The orde
 ## Going back
 
 - **The website:** Vercel, Deployments, the last good one, "Instant Rollback".
-- **The server:** Render, the last good deployment, "Rollback". Only to a version that knows the same tables.
-- **The database:** Neon can restore an earlier moment: 6 hours back on the free plan, up to 7 days on the paid one. **Pause first, and do not resume before every order that was
-  waiting then is closed.** Orders that people cancelled since that moment would be waiting again, and they are still signed. What happened on Arc reads itself back in.
+- **The server:** the same in its own project. The free plan can go back only one version. It comes back **with its old settings**, so never after a stolen key. Only to a version that knows the
+  same tables.
+- **The database:** Neon can restore an earlier moment: 6 hours back on the free plan, up to 7 days on the paid one. Orders that people cancelled since that moment would wait again, and they are still
+  signed. So in this order:
+  1. Pause the exchange, then the project of the server on Vercel.
+  2. Restore in Neon.
+  3. Set `EXCHANGE_CLOSE_ORDERS_BEFORE` on Vercel to the time now: what `date +%s` prints. Resume the project and redeploy.
+  4. The log says how many waiting orders were closed. While there is something to close, the server starts only when the exchange is paused.
+  5. Look at the list of markets: hide again what was hidden since, add again what was added since, with the same words and times.
+  6. Resume the exchange. What happened on Arc has read itself back in.
 - **The contract** cannot be changed or taken back. To leave it: pause it, let the open markets end and pay out, send the fees (`sendFees()`), and put up a new one with a new deploying
   wallet, for about 0.13 USDC.
 
