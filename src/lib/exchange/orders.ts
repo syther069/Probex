@@ -125,7 +125,7 @@ export async function placeOrder(clients: Clients, { market, rules, side, tokens
     const answer = await ask('orders', body) as { order?: unknown };
     return { hash, order: answer.order ? readOrder(answer.order) : null };
   } catch (error) {
-    if (error instanceof ExchangeError && !/unavailable/.test(error.code)) throw error;
+    if (error instanceof ExchangeError && !/unavailable/.test(error.code)) throw error.code === 'not_invited' && approvedNow ? new PlainError(`${error.message} The USDC permission you just gave stays until you use or change it.`) : error;
     // No answer does not mean no order. The hash is known here, so ask for it before saying anything.
     const order = await fetchOrder(hash).catch(() => null);
     if (order) return { hash, order };

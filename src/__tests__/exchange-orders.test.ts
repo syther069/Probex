@@ -89,6 +89,18 @@ describe('placing an order', () => {
     instead('repriced'); await expect(cancelAllOnArc(clients)).resolves.toMatch(/is cancelled on Arc/);
   });
 
+  it('tells a wallet that is not invited so, and what became of its USDC permission', async () => {
+    const refuse = () => site.mockImplementation(async (path: string) => (path.includes('/wallets/') ? Response.json(wallet()) : Response.json({ error: 'not_invited' }, { status: 403 })));
+    refuse();
+    const said = await place().catch((e) => e.message);
+    expect(said).toBe('Trading is open to invited wallets only for now, and this wallet is not one of them. No order was placed. The USDC permission you just gave stays until you use or change it.');
+    // A sale needs no permission, so there is none to speak of.
+    const sale = await place({ side: { buy: false, yes: true } }).catch((e) => e.message);
+    expect(sale).toBe('Trading is open to invited wallets only for now, and this wallet is not one of them. No order was placed.');
+    // It is an answer, so nobody asks whether the order arrived.
+    expect(site.mock.calls.some(([path]) => /\/orders\/0x/.test(path))).toBe(false);
+  });
+
   it('passes on why the exchange refused', async () => {
     site.mockImplementation(async (path: string) => (path.includes('/wallets/') ? Response.json(wallet()) : Response.json({ error: 'day_limit' }, { status: 422 })));
     await expect(place()).rejects.toThrow('the limit for buys in 24 hours');
