@@ -1,5 +1,7 @@
 # Mainnet incident runbook (owner)
 
+> **Not in use.** This is for version 3, which was never deployed. Mainnet is built with the exchange now: [exchange-emergency.md](exchange-emergency.md).
+
 First stop the harm, then find the cause. Write down the time and every transaction.
 
 ## The first five minutes

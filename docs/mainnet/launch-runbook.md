@@ -1,5 +1,7 @@
 # Mainnet launch runbook (owner)
 
+> **Not in use.** This is for version 3, which was never deployed. Mainnet is built with the exchange now: [exchange-runbook.md](exchange-runbook.md).
+
 Work from top to bottom. Nothing below has been done on Arc mainnet yet, and every step marked **Owner** needs the
 owner in person: it uses a wallet, a key, real USDC or a production setting.
 
