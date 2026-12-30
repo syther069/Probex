@@ -49,6 +49,7 @@ mortal_chain! {
     usdc_works() -> bool,
     can_pay(wallet: Address, usdc: u128) -> bool,
     smart_wallet_signed(wallet: Address, digest: B256, signature: &Bytes) -> bool,
+    is_proposer(wallet: Address) -> bool,
     try_call(call: &Bytes) -> Trial,
     next_nonce() -> u64,
     sign(call: &Bytes, nonce: u64, above: Option<u128>) -> Signed,

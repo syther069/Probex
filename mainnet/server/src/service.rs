@@ -49,6 +49,8 @@ pub struct Settings {
     pub pause: Duration,
     /// Seconds without a result after which a copy with a higher fee is sent.
     pub replace_after: u64,
+    /// Whether the owner can add and hide markets with a signed request (`listing.rs`).
+    pub market_requests: bool,
 }
 
 impl Settings {
@@ -62,6 +64,7 @@ impl Settings {
             looks: 20,
             pause: Duration::from_millis(500),
             replace_after: 30,
+            market_requests: false,
         }
     }
 }
@@ -209,6 +212,15 @@ impl<S: Store, C: Chain> Service<S, C> {
         &self.settings
     }
 
+    pub(crate) fn domain(&self) -> &Eip712Domain {
+        &self.domain
+    }
+
+    /// Another one for every time the turn is taken.
+    pub(crate) fn next_name(&self) -> u64 {
+        self.me | u64::from(self.rounds.fetch_add(1, Ordering::Relaxed))
+    }
+
     pub async fn add_market(&self, market: Market) -> Result<B256, StoreError> {
         let id = market_id(&market);
         self.store.add_market(id, market, None).await?;
@@ -318,7 +330,7 @@ impl<S: Store, C: Chain> Service<S, C> {
         Ok(if under_way { CancelAnswer::MatchUnderWay } else { CancelAnswer::Cancelled })
     }
 
-    async fn signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> Result<bool, ChainError> {
+    pub(crate) async fn signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> Result<bool, ChainError> {
         if signature.len() > MAX_SIGNATURE {
             return Ok(false);
         }
@@ -349,7 +361,7 @@ impl<S: Store, C: Chain> Service<S, C> {
 
     /// One round: goes on with the transaction under way, or sends the next match or payout.
     pub async fn round(&self) -> Result<Step, WorkError> {
-        let me = self.me | u64::from(self.rounds.fetch_add(1, Ordering::Relaxed));
+        let me = self.next_name();
         if !self.store.take_turn(me, self.settings.turn).await? {
             return Ok(Step::Busy);
         }

@@ -132,7 +132,7 @@ impl Net {
     pub fn config(&self, exchange: Address, operator: usize) -> Config {
         let first_block = self.first_block.load(Ordering::Relaxed);
         let rpc_url = format!("http://127.0.0.1:{}", self.port);
-        Config { rpc_url, exchange, first_block, operator: key(operator), database: None }
+        Config { rpc_url, exchange, first_block, operator: key(operator), database: None, market_requests: false }
     }
 
     pub async fn raw(&self, method: &'static str, params: Value) -> Value {

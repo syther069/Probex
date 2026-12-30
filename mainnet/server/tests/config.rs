@@ -66,3 +66,21 @@ async fn an_error_never_shows_the_address_of_the_node_or_the_key() {
         assert!(!text.contains(part), "{text}");
     }
 }
+
+#[test]
+fn requests_for_markets_are_off_unless_the_setting_says_on() {
+    let with = |value: Option<&str>| {
+        let exchange = Address::repeat_byte(5).to_string();
+        let value = value.map(str::to_owned);
+        Config::read(move |name| match name {
+            "EXCHANGE_MARKET_REQUESTS" => value.clone(),
+            "EXCHANGE_DATABASE_URL" => None,
+            "EXCHANGE_ADDRESS" => Some(exchange.clone()),
+            "EXCHANGE_FIRST_BLOCK" => Some("1".to_owned()),
+            _ => Some(KEY.to_owned()),
+        })
+        .map(|c| c.market_requests)
+    };
+    assert_eq!([with(None), with(Some("")), with(Some("off")), with(Some("on"))], [Ok(false), Ok(false), Ok(false), Ok(true)]);
+    assert_eq!(with(Some("yes")), Err(ConfigError::Invalid("EXCHANGE_MARKET_REQUESTS")));
+}

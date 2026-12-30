@@ -21,12 +21,16 @@ use tokio::sync::{Notify, Semaphore, watch};
 
 use crate::analytics::AnalyticsView;
 use crate::chain::Chain;
+use crate::listing::{ListError, Signature};
+use crate::seed::Entry;
 use crate::service::{CancelAnswer, Placed, Reject, Service, Step, WorkError};
 use crate::store::Store;
 use crate::views::{MarketView, OrderView, refusal_code};
 
 /// A signature of 8,192 bytes is 16,384 characters.
 const MOST_BODY: usize = 24_000;
+/// The longest words of a market, every character written as an escape, and such a signature.
+const MOST_MARKET_BODY: usize = 70_000;
 /// Requests in one minute from one address. The website's own server is one address, so these are for all its visitors.
 const READS_A_MINUTE: u32 = 3_000;
 const WRITES_A_MINUTE: u32 = 300;
@@ -97,9 +101,13 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         Router::new()
             .route("/v1/rules", get(rules::<S, C>))
             .route("/v1/health", get(health::<S, C>))
-            .route("/v1/markets", get(markets::<S, C>))
+            .route(
+                "/v1/markets",
+                get(markets::<S, C>).post(add_market::<S, C>).layer(DefaultBodyLimit::max(MOST_MARKET_BODY)),
+            )
             .route("/v1/markets/{id}", get(market::<S, C>))
             .route("/v1/markets/{id}/traders", get(traders::<S, C>))
+            .route("/v1/markets/{id}/hide", post(hide_market::<S, C>))
             .route(NUMBERS, get(analytics::<S, C>))
             .route("/v1/wallets/{wallet}/orders", get(open_orders::<S, C>))
             .route("/v1/wallets/{wallet}/portfolio", get(portfolio::<S, C>))
@@ -328,6 +336,25 @@ impl From<Reject> for Code {
     }
 }
 
+impl From<ListError> for Code {
+    fn from(e: ListError) -> Self {
+        let (status, code) = match e {
+            ListError::Off => (StatusCode::FORBIDDEN, "switched_off"),
+            ListError::Bad(code) => (StatusCode::UNPROCESSABLE_ENTITY, code),
+            ListError::Expired => (StatusCode::UNPROCESSABLE_ENTITY, "signature_expired"),
+            ListError::ValidTooLong => (StatusCode::UNPROCESSABLE_ENTITY, "valid_too_long"),
+            ListError::NotProposer => (StatusCode::FORBIDDEN, "not_proposer"),
+            ListError::BadSignature => (StatusCode::UNPROCESSABLE_ENTITY, "bad_signature"),
+            ListError::WasHidden => (StatusCode::CONFLICT, "market_hidden"),
+            ListError::HasMatches => (StatusCode::CONFLICT, "has_matches"),
+            ListError::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
+            ListError::Store(_) => (StatusCode::SERVICE_UNAVAILABLE, "store_unavailable"),
+            ListError::Arc(_) => (StatusCode::SERVICE_UNAVAILABLE, "arc_unavailable"),
+        };
+        Self(status, code)
+    }
+}
+
 const NOT_FOUND: Code = Code(StatusCode::NOT_FOUND, "not_found");
 const BAD_REQUEST: Code = Code(StatusCode::BAD_REQUEST, "bad_request");
 
@@ -390,6 +417,42 @@ struct PlaceBody {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CancelBody {
+    signature: Bytes,
+}
+
+/// The bond is text like every amount here; the rest is as in the market file.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NewMarketBody {
+    category: String,
+    question: String,
+    rule: String,
+    if_unclear: String,
+    source_name: String,
+    source_url: String,
+    trading_ends: u64,
+    close_time: u64,
+    cancel_time: u64,
+    dispute_window: u64,
+    #[serde(deserialize_with = "whole")]
+    bond: u64,
+    fee_bps: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AddBody {
+    market: NewMarketBody,
+    wallet: Address,
+    valid_until: u64,
+    signature: Bytes,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct HideBody {
+    wallet: Address,
+    valid_until: u64,
     signature: Bytes,
 }
 
@@ -573,4 +636,58 @@ async fn cancel<S: Store + 'static, C: Chain + 'static>(
         result: &'static str,
     }
     Ok(json(StatusCode::OK, &Body { result }))
+}
+
+async fn add_market<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    body: axum::body::Bytes,
+) -> Result<Response, Code> {
+    let AddBody { market: m, wallet, valid_until, signature } = read(&body)?;
+    let entry = Entry {
+        category: m.category,
+        question: m.question,
+        rule: m.rule,
+        if_unclear: m.if_unclear,
+        source_name: m.source_name,
+        source_url: m.source_url,
+        trading_ends: m.trading_ends,
+        close_time: m.close_time,
+        cancel_time: m.cancel_time,
+        dispute_window: m.dispute_window,
+        bond: m.bond,
+    };
+    let by = Signature { wallet, valid_until, bytes: signature };
+    let (id, new) = app.service.add_signed_market(entry, m.fee_bps, &by).await?;
+    app.changes.fetch_add(1, Ordering::Relaxed);
+    if new {
+        println!("market {id} added by {wallet}");
+    }
+    // It is on the list, whatever comes now.
+    #[derive(Serialize)]
+    struct Body {
+        id: B256,
+        market: Option<MarketView>,
+    }
+    let market = app.service.market_view(id).await.ok().flatten();
+    Ok(json(if new { StatusCode::CREATED } else { StatusCode::OK }, &Body { id, market }))
+}
+
+async fn hide_market<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    Path(market): Path<String>,
+    body: axum::body::Bytes,
+) -> Result<Response, Code> {
+    let market = id(&market)?;
+    let HideBody { wallet, valid_until, signature } = read(&body)?;
+    let by = Signature { wallet, valid_until, bytes: signature };
+    let hidden = app.service.hide_signed_market(market, &by).await?;
+    app.changes.fetch_add(1, Ordering::Relaxed);
+    if hidden {
+        println!("market {market} hidden by {wallet}");
+    }
+    #[derive(Serialize)]
+    struct Body {
+        result: &'static str,
+    }
+    Ok(json(StatusCode::OK, &Body { result: if hidden { "hidden" } else { "not_listed" } }))
 }

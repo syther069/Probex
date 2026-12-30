@@ -44,6 +44,8 @@ pub struct HealthView {
     pub operator: Address,
     /// Seconds since every event was read. Null when that never happened since the start.
     pub history_age: Option<u64>,
+    /// Whether this server takes requests that add or hide a market.
+    pub market_requests: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -440,6 +442,7 @@ impl<S: Store, C: Chain> Service<S, C> {
             exchange: self.settings().exchange,
             operator: self.chain.operator(),
             history_age: self.history_age().map(|age| age.as_secs()),
+            market_requests: self.settings().market_requests,
         }
     }
 

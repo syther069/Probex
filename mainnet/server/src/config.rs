@@ -10,6 +10,7 @@ const EXCHANGE: &str = "EXCHANGE_ADDRESS";
 const FIRST: &str = "EXCHANGE_FIRST_BLOCK";
 const KEY: &str = "EXCHANGE_OPERATOR_KEY";
 const DATABASE: &str = "EXCHANGE_DATABASE_URL";
+const REQUESTS: &str = "EXCHANGE_MARKET_REQUESTS";
 
 /// Read from the environment of the server only. It has no `Debug`, so neither the key nor the addresses of the node and
 /// the database, which can hold a password, end up in a log.
@@ -21,6 +22,8 @@ pub struct Config {
     pub operator: PrivateKeySigner,
     /// The address of the Postgres database. Without one everything is kept in memory.
     pub database: Option<String>,
+    /// Whether the owner can add and hide markets with a signed request. Off unless it says "on".
+    pub market_requests: bool,
 }
 
 /// Names the setting and never its value.
@@ -73,6 +76,11 @@ impl Config {
             first_block: text(FIRST)?.parse().map_err(|_| ConfigError::Invalid(FIRST))?,
             operator: text(KEY)?.parse().map_err(|_| ConfigError::Invalid(KEY))?,
             database: given(DATABASE),
+            market_requests: match given(REQUESTS).as_deref() {
+                Some("on") => true,
+                None | Some("off") => false,
+                Some(_) => return Err(ConfigError::Invalid(REQUESTS)),
+            },
         })
     }
 }

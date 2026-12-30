@@ -7,6 +7,7 @@ pub mod chain;
 pub mod config;
 pub mod evm;
 pub mod history;
+pub mod listing;
 pub mod postgres;
 pub mod seed;
 pub mod service;

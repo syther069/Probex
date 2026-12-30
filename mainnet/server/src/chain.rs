@@ -118,6 +118,9 @@ pub trait Chain: Send + Sync {
     /// Asks a smart wallet whether it signed. False for a wallet without code.
     fn smart_wallet_signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> impl Future<Output = Answer<bool>> + Send;
 
+    /// Whether this wallet may propose results. It is also the one that adds and hides markets.
+    fn is_proposer(&self, wallet: Address) -> impl Future<Output = Answer<bool>> + Send;
+
     /// Tries a call to the exchange as the operator, without sending it.
     fn try_call(&self, call: &Bytes) -> impl Future<Output = Answer<Trial>> + Send;
     /// How many transactions of the operator are done. The next one has this number.

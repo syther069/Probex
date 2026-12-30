@@ -108,6 +108,8 @@ pub struct World {
     pub order_reads: Option<u32>,
     /// The operator role is with another wallet.
     pub role_gone: bool,
+    /// The wallet with the proposer role.
+    pub proposer: Option<Address>,
     /// What the next trials answer, whatever is true.
     pub refusals: Vec<Bytes>,
     /// Questions about this market fail.
@@ -505,6 +507,9 @@ impl Chain for Fake {
             Some(_) => true,
             None => false,
         })
+    }
+    async fn is_proposer(&self, wallet: Address) -> Result<bool, ChainError> {
+        self.read(|w| w.proposer == Some(wallet))
     }
     async fn try_call(&self, call: &Bytes) -> Result<Trial, ChainError> {
         {

@@ -19,8 +19,9 @@ type Outcome = Result<(), Box<dyn std::error::Error>>;
 async fn run() -> Outcome {
     let config = Config::from_env()?;
     let (database, exchange, first_block) = (config.database.clone(), config.exchange, config.first_block);
+    let market_requests = config.market_requests;
     let chain = EvmChain::start(config).await?;
-    let settings = Settings::new(chain.chain_id(), exchange, first_block);
+    let settings = Settings { market_requests, ..Settings::new(chain.chain_id(), exchange, first_block) };
     match database {
         Some(url) => {
             let store = PgStore::open(&url, chain.chain_id(), exchange).await?;

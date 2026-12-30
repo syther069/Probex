@@ -290,6 +290,10 @@ impl Chain for EvmChain {
         Ok(answer.get(..32) == Some(&yes[..]))
     }
 
+    async fn is_proposer(&self, wallet: Address) -> Answer<bool> {
+        self.ask(&Exchange::hasRoleCall { role: keccak256("PROPOSER_ROLE"), account: wallet }).await
+    }
+
     async fn try_call(&self, call: &Bytes) -> Answer<Trial> {
         let request = TransactionRequest::default()
             .from(self.operator.address())
