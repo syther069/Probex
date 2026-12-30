@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.35;
 
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {ExchangeAccess} from "../../src/contracts/exchange/ExchangeAccess.sol";
 import {ExchangeSettlement} from "../../src/contracts/exchange/ExchangeSettlement.sol";
@@ -466,6 +467,42 @@ contract ExchangeReviewTest is ExchangeBase {
             if (i == 14) s.usdc = address(new Eighteen());
             vm.expectRevert(ExchangeAccess.InvalidSetup.selector);
             new ProbexExchange(s);
+        }
+    }
+
+    /// Every protected function refuses every wallet but its own, the other roles included.
+    function testEveryProtectedFunctionRefusesEverybodyElse() public {
+        ExchangeAccess.Limits memory less = ExchangeAccess.Limits(1e6, 1e6, 1e6);
+        vm.prank(admin);
+        ex.scheduleLimitRaise(less);
+        bytes32 none = ex.DEFAULT_ADMIN_ROLE();
+        bytes[12] memory calls = [
+            abi.encodeCall(ex.setPaused, (true)),
+            abi.encodeCall(ex.setMarketPaused, (id, true)),
+            abi.encodeCall(ex.lowerLimits, (less)),
+            abi.encodeCall(ex.scheduleLimitRaise, (less)),
+            abi.encodeCall(ex.cancelLimitRaise, ()),
+            abi.encodeCall(ex.applyLimitRaise, ()),
+            abi.encodeCall(ex.scheduleTreasury, (stranger)),
+            abi.encodeCall(ex.grantRole, (ex.ARBITER_ROLE(), stranger)),
+            abi.encodeCall(ex.propose, (id, Outcome.YES)),
+            abi.encodeCall(ex.rule, (id, Outcome.YES)),
+            abi.encodeCall(ex.beginDefaultAdminTransfer, (stranger)),
+            abi.encodeCall(ex.revokeRole, (ex.PAUSER_ROLE(), pauser))
+        ];
+        bytes32[12] memory needs = [
+            ex.PAUSER_ROLE(), ex.PAUSER_ROLE(), ex.PAUSER_ROLE(), none, none, none, none, none, ex.PROPOSER_ROLE(), ex.ARBITER_ROLE(),
+            none, none
+        ];
+        address[7] memory who = [admin, operator, proposer, arbiter, pauser, treasury, stranger];
+        for (uint256 c; c < calls.length; ++c) {
+            for (uint256 w; w < who.length; ++w) {
+                if (ex.hasRole(needs[c], who[w])) continue;
+                vm.prank(who[w]);
+                (bool ok, bytes memory why) = AT.call(calls[c]);
+                assertFalse(ok, vm.toString(c));
+                assertEq(why, abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, who[w], needs[c]));
+            }
         }
     }
 
