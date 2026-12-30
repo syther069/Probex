@@ -266,6 +266,29 @@ async fn a_hidden_market_closes_its_orders_and_never_comes_back() {
     assert_eq!(d.add(&right).await.0, 201);
 }
 
+/// The server of the desk looks for work by itself too, so it may have the turn for a moment.
+async fn take(store: &impl Store, who: u64) {
+    for _ in 0..500 {
+        if store.take_turn(who, Duration::from_secs(30)).await.expect("answers") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the turn never became free");
+}
+
+/// The answer once nobody else has the turn.
+async fn hide_when_free(d: &Desk, id: B256) -> (u16, Value) {
+    for _ in 0..500 {
+        let answer = d.hide(id).await;
+        if answer.0 != 503 {
+            return answer;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("it stays busy");
+}
+
 #[tokio::test]
 async fn a_market_is_not_hidden_while_a_match_is_on_its_way_or_another_server_sends() {
     let mut d = Desk::new(true).await;
@@ -281,21 +304,21 @@ async fn a_market_is_not_hidden_while_a_match_is_on_its_way_or_another_server_se
     d.town.chain.lock().post = Post::Mined;
     d.town.chain.mine();
     d.town.server(2).work().await.expect("works");
-    assert_eq!(code(&d.hide(id).await), (409, "has_matches"));
+    assert_eq!(code(&hide_when_free(&d, id).await), (409, "has_matches"));
 
     let other = id_of(&d.add(&entry()).await);
     let store = &d.town.store;
-    assert_eq!(store.take_turn(77, Duration::from_secs(30)).await, Ok(true));
+    take(store, 77).await;
     assert_eq!(code(&d.hide(other).await), (503, "busy"));
     // A match of another market that waits is no reason.
     let job = Job::Match { market: id, taker: B256::ZERO, makers: Vec::new() };
     let note = Pending { job, before: Vec::new(), call: Bytes::new(), nonce: 99, sent: Vec::new(), since: 0, released: true };
     assert_eq!(store.set_pending(77, Some(note.clone())).await, Ok(true));
     store.end_turn(77).await.expect("ends");
-    assert_eq!(d.hide(other).await.0, 200);
+    assert_eq!(hide_when_free(&d, other).await.0, 200);
     assert_eq!(store.pending().await, Ok(Some(note)), "and stays as it was");
     // The turn is free again.
-    assert_eq!(store.take_turn(78, Duration::from_secs(30)).await, Ok(true));
+    take(store, 78).await;
 }
 
 #[tokio::test]

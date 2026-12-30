@@ -422,7 +422,8 @@ async fn many_visitors_of_the_numbers_cause_one_reading_and_block_no_order() {
 #[tokio::test]
 async fn the_console_learns_the_operator_the_age_of_the_history_and_the_wallets_of_a_market() {
     let mut s = Site::new().await;
-    s.get("/v1/analytics").await;
+    // No request waits for the first reading after a start, so the age is not known at once.
+    soon("the first reading", async || !s.get("/v1/health").await.1["historyAge"].is_null()).await;
     let (status, health) = s.get("/v1/health").await;
     assert_eq!(status, 200);
     assert_eq!((&health["chainId"], &health["exchange"]), (&json!(common::CHAIN), &json!(EXCHANGE)));
