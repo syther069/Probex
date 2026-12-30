@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { recoverTypedDataAddress, UserRejectedRequestError } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { addMarket, CATEGORIES, draftFrom, draftProblems, earliestCancel, hideMarket, LIST_TYPES, marketOf, type Draft } from '@/lib/exchange/listing';
-import { marketId, orderDomain, readRules } from '@/lib/exchange/types';
+import { marketId, orderDomain, readHealth, readRules } from '@/lib/exchange/types';
 import { MARKET, marketJson } from './fixtures/exchange';
 
 /** The owner's request to add or hide a market: what is checked, what is signed, and what is said when nothing is known. */
@@ -30,6 +30,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', site); site.mockRejectedValue(new Error('off')); role.mockResolvedValue(true);
   sign.mockImplementation(({ account: _account, ...typed }) => owner.signTypedData(typed));
   post.mockResolvedValue({ status: 201, json: { id: MARKET, market: marketJson() } });
+});
+
+it('the health of an older server says nothing about requests and wallets', () => {
+  const old = { chainId: 1, exchange: EXCHANGE, operator: USDC, historyAge: null };
+  expect(readHealth(old)).toMatchObject({ marketRequests: false, tradingWallets: undefined });
+  expect(readHealth({ ...old, marketRequests: true, tradingWallets: null })).toMatchObject({ marketRequests: true, tradingWallets: null });
+  expect(readHealth({ ...old, tradingWallets: 3 }).tradingWallets).toBe(3); expect(() => readHealth({ ...old, tradingWallets: 'all' })).toThrow();
 });
 
 describe('a new market', () => {

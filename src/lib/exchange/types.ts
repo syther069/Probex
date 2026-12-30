@@ -180,10 +180,13 @@ export type ExchangeHealth = {
   chainId: number; exchange: Address; operator: Address; historyAge: number | null;
   /** Whether it takes markets by the owner's signed request. */
   marketRequests: boolean;
+  /** How many wallets may trade during a private trial. Null: every wallet. Undefined: the server does not say. */
+  tradingWallets?: number | null;
 };
 export function readHealth(v: unknown): ExchangeHealth {
   const h = object(v);
-  return { chainId: int(h.chainId), exchange: address(h.exchange), operator: address(h.operator), historyAge: h.historyAge === null ? null : int(h.historyAge), marketRequests: h.marketRequests === true };
+  return { chainId: int(h.chainId), exchange: address(h.exchange), operator: address(h.operator), historyAge: h.historyAge === null ? null : int(h.historyAge), marketRequests: h.marketRequests === true,
+    tradingWallets: h.tradingWallets === undefined || h.tradingWallets === null ? h.tradingWallets : int(h.tradingWallets) };
 }
 export const readTraders = (v: unknown): Address[] => list(object(v).wallets).map(address);
 

@@ -153,6 +153,7 @@ function Server({ health }: { health: ExchangeHealth | null | undefined }) {
   return <Section title="Exchange server">
     <p className="text-sm"><Chip tone={same ? 'success' : 'danger'}>{same ? 'Answers' : 'Is for another exchange'}</Chip> <span className="text-ink-2">when this page was loaded</span></p>
     <p className={fresh ? note : 'text-xs font-bold text-warning'}>{health.historyAge === null ? 'It has not read the history of the exchange yet. After a start that takes a while. Until then it does not pay everybody.' : `Its history was ${age(health.historyAge)} old.${fresh ? '' : ' It could not read Arc in that time.'}`}</p>
+    {health.tradingWallets === undefined ? null : <p className="text-sm">{health.tradingWallets === null ? 'Every wallet may trade.' : `${health.tradingWallets} ${health.tradingWallets === 1 ? 'wallet' : 'wallets'} may trade.`}</p>}
     <p className="text-sm">Operator wallet: <span className="font-mono text-xs [overflow-wrap:anywhere]">{health.operator}</span></p>
     {wallet.data && !wallet.data.right ? <p role="alert" className="text-xs font-bold text-danger">This wallet does not have the OPERATOR role, so no match can go through.</p> : null}
     <p className="text-sm">{wallet.data ? <>Left for network fees: <strong>{usdcText(wallet.data.left / 10n ** 12n)}</strong></> : wallet.isError ? 'What it has left for network fees could not be read.' : 'Reading what it has left for network fees'}</p>

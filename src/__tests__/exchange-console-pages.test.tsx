@@ -206,6 +206,11 @@ describe('controls', () => {
     expect(look(<Controls sent={sent} health={health} />, kept).text).toContain('2.00 USDC are kept, because USDC refused the payment.');
     expect(look(<Controls sent={sent} health={health} />, arc(market())).text).not.toContain('because USDC refused the payment');
   });
+  it('says how many wallets may trade, when the server tells', () => {
+    const said = (tradingWallets?: number | null) => look(<Controls sent={sent} health={{ ...health, tradingWallets }} />, arc(market())).text;
+    expect(said(3)).toContain('3 wallets may trade.'); expect(said(1)).toContain('1 wallet may trade.'); expect(said(null)).toContain('Every wallet may trade.');
+    expect(said(undefined)).not.toContain('may trade');
+  });
   it('says loudly when the exchange holds less than it owes, or the server is not right', () => {
     const short = arc(market(), { money: { held: 1_000_000n, owed: 3_500_000n, locked: 3_500_000n, bonds: 0n, kept: 0n, fees: 0n } });
     expect(look(<Controls sent={sent} health={health} />, short).text).toContain('The exchange holds 2.50 USDC less than it owes.');
