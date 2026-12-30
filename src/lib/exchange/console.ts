@@ -295,8 +295,8 @@ const orNoAnswer = <T>(asked: Promise<T>): Promise<T> => asked.catch(() => { thr
 const requestOf = (clients: Clients, a: Action) =>
   ({ address: siteExchange(clients), abi: CONSOLE_ABI, functionName: a.functionName, args: a.args, account: clients.account, chain: clients.chain }) as unknown as Parameters<WalletClient['writeContract']>[0];
 
-/** Every check before a signature. Asks the wallet for nothing. Throws the sentence to show. */
-export async function prepare(clients: Clients, a: Action): Promise<void> {
+/** The right networks, a contract at its address, and a wallet with the role. Asks the wallet for nothing. Throws the sentence to show. */
+export async function checkSigner(clients: Clients, role: Role | null): Promise<void> {
   const { chain, publicClient, walletClient, account } = clients;
   const exchange = siteExchange(clients);
   const [chainId, code] = await orNoAnswer(Promise.all([publicClient.getChainId(), publicClient.getCode({ address: exchange })]));
@@ -304,8 +304,14 @@ export async function prepare(clients: Clients, a: Action): Promise<void> {
   if (!code || code === '0x') throw new PlainError('There is no exchange at its address on this network. Nothing was sent.');
   const walletChain = await walletClient.getChainId().catch(() => { throw new PlainError('Your wallet does not answer. Nothing was sent.'); });
   if (walletChain !== chain.id) throw new PlainError(`Switch your wallet to ${chain.name} first. Nothing was sent.`);
-  const read = reader(publicClient, exchange);
-  if (a.role && !await orNoAnswer(read('hasRole', [roleId(a.role), account]))) throw new PlainError(`This needs the ${a.role} role, and the connected wallet does not have it. Nothing was sent.`);
+  if (role && !await orNoAnswer(reader(publicClient, exchange)('hasRole', [roleId(role), account]))) throw new PlainError(`This needs the ${role} role, and the connected wallet does not have it. Nothing was sent.`);
+}
+
+/** Every check before a transaction. */
+export async function prepare(clients: Clients, a: Action): Promise<void> {
+  const { publicClient } = clients;
+  await checkSigner(clients, a.role);
+  const read = reader(publicClient, siteExchange(clients));
   if (await orNoAnswer(a.settled(read))) throw new PlainError('This is already done on Arc. Nothing was sent.');
   try {
     await publicClient.simulateContract(requestOf(clients, a) as unknown as Parameters<PublicClient['simulateContract']>[0]);

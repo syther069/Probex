@@ -71,7 +71,7 @@ export function siteExchange({ exchange }: Pick<Clients, 'exchange'>): Address {
 }
 
 /** The server must be for the same chain, exchange and USDC as this site. */
-function checkRules(rules: ExchangeRules, clients: Clients): void {
+export function checkRules(rules: ExchangeRules, clients: Clients): void {
   if (rules.chainId !== clients.chain.id || !same(rules.exchange, siteExchange(clients)) || !same(rules.usdc, clients.usdc)) {
     throw new PlainError('The exchange server is not for the network of this page. Nothing was signed.');
   }

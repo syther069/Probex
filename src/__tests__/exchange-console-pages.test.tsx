@@ -26,6 +26,7 @@ vi.mock('@/lib/networks', async (original) => {
 
 import Advice from '@/app/probex-console-internal/exchange/Advice';
 import Controls from '@/app/probex-console-internal/exchange/Controls';
+import Markets, { ExactMarket } from '@/app/probex-console-internal/exchange/Markets';
 import PayOut from '@/app/probex-console-internal/exchange/PayOut';
 import { ConsoleState } from '@/app/probex-console-internal/exchange/useConsole';
 import Settlement from '@/app/probex-console-internal/exchange/Settlement';
@@ -33,6 +34,7 @@ import ControlsPage from '@/app/probex-console-internal/controls/page';
 import CreationPage from '@/app/probex-console-internal/creation/page';
 import HomePage from '@/app/probex-console-internal/page';
 import SettlementPage from '@/app/probex-console-internal/settlement/page';
+import { readMarket } from '@/lib/exchange/types';
 import { marketJson, MARKET } from './fixtures/exchange';
 import { streamedHtml } from './helpers/server-tree';
 
@@ -162,8 +164,35 @@ describe('USDC that the list does not explain', () => {
   });
 });
 
+describe('the markets page', () => {
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: 3, marketRequests: true };
+  const page = (m: ArcMarket, roles: Role[], over: object = {}) => look(<Markets base="/c" sent={sent} health={{ ...health, ...over }} />, arc(m), roles);
+  it('has the form only for the PROPOSER, on a server that takes markets', () => {
+    const mine = page(market(), ['PROPOSER']);
+    expect(mine.text).toContain('Question'); expect(mine.text).toContain('(UTC)'); expect(mine.buttons).toContain('Check this market');
+    expect(mine.text).toContain('can never be changed');
+    expect(page(market(), ['PAUSER']).text).toContain('Adding a market needs the PROPOSER role, which your connected wallet does not have.');
+    expect(page(market(), ['PAUSER']).buttons).not.toContain('Check this market');
+    expect(page(market(), ['PROPOSER'], { marketRequests: false }).text).toContain('EXCHANGE_MARKET_REQUESTS');
+    expect(page(market(), ['PROPOSER'], { marketRequests: false }).buttons).not.toContain('Check this market');
+    expect(look(<Markets base="/c" sent={null} health={null} />, arc(market()), ['PROPOSER']).buttons).not.toContain('Check this market');
+  });
+  it('offers to hide a market only before its first match', () => {
+    expect(page(market({ status: 'none', closeTime: 0, cancelTime: 0, locked: 0n }), ['PROPOSER']).buttons).toContain('Hide this market');
+    const traded = page(market(), ['PROPOSER']);
+    expect(traded.buttons).not.toContain('Hide this market'); expect(traded.text).toContain('It had a match, so it stays on the list. It can be paused under |Controls|.');
+  });
+  it('shows everything that is signed, word for word', () => {
+    const { category, question, rule, ifUnclear, sourceName, sourceUrl, tradingEnds, closeTime, cancelTime, disputeWindow, bond } = readMarket(marketJson());
+    const { text } = look(<ExactMarket draft={{ category, question, rule, ifUnclear, sourceName, sourceUrl, tradingEnds, closeTime, cancelTime, disputeWindow, bond }} feeBps={100} now={closeTime - 86_400} />);
+    expect(text).toContain(MARKET); expect(text).toContain('Probex market terms, version 1'); expect(text).toContain(rule); expect(text).toContain('50.00 USDC'); expect(text).toContain('1%');
+    expect(text).toContain('These words, times and numbers can never be changed.');
+    expect(text).toMatch(/The last moment for a result/);
+  });
+});
+
 describe('controls', () => {
-  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: 3 };
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: 3, marketRequests: true };
   it('has both buttons while the state is not known', () => {
     const { text, buttons } = look(<Controls sent={sent} health={health} />, undefined, ['PAUSER']);
     expect(text).toContain('Now: |Unknown'); expect(buttons).toEqual(expect.arrayContaining(['Pause all matches', 'Resume all matches', 'Pause', 'Resume']));
@@ -190,7 +219,7 @@ it('reads the server as far as it answers, and nothing of an answer that is not 
   vi.stubEnv('NODE_ENV', 'development'); vi.stubEnv('NEXT_PUBLIC_EXCHANGE_LOCAL', 'true'); vi.stubEnv('EXCHANGE_LOCAL_URL', 'http://127.0.0.1:8797');
   const { exchangeForConsole } = await import('@/lib/exchange/server');
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: null };
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: null, marketRequests: true };
   h.fetch.mockImplementation(async (url: string) => Response.json(url.endsWith('/health') ? health : sent));
   expect(await exchangeForConsole()).toEqual({ markets: sent, health });
   h.fetch.mockImplementation(async (url: string) => (url.endsWith('/health') ? Promise.reject(new Error('off')) : Response.json({ markets: [{ ...marketJson(), question: 'Another question?' }] })));
@@ -199,7 +228,7 @@ it('reads the server as far as it answers, and nothing of an answer that is not 
 });
 
 it('has no server route and never reloads by itself', () => {
-  for (const f of ['Controls', 'ExchangeView', 'MarketItem', 'PayOut', 'Settlement', 'Sign', 'useConsole', 'Advice']) {
+  for (const f of ['Controls', 'ExchangeView', 'MarketItem', 'PayOut', 'Settlement', 'Sign', 'useConsole', 'Advice', 'Markets']) {
     const code = readFileSync(`src/app/probex-console-internal/exchange/${f}.tsx`, 'utf8');
     expect(code).not.toMatch(/\/actions\/|router\.refresh|getSql|PRIVATE_KEY/);
   }
