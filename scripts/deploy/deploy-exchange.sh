@@ -25,7 +25,7 @@ SETTINGS="${EXCHANGE_SETTINGS:-.env.exchange}"
 [ -f "$SETTINGS" ] || stop "there is no $SETTINGS. Copy mainnet/deploy/exchange.env.example to it and fill it in"
 wallets=(DEPLOYER_ADDRESS ADMIN_SAFE ARBITER_SAFE PROPOSER_WALLET PAUSER_WALLET OPERATOR_WALLET TREASURY)
 limits=(LIMIT_ORDER_USDC LIMIT_MARKET_USDC LIMIT_TOTAL_USDC PERMANENT_ORDER_USDC PERMANENT_MARKET_USDC PERMANENT_TOTAL_USDC)
-names=(EXCHANGE_REVIEWED_COMMIT "${wallets[@]}" "${limits[@]}")
+names=(EXCHANGE_NAME EXCHANGE_REVIEWED_COMMIT "${wallets[@]}" "${limits[@]}")
 for name in "${names[@]}"; do unset "$name"; done
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
@@ -43,6 +43,7 @@ for name in "${names[@]}"; do [ -n "${!name:-}" ] || missing+=("$name"); done
 for name in "${wallets[@]}"; do
   [[ "${!name}" =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "$name is not an address"
 done
+[[ "$EXCHANGE_NAME" =~ ^[a-z]{3,20}$ ]] || stop "EXCHANGE_NAME must be one word in small letters, such as trial"
 for name in "${limits[@]}"; do [[ "${!name}" =~ ^[1-9][0-9]*$ ]] || stop "$name must be whole USDC, such as 50"; done
 export USDC_ADDRESS=0x3600000000000000000000000000000000000000
 
@@ -53,7 +54,8 @@ OUT=deployments
 [[ "$RPC" =~ ^https?://(127\.0\.0\.1|localhost)(:|/|$) ]] && OUT=deployments/dry-run
 [ "$(cast chain-id --rpc-url "$RPC" 2>/dev/null)" = "$CHAIN" ] || stop "the node does not answer as Arc mainnet (chain $CHAIN)"
 [ "$OUT" = deployments ] || echo "PRACTICE on this computer. Nothing here is real."
-RECORD="$OUT/arc-$CHAIN-exchange.json"
+# Every exchange has a name and a record of its own, so a later one does not touch the record of an earlier one.
+RECORD="$OUT/arc-$CHAIN-exchange-$EXCHANGE_NAME.json"
 
 # ---------------------------------------------------------------- the code: the reviewed contract, from a clean copy
 
@@ -126,7 +128,15 @@ fi
 
 # ---------------------------------------------------------------- dry run, always
 
-[ ! -f "$ROOT/$RECORD" ] || stop "there is an exchange already: $RECORD"
+[ ! -f "$ROOT/$RECORD" ] || stop "there is an exchange with this name already: $RECORD"
+# Two open exchanges would split the markets, and a wrong name in the settings must not make a second one.
+open=""
+for earlier in "$ROOT/$OUT/arc-$CHAIN-exchange-"*.json; do
+  case "$earlier" in *.source.json) continue ;; esac
+  [ -f "$earlier" ] || continue
+  [ "$(cast call "$(field "$earlier" exchange)" "paused()(bool)" --rpc-url "$RPC" 2>/dev/null)" = true ] || open="$open $(field "$earlier" name)"
+done
+[ -z "$open" ] || [ "$MODE" != --send ] || stop "an earlier exchange is not paused:$open. Pause it first. Nothing was sent"
 PRICE="$(cast gas-price --rpc-url "$RPC")"
 MOST=$((PRICE * 2))
 "${script[@]}" --with-gas-price "$MOST" > dry.txt 2>&1 || { grep -E "Error|revert" dry.txt | tail -3 >&2; stop "the dry run refused these settings. Nothing was sent"; }
@@ -142,6 +152,7 @@ echo "  At most            $(usdc $NEED) USDC"
 echo "  In the wallet      $(usdc "$HAS") USDC"
 echo "  Commit             $EXCHANGE_COMMIT"
 echo
+[ -z "$open" ] || echo "NOTE: an earlier exchange is not paused:$open. Pause it before you send this."
 enough="$(node -e 'console.log(BigInt(process.argv[1]) >= BigInt(process.argv[2]) ? "yes" : "")' "$HAS" "$NEED")"
 if [ "$MODE" != --send ]; then
   [ -n "$enough" ] || echo "NOTE: the deploying wallet has too little USDC for this."

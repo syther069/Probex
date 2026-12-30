@@ -286,6 +286,30 @@ contract DeployProbexExchangeTest is Test {
         script.checkNotDeployed(old);
     }
 
+    /// The trial: the first limits are the permanent ones, so not even the admin Safe can raise them.
+    function testTheTrialCanNeverHoldMoreThanFiftyUsdc() public {
+        plan.setup.hardLimits = plan.setup.limits;
+        script.checkPlan(plan);
+        address exchange = script.deploy(plan);
+        script.explain(plan, exchange);
+        script.checkState(plan, exchange);
+        vm.prank(plan.setup.admin);
+        vm.expectRevert(ExchangeAccess.InvalidSetup.selector);
+        ProbexExchange(exchange).scheduleLimitRaise(ExchangeAccess.Limits(10e6, 25e6, 50e6 + 1));
+    }
+
+    /// A later exchange may have the same Safes and role wallets. Only the deploying wallet is a new one.
+    function testASecondExchangeKeepsTheWalletsOfTheFirst() public {
+        address first = script.deploy(plan);
+        plan.deployer = makeAddr("second deployer");
+        plan.setup.limits = ExchangeAccess.Limits(100e6, 250e6, 1_000e6);
+        script.checkPlan(plan);
+        script.checkNotDeployed(plan.deployer);
+        address second = script.deploy(plan);
+        assertTrue(first != second);
+        script.checkState(plan, second);
+    }
+
     // ---------------------------------------------------------------- reading back finds what is different
 
     function _differs(address exchange, string memory why) internal {
@@ -380,10 +404,12 @@ contract DeployProbexExchangeTest is Test {
         vm.setEnv("PERMANENT_MARKET_USDC", "1000");
         vm.setEnv("PERMANENT_TOTAL_USDC", "1000");
         vm.setEnv("EXCHANGE_COMMIT", "a commit");
+        vm.setEnv("EXCHANGE_NAME", "trial");
         assertEq(keccak256(abi.encode(script.readPlan())), keccak256(abi.encode(plan)));
 
         address exchange = script.deploy(plan);
         string memory json = script.recordJson(plan, exchange, 123, bytes32(uint256(7)));
+        assertEq(vm.parseJsonString(json, ".name"), "trial");
         assertEq(vm.parseJsonAddress(json, ".exchange"), exchange);
         assertEq(vm.parseJsonUint(json, ".firstBlock"), 123);
         assertEq(vm.parseJsonUint(json, ".chainId"), 5042);

@@ -226,14 +226,19 @@ contract DeployProbexExchange is Script {
     function explain(Plan memory p, address exchange) public view {
         ExchangeAccess.Setup memory s = p.setup;
         console2.log("");
-        console2.log("THE EXCHANGE");
+        console2.log("THE EXCHANGE:", vm.envOr("EXCHANGE_NAME", string("")));
         console2.log("  Chain              Arc mainnet, 5042");
         console2.log("  Its address        ", exchange);
         console2.log("  Its USDC           ", s.usdc);
         console2.log("  Code and settings  ", vm.toString(creationHash(p)));
         console2.log("");
         console2.log("WHO MAY DO WHAT");
-        _say("  Admin              ", s.admin, "changes wallets, raises limits after 2 days. A Safe");
+        bool fixedLimits = keccak256(abi.encode(s.limits)) == keccak256(abi.encode(s.hardLimits));
+        _say(
+            "  Admin              ",
+            s.admin,
+            fixedLimits ? "changes wallets. A Safe" : "changes wallets, raises limits after 2 days. A Safe"
+        );
         _say("  Arbiter            ", s.arbiter, "decides disputed results. A Safe");
         _say("  Proposer           ", s.proposer, "proposes results");
         _say("  Pauser             ", s.pauser, "stops new matches, lowers limits");
@@ -313,6 +318,7 @@ contract DeployProbexExchange is Script {
         w = vm.serializeAddress(w, "deployer", p.deployer);
 
         string memory key = "record";
+        vm.serializeString(key, "name", vm.envString("EXCHANGE_NAME"));
         vm.serializeString(key, "contract", "ProbexExchange");
         vm.serializeUint(key, "chainId", block.chainid);
         vm.serializeAddress(key, "exchange", exchange);
