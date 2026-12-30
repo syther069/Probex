@@ -100,7 +100,7 @@ read_back() { # transaction
   block="$(cast to-dec "$(field receipt.json blockNumber)")"
   cast tx "$1" input --rpc-url "$RPC" > deployments/input.txt
   "${script[@]}" --sig "confirm(address,uint256,bytes32,string,string)" "$exchange" "$block" "$1" deployments/input.txt deployments/record.json > check.txt 2>&1 \
-    || { grep -E "Error|revert" check.txt | tail -3 >&2; stop "the exchange at $exchange is not what the settings say. Do not use it"; }
+    || { grep -E "Error|revert" check.txt | tail -3 >&2; stop "the exchange at $exchange differs from the settings: see the line above. If it was only just made, do not use it"; }
   grep -E "^  (Read back|The deploying)" check.txt
   mkdir -p "$ROOT/$OUT"
   if [ ! -f "$ROOT/$RECORD" ]; then
