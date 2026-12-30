@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { consoleRequestContext, notFoundResponse } from '@/lib/admin/guard';
 import { ADMIN_COOKIE, readSession } from '@/lib/admin/session';
-import { askExchange, exchangeUrl, ExchangeUnavailable } from '@/lib/exchange/server';
+import { askExchange, exchangeUrl, ExchangeUnavailable, finishWork } from '@/lib/exchange/server';
 
 /**
  * Hands the owner's signed request to add or hide a market to the exchange server, reached only as
@@ -9,6 +9,8 @@ import { askExchange, exchangeUrl, ExchangeUnavailable } from '@/lib/exchange/se
  * exchange server checks the signature and asks Arc whether the wallet has the role.
  */
 export const dynamic = 'force-dynamic';
+/** As in /api/exchange: the answer, and then the exchange server may finish. */
+export const maxDuration = 130;
 
 /** The same as the exchange server takes: the longest words of a market and the signature of a smart wallet. */
 const MOST_BODY = 70_000;
@@ -34,6 +36,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
   try {
     const answer = await askExchange(path, JSON.stringify(on));
+    if (answer.status < 300) finishWork();
     return json(answer.json, answer.status);
   } catch (error) {
     console.error(`Exchange ${step} market:`, error instanceof ExchangeUnavailable ? error.message : 'unknown');

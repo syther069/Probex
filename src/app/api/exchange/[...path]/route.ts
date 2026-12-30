@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { clientIp } from '@/lib/ask-grok';
-import { askExchange, exchangeUrl, ExchangeUnavailable } from '@/lib/exchange/server';
+import { askExchange, exchangeUrl, ExchangeUnavailable, finishPayouts, finishWork } from '@/lib/exchange/server';
 import { networkEnv } from '@/lib/networks-server';
 import { rateLimiter } from '@/lib/rate-limit';
 import { tradeBlocked } from '@/lib/trade-country';
 
 export const dynamic = 'force-dynamic';
+/** The answer (12 s) and up to two calls after it that let the exchange server finish (WORK_SECONDS each). */
+export const maxDuration = 130;
 
 const MINUTE = 60_000;
 const reads = rateLimiter(300, MINUTE);
@@ -23,9 +25,20 @@ const POSTS = new RegExp(`^(?:orders|orders/${HASH}/cancel)$`);
 
 type Context = { params: Promise<{ path: string[] }> };
 
+type Seen = Parameters<typeof finishPayouts>[0][number];
+/** The markets in an answer: one market, or the ones of a portfolio. The browser checks the answer itself. */
+function marketsIn(json: unknown): Seen[] {
+  const answer = json as Partial<Seen> & { markets?: { market?: Seen }[] } | null;
+  const all = Array.isArray(answer?.markets) ? answer.markets.map((holding) => holding?.market) : [answer];
+  return all.filter((m): m is Seen => typeof m?.id === 'string' && typeof m.status === 'string' && typeof m.locked === 'string');
+}
+
 async function pass(path: string, body?: string) {
   try {
     const { status, json } = await askExchange(path, body);
+    // An accepted order or a cancel leaves work: a match, or a payout that waits.
+    if (body !== undefined && status < 300) finishWork();
+    if (body === undefined && status === 200) finishPayouts(marketsIn(json));
     return NextResponse.json(json, { status, headers });
   } catch (error) {
     console.error('Exchange unavailable:', error instanceof ExchangeUnavailable ? error.message : 'unknown');
