@@ -10,7 +10,7 @@ do there needs no protection: finalize a result, start a payout (it goes to the 
 There are three locks, and each one holds alone:
 
 1. **The server takes orders only from listed wallets.**
-2. **The contract holds at most 50 USDC** during the trial, 25 in one market. It is set at the deployment, and raising it takes 2 signatures and 2 days.
+2. **The contract never holds more than 50 USDC in bets**, 25 in one market. These limits are permanent: nobody can raise them, not even the admin Safe. The opening gets a contract of its own.
 3. **The public website keeps mainnet closed.** The trial site runs on the owner's computer.
 
 ## 1. The list of wallets
@@ -43,4 +43,5 @@ An order from a wallet that is not on the list is refused. The address of the se
 
 ## Later
 
-For the opening `EXCHANGE_WALLETS` becomes `everyone`. The owner makes that change on Vercel and redeploys, and it is written in the log.
+The opening gets a second contract with a server setting, a database and limits of its own ([step 9 of the runbook](exchange-runbook.md#9-after-the-trial-the-exchange-of-the-opening-owner)). There `EXCHANGE_WALLETS` becomes `everyone` as the
+very last step. The owner makes that change on Vercel and redeploys, and it is written in the log.

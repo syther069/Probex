@@ -3,7 +3,8 @@
 For the owner of Probex. Work from top to bottom and stop at the first thing that is not as written. **Nothing below has been
 done yet.** Steps marked **Owner** need the owner in person: a wallet, a password, real USDC or an account.
 
-The trial: only the owner's own wallets, about 50 USDC, one week. Everything was practised on a private copy of Arc on
+The trial: only the owner's own wallets, about 50 USDC, one week. Its contract can never hold more than 50 USDC in bets. **The public opening gets a second contract**, with its own limits and with
+everything the trial taught us: [step 9](#9-after-the-trial-the-exchange-of-the-opening-owner). Everything was practised on a private copy of Arc on
 30 December 2026: [the numbers](#what-it-costs).
 
 ## 0. Before anything
@@ -28,7 +29,7 @@ The contract needs five different ones; the treasury may be the admin Safe. That
 
 | Wallet | What it is | What it may do | USDC in it for the trial |
 |---|---|---|---|
-| Admin, also treasury | **Safe**, 2 of 3 signatures | Changes who has a role, raises limits after 2 days, gets the fees | 0 |
+| Admin, also treasury | **Safe**, 2 of 3 signatures | Changes who has a role, gets the fees | 0 |
 | Arbiter | **A second Safe**, 2 of 3, the same signers are fine | Decides disputed results | 0 |
 | Proposer | A normal wallet in the browser | Proposes results | 1 |
 | Pauser | Another normal wallet in the browser | Stops new matches, lowers limits | 1 |
@@ -52,22 +53,22 @@ to themselves, so it is certain that their keys work.
 
 ## 2. The contract (Owner)
 
-Copy `mainnet/deploy/exchange.env.example` to `.env.exchange` in the main folder, and fill in the addresses and limits. No key goes in.
+Copy `mainnet/deploy/exchange.env.example` to `.env.exchange` in the main folder, and fill in the addresses. The name `trial` and the limits are there already. No key goes in.
 
 ```bash
 bash scripts/deploy/deploy-exchange.sh            # shows everything in words and sends nothing
 bash scripts/deploy/deploy-exchange.sh --send     # the same, asks for the word DEPLOY, then for the password
 ```
 
-**Check before typing DEPLOY:** every address, the first limits (10 / 25 / 50) and the permanent ones. The permanent ones can never be
-raised by anybody.
+**Check before typing DEPLOY:** every address, and the limits: 10 / 25 / 50 in **both** lines, from the start and permanent. Nobody can ever raise
+them, the admin Safe included.
 
 It stops by itself on a wrong chain or USDC, a missing, compromised or testnet wallet, one wallet for two roles, an admin or
 arbiter that is not a Safe with 2 signatures, a Safe signer that is used for something else, more than 1,000 USDC in total, a contract other than the
-reviewed one, too little USDC, and when an exchange was made already.
+reviewed one, too little USDC, when there is an exchange with this name or from this deploying wallet already, and when an earlier exchange is not paused.
 
 **Check after:** the last lines say "Read back from Arc" and "The deploying wallet has no role and no power". They come from Arc, not from
-the computer. The address, the first block and all settings are now in `deployments/arc-5042-exchange.json`. Commit that file and the one
+the computer. The address, the first block and all settings are now in `deployments/arc-5042-exchange-trial.json`. Commit that file and the one
 ending in `.source.json`.
 
 | If | Then |
@@ -161,7 +162,7 @@ Then put four markets on the list. The owner signs each one with the **proposer*
 |---|---|---|
 | A | Day 2 | The normal way: right result, nobody disputes |
 | B | Day 2 | A wrong result, a dispute and a ruling |
-| C | Day 6 | Selling and merging |
+| C | Day 4 | Selling and merging |
 | D | Day 1 | No result at all |
 
 **Check:** `theprobex.xyz` still says that mainnet is not open. The local site shows the four markets with the right words, times and bond. The words can never be changed. A market with a mistake can be
@@ -180,9 +181,8 @@ hidden until its first match.
 | 3 | When the 24 hours of market B are over, not before: rule it right with the arbiter Safe | The right side is paid and the bond is back |
 | 3 | Finalize market A | The winner is paid without doing anything |
 | 3 | Sell tokens in market C. Merge a YES and a NO | USDC in the wallet, equal to the portfolio page |
-| 5 | Switch the server off (Vercel, the project, "Pause Project"). Pause the exchange and propose without it | Both work |
-| 5 | Market D got no result, and its cancel time has come. Cancel it | Every token pays 0.50 |
-| 5 | If all is well: the admin Safe calls `scheduleLimitRaise` with the limits of the opening ([how](exchange-emergency.md#send-something-from-a-safe)) | They can be applied 2 days later, with `applyLimitRaise` |
+| 4 | Switch the server off (Vercel, the project, "Pause Project"). Market C closes. Pause the exchange and propose the right result without the server. Then switch both on again | Both work. The result can be disputed for 24 hours |
+| 5 | Finalize market C. Market D got no result, and its cancel time has come: cancel it | C pays its winner. In D every token pays 0.50 |
 
 Every evening look at Usage on Vercel: the free plan is shared with theprobex.xyz, and when it is used up both stop. Then compare two numbers. The first may never be smaller than the second:
 
@@ -193,10 +193,44 @@ cast call $EX "owed()(uint256)" --rpc-url $RPC
 
 If one step fails: pause, and go to [exchange-emergency.md](exchange-emergency.md).
 
-## 9. After the trial
+## 9. After the trial: the exchange of the opening (Owner)
 
-Opening is a decision of its own, with its own review: the list of wallets, Vercel Pro and the paid database plan (both before the first stranger trades), a private Arc address, the texts of the site, and the reviewed
-lines of step 3 on `main`. Start with 3 to 5 markets.
+The contract of the trial cannot grow. The opening gets a new one, planned with 1,000 USDC in total. Nothing has to wait 2 days for that. The decision to open is one of its own, with a review of
+everything the trial changed.
+
+**First end the trial.**
+
+| | Do | Must be true afterwards |
+|---|---|---|
+| 1 | All four markets are final and everybody is paid | `cast call $EX "totalLocked()(uint256)" --rpc-url $RPC` is 0, and so are `totalBonds()` and `totalUnpaid()` |
+| 2 | Each trading wallet: `cancelAllOrders()`, and its permission back to 0 ([how](claim-from-the-contract.md#leave-completely)) | Nothing can be taken from it any more |
+| 3 | Pause the exchange, for good | `paused()` is true. Results and payouts would still work |
+| 4 | Send the fees: `cast send $EX "sendFees()" --account <any wallet> --rpc-url $RPC` | The admin Safe has them, and `owed()` is 0 |
+| 5 | Save a copy of the database (step 4). Vercel, the project of the server: "Pause Project" | The old server is off |
+
+If a market of the trial is still open, pause the exchange anyway and let that market end: a pause stops new matches only. The new contract may already be made then, but the server cannot be switched before
+the last payout, or the payouts must be made by hand from the console.
+
+**Then the second contract.**
+
+| | Do | Why |
+|---|---|---|
+| 1 | Make a **new deploying wallet**, with about 1 USDC | The script refuses one that has made a contract |
+| 2 | Keep the settings of the trial as `.env.exchange.trial`. In `.env.exchange` change the name to `opening`, the deploying wallet, the reviewed commit and the limits | The record of the trial stays as it is. The new one is `deployments/arc-5042-exchange-opening.json` |
+| 3 | Step 2 again, from the dry run on | The script stops as long as the trial is not paused |
+| 4 | Step 4 again: **a new, empty database**, now on the paid plan | One database belongs to one exchange. The server refuses the old one |
+| 5 | On Vercel, in the project of the server: the new `EXCHANGE_ADDRESS`, `EXCHANGE_FIRST_BLOCK`, `EXCHANGE_DATABASE_URL` and a new `EXCHANGE_SITE_SECRET`. Redeploy, then resume the project | Check it as in step 5. `EXCHANGE_WALLETS` keeps the owner's wallets for now |
+| 6 | The new address (`MAINNET_EXCHANGE`) and the new secret in the site | Orders are signed for one contract. One that was signed for the trial is worth nothing on the new one |
+| 7 | Step 6 again, then one small bet between two of the owner's wallets | Everything works before a stranger comes |
+| 8 | Vercel Pro, a private Arc address, the texts of the site, the reviewed lines of step 3 on `main`. At last `EXCHANGE_WALLETS` becomes `everyone` | Start with 3 to 5 markets |
+
+**The same wallets can be used again:** both Safes, the proposer, the pauser and the operator. Their roles in one contract have nothing to do with the other. Two exceptions:
+
+- The deploying wallet, see above.
+- **The operator must never work for two running servers.** Each would count the transactions of this wallet alone, and they would replace each other's. So the old server is off before the new one starts. If the old one
+  has to go on for a while, the new one needs an operator wallet of its own. The same if there is the smallest doubt about its key.
+
+After the switch never use "Rollback" to a version from the trial: it would come back with the old address and the old database.
 
 ## What it costs
 
@@ -205,7 +239,8 @@ Measured on a private copy of Arc mainnet and on Arc's own node (estimates only,
 | Once | Gas | USDC |
 |---|---|---|
 | The contract | 5,363,060 | **0.13**. The wallet must hold 0.33, because the command allows twice the price of the moment |
-| Two Safes | 295,898 each | 0.015 |
+| Two Safes, used for both contracts | 295,898 each | 0.015 |
+| The contract of the opening | about the same | **0.13**, from a new deploying wallet with about 1 USDC |
 
 | Each time | USDC | Paid by |
 |---|---|---|

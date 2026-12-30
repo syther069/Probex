@@ -7,7 +7,7 @@ For the owner of Probex. First stop the harm, then look for the cause. Write dow
 This needs only the pauser wallet and a connection to Arc. The website, the server and the database may all be down.
 
 ```bash
-export RPC=https://rpc.mainnet.arc.io EX=<the exchange, from deployments/arc-5042-exchange.json>
+export RPC=https://rpc.mainnet.arc.io EX=<the exchange, from its record deployments/arc-5042-exchange-....json>
 cast send $EX "setPaused(bool)" true --account probex-pauser --rpc-url $RPC
 cast call $EX "paused()(bool)" --rpc-url $RPC      # must print true
 ```
@@ -58,13 +58,13 @@ After the time to dispute nothing can be changed any more. Tell the people who l
 |---|---|---|---|
 | Operator | No matches | Matches orders to its own advantage, but only inside what people signed. Spends its fee money | Pause. Stop the server: Vercel, the project of the server, Settings, "Pause Project". Admin Safe: give the role to a new wallet, take it from the old one. New `EXCHANGE_OPERATOR_KEY` on Vercel, redeploy, resume the project |
 | Proposer | No results. After the cancel time every token pays 0.50 | Proposes wrong results. If nobody disputes in time, they pay | Dispute every wrong one. Admin Safe: change the role |
-| Pauser | Nobody can pause | Pauses, and lowers the limits to almost nothing. Takes nothing | Admin Safe: change the role, then resume. Raising the limits again takes 2 days |
+| Pauser | Nobody can pause | Pauses, and lowers the limits to almost nothing. Takes nothing | Admin Safe: change the role, then resume. The Safe can set the limits back, up to the permanent ones, and that takes 2 days |
 | Arbiter Safe (2 signers) | Disputes end in a cancel | **Decides disputes wrongly, also ones it starts itself. It can move everything that is locked to the wrong side.** Never before the time to dispute is over, so there are up to 24 hours or more to stop it | Admin Safe at once: take the role away. Pause. Then name a new arbiter |
 | Admin Safe (2 signers) | No role can ever be changed, and the fees stay there. Results and payouts go on | **Gives itself every role. A new arbiter can decide only after 2 days, then the same harm as the arbiter.** It can also take the real arbiter away, so that disputes end at 0.50 | If two signers still have their keys: take back every role it gave, and move the admin to a new Safe (2 days). If not: pause, but the thief can resume. Tell everybody to cancel their orders and to set their permission to 0. Put up a new exchange |
 | One signer of a Safe | Nothing. Two are left | Nothing alone | Replace this signer in both Safes the same day |
 | Deploying wallet | Nothing | Nothing | Nothing. It has no power |
 
-The limits of the contract bound all of this: during the trial 50 USDC, later at most 1,000. USDC in people's own wallets can only be taken by a match they signed.
+The permanent limits of the contract bound all of this, and no key can raise them: 50 USDC in bets for the trial. The contract of the opening gets its own, planned 1,000. Bonds of disputes come on top. USDC in people's own wallets can only be taken by a match they signed.
 
 Changing a role takes two transactions of the admin Safe. The new wallet must not have one of the other roles. **A new arbiter
 can decide only 2 days after it was named**, so name it the same day: a market is cancelled at 0.50 when nobody decided by its cancel time.
@@ -85,9 +85,11 @@ In the Safe app: New transaction, Transaction Builder, the address of the exchan
 
 ```bash
 cast calldata "rule(bytes32,uint8)" $MARKET 2
-cast calldata "scheduleLimitRaise((uint128,uint128,uint128))" "(100000000,250000000,1000000000)"   # 100 / 250 / 1,000 USDC
-cast calldata "applyLimitRaise()"                                                                    # 2 days later
+cast calldata "scheduleLimitRaise((uint128,uint128,uint128))" "(10000000,25000000,50000000)"   # back to 10 / 25 / 50 USDC
+cast calldata "applyLimitRaise()"                                                                # 2 days later
 ```
+
+The last two are only for limits that were lowered. More than the permanent limits is refused, for everybody. The contract of the trial starts at its permanent limits, so there is nothing to raise.
 
 **If the Safe app is down**, the Safe itself still works. Both signers must then be in a keystore on this computer (`cast wallet import`).
 
@@ -116,7 +118,7 @@ This way was practised with a real Safe 1.5.0 on a private copy of Arc. The orde
   5. Look at the list of markets: hide again what was hidden since, add again what was added since, with the same words and times.
   6. Resume the exchange. What happened on Arc has read itself back in.
 - **The contract** cannot be changed or taken back. To leave it: pause it, let the open markets end and pay out, send the fees (`sendFees()`), and put up a new one with a new deploying
-  wallet, for about 0.13 USDC.
+  wallet, for about 0.13 USDC: [step 9 of the runbook](exchange-runbook.md#9-after-the-trial-the-exchange-of-the-opening-owner).
 
 ## Afterwards
 

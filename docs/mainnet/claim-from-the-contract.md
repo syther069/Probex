@@ -9,7 +9,7 @@ Never paste a private key into a command. Import it once into an encrypted keyst
 
 ```bash
 export RPC=https://rpc.mainnet.arc.io
-export EX=<the exchange, from deployments/arc-5042-exchange.json>
+export EX=<the exchange, from its record deployments/arc-5042-exchange-....json>
 export ME=<your wallet address>
 export MARKET=<the market's id, from its page link>
 cast chain-id --rpc-url $RPC                                                             # must print 5042
