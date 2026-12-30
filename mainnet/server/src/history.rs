@@ -10,12 +10,15 @@ use std::time::{Duration, Instant};
 use alloy::primitives::{Address, B256};
 use probex_core::cost;
 
-use crate::chain::{Chain, ChainError, Outcome};
+use crate::chain::{Chain, ChainError, EventsError, Outcome};
 use crate::service::{Service, WorkError};
 use crate::store::Store;
 
 /// Blocks in one question. Arc's public nodes take 10,000; one that refuses gets smaller questions.
 const MOST_BLOCKS: u64 = 10_000;
+/// How often in a row the same question is asked again when the node says that they come too often. Then it gets a smaller one,
+/// because some nodes say the same about too many blocks.
+const TOO_OFTEN: u32 = 4;
 /// Blocks that are read again each time, for a node that was behind and did not say so. An event still counts once.
 const AGAIN: u64 = 100;
 
@@ -249,11 +252,17 @@ impl Default for Reading {
 impl<S: Store, C: Chain> Service<S, C> {
     /// Reads on from the last block that was read to the newest one. What is read stays, also when it stops halfway.
     /// Matching never waits for this.
+    ///
+    /// Only the first question comes at once. The others wait a moment, because Arc's node refuses many in a row.
     pub async fn read_history(&self) -> Result<(), WorkError> {
         let mut blocks = self.reading.blocks.lock().await;
         let first = self.settings().first_block;
         let mut from = first.max(self.store.history_next().await?.saturating_sub(AGAIN));
+        let pause = self.settings().between_ranges;
+        let (mut wait, mut too_often) = (Duration::ZERO, 0);
         loop {
+            tokio::time::sleep(wait).await;
+            wait = pause;
             let asked = Instant::now();
             // Asked again after a refusal: a node that does not answer at all ends it here.
             let head = self.chain.head().await?;
@@ -263,12 +272,20 @@ impl<S: Store, C: Chain> Service<S, C> {
             let to = head.min(from + *blocks - 1);
             let events = match self.chain.events(from, to).await {
                 Ok(events) => events,
-                Err(_) if *blocks > 1 => {
-                    *blocks = (*blocks / 4).max(1);
+                Err(EventsError::TooOften) if too_often < TOO_OFTEN => {
+                    too_often += 1;
+                    wait = pause * 2u32.pow(too_often);
                     continue;
                 }
-                Err(e) => return Err(e.into()),
+                Err(_) if *blocks > 1 => {
+                    *blocks = (*blocks / 4).max(1);
+                    too_often = 0;
+                    continue;
+                }
+                Err(EventsError::TooOften) => return Err(ChainError("asked too often".to_owned()).into()),
+                Err(EventsError::Other(e)) => return Err(e.into()),
             };
+            too_often = 0;
             self.look_at_cancelled(&events).await?;
             let kept = events.into_iter().filter(|e| !matches!(e.what, What::Cancelled { .. } | What::AllCancelled { .. }));
             if !self.store.add_events(from, to, kept.collect()).await? {

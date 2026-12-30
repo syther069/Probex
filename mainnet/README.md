@@ -14,8 +14,8 @@ set, so a restart loses nothing: the next server goes on where the last one stop
 setting they are in memory only and gone at the end, and the server says so. On Arc mainnet it does not run like that.
 
 Trades, volume, payouts and what a wallet paid come from the events of the contract, so a restart loses none of it. The server
-reads them from the first block of the exchange, in ranges the node accepts, and then goes on whenever a page or a match needs
-it. A number is given only when everything was read and the events add up to what the contract holds. Until then the answer says
+reads them from the first block of the exchange, in ranges the node accepts and with 0.7 seconds between them, because Arc's node
+refuses many questions in a row. Then it goes on whenever a page or a match needs it. A number is given only when everything was read and the events add up to what the contract holds. Until then the answer says
 that it is not known. Orders never wait for this.
 
 ## Try it on this computer

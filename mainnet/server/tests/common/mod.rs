@@ -5,7 +5,7 @@ pub mod stores;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
 use alloy::signers::SignerSync;
@@ -15,7 +15,7 @@ use probex_core::{
     Eip712Domain, Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, Terms, cancel_digest, check_order, cost, crosses,
     domain, fee_of, market_id, order_digest, order_hash, signer_of,
 };
-use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
+use probex_server::chain::{EventsError, Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
 use probex_server::history::{Event, Match, What};
 use probex_server::store::{Record, Signed};
 use probex_server::{Chain, ChainError, Closed, Service, Settings, Store};
@@ -90,6 +90,10 @@ pub struct World {
     pub logs_behind: u64,
     /// The ranges that were asked for.
     pub ranges: Vec<(u64, u64)>,
+    /// The node takes this many questions about events, then refuses that many because they come too often.
+    pub log_limit: Option<(u32, u32)>,
+    /// Every question about events, also the refused ones, and when it came.
+    pub asked: Vec<(u64, u64, Instant)>,
     /// USDC of disputes that are not decided.
     pub bonds: u128,
     /// USDC that is missing in the contract. It can never happen; a page has to show it if it does.
@@ -564,21 +568,31 @@ impl Chain for Fake {
     async fn head(&self) -> Result<u64, ChainError> {
         self.read(|w| w.height)
     }
-    async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, ChainError> {
+    async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, EventsError> {
         tokio::task::yield_now().await;
+        self.lock().asked.push((from, to, Instant::now()));
         if self.lock().logs_hang {
             tokio::time::sleep(Duration::from_secs(600)).await;
         }
         {
             let mut w = self.lock();
+            match w.log_limit {
+                Some((0, 0)) => w.log_limit = None,
+                Some((0, n)) => {
+                    w.log_limit = Some((0, n - 1));
+                    return Err(EventsError::TooOften);
+                }
+                Some((n, then)) => w.log_limit = Some((n - 1, then)),
+                None => {}
+            }
             match w.log_reads {
-                Some(0) => return Err(ChainError("no logs".into())),
+                Some(0) => return Err(ChainError("no logs".into()).into()),
                 Some(n) => w.log_reads = Some(n - 1),
                 None => {}
             }
             assert!(from <= to && to <= w.height, "{from} to {to}, but the newest is {}", w.height);
             if w.most_range > 0 && to - from >= w.most_range {
-                return Err(ChainError("too many blocks".into()));
+                return Err(ChainError("too many blocks".into()).into());
             }
             w.ranges.push((from, to));
         }
@@ -586,6 +600,7 @@ impl Chain for Fake {
             let to = to.min(w.height.saturating_sub(w.logs_behind));
             w.logs.iter().filter(|e| (from..=to).contains(&e.block)).cloned().collect()
         })
+        .map_err(EventsError::from)
     }
     async fn send(&self, raw: &Bytes) -> Result<(), ChainError> {
         tokio::task::yield_now().await;
@@ -671,14 +686,20 @@ impl Town {
 
     pub fn server_with(&self, me: u32, turn: Duration) -> Service<AnyStore, Fake> {
         let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
-        (s.looks, s.pause, s.turn) = (2, Duration::from_millis(1), turn);
+        (s.looks, s.pause, s.turn, s.between_ranges) = (2, Duration::from_millis(1), turn, Duration::ZERO);
         Service::new(self.store.clone(), self.chain.clone(), s, me)
+    }
+
+    /// One that waits this long between two questions about events.
+    pub fn server_with_pause(&self, between_ranges: Duration) -> Service<AnyStore, Fake> {
+        let s = Settings { between_ranges, ..Settings::new(CHAIN, EXCHANGE, FIRST) };
+        Service::new(self.store.clone(), self.chain.clone(), s, 1)
     }
 
     /// Like a real one: it waits for its turn.
     pub fn server_that_waits(&self, me: u32) -> Service<AnyStore, Fake> {
         let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
-        (s.looks, s.pause) = (2_000, Duration::from_millis(1));
+        (s.looks, s.pause, s.between_ranges) = (2_000, Duration::from_millis(1), Duration::ZERO);
         Service::new(self.store.clone(), self.chain.clone(), s, me)
     }
 

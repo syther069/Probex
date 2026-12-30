@@ -42,6 +42,9 @@ pub struct Settings {
     pub first_block: u64,
     /// How long a reading of the history that reached the newest block is good for.
     pub good_for: Duration,
+    /// The pause between two questions about events. Arc's public node takes 12 in a row and then refuses; with 0.7 seconds
+    /// between them it took all of 63 (measured 30 December 2026).
+    pub between_ranges: Duration,
     /// How long a server keeps the turn. Longer than one round takes.
     pub turn: Duration,
     /// How often, and with what pause, it looks for a result before it leaves that to the next round.
@@ -60,6 +63,7 @@ impl Settings {
             exchange,
             first_block,
             good_for: Duration::from_secs(10),
+            between_ranges: Duration::from_millis(700),
             turn: Duration::from_secs(60),
             looks: 20,
             pause: Duration::from_millis(500),

@@ -20,6 +20,21 @@ impl std::error::Error for ChainError {}
 
 type Answer<T> = Result<T, ChainError>;
 
+/// Why there are no events.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EventsError {
+    /// The node got too many questions in a short time. The same one is fine a moment later.
+    TooOften,
+    /// Anything else, for example too many blocks at once.
+    Other(ChainError),
+}
+
+impl From<ChainError> for EventsError {
+    fn from(e: ChainError) -> Self {
+        Self::Other(e)
+    }
+}
+
 /// An order as the contract sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OnChain {
@@ -136,5 +151,5 @@ pub trait Chain: Send + Sync {
     /// The number of the newest block.
     fn head(&self) -> impl Future<Output = Answer<u64>> + Send;
     /// The events of the exchange in these blocks, both ends included, in their order. An error when that is too much at once.
-    fn events(&self, from: u64, to: u64) -> impl Future<Output = Answer<Vec<Event>>> + Send;
+    fn events(&self, from: u64, to: u64) -> impl Future<Output = Result<Vec<Event>, EventsError>> + Send;
 }

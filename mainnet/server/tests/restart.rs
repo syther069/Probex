@@ -12,7 +12,7 @@ use alloy::sol_types::SolCall;
 use alloy::transports::http::reqwest::Client;
 use net::{Calls, KEYS, Net, OPERATOR, PROPOSER, USER, sign, who};
 use probex_core::{Eip712Domain, LAUNCH_FEE_BPS, LOT, Market, Order, domain, order_digest, order_hash};
-use probex_server::chain::{Funds, LimitsNow, MarketNow, MoneyNow, OnChain, Tokens, Trial};
+use probex_server::chain::{EventsError, Funds, LimitsNow, MarketNow, MoneyNow, OnChain, Tokens, Trial};
 use probex_server::history::{Event, What};
 use probex_server::store::Signed;
 use probex_server::{Chain, ChainError, Closed, EvmChain, PgStore, Placed, Service, Settings, Store};
@@ -40,6 +40,9 @@ macro_rules! mortal_chain {
             $(async fn $name(&self, $($arg: $kind),*) -> Result<$out, ChainError> {
                 self.1.step(self.0.$name($($arg),*)).await
             })*
+            async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, EventsError> {
+                self.1.step(self.0.events(from, to)).await
+            }
         }
     };
 }
@@ -61,7 +64,6 @@ mortal_chain! {
     unpaid(wallet: Address) -> u128,
     money() -> MoneyNow,
     head() -> u64,
-    events(from: u64, to: u64) -> Vec<Event>,
 }
 
 /// The chain, the contract, the database and one market. Every server of it is a program of its own.

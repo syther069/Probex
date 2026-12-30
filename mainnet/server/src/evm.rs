@@ -18,7 +18,9 @@ use alloy::transports::http::reqwest::Client;
 use alloy::transports::{RpcError, TransportErrorKind};
 use probex_core::{Exchange, Order, domain, order_digest};
 
-use crate::chain::{Chain, ChainError, Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
+use crate::chain::{
+    Chain, ChainError, EventsError, Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial,
+};
 use crate::config::{Config, ConfigError, MAINNET_OPEN, check_network};
 use crate::history::{Event, Match, What};
 use crate::store::Signed;
@@ -53,6 +55,16 @@ pub struct EvmChain {
 }
 
 type Answer<T> = Result<T, ChainError>;
+
+/// Whether the node only wants to be asked less often. The driver knows the codes that nodes use for it, Arc's -32005 too.
+fn refused(e: &RpcError<TransportErrorKind>) -> EventsError {
+    let too_often = match e {
+        RpcError::ErrorResp(answer) => answer.is_retry_err(),
+        RpcError::Transport(kind) => kind.is_retry_err(),
+        _ => false,
+    };
+    if too_often { EventsError::TooOften } else { unclear(e).into() }
+}
 
 /// Says what kind of thing went wrong. Never the message of the connection, which holds the address of the node.
 fn unclear(e: &RpcError<TransportErrorKind>) -> ChainError {
@@ -154,7 +166,10 @@ impl EvmChain {
         }
         // The constructor writes down the first treasury. A later start would leave out matches and nobody would see it.
         let made = chain.logs(config.first_block, config.first_block, vec![Exchange::TreasuryChanged::SIGNATURE_HASH]);
-        let first = made.await.map_err(ConfigError::Arc)?;
+        let first = made.await.map_err(|e| match e {
+            EventsError::TooOften => ConfigError::Arc(ChainError("asked too often".to_owned())),
+            EventsError::Other(e) => ConfigError::Arc(e),
+        })?;
         if !first.iter().any(|l| l.log_decode::<Exchange::TreasuryChanged>().is_ok_and(|e| e.data().previous == Address::ZERO)) {
             return Err(ConfigError::OtherFirstBlock);
         }
@@ -170,9 +185,9 @@ impl EvmChain {
         self.chain_id
     }
 
-    async fn logs(&self, from: u64, to: u64, kinds: Vec<B256>) -> Answer<Vec<Log>> {
+    async fn logs(&self, from: u64, to: u64, kinds: Vec<B256>) -> Result<Vec<Log>, EventsError> {
         let filter = Filter::new().address(self.exchange).event_signature(kinds).from_block(from).to_block(to);
-        self.provider.get_logs(&filter).await.map_err(|e| unclear(&e))
+        self.provider.get_logs(&filter).await.map_err(|e| refused(&e))
     }
 
     /// Reads from the exchange.
@@ -359,7 +374,7 @@ impl Chain for EvmChain {
         self.provider.get_block_number().await.map_err(|e| unclear(&e))
     }
 
-    async fn events(&self, from: u64, to: u64) -> Answer<Vec<Event>> {
+    async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, EventsError> {
         let kinds = vec![
             Exchange::Matched::SIGNATURE_HASH,
             Exchange::Merged::SIGNATURE_HASH,
@@ -378,16 +393,16 @@ impl Chain for EvmChain {
         let mut times = HashMap::new();
         for log in self.logs(from, to, kinds).await? {
             let (Some(block), Some(index), Some(tx)) = (log.block_number, log.log_index, log.transaction_hash) else {
-                return Err(odd("an event"));
+                return Err(odd("an event").into());
             };
             if !(from..=to).contains(&block) || log.address() != self.exchange || log.removed {
-                return Err(odd("an event"));
+                return Err(odd("an event").into());
             }
             let at = match (log.block_timestamp, times.get(&block)) {
                 (Some(at), _) | (None, Some(&at)) => at,
                 (None, None) => {
                     // Not every node puts the time into the event.
-                    let found = self.provider.get_block_by_number(block.into()).await.map_err(|e| unclear(&e))?;
+                    let found = self.provider.get_block_by_number(block.into()).await.map_err(|e| refused(&e))?;
                     let at = found.ok_or_else(|| odd("the block of an event"))?.header.timestamp;
                     times.insert(block, at);
                     at
