@@ -80,7 +80,8 @@ async fn it_begins_no_match_but_finishes_the_one_it_began() {
     let s = t.server(1);
     s.stop();
     assert_eq!(s.work().await, Ok(vec![Step::Nothing]));
-    assert_eq!((t.chain.lock().sends, t.store.pending().await), (0, Ok(None)));
+    assert_eq!(t.store.pending().await, Ok(None));
+    assert_eq!(t.chain.lock().sends, 0);
 
     t.chain.lock().post = Post::Silent;
     assert!(matches!(t.server(2).work().await.expect("works")[..], [Step::Waiting(_)]));
@@ -88,7 +89,8 @@ async fn it_begins_no_match_but_finishes_the_one_it_began() {
     t.chain.lock().post = Post::Mined;
     t.chain.mine();
     assert!(matches!(s.work().await.expect("works")[..], [Step::Done(_), Step::Nothing]));
-    assert_eq!((t.chain.lock().mined.len(), t.store.pending().await), (1, Ok(None)));
+    assert_eq!(t.store.pending().await, Ok(None));
+    assert_eq!(t.chain.lock().mined.len(), 1);
     turn_is_free(&t).await;
     // The second pair is for the next server.
     assert!(matches!(t.server(3).work().await.expect("works")[..], [Step::Done(_), Step::Nothing]));

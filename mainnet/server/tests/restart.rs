@@ -11,7 +11,7 @@ use alloy::primitives::{Address, B256, Bytes, U256};
 use alloy::sol_types::SolCall;
 use alloy::transports::http::reqwest::Client;
 use axum::http::header::{AUTHORIZATION, HeaderMap, HeaderValue};
-use net::{Calls, KEYS, Net, OPERATOR, PROPOSER, USER, sign, who};
+use net::{Calls, KEYS, Net, OPERATOR, PAUSER, PROPOSER, USER, sign, who};
 use probex_core::{Eip712Domain, LAUNCH_FEE_BPS, LOT, Market, Order, domain, order_digest, order_hash};
 use probex_server::chain::{EventsError, Funds, LimitsNow, MarketNow, MoneyNow, OnChain, Tokens, Trial};
 use probex_server::history::{Event, What};
@@ -213,9 +213,10 @@ const SECRET: &str = "a-test-secret-of-36-characters-12345";
 const SHOWN: &str = "Bearer a-test-secret-of-36-characters-12345";
 
 impl Program {
-    async fn start(net: &Net, exchange: Address, url: &str, log: &std::path::Path) -> Self {
+    /// The program itself, which may end at once. `more` are further settings.
+    fn spawn(net: &Net, exchange: Address, url: &str, log: &std::path::Path, more: &[(&str, String)]) -> Child {
         let out = std::fs::OpenOptions::new().create(true).append(true).open(log).expect("a log");
-        let child = Command::new(env!("CARGO_BIN_EXE_probex-server"))
+        Command::new(env!("CARGO_BIN_EXE_probex-server"))
             .env("EXCHANGE_RPC_URL", format!("http://127.0.0.1:{}", net.port))
             .env("EXCHANGE_ADDRESS", exchange.to_string())
             .env("EXCHANGE_FIRST_BLOCK", net.first_block.load(Ordering::Relaxed).to_string())
@@ -226,10 +227,20 @@ impl Program {
             .env("EXCHANGE_WALLETS", [USER, USER + 1, USER + 2].map(|i| who(i).to_string()).join(","))
             .env("EXCHANGE_SITE_SECRET", SECRET)
             .env_remove("EXCHANGE_MARKETS")
+            .env_remove("EXCHANGE_CLOSE_ORDERS_BEFORE")
+            .envs(more.iter().map(|(name, value)| (name, value)))
             .stdout(Stdio::from(out.try_clone().expect("a log")))
             .stderr(Stdio::from(out))
             .spawn()
-            .expect("the program was built");
+            .expect("the program was built")
+    }
+
+    async fn start(net: &Net, exchange: Address, url: &str, log: &std::path::Path) -> Self {
+        Self::start_with(net, exchange, url, log, &[]).await
+    }
+
+    async fn start_with(net: &Net, exchange: Address, url: &str, log: &std::path::Path, more: &[(&str, String)]) -> Self {
+        let child = Self::spawn(net, exchange, url, log, more);
         let show = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_static(SHOWN))]);
         let program = Self { child, http: Client::builder().default_headers(show).build().expect("a client") };
         for _ in 0..100 {
@@ -437,4 +448,60 @@ async fn a_killed_server_starts_again_with_the_same_orders_and_pays_everybody() 
     std::fs::remove_file(&log).expect("removed");
     assert!(said.starts_with("3 wallets may trade.") && !said.contains(SECRET), "{said}");
     assert!(said.contains("kept in the database") && !said.contains("55433") && !said.contains("probex_test"), "{said}");
+}
+
+/// A wallet cancelled its order, and then the database was put back to the moment before that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs anvil, the compiled contract and Postgres"]
+async fn after_a_restore_the_owner_closes_what_waits_before_anything_is_matched() {
+    let _one = ONE.lock().await;
+    let mut p = Place::new().await;
+    let (ann, ben) = (USER, USER + 1);
+    let log = std::env::temp_dir().join(format!("probex-restored-{}.log", std::process::id()));
+    let ((a, a_signed), (b, b_signed)) = (p.order(ann, true), p.order(ben, false));
+    let healthy = p.server(1, Life::default()).await;
+    healthy.place(a.clone(), a_signed).await.expect("accepted");
+    // What a restore does to a cancel: the order waits as before. Ben's order would match it at once.
+    healthy.place(b.clone(), b_signed).await.expect("accepted");
+    net_time(&p, 10).await;
+    let now = healthy.chain.0.now().await.expect("answers");
+    let close = [("EXCHANGE_CLOSE_ORDERS_BEFORE", now.to_string())];
+
+    // Not paused: it does not start, and says why.
+    let refused = Program::spawn(&p.net, p.exchange, &p.url, &log, &close).wait().expect("ends");
+    let said = std::fs::read_to_string(&log).expect("a log");
+    assert!(!refused.success() && said.contains("would close 2 waiting orders") && said.contains("paused"), "{said}");
+    let nonce = healthy.chain.0.next_nonce().await;
+    for o in [&a, &b] {
+        assert_eq!(healthy.store.0.order(order_hash(o)).await.expect("answers").expect("is there").closed, None);
+    }
+
+    let pause = async |on: bool| {
+        p.net.send(PAUSER, Some(p.exchange), Calls::setPausedCall { paused: on }.abi_encode()).await;
+    };
+    pause(true).await;
+    let server = Program::start_with(&p.net, p.exchange, &p.url, &log, &close).await;
+    assert!(std::fs::read_to_string(&log).expect("a log").contains("2 waiting orders from before"));
+    pause(false).await;
+    // It goes on: two new orders match, and the old ones never do.
+    for (user, yes) in [(ann, true), (ben, false)] {
+        let (o, signature) = p.order(user, yes);
+        assert_eq!(server.post("orders", order_body(&o, &signature)).await.0, 201);
+    }
+    for o in [&a, &b] {
+        let view = server.get(&format!("orders/{}", order_hash(o))).await;
+        assert_eq!((&view["state"], &view["reason"], &view["filled"]), (&json!("closed"), &json!("cancelled"), &json!("0")));
+    }
+    assert_eq!(healthy.chain.0.next_nonce().await, nonce.map(|n| n + 1), "one match");
+    drop(server);
+    // The setting is still there at the next start, and the exchange is not paused.
+    drop(Program::start_with(&p.net, p.exchange, &p.url, &log, &close).await);
+    std::fs::remove_file(&log).expect("removed");
+}
+
+/// Time passes on the private chain.
+async fn net_time(p: &Place, seconds: u64) {
+    let newest = p.net.raw("eth_getBlockByNumber", json!(["latest", false])).await;
+    let now: U256 = serde_json::from_value(newest["timestamp"].clone()).expect("a time");
+    p.net.at(now.to::<u64>() + seconds).await;
 }

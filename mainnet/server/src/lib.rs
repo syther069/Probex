@@ -9,6 +9,7 @@ pub mod evm;
 pub mod history;
 pub mod listing;
 pub mod postgres;
+pub mod restored;
 pub mod seed;
 pub mod service;
 pub mod signal;

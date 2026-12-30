@@ -15,6 +15,7 @@ const DATABASE: &str = "EXCHANGE_DATABASE_URL";
 const REQUESTS: &str = "EXCHANGE_MARKET_REQUESTS";
 const WALLETS: &str = "EXCHANGE_WALLETS";
 const SECRET: &str = "EXCHANGE_SITE_SECRET";
+const CLOSE: &str = "EXCHANGE_CLOSE_ORDERS_BEFORE";
 
 /// Whose orders are taken and matched. Everything else is open to every wallet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +78,7 @@ impl Secret {
 
 /// Read from the environment of the server only. It has no `Debug`, so neither the key nor the addresses of the node and
 /// the database, which can hold a password, end up in a log.
+#[derive(Clone)]
 pub struct Config {
     pub rpc_url: String,
     pub exchange: Address,
@@ -91,6 +93,8 @@ pub struct Config {
     pub wallets: Option<Wallets>,
     /// Without one the server answers everybody. Arc mainnet refuses that too.
     pub site_secret: Option<Secret>,
+    /// After the database was put back: every waiting order from before this moment is closed at the start.
+    pub close_orders_before: Option<u64>,
 }
 
 /// Names the setting and never its value.
@@ -149,6 +153,7 @@ impl Config {
             },
             wallets: given(WALLETS).map(|text| Wallets::read(&text).ok_or(ConfigError::Invalid(WALLETS))).transpose()?,
             site_secret: given(SECRET).map(|text| Secret::read(&text).ok_or(ConfigError::Invalid(SECRET))).transpose()?,
+            close_orders_before: given(CLOSE).map(|text| text.parse().map_err(|_| ConfigError::Invalid(CLOSE))).transpose()?,
         })
     }
 }

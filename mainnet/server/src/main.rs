@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use probex_server::api::{App, Ended};
 use probex_server::chain::Chain;
 use probex_server::signal::stop_signal;
-use probex_server::{Config, EvmChain, MemoryStore, PgStore, Secret, Service, Settings, Store, Wallets, seed};
+use probex_server::{Config, EvmChain, MemoryStore, PgStore, Service, Settings, Store, Wallets, seed};
 
 #[tokio::main]
 async fn main() {
@@ -21,34 +21,30 @@ async fn run() -> Outcome {
     // Heard from the first moment on. One that comes before the server is ready ends it as soon as it is.
     let stop = stop_signal()?;
     let config = Config::from_env()?;
-    let (database, exchange, first_block) = (config.database.clone(), config.exchange, config.first_block);
-    let (market_requests, secret) = (config.market_requests, config.site_secret.clone());
-    // Only a private chain gets here without the setting, see `check_network`.
-    let wallets = config.wallets.clone().unwrap_or(Wallets::Everyone);
-    let chain = EvmChain::start(config).await?;
-    println!("{wallets}.");
-    let settings = Settings { market_requests, ..Settings::new(chain.chain_id(), exchange, first_block) };
-    match database {
+    let chain = EvmChain::start(config.clone()).await?;
+    match &config.database {
         Some(url) => {
-            let store = PgStore::open(&url, chain.chain_id(), exchange).await?;
-            println!("Markets and orders are kept in the database.");
-            serve(store, chain, settings, wallets, secret, stop).await
+            let store = PgStore::open(url, chain.chain_id(), config.exchange).await?;
+            serve(store, "Markets and orders are kept in the database.", chain, &config, stop).await
         }
         None => {
-            println!("EXCHANGE_DATABASE_URL is not set: markets and orders are kept IN MEMORY ONLY and are gone when this ends.");
-            serve(MemoryStore::default(), chain, settings, wallets, secret, stop).await
+            let warning =
+                "EXCHANGE_DATABASE_URL is not set: markets and orders are kept IN MEMORY ONLY and are gone when this ends.";
+            serve(MemoryStore::default(), warning, chain, &config, stop).await
         }
     }
 }
 
 async fn serve<S: Store + 'static>(
     store: S,
+    kept: &str,
     chain: EvmChain,
-    settings: Settings,
-    wallets: Wallets,
-    secret: Option<Secret>,
+    config: &Config,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> Outcome {
+    // Only a private chain gets here without the setting, see `check_network`.
+    let wallets = config.wallets.clone().unwrap_or(Wallets::Everyone);
+    println!("{wallets}.\n{kept}");
     let listen: SocketAddr = std::env::var("EXCHANGE_LISTEN").unwrap_or_else(|_| "127.0.0.1:8797".to_owned()).parse()?;
     if let Ok(file) = std::env::var("EXCHANGE_MARKETS") {
         let markets = std::fs::read_to_string(file).map_err(|_| "the file of EXCHANGE_MARKETS cannot be read")?;
@@ -57,7 +53,17 @@ async fn serve<S: Store + 'static>(
     }
     let count = store.all_markets().await?.len();
     let usdc = chain.usdc();
-    let app = App::start_for(Service::new(store, chain, settings, rand_id()).only_for(wallets), usdc, secret);
+    let settings = Settings {
+        market_requests: config.market_requests,
+        ..Settings::new(chain.chain_id(), config.exchange, config.first_block)
+    };
+    let service = Service::new(store, chain, settings, rand_id()).only_for(wallets);
+    // Before the app starts, because it matches what it finds at once.
+    if let Some(moment) = config.close_orders_before {
+        let closed = service.close_orders_before(moment).await?;
+        println!("EXCHANGE_CLOSE_ORDERS_BEFORE: {closed} waiting orders from before {moment} were closed.");
+    }
+    let app = App::start_for(service, usdc, config.site_secret.clone());
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("{count} markets on http://{listen}, chain {}.", settings.chain_id);
     println!(

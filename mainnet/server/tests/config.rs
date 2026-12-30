@@ -139,3 +139,12 @@ fn requests_for_markets_are_off_unless_the_setting_says_on() {
     assert_eq!([with(None), with(Some("")), with(Some("off")), with(Some("on"))], [Ok(false), Ok(false), Ok(false), Ok(true)]);
     assert_eq!(with(Some("yes")), Err(ConfigError::Invalid("EXCHANGE_MARKET_REQUESTS")));
 }
+
+#[test]
+fn the_moment_for_closing_orders_is_a_whole_number_of_seconds() {
+    let with = |text: &str| mainnet(&[("EXCHANGE_CLOSE_ORDERS_BEFORE", text)]).map(|c| c.close_orders_before);
+    assert_eq!((with(""), with(" 1800000000 ")), (Ok(None), Ok(Some(1_800_000_000))));
+    for wrong in ["now", "yes", "-1", "2027-01-05", "1e9", "18446744073709551616"] {
+        assert_eq!(with(wrong), Err(ConfigError::Invalid("EXCHANGE_CLOSE_ORDERS_BEFORE")), "{wrong}");
+    }
+}

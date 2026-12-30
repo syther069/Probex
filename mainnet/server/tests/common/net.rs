@@ -41,6 +41,7 @@ sol! {
         function dispute(bytes32 marketId) external;
         function rule(bytes32 marketId, uint8 outcome) external;
         function sendFees() external;
+        function setPaused(bool paused) external;
         function grantRole(bytes32 role, address account) external;
         function revokeRole(bytes32 role, address account) external;
     }
@@ -133,8 +134,17 @@ impl Net {
         let first_block = self.first_block.load(Ordering::Relaxed);
         let rpc_url = format!("http://127.0.0.1:{}", self.port);
         let operator = key(operator);
-        let (database, market_requests, wallets, site_secret) = (None, false, None, None);
-        Config { rpc_url, exchange, first_block, operator, database, market_requests, wallets, site_secret }
+        Config {
+            rpc_url,
+            exchange,
+            first_block,
+            operator,
+            database: None,
+            market_requests: false,
+            wallets: None,
+            site_secret: None,
+            close_orders_before: None,
+        }
     }
 
     pub async fn raw(&self, method: &'static str, params: Value) -> Value {

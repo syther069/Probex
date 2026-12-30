@@ -159,6 +159,7 @@ const types = {
 | `EXCHANGE_WALLETS` | Whose orders are taken and matched: addresses with commas between them, or the one word `everyone`. One wrong part, and the server does not start |
 | `EXCHANGE_SITE_SECRET` | At least 32 characters without spaces, the same in the website's server. Every request then needs the header `Authorization: Bearer …` with it. Never shown in a log or an answer |
 | `EXCHANGE_MARKET_REQUESTS` | `on` lets the owner add and hide markets by a signed request. Off if not set |
+| `EXCHANGE_CLOSE_ORDERS_BEFORE` | Only after the database was put back, see below. A moment in seconds (`date +%s`) |
 | `EXCHANGE_MARKETS` | A file with markets to put on the list at the start, see `server/src/seed.rs`. Not needed |
 | `EXCHANGE_LISTEN` | Where it listens, `127.0.0.1:8797` if not set |
 
@@ -184,6 +185,24 @@ start and with every new connection it checks that the tables are there and have
 and that it belongs to this exchange on this chain, which the first start writes down. So every exchange needs a database of its
 own, and so does a private chain that was started afresh. Its user needs to read, insert and change rows and to run the functions,
 nothing else. A computer other than this one is reached with TLS only, whatever the address says, and its certificate is checked.
+
+### After it was put back to an earlier moment
+
+What happened on Arc reads itself back in. But an order that its wallet cancelled here since that moment waits again, and it is
+still signed. So close every waiting order before anything is matched:
+
+1. Pause the exchange on Arc with the pauser wallet (`setPaused(true)`), and stop the server.
+2. Put the database back.
+3. Set `EXCHANGE_CLOSE_ORDERS_BEFORE` to the time now, in seconds: what `date +%s` prints. Start the server.
+4. The log says `… waiting orders from before … were closed`. Their owners see them as cancelled and can place new ones.
+5. Look at the list of markets. One that was hidden since that moment is there again: hide it again. Ones that were added since
+   are gone: add them again with the same words and times, and they are the same markets. Orders placed since are gone too.
+6. Resume the exchange (`setPaused(false)`).
+
+It cannot happen by accident: it needs the setting and the pause, both. While there is something to close and the exchange is not
+paused, the server does not start and says why; the same for a moment in the future. Orders from after the moment are never
+closed, so the setting may stay there, also over many restarts. A match that was already on its way when the database was saved is
+looked up on Arc and never sent twice.
 
 ## Ending the server
 
