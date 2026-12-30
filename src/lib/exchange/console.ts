@@ -365,17 +365,31 @@ export const unpaidOf = ({ publicClient, exchange }: Reader, wallet: Address): P
 
 // ------------------------------------------------------------------------------------------------- the matches on Arc
 
-/** Arc answers for this many blocks at once. It makes about two a second, so one search covers some three weeks. */
+/** Arc answers for this many blocks at once. It makes about two a second, so one search covers some six days and takes about two minutes. */
 const BLOCKS = 10_000n;
-const MOST_LOOKS = 400;
+const MOST_LOOKS = 100;
+/** Arc refuses more than about ten questions in a row. With this pause it answered 63 of 63 (30 December 2026). */
+const PAUSE_MS = 700;
+type Wait = (ms: number) => Promise<unknown>;
+const sleep: Wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 type Match = { marketId?: Hex; maker?: Address; taker?: Address };
-/** Reads matches from the newest back, until `enough` says so. Gives the block to go on from, or null when there is no older one. */
-async function walkBack({ publicClient, exchange }: Reader, marketId: Hex | null, from: bigint | undefined, enough: (matches: Match[]) => Promise<boolean>): Promise<bigint | null> {
+/**
+ * Reads matches from the newest back, until `enough` says so. Gives the block to go on from, or null when there is no older one.
+ * When Arc refuses halfway, what was read stays and the next search goes on from there.
+ */
+async function walkBack({ publicClient, exchange }: Reader, marketId: Hex | null, from: bigint | undefined, wait: Wait, enough: (matches: Match[]) => Promise<boolean>): Promise<bigint | null> {
   let to = from ?? await publicClient.getBlockNumber();
   for (let look = 0; look < MOST_LOOKS; look++) {
+    if (look > 0) await wait(PAUSE_MS);
     const start = to >= BLOCKS ? to - BLOCKS + 1n : 0n;
-    const logs = await publicClient.getContractEvents({ address: siteExchange({ exchange }), abi: CONSOLE_ABI, eventName: 'Matched', ...(marketId ? { args: { marketId } } : {}), fromBlock: start, toBlock: to });
-    const done = logs.length > 0 && await enough(logs.map((l) => l.args as Match));
+    let done: boolean;
+    try {
+      const logs = await publicClient.getContractEvents({ address: siteExchange({ exchange }), abi: CONSOLE_ABI, eventName: 'Matched', ...(marketId ? { args: { marketId } } : {}), fromBlock: start, toBlock: to });
+      done = logs.length > 0 && await enough(logs.map((l) => l.args as Match));
+    } catch (error) {
+      if (look === 0) throw error;
+      return to;
+    }
     if (start === 0n) return null;
     to = start - 1n;
     if (done) break;
@@ -386,11 +400,11 @@ async function walkBack({ publicClient, exchange }: Reader, marketId: Hex | null
 /** `seen`: every wallet that had a match, for asking Arc again after a part is paid. `next`: where the next search goes on. */
 export type FoundWallets = Waiting & { seen: Address[]; next: bigint | null };
 /** Who still waits, without our server: the matches of the market until every USDC is explained. `before` is an earlier search that did not get there. */
-export async function findWallets(clients: Reader, id: Hex, outcome: Outcome, locked: bigint, before?: Pick<FoundWallets, 'seen' | 'next'>): Promise<FoundWallets> {
+export async function findWallets(clients: Reader, id: Hex, outcome: Outcome, locked: bigint, before?: Pick<FoundWallets, 'seen' | 'next'>, wait: Wait = sleep): Promise<FoundWallets> {
   const seen = new Set<Address>(before?.seen);
   let waiting = await waitingWallets(clients, id, [...seen], outcome, locked);
   if (waiting.whole) return { ...waiting, seen: [...seen], next: before?.next ?? null };
-  const next = await walkBack(clients, id, before?.next ?? undefined, async (matches) => {
+  const next = await walkBack(clients, id, before?.next ?? undefined, wait, async (matches) => {
     const known = seen.size;
     for (const { maker, taker } of matches) { if (maker) seen.add(maker); if (taker) seen.add(taker); }
     if (seen.size > known) waiting = await waitingWallets(clients, id, [...seen], outcome, locked);
@@ -404,12 +418,12 @@ export const missingUsdc = (arc: ArcState): bigint => arc.money.locked - [...arc
 
 export type FoundMarkets = { ids: Hex[]; whole: boolean; next: bigint | null };
 /** The markets behind that USDC, by their matches on Arc. `listed` are the ones that are known already. */
-export async function findMarkets(clients: Reader, listed: readonly Hex[], missing: bigint, before?: FoundMarkets): Promise<FoundMarkets> {
+export async function findMarkets(clients: Reader, listed: readonly Hex[], missing: bigint, before?: FoundMarkets, wait: Wait = sleep): Promise<FoundMarkets> {
   const { publicClient, exchange } = clients;
   const known = new Set<Hex>([...listed, ...before?.ids ?? []]);
   const ids = [...before?.ids ?? []];
   let explained = 0n;
-  const next = await walkBack(clients, null, before?.next ?? undefined, async (matches) => {
+  const next = await walkBack(clients, null, before?.next ?? undefined, wait, async (matches) => {
     const fresh = [...new Set(matches.flatMap((m) => (m.marketId && !known.has(m.marketId) ? [m.marketId] : [])))];
     for (const id of fresh) {
       known.add(id);

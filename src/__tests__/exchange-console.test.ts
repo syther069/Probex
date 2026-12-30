@@ -6,6 +6,7 @@ import {
 import { readMarket } from '@/lib/exchange/types';
 import { marketJson } from './fixtures/exchange';
 
+const noWait = async () => {};
 const HOUR = 3_600; const DAY = 24 * HOUR;
 const words = readMarket(marketJson()); const ID = words.id;
 const ME = `0x${'a1'.repeat(20)}` as const; const ANN = `0x${'b1'.repeat(20)}` as const; const BEN = `0x${'b2'.repeat(20)}` as const;
@@ -218,7 +219,7 @@ describe('markets that are not on the list', () => {
   it('are found by their matches on Arc, back to where they explain it', async () => {
     arc.block = 35_000n; arc.other = state({ locked: 6_000_000n });
     events.mockImplementation(async ({ args, fromBlock }: { args?: object; fromBlock: bigint }) => { expect(args).toBeUndefined(); return fromBlock === 15_001n ? [{ args: { marketId: ID } }, { args: { marketId: OTHER } }] : []; });
-    expect(await findMarkets(clients, [ID], 6_000_000n)).toMatchObject({ ids: [OTHER], whole: true });
+    expect(await findMarkets(clients, [ID], 6_000_000n, undefined, noWait)).toMatchObject({ ids: [OTHER], whole: true });
     expect(events).toHaveBeenCalledTimes(2);
   });
 });
@@ -235,7 +236,7 @@ describe('who still waits for a payout', () => {
     const wide = { ...clients, publicClient: { ...publicClient, multicall: ({ contracts }: { contracts: Parameters<typeof view>[0][] }) => Promise.all(contracts.map(view)) } } as unknown as typeof clients;
     for (const w of all) arc.positions[w] = [1_000_000n, 0n];
     events.mockResolvedValue(all.map((maker) => ({ args: { maker, taker: BEN } })));
-    const known = await findWallets(wide, ID, 'yes', 120_000_000n);
+    const known = await findWallets(wide, ID, 'yes', 120_000_000n, undefined, noWait);
     expect(known.seen).toEqual(expect.arrayContaining(all));
     const parts: number[] = [];
     for (let left = 120n; left > 0n;) {
@@ -252,20 +253,42 @@ describe('who still waits for a payout', () => {
   it('finds them on Arc without our server, going back only as far as needed', async () => {
     arc.block = 25_000n; arc.positions = { [ANN]: [6_000_000n, 0n] };
     events.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => (fromBlock === 5_001n ? [{ args: { maker: ANN, taker: BEN } }] : []));
-    expect(await findWallets(clients, ID, 'yes', 6_000_000n)).toMatchObject({ wallets: [ANN], whole: true });
+    expect(await findWallets(clients, ID, 'yes', 6_000_000n, undefined, noWait)).toMatchObject({ wallets: [ANN], whole: true });
     expect(events.mock.calls.map(([q]) => [q.fromBlock, q.toBlock])).toEqual([[15_001n, 25_000n], [5_001n, 15_000n]]);
     arc.positions = {}; events.mockClear();
-    expect(await findWallets(clients, ID, 'yes', 6_000_000n)).toMatchObject({ whole: false });
+    expect(await findWallets(clients, ID, 'yes', 6_000_000n, undefined, noWait)).toMatchObject({ whole: false });
     expect(events.mock.calls.at(-1)![0].fromBlock).toBe(0n);
   });
-  it('goes on from where it stopped, because one search covers only some weeks of Arc', async () => {
-    arc.block = 9_000_000n; arc.positions = { [ANN]: [3_000_000n, 0n], [BEN]: [3_000_000n, 0n] };
-    events.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => (fromBlock === 8_990_001n ? [{ args: { maker: BEN, taker: ME } }] : fromBlock === 990_001n ? [{ args: { maker: ANN, taker: ME } }] : []));
-    let at = await findWallets(clients, ID, 'yes', 6_000_000n);
-    expect(at).toMatchObject({ wallets: [BEN], whole: false, next: 5_000_000n });
-    at = await findWallets(clients, ID, 'yes', 6_000_000n, at); expect(at).toMatchObject({ whole: false, next: 1_000_000n });
-    at = await findWallets(clients, ID, 'yes', 6_000_000n, at); expect(at).toMatchObject({ whole: true }); expect(new Set(at.wallets)).toEqual(new Set([ANN, BEN]));
+  it('goes on from where it stopped, because one search covers only some days of Arc', async () => {
+    arc.block = 2_500_000n; arc.positions = { [ANN]: [3_000_000n, 0n], [BEN]: [3_000_000n, 0n] };
+    events.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => (fromBlock === 2_490_001n ? [{ args: { maker: BEN, taker: ME } }] : fromBlock === 490_001n ? [{ args: { maker: ANN, taker: ME } }] : []));
+    let at = await findWallets(clients, ID, 'yes', 6_000_000n, undefined, noWait);
+    expect(at).toMatchObject({ wallets: [BEN], whole: false, next: 1_500_000n });
+    at = await findWallets(clients, ID, 'yes', 6_000_000n, at, noWait); expect(at).toMatchObject({ whole: false, next: 500_000n });
+    at = await findWallets(clients, ID, 'yes', 6_000_000n, at, noWait); expect(at).toMatchObject({ whole: true }); expect(new Set(at.wallets)).toEqual(new Set([ANN, BEN]));
     // The same block is never read twice.
     const from = events.mock.calls.map(([q]) => q.fromBlock); expect(new Set(from).size).toBe(from.length);
+  });
+  it('waits between two questions, because Arc refuses many in a row', async () => {
+    arc.block = 25_000n; arc.positions = {}; events.mockResolvedValue([]);
+    const waits: number[] = [];
+    await findWallets(clients, ID, 'yes', 6_000_000n, undefined, async (ms) => { waits.push(ms); });
+    expect(events).toHaveBeenCalledTimes(3); expect(waits).toEqual([700, 700]);
+  });
+  it('keeps what it found when Arc refuses halfway, and goes on from there', async () => {
+    arc.block = 25_000n; arc.positions = { [ANN]: [3_000_000n, 0n], [BEN]: [3_000_000n, 0n] };
+    let refused = false;
+    events.mockImplementation(async ({ fromBlock }: { fromBlock: bigint }) => {
+      if (fromBlock === 15_001n) return [{ args: { maker: BEN, taker: ME } }];
+      if (!refused) { refused = true; throw new Error('rate limit exceeded'); }
+      return [{ args: { maker: ANN, taker: ME } }];
+    });
+    const at = await findWallets(clients, ID, 'yes', 6_000_000n, undefined, noWait);
+    expect(at).toMatchObject({ wallets: [BEN], whole: false, next: 15_000n });
+    expect(await findWallets(clients, ID, 'yes', 6_000_000n, at, noWait)).toMatchObject({ whole: true });
+  });
+  it('says that Arc did not answer when the first question already fails', async () => {
+    arc.positions = {}; events.mockRejectedValue(new Error('rate limit exceeded'));
+    await expect(findWallets(clients, ID, 'yes', 6_000_000n, undefined, noWait)).rejects.toThrow();
   });
 });
