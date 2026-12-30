@@ -22,7 +22,7 @@ rpc() { # method, text values
 }
 nonce() { echo $(($(printf '{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["%s","latest"]}' "$1" | curl -s -H 'content-type: application/json' -d @- "$A" | sed 's/.*"result":"\([^"]*\)".*/\1/'))); }
 
-args=(--port "$PORT" --chain-id 5042 --hardfork osaka --enable-tx-gas-limit --silent)
+args=(--port "$PORT" --chain-id 5042 --base-fee 20000000000 --hardfork osaka --enable-tx-gas-limit --silent)
 [ "$KIND" = fork ] && args=(--fork-url https://rpc.mainnet.arc.io --port "$PORT" --hardfork osaka --enable-tx-gas-limit --silent)
 ! cast chain-id --rpc-url "$A" >/dev/null 2>&1 || fail "port $PORT is in use"
 anvil "${args[@]}" > "$WORK/anvil.log" 2>&1 & NODE=$!
@@ -98,6 +98,7 @@ step "Dry run"
 [ "$(nonce "$DEPLOYER")" = 0 ] || fail "the dry run sent something"
 
 step "Mistakes in the settings"
+if [ "$KIND" = private ]; then
 refuse "PAUSER_WALLET looks like a private key" "PAUSER_WALLET=0x$(printf 'ab%.0s' $(seq 32))"
 refuse "not filled in: TREASURY" "TREASURY="
 refuse "LIMIT_TOTAL_USDC must be whole USDC" "LIMIT_TOTAL_USDC=50.5"
@@ -111,14 +112,15 @@ fi
 refuse "PAUSER_WALLET has a typing mistake" "PAUSER_WALLET=0x999f3c64fc060CbEa8f93165B34cc1460d2d7be1"
 refuse "one wallet has two roles" "PROPOSER_WALLET=$PAUSER"
 refuse "a compromised wallet is used" "PROPOSER_WALLET=0x93c55fDC841835fB61b944C6970f334AD4A2A5d6"
-refuse "the admin has no code on Arc: it must be a Safe" "ADMIN_SAFE=$(addr 710)" "TREASURY=$(addr 710)"
 refuse "PERMANENT_TOTAL_USDC is above 1,000 USDC" "PERMANENT_TOTAL_USDC=1001"
+fi
+refuse "the admin has no code on Arc: it must be a Safe" "ADMIN_SAFE=$(addr 710)" "TREASURY=$(addr 710)"
 
 step "Mistakes while sending"
 said() { grep -E "^STOP|Error:" "$1" | tail -2 | sed 's/^/  /'; }
 (echo no | "${D[@]}" --send > "$WORK/no.txt" 2>&1 && fail "sent without DEPLOY"; said "$WORK/no.txt")
 (echo DEPLOY | PROBEX_KEYSTORE=other "${D[@]}" --send > "$WORK/other.txt" 2>&1 && fail "sent with another key"; said "$WORK/other.txt")
-rpc anvil_setBalance "$DEPLOYER" 0x16345785d8a0000 # 0.1 USDC
+rpc anvil_setBalance "$DEPLOYER" 0x2386f26fc10000 # 0.01 USDC
 (echo DEPLOY | "${D[@]}" --send > "$WORK/poor.txt" 2>&1 && fail "sent with too little USDC"; said "$WORK/poor.txt")
 [ "$(nonce "$DEPLOYER")" = 0 ] || fail "one of them sent something"
 rpc anvil_setBalance "$DEPLOYER" 0xde0b6b3a7640000
