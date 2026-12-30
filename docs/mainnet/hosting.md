@@ -20,7 +20,7 @@ Prices and rules below are from the official pages, read on 30 December 2026, in
 
 | | Fits? | Per month |
 |---|---|---|
-| **[Neon](https://neon.com/pricing), a project of its own** | **Yes.** The server works with it as it is, and Probex uses Neon already | **0 for the trial.** Then the Launch plan: 0.106 per compute hour of the smallest size times 0.25, at most about 20 if it never sleeps |
+| **[Neon](https://neon.com/pricing), a project of its own** | **Yes.** The server works with it as it is, and Probex uses Neon already | **0 for the trial.** Then the Launch plan: about 0.027 for each hour it is awake at the smallest size, so at most about 20 if it never sleeps |
 | [Render Postgres](https://render.com/docs/postgresql-creating-connecting.md), 256 MB | Not yet. Inside Render it uses a certificate nobody can check, and the server refuses that | 6 |
 
 The free Neon plan can go back 6 hours, the Launch plan up to 7 days. That is why Launch comes before the public opening.
