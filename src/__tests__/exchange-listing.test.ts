@@ -71,6 +71,13 @@ describe('a new market', () => {
   });
 });
 
+it('the signed types are the ones of the server, field for field', () => {
+  // Written out from `sol!` in mainnet/server/src/listing.rs. Another order or name is another signature, and the server refuses it.
+  const text = (name: keyof typeof LIST_TYPES) => `${name}(${LIST_TYPES[name].map((f) => `${f.type} ${f.name}`).join(',')})`;
+  expect(text('AddMarket')).toBe('AddMarket(string category,string question,string rule,string ifUnclear,string sourceName,string sourceUrl,uint64 tradingEnds,uint64 closeTime,uint64 cancelTime,uint64 disputeWindow,uint128 bond,uint16 feeBps,uint64 validUntil)');
+  expect(text('HideMarket')).toBe('HideMarket(bytes32 marketId,uint64 validUntil)');
+});
+
 describe('adding it', () => {
   it('signs exactly these words and numbers, for ten minutes of Arc time, and sends them once', async () => {
     expect(await add()).toMatchObject({ state: 'done', id: MARKET, market: expect.objectContaining({ id: MARKET }) });

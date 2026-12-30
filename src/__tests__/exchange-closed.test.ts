@@ -27,6 +27,11 @@ describe('mainnet stays closed', () => {
     }
   });
 
+  it('asks no server elsewhere either, even with its address and secret set', () => {
+    vi.stubEnv('EXCHANGE_URL', 'https://exchange.example'); vi.stubEnv('EXCHANGE_SITE_SECRET', 's'.repeat(40)); vi.stubEnv('NEXT_PUBLIC_EXCHANGE_LOCAL', undefined);
+    for (const nodeEnv of ['production', 'development', 'test']) { vi.stubEnv('NODE_ENV', nodeEnv); expect(exchangeUrl()).toBeNull(); }
+  });
+
   it('keeps the status in prelaunch even then, so the console and the jobs stay closed', () => {
     const closed = buildNetworkRegistry({ activeNetwork: 'testnet' }).mainnet;
     const local = buildNetworkRegistry({ activeNetwork: 'testnet', exchangeLocal: true, rpcUrlMainnet: 'https://rpc.example' });
