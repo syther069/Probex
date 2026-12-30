@@ -185,6 +185,14 @@ and that it belongs to this exchange on this chain, which the first start writes
 own, and so does a private chain that was started afresh. Its user needs to read, insert and change rows and to run the functions,
 nothing else. A computer other than this one is reached with TLS only, whatever the address says, and its certificate is checked.
 
+## Ending the server
+
+SIGTERM or Ctrl+C (on Windows Ctrl+C or Ctrl+Break) ends it in order. It takes no new connection, answers the requests that are
+there, begins no new match or payout, and finishes the transaction under way. When Arc does not answer in time, the note about it
+stays in the database and the next server goes on with it. It gives the turn to send back, so the next server need not wait for
+that. This takes a moment, 40 seconds at most, and the last line of the log says how it ended. Killing the server loses nothing
+either; the next one then waits up to a minute before it sends.
+
 ## Checks
 
 ```bash

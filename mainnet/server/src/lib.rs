@@ -11,6 +11,7 @@ pub mod listing;
 pub mod postgres;
 pub mod seed;
 pub mod service;
+pub mod signal;
 pub mod store;
 pub mod views;
 

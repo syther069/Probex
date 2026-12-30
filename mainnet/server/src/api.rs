@@ -51,6 +51,10 @@ const FRESH_ANALYTICS: Duration = Duration::from_secs(5);
 const FRESH_INCOMPLETE: Duration = Duration::from_secs(2);
 /// A transaction without an answer is looked at again by the worker, this often and with this pause.
 const LOOK_AGAIN: (u32, Duration) = (60, Duration::from_secs(2));
+/// When the program is told to end: how long requests may still take, and how long everything together. Hosts wait 60 seconds
+/// at most before they kill it, and even that loses nothing.
+const LAST_ANSWERS: Duration = Duration::from_secs(10);
+const LAST_WORK: Duration = Duration::from_secs(40);
 
 pub struct App<S, C> {
     pub service: Service<S, C>,
@@ -70,6 +74,18 @@ pub struct App<S, C> {
     rooms: [Semaphore; 3],
     /// When there is one, only who knows it gets an answer.
     secret: Option<Secret>,
+    /// The program was told to end, and the worker has ended.
+    stop: watch::Sender<(bool, bool)>,
+}
+
+/// How the program ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Clean,
+    /// The note about a transaction stays in the store. The next server goes on with it.
+    UnderWay,
+    /// The worker or the store did not answer in time. The next server finds out.
+    Unknown,
 }
 
 /// The list of markets, when it was made, and `changes` at that time.
@@ -97,6 +113,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             callers: Mutex::default(),
             rooms: [Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE)],
             secret,
+            stop: watch::Sender::new((false, false)),
         });
         tokio::spawn(worker(Arc::clone(&app)));
         tokio::spawn(reader(Arc::clone(&app)));
@@ -128,6 +145,41 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             .with_state(Arc::clone(self))
     }
 
+    /// Answers until `stop` ends. Then it takes no new connection, answers the requests that are there, finishes or leaves the
+    /// transaction under way, and gives the turn to send back, so the next server need not wait for it.
+    pub async fn serve(
+        self: &Arc<Self>,
+        listener: tokio::net::TcpListener,
+        stop: impl Future<Output = ()> + Send + 'static,
+    ) -> std::io::Result<Ended> {
+        let app = Arc::clone(self);
+        let told = async move {
+            stop.await;
+            println!("Told to end: no new matches, and what is under way is finished.");
+            app.service.stop();
+            app.stop.send_modify(|s| s.0 = true);
+            app.wake();
+        };
+        let service = self.router().into_make_service_with_connect_info::<SocketAddr>();
+        let mut state = self.stop.subscribe();
+        let late = async {
+            let _told = state.wait_for(|s| s.0).await.is_ok();
+            tokio::time::sleep(LAST_ANSWERS).await;
+        };
+        tokio::select! {
+            // Somebody who never ends a request does not hold this up.
+            () = late => {}
+            done = axum::serve(listener, service).with_graceful_shutdown(told) => done?,
+        }
+        let mut state = self.stop.subscribe();
+        let worked = tokio::time::timeout(LAST_WORK - LAST_ANSWERS, state.wait_for(|s| s.1)).await.is_ok();
+        Ok(match self.service.store.pending().await {
+            Ok(None) if worked => Ended::Clean,
+            Ok(Some(_)) if worked => Ended::UnderWay,
+            _ => Ended::Unknown,
+        })
+    }
+
     /// Wakes the worker without waiting for it.
     pub fn wake(&self) {
         self.wake.notify_one();
@@ -138,7 +190,13 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         let mut runs = self.runs.subscribe();
         let next = runs.borrow().0 + 1;
         self.wake();
-        let _late = tokio::time::timeout(WAIT_FOR_MATCH, runs.wait_for(|(_, finished)| *finished >= next)).await;
+        let mut stop = self.stop.subscribe();
+        tokio::select! {
+            _worked = runs.wait_for(|(_, finished)| *finished >= next) => {}
+            // The order is stored, and the next server matches it.
+            _told = stop.wait_for(|s| s.0) => {}
+            () = tokio::time::sleep(WAIT_FOR_MATCH) => {}
+        }
     }
 
     /// Makes sure that the history is not older than a moment, or in any case read again with `again`. False when it could not
@@ -244,6 +302,11 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
             app.read.notify_one();
         }
         app.changes.fetch_add(1, Ordering::Relaxed);
+        if app.service.stopping() {
+            // This last look may have begun before the end was asked for, and then it stopped after the transaction it had.
+            app.stop.send_modify(|s| s.1 = true);
+            return;
+        }
         let waits = match &result {
             Ok(steps) => matches!(steps.last(), Some(Step::Waiting(_) | Step::Busy)),
             Err(e) => matches!(e, WorkError::Arc(_) | WorkError::Store(_)),

@@ -6,7 +6,7 @@
 //! read back from Arc, whatever the answer was.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use alloy::primitives::{Address, B256, Bytes};
@@ -184,6 +184,8 @@ pub struct Service<S, C> {
     /// The first half of the name each round takes the turn with. The second half counts the rounds.
     me: u64,
     rounds: AtomicU32,
+    /// This server is about to end: it sends no new match or payout.
+    stopping: AtomicBool,
     pub(crate) reading: Reading,
 }
 
@@ -214,12 +216,21 @@ impl<S: Store, C: Chain> Service<S, C> {
     pub fn new(store: S, chain: C, settings: Settings, me: u32) -> Self {
         let domain = domain(settings.chain_id, settings.exchange);
         let (me, rounds, reading) = (u64::from(me) << 32, AtomicU32::new(0), Reading::default());
-        Self { store, chain, settings, domain, wallets: Wallets::Everyone, me, rounds, reading }
+        Self { store, chain, settings, domain, wallets: Wallets::Everyone, me, rounds, stopping: AtomicBool::new(false), reading }
     }
 
     /// Takes and matches only the orders of these wallets.
     pub fn only_for(self, wallets: Wallets) -> Self {
         Self { wallets, ..self }
+    }
+
+    /// From now on only the transaction under way is worked on. It is finished, or its note stays for the next server.
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::Relaxed)
     }
 
     pub fn wallets(&self) -> &Wallets {
@@ -368,7 +379,7 @@ impl<S: Store, C: Chain> Service<S, C> {
         let mut looks = 0;
         loop {
             let step = self.round().await?;
-            if step == Step::Busy && looks < self.settings.looks {
+            if step == Step::Busy && looks < self.settings.looks && !self.stopping() {
                 looks += 1;
                 tokio::time::sleep(self.settings.pause).await;
                 continue;
@@ -398,9 +409,14 @@ impl<S: Store, C: Chain> Service<S, C> {
         }
         let mut trouble = None;
         for (id, market) in self.store.markets().await? {
+            if self.stopping() {
+                return Ok(Step::Nothing);
+            }
             // When Arc does not answer at all, there is no point in asking about every market.
             let now = self.chain.now().await?;
             match self.next_job(id, &market, now).await {
+                // Nothing of it is stored yet, so it is as if it was never planned.
+                Ok(Some(_)) if self.stopping() => return Ok(Step::Nothing),
                 Ok(Some(pending)) => return self.send(me, pending).await,
                 Ok(None) => {}
                 Err(WorkError::Store(e)) => return Err(e.into()),
