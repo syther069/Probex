@@ -104,7 +104,10 @@ async fn the_owner_adds_a_market_and_people_trade_in_it() {
     let first = d.add(&entry()).await;
     assert_eq!(first.0, 201, "{}", first.1);
     let m = &first.1["market"];
-    assert_eq!((&m["question"], &m["status"], &m["trading"]), (&json!("Does \"A\" win – yes or no?"), &json!("new"), &json!(true)));
+    assert_eq!(
+        (&m["question"], &m["status"], &m["trading"]),
+        (&json!("Does \"A\" win – yes or no?"), &json!("new"), &json!(true))
+    );
     assert_eq!((&m["id"], &m["bond"], &m["feeBps"]), (&first.1["id"], &json!("50000000"), &json!(100)));
     // Again, and at the same moment: nothing changes.
     let same = entry();

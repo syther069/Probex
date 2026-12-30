@@ -34,7 +34,8 @@ fn arc_mainnet_never_runs_with_orders_in_memory_only() {
             "EXCHANGE_DATABASE_URL" => Some(url.to_owned()),
             _ => all.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned()),
         };
-        Config::read(get).ok().expect("complete").database
+        let Ok(config) = Config::read(get) else { panic!("complete") };
+        config.database
     };
     assert_eq!((with(" \t"), with(" postgres://a ")), (None, Some("postgres://a".to_owned())));
 }

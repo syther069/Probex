@@ -101,10 +101,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         Router::new()
             .route("/v1/rules", get(rules::<S, C>))
             .route("/v1/health", get(health::<S, C>))
-            .route(
-                "/v1/markets",
-                get(markets::<S, C>).post(add_market::<S, C>).layer(DefaultBodyLimit::max(MOST_MARKET_BODY)),
-            )
+            .route("/v1/markets", get(markets::<S, C>).post(add_market::<S, C>).layer(DefaultBodyLimit::max(MOST_MARKET_BODY)))
             .route("/v1/markets/{id}", get(market::<S, C>))
             .route("/v1/markets/{id}/traders", get(traders::<S, C>))
             .route("/v1/markets/{id}/hide", post(hide_market::<S, C>))

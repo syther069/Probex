@@ -533,8 +533,7 @@ fn fits(n: u64, what: &str) -> Answer<i64> {
 impl Store for PgStore {
     async fn add_market(&self, id: B256, market: Market, terms: Option<Terms>) -> Answer<Added> {
         let word = |f: fn(&Terms) -> &String| terms.as_ref().map(f);
-        let numbers =
-            [market.tradingEnds, market.closeTime, market.cancelTime, market.disputeWindow].map(|n| n.to_string());
+        let numbers = [market.tradingEnds, market.closeTime, market.cancelTime, market.disputeWindow].map(|n| n.to_string());
         let answer: String = self
             .value(
                 "select exchange_add_market($1, $2, $3::text::numeric, $4::text::numeric, $5::text::numeric,
@@ -671,11 +670,8 @@ impl Store for PgStore {
     async fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> Answer<()> {
         let sql = "update exchange_orders set filled = greatest(filled, $2::text::numeric), closed = coalesce(closed, $3)
             where hash = $1";
-        let params: Params = &[
-            (&hash.as_slice(), Type::BYTEA),
-            (&filled.to_string(), Type::TEXT),
-            (&closed.map(closed_text), Type::TEXT),
-        ];
+        let params: Params =
+            &[(&hash.as_slice(), Type::BYTEA), (&filled.to_string(), Type::TEXT), (&closed.map(closed_text), Type::TEXT)];
         self.ask(sql, params).await.map(drop)
     }
 

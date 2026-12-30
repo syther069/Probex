@@ -220,8 +220,14 @@ async fn a_wallet_stores_one_order_at_a_time((a, b): Two) {
         let version = a.wallet_version(who(1)).await.expect("answers");
         assert_eq!(version, round);
         let (p, q) = tokio::join!(
-            tokio::spawn({ let (a, x) = (a.clone(), x.clone()); async move { a.insert(x, version).await } }),
-            tokio::spawn({ let (b, y) = (b.clone(), y.clone()); async move { b.insert(y, version).await } }),
+            tokio::spawn({
+                let (a, x) = (a.clone(), x.clone());
+                async move { a.insert(x, version).await }
+            }),
+            tokio::spawn({
+                let (b, y) = (b.clone(), y.clone());
+                async move { b.insert(y, version).await }
+            }),
         );
         let answers = [p.expect("ends"), q.expect("ends")];
         assert!(answers.contains(&Ok(Inserted::Stored)) && answers.contains(&Ok(Inserted::WalletChanged)), "{answers:?}");
@@ -239,8 +245,14 @@ async fn the_same_order_twice_is_stored_once((a, b): Two) {
     for n in 0..20u64 {
         let r = order(m, who(1), n);
         let (p, q) = tokio::join!(
-            tokio::spawn({ let (a, r) = (a.clone(), r.clone()); async move { a.insert(r, n).await } }),
-            tokio::spawn({ let (b, r) = (b.clone(), r.clone()); async move { b.insert(r, n).await } }),
+            tokio::spawn({
+                let (a, r) = (a.clone(), r.clone());
+                async move { a.insert(r, n).await }
+            }),
+            tokio::spawn({
+                let (b, r) = (b.clone(), r.clone());
+                async move { b.insert(r, n).await }
+            }),
         );
         let answers = [p.expect("ends"), q.expect("ends")];
         assert!(answers.contains(&Ok(Inserted::Stored)) && answers.contains(&Ok(Inserted::AlreadyThere)), "{answers:?}");
@@ -355,7 +367,13 @@ fn events(m: B256) -> Vec<Event> {
         What::BondLost { usdc: 50_000_000 },
         What::FeesSent { usdc: 0 },
     ];
-    let place = |n: u64| Event { block: 10 + n / 3, index: n % 3, at: 5_000 + n, tx: B256::with_last_byte(n as u8), what: What::Disputed { market: m } };
+    let place = |n: u64| Event {
+        block: 10 + n / 3,
+        index: n % 3,
+        at: 5_000 + n,
+        tx: B256::with_last_byte(n as u8),
+        what: What::Disputed { market: m },
+    };
     (0..).zip(kinds).map(|(n, what)| Event { what, ..place(n) }).collect()
 }
 

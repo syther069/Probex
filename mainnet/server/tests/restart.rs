@@ -81,8 +81,7 @@ impl Place {
         let net = Net::start(PORT, CHAIN).await;
         let (usdc, exchange) = net.deploy().await;
         let url = new_tables().await;
-        let mut place =
-            Self { net, usdc, exchange, url, ends: 0, market: B256::ZERO, domain: domain(CHAIN, exchange), salt: 0 };
+        let mut place = Self { net, usdc, exchange, url, ends: 0, market: B256::ZERO, domain: domain(CHAIN, exchange), salt: 0 };
         let s = place.server(1, Life::default()).await;
         place.ends = s.chain.now().await.expect("answers") + 86_400;
         let market = Market {
@@ -166,7 +165,9 @@ async fn stopped_at_any_step_a_match_happens_exactly_once() {
                 None => {}
             }
             // The time of the turn passes.
-            db.batch_execute("update exchange_sender set turn_until = clock_timestamp() where turn_until is not null").await.expect("ok");
+            db.batch_execute("update exchange_sender set turn_until = clock_timestamp() where turn_until is not null")
+                .await
+                .expect("ok");
             let next = p.server(1_000 + step, Life::default()).await;
             next.place(b.clone(), b_signed).await.expect("accepted, now or before");
             next.work().await.expect("works");

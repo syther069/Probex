@@ -37,7 +37,9 @@ async fn it_starts_only_with_the_right_tables_and_makes_none() {
     open(&url).await;
     db.batch_execute(&format!("update exchange_about set version = {}", VERSION + 1)).await.expect("changed");
     assert_eq!(why(&url).await, OpenError::Version(VERSION + 1));
-    db.batch_execute(&format!("update exchange_about set version = {VERSION}; drop table exchange_history")).await.expect("changed");
+    db.batch_execute(&format!("update exchange_about set version = {VERSION}; drop table exchange_history"))
+        .await
+        .expect("changed");
     assert_eq!(why(&url).await, OpenError::NoTables);
     db.batch_execute("delete from exchange_about").await.expect("changed");
     assert_eq!(why(&url).await, OpenError::NoTables);
@@ -87,7 +89,14 @@ async fn it_goes_on_after_the_database_closed_every_connection() {
     let s = open(&url).await;
     for round in 0..5u64 {
         // Several connections at once, then none.
-        let many: Vec<_> = (0..30).map(|_| tokio::spawn({ let s = s.clone(); async move { s.pending().await } })).collect();
+        let many: Vec<_> = (0..30)
+            .map(|_| {
+                tokio::spawn({
+                    let s = s.clone();
+                    async move { s.pending().await }
+                })
+            })
+            .collect();
         for one in many {
             assert_eq!(one.await.expect("ends"), Ok(None));
         }
@@ -100,7 +109,14 @@ async fn it_goes_on_after_the_database_closed_every_connection() {
     let (mut done, mut failed) = (0u64, 0);
     let market = terms();
     let started = Instant::now();
-    let cutter = tokio::spawn({ let url = url.clone(); async move { for _ in 0..8 { cut_all(&url).await; } } });
+    let cutter = tokio::spawn({
+        let url = url.clone();
+        async move {
+            for _ in 0..8 {
+                cut_all(&url).await;
+            }
+        }
+    });
     while !cutter.is_finished() || done < 20 {
         assert!(started.elapsed() < Duration::from_secs(60));
         let m = probex_core::Market { termsHash: B256::from(alloy::primitives::U256::from(done)), ..market.clone() };
@@ -187,7 +203,14 @@ async fn a_silent_database_is_given_up_after_a_moment() {
     let s = open(&between.url).await;
     between.mode.store(SILENT, Ordering::SeqCst);
     let since = Instant::now();
-    let all = (0..20).map(|_| tokio::spawn({ let s = s.clone(); async move { s.pending().await } })).collect::<Vec<_>>();
+    let all = (0..20)
+        .map(|_| {
+            tokio::spawn({
+                let s = s.clone();
+                async move { s.pending().await }
+            })
+        })
+        .collect::<Vec<_>>();
     for one in all {
         assert_eq!(one.await.expect("ends"), Err(StoreError("no answer in time".into())));
     }
@@ -216,7 +239,9 @@ async fn a_changed_order_or_market_or_a_note_nobody_understands_is_an_error() {
     let id = market_id(&market);
     s.add_market(id, market, None).await.expect("stored");
     assert!(db.batch_execute("update exchange_markets set bond = bond + 1").await.is_err(), "the database refuses it");
-    db.batch_execute("alter table exchange_markets disable trigger all; update exchange_markets set bond = bond + 1").await.expect("ok");
+    db.batch_execute("alter table exchange_markets disable trigger all; update exchange_markets set bond = bond + 1")
+        .await
+        .expect("ok");
     assert_eq!(s.market(id).await, Err(StoreError("a market in the database is not what was expected".into())));
     assert!(s.markets().await.is_err());
     db.batch_execute("update exchange_sender set pending = '{\"job\": 1}'").await.expect("ok");
