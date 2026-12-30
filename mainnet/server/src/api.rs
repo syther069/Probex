@@ -21,6 +21,7 @@ use tokio::sync::{Notify, Semaphore, watch};
 
 use crate::analytics::AnalyticsView;
 use crate::chain::Chain;
+use crate::config::Secret;
 use crate::listing::{ListError, Signature};
 use crate::seed::Entry;
 use crate::service::{CancelAnswer, Placed, Reject, Service, Step, WorkError};
@@ -67,6 +68,8 @@ pub struct App<S, C> {
     callers: Mutex<HashMap<(IpAddr, bool), (Instant, u32)>>,
     /// Places for reading, for writing, and for the numbers.
     rooms: [Semaphore; 3],
+    /// When there is one, only who knows it gets an answer.
+    secret: Option<Secret>,
 }
 
 /// The list of markets, when it was made, and `changes` at that time.
@@ -76,6 +79,11 @@ type Shared<S, C> = State<Arc<App<S, C>>>;
 impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
     /// Starts the worker and the reader too, which end with the last `Arc`.
     pub fn start(service: Service<S, C>, usdc: Address) -> Arc<Self> {
+        Self::start_for(service, usdc, None)
+    }
+
+    /// The same, but every request has to show this secret.
+    pub fn start_for(service: Service<S, C>, usdc: Address, secret: Option<Secret>) -> Arc<Self> {
         let app = Arc::new(Self {
             service,
             usdc,
@@ -88,6 +96,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             analytics: tokio::sync::Mutex::new(None),
             callers: Mutex::default(),
             rooms: [Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE)],
+            secret,
         });
         tokio::spawn(worker(Arc::clone(&app)));
         tokio::spawn(reader(Arc::clone(&app)));
@@ -186,6 +195,12 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             return Ok(view);
         }
         if self.read_on(true).await { self.service.order_view(hash).await } else { Ok(view) }
+    }
+
+    fn knows(&self, request: &Request) -> bool {
+        let Some(secret) = &self.secret else { return true };
+        let shown = request.headers().get(header::AUTHORIZATION).and_then(|h| h.as_bytes().strip_prefix(b"Bearer "));
+        shown.is_some_and(|text| secret.is(text))
     }
 
     fn may_call(&self, who: IpAddr, writes: bool) -> bool {
@@ -315,6 +330,7 @@ impl From<WorkError> for Code {
 impl From<Reject> for Code {
     fn from(e: Reject) -> Self {
         let (status, code) = match e {
+            Reject::NotInvited => (StatusCode::FORBIDDEN, "not_invited"),
             Reject::UnknownMarket => (StatusCode::NOT_FOUND, "unknown_market"),
             Reject::TradingEnded => (StatusCode::CONFLICT, "trading_ended"),
             Reject::Paused => (StatusCode::CONFLICT, "paused"),
@@ -358,7 +374,10 @@ const BAD_REQUEST: Code = Code(StatusCode::BAD_REQUEST, "bad_request");
 async fn limits<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>, request: Request, next: Next) -> Response {
     let who = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let writes = !request.method().is_safe();
-    let mut response = if who.is_some_and(|ip| !app.may_call(ip, writes)) {
+    // First of all: behind a host everybody has the same address, and a stranger must not use up what our site may ask.
+    let mut response = if !app.knows(&request) {
+        Code::new(StatusCode::UNAUTHORIZED, "unauthorized").into_response()
+    } else if who.is_some_and(|ip| !app.may_call(ip, writes)) {
         Code::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests").into_response()
     } else {
         let room = if request.uri().path() == NUMBERS { 2 } else { usize::from(writes) };

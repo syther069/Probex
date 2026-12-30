@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use probex_server::api::App;
 use probex_server::chain::Chain;
-use probex_server::{Config, EvmChain, MemoryStore, PgStore, Service, Settings, Store, seed};
+use probex_server::{Config, EvmChain, MemoryStore, PgStore, Secret, Service, Settings, Store, Wallets, seed};
 
 #[tokio::main]
 async fn main() {
@@ -19,23 +19,32 @@ type Outcome = Result<(), Box<dyn std::error::Error>>;
 async fn run() -> Outcome {
     let config = Config::from_env()?;
     let (database, exchange, first_block) = (config.database.clone(), config.exchange, config.first_block);
-    let market_requests = config.market_requests;
+    let (market_requests, secret) = (config.market_requests, config.site_secret.clone());
+    // Only a private chain gets here without the setting, see `check_network`.
+    let wallets = config.wallets.clone().unwrap_or(Wallets::Everyone);
     let chain = EvmChain::start(config).await?;
+    println!("{wallets}.");
     let settings = Settings { market_requests, ..Settings::new(chain.chain_id(), exchange, first_block) };
     match database {
         Some(url) => {
             let store = PgStore::open(&url, chain.chain_id(), exchange).await?;
             println!("Markets and orders are kept in the database.");
-            serve(store, chain, settings).await
+            serve(store, chain, settings, wallets, secret).await
         }
         None => {
             println!("EXCHANGE_DATABASE_URL is not set: markets and orders are kept IN MEMORY ONLY and are gone when this ends.");
-            serve(MemoryStore::default(), chain, settings).await
+            serve(MemoryStore::default(), chain, settings, wallets, secret).await
         }
     }
 }
 
-async fn serve<S: Store + 'static>(store: S, chain: EvmChain, settings: Settings) -> Outcome {
+async fn serve<S: Store + 'static>(
+    store: S,
+    chain: EvmChain,
+    settings: Settings,
+    wallets: Wallets,
+    secret: Option<Secret>,
+) -> Outcome {
     let listen: SocketAddr = std::env::var("EXCHANGE_LISTEN").unwrap_or_else(|_| "127.0.0.1:8797".to_owned()).parse()?;
     if let Ok(file) = std::env::var("EXCHANGE_MARKETS") {
         let markets = std::fs::read_to_string(file).map_err(|_| "the file of EXCHANGE_MARKETS cannot be read")?;
@@ -44,7 +53,7 @@ async fn serve<S: Store + 'static>(store: S, chain: EvmChain, settings: Settings
     }
     let count = store.all_markets().await?.len();
     let usdc = chain.usdc();
-    let app = App::start(Service::new(store, chain, settings, rand_id()), usdc);
+    let app = App::start_for(Service::new(store, chain, settings, rand_id()).only_for(wallets), usdc, secret);
     let listener = tokio::net::TcpListener::bind(listen).await?;
     println!("{count} markets on http://{listen}, chain {}.", settings.chain_id);
     axum::serve(listener, app.router().into_make_service_with_connect_info::<SocketAddr>()).await?;

@@ -17,6 +17,7 @@ use probex_core::{
 };
 
 use crate::chain::{Chain, ChainError, MarketStatus, Outcome, Trial};
+use crate::config::Wallets;
 use crate::history::Reading;
 use crate::store::{Closed, Inserted, Job, Pending, Record, Store, StoreError};
 
@@ -84,6 +85,8 @@ pub enum Placed {
 /// Why an order is not accepted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reject {
+    /// The wallet is not on the list of those that may trade.
+    NotInvited,
     UnknownMarket,
     TradingEnded,
     Paused,
@@ -177,6 +180,7 @@ pub struct Service<S, C> {
     pub chain: C,
     settings: Settings,
     domain: Eip712Domain,
+    wallets: Wallets,
     /// The first half of the name each round takes the turn with. The second half counts the rounds.
     me: u64,
     rounds: AtomicU32,
@@ -209,7 +213,17 @@ impl<S: Store, C: Chain> Service<S, C> {
     /// `me` must be another number for every server that runs, for example a random one.
     pub fn new(store: S, chain: C, settings: Settings, me: u32) -> Self {
         let domain = domain(settings.chain_id, settings.exchange);
-        Self { store, chain, settings, domain, me: u64::from(me) << 32, rounds: AtomicU32::new(0), reading: Reading::default() }
+        let (me, rounds, reading) = (u64::from(me) << 32, AtomicU32::new(0), Reading::default());
+        Self { store, chain, settings, domain, wallets: Wallets::Everyone, me, rounds, reading }
+    }
+
+    /// Takes and matches only the orders of these wallets.
+    pub fn only_for(self, wallets: Wallets) -> Self {
+        Self { wallets, ..self }
+    }
+
+    pub fn wallets(&self) -> &Wallets {
+        &self.wallets
     }
 
     pub fn settings(&self) -> &Settings {
@@ -235,6 +249,10 @@ impl<S: Store, C: Chain> Service<S, C> {
 
     /// Checks an order and puts it at the end of the line. Repeating it is harmless.
     pub async fn place(&self, order: Order, signature: Bytes) -> Result<Placed, Reject> {
+        // Before anything is stored, or asked of Arc.
+        if !self.wallets.may_trade(&order.wallet) {
+            return Err(Reject::NotInvited);
+        }
         let hash = order_hash(&order);
         if self.store.order(hash).await?.is_some() {
             return Ok(Placed::AlreadyThere(hash));
@@ -435,6 +453,10 @@ impl<S: Store, C: Chain> Service<S, C> {
         for r in self.store.open_orders(id).await? {
             if now >= r.order.expiry {
                 self.store.update(r.hash, r.filled, Some(Closed::Expired)).await?;
+                continue;
+            }
+            // Its wallet may have been taken off the list since. It waits and meets nobody.
+            if !self.wallets.may_trade(&r.order.wallet) {
                 continue;
             }
             let mut fills = match_order(&r.order, r.left(), &waiting, market.feeBps, room);

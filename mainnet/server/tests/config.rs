@@ -1,8 +1,14 @@
+use std::collections::HashMap;
+
 use alloy::primitives::Address;
 use probex_server::config::{ARC_MAINNET, check_network};
-use probex_server::{Config, ConfigError, MAINNET_OPEN};
+use probex_server::{Config, ConfigError, MAINNET_OPEN, Secret, Wallets};
 
 const KEY: &str = "0x1111111111111111111111111111111111111111111111111111111111111111";
+
+const ANN: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+const BEN: &str = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const SECRET: &str = "a-test-secret-of-36-characters-12345";
 
 fn read(rpc: &str, exchange: &str, key: &str) -> Result<Config, ConfigError> {
     read_from(rpc, exchange, "12", key)
@@ -13,31 +19,89 @@ fn read_from(rpc: &str, exchange: &str, first: &str, key: &str) -> Result<Config
     Config::read(|name| all.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone()))
 }
 
+/// Everything a start on Arc mainnet needs, with some of it changed. An empty text is a setting that is not there.
+fn mainnet(changes: &[(&str, &str)]) -> Result<Config, ConfigError> {
+    let mut all: HashMap<String, String> = [
+        ("EXCHANGE_RPC_URL", "http://x"),
+        ("EXCHANGE_ADDRESS", ANN),
+        ("EXCHANGE_FIRST_BLOCK", "1"),
+        ("EXCHANGE_OPERATOR_KEY", KEY),
+        ("EXCHANGE_DATABASE_URL", "postgres://a"),
+        ("EXCHANGE_WALLETS", ANN),
+        ("EXCHANGE_SITE_SECRET", SECRET),
+    ]
+    .map(|(n, v)| (n.to_owned(), v.to_owned()))
+    .into();
+    all.extend(changes.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())));
+    Config::read(|name| all.get(name).cloned())
+}
+fn start(changes: &[(&str, &str)], open: bool) -> Result<(), ConfigError> {
+    check_network(ARC_MAINNET, open, &mainnet(changes)?)
+}
+
 #[test]
 fn arc_mainnet_is_closed_in_the_code() {
     const { assert!(!MAINNET_OPEN) };
-    for has_database in [true, false] {
-        assert_eq!(check_network(ARC_MAINNET, MAINNET_OPEN, has_database), Err(ConfigError::MainnetClosed));
-        assert_eq!(check_network(5_042_002, MAINNET_OPEN, has_database), Ok(()));
+    assert_eq!(start(&[], MAINNET_OPEN), Err(ConfigError::MainnetClosed));
+    assert_eq!(start(&[], true), Ok(()));
+}
+
+#[test]
+fn arc_mainnet_needs_a_database_a_list_and_a_secret_and_a_private_chain_none_of_them() {
+    let names = ["EXCHANGE_DATABASE_URL", "EXCHANGE_WALLETS", "EXCHANGE_SITE_SECRET"];
+    for name in names {
+        for nothing in ["", " \t"] {
+            assert_eq!(start(&[(name, nothing)], true), Err(ConfigError::MainnetNeeds(name)));
+        }
+    }
+    let Ok(bare) = mainnet(&names.map(|n| (n, ""))) else { panic!("complete") };
+    assert!(bare.database.is_none() && bare.wallets.is_none() && bare.site_secret.is_none());
+    assert_eq!(check_network(31_337, false, &bare), Ok(()));
+}
+
+#[test]
+fn the_list_of_wallets_is_right_as_a_whole_or_there_is_no_start() {
+    let list = |text: &str| mainnet(&[("EXCHANGE_WALLETS", text)]).map(|c| c.wallets.expect("set"));
+    let (small, large) = (ANN.to_lowercase(), ANN.to_uppercase().replace("0X", "0x"));
+    let only = |n: usize, text: &str| {
+        let wallets = list(text).expect("right");
+        assert!(wallets.may_trade(&ANN.parse().expect("an address")) && !wallets.may_trade(&Address::ZERO));
+        assert_eq!(wallets.count(), Some(n), "{text}");
+        wallets.to_string()
+    };
+    assert_eq!(only(1, &small), "1 wallet may trade");
+    assert_eq!(only(1, &format!("{small},{large},{ANN}")), "1 wallet may trade");
+    assert_eq!(only(2, &format!(" {large} , {BEN} ")), "2 wallets may trade");
+    assert_eq!((list("everyone"), Wallets::Everyone.to_string().as_str()), (Ok(Wallets::Everyone), "Everyone may trade"));
+    for wrong in [
+        &format!("everyone,{ANN}"),
+        &format!("{ANN},everyone"),
+        &format!("{ANN},"),
+        &format!("{ANN},,{BEN}"),
+        &format!("{ANN} {BEN}"),
+        &format!("{ANN},{}", &BEN[..41]),
+        "Everyone",
+        "*",
+        ",",
+    ] {
+        assert_eq!(list(wrong), Err(ConfigError::Invalid("EXCHANGE_WALLETS")), "{wrong}");
     }
 }
 
 #[test]
-fn arc_mainnet_never_runs_with_orders_in_memory_only() {
-    assert_eq!(check_network(ARC_MAINNET, true, false), Err(ConfigError::MainnetNeedsDatabase));
-    assert_eq!(check_network(ARC_MAINNET, true, true), Ok(()));
-    let with = |url: &'static str| {
-        let all = [("EXCHANGE_RPC_URL", "x"), ("EXCHANGE_FIRST_BLOCK", "1"), ("EXCHANGE_OPERATOR_KEY", KEY)];
-        let exchange = Address::repeat_byte(5).to_string();
-        let get = move |name: &str| match name {
-            "EXCHANGE_ADDRESS" => Some(exchange.clone()),
-            "EXCHANGE_DATABASE_URL" => Some(url.to_owned()),
-            _ => all.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned()),
-        };
-        let Ok(config) = Config::read(get) else { panic!("complete") };
-        config.database
-    };
-    assert_eq!((with(" \t"), with(" postgres://a ")), (None, Some("postgres://a".to_owned())));
+fn a_secret_is_long_and_never_shown() {
+    let with = |text: &str| mainnet(&[("EXCHANGE_SITE_SECRET", text)]).map(|c| c.site_secret.is_some());
+    assert_eq!((with(SECRET), with(&SECRET[..32])), (Ok(true), Ok(true)));
+    for wrong in [&SECRET[..31], "a secret with spaces, which is long enough", "ein-geheimnis-mit-einem-\u{fc}-darin-und-lang"] {
+        let e = with(wrong).expect_err("refused");
+        assert_eq!(e, ConfigError::Invalid("EXCHANGE_SITE_SECRET"));
+        assert!(!format!("{e} {e:?}").contains(&wrong[..8]));
+    }
+    let secret = Secret::read(SECRET).expect("good");
+    assert!(secret.is(SECRET.as_bytes()));
+    for other in ["", &SECRET[1..], &SECRET[..35], &SECRET.to_uppercase(), &format!("{SECRET}x"), &format!("{SECRET} ")] {
+        assert!(!secret.is(other.as_bytes()), "{other}");
+    }
 }
 
 #[test]
@@ -70,18 +134,8 @@ async fn an_error_never_shows_the_address_of_the_node_or_the_key() {
 
 #[test]
 fn requests_for_markets_are_off_unless_the_setting_says_on() {
-    let with = |value: Option<&str>| {
-        let exchange = Address::repeat_byte(5).to_string();
-        let value = value.map(str::to_owned);
-        Config::read(move |name| match name {
-            "EXCHANGE_MARKET_REQUESTS" => value.clone(),
-            "EXCHANGE_DATABASE_URL" => None,
-            "EXCHANGE_ADDRESS" => Some(exchange.clone()),
-            "EXCHANGE_FIRST_BLOCK" => Some("1".to_owned()),
-            _ => Some(KEY.to_owned()),
-        })
-        .map(|c| c.market_requests)
-    };
+    let with =
+        |value: Option<&str>| mainnet(&[("EXCHANGE_MARKET_REQUESTS", value.unwrap_or_default())]).map(|c| c.market_requests);
     assert_eq!([with(None), with(Some("")), with(Some("off")), with(Some("on"))], [Ok(false), Ok(false), Ok(false), Ok(true)]);
     assert_eq!(with(Some("yes")), Err(ConfigError::Invalid("EXCHANGE_MARKET_REQUESTS")));
 }

@@ -156,11 +156,26 @@ const types = {
 | `EXCHANGE_FIRST_BLOCK` | The block the exchange was made in. The server checks it and does not start with another one |
 | `EXCHANGE_OPERATOR_KEY` | The key that may send matches. Server only. It cannot take money or decide a result |
 | `EXCHANGE_DATABASE_URL` | The Postgres database, `postgres://…`. Server only. Its main, direct address: not one of a copy that only reads, and not one with a pooler in front, which was never tried. Never shown in a log or an error |
+| `EXCHANGE_WALLETS` | Whose orders are taken and matched: addresses with commas between them, or the one word `everyone`. One wrong part, and the server does not start |
+| `EXCHANGE_SITE_SECRET` | At least 32 characters without spaces, the same in the website's server. Every request then needs the header `Authorization: Bearer …` with it. Never shown in a log or an answer |
 | `EXCHANGE_MARKET_REQUESTS` | `on` lets the owner add and hide markets by a signed request. Off if not set |
 | `EXCHANGE_MARKETS` | A file with markets to put on the list at the start, see `server/src/seed.rs`. Not needed |
 | `EXCHANGE_LISTEN` | Where it listens, `127.0.0.1:8797` if not set |
 
-It does not start on Arc mainnet while `MAINNET_OPEN` in `server/src/config.rs` is `false`.
+It does not start on Arc mainnet while `MAINNET_OPEN` in `server/src/config.rs` is `false`, and never without
+`EXCHANGE_DATABASE_URL`, `EXCHANGE_WALLETS` and `EXCHANGE_SITE_SECRET`. On a private chain a missing list means everyone, and
+without a secret everybody gets an answer.
+
+## Who may trade
+
+An order of a wallet that is not on the list is refused with 403 `not_invited`, before anything else is looked at. The list
+counts again when orders are matched: an order that was stored before its wallet was taken off waits, meets nobody, and is not
+in the prices. A match that was already sent is brought to its end. Everything else stays open to every wallet: reading,
+cancelling, merging and payouts. The first line of the log says how many may trade, and so does `tradingWallets` in `GET /v1/health`
+(null: everyone).
+
+With a secret, a request that does not show it gets 401 `unauthorized`, whatever it asks for. It does not count for the limits
+per address: behind a host, a stranger and our site come from the same one.
 
 ## The database
 

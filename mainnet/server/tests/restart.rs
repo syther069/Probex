@@ -10,6 +10,7 @@ use std::time::Duration;
 use alloy::primitives::{Address, B256, Bytes, U256};
 use alloy::sol_types::SolCall;
 use alloy::transports::http::reqwest::Client;
+use axum::http::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use net::{Calls, KEYS, Net, OPERATOR, PROPOSER, USER, sign, who};
 use probex_core::{Eip712Domain, LAUNCH_FEE_BPS, LOT, Market, Order, domain, order_digest, order_hash};
 use probex_server::chain::{EventsError, Funds, LimitsNow, MarketNow, MoneyNow, OnChain, Tokens, Trial};
@@ -208,6 +209,8 @@ struct Program {
 }
 
 const LISTEN: &str = "127.0.0.1:8798";
+const SECRET: &str = "a-test-secret-of-36-characters-12345";
+const SHOWN: &str = "Bearer a-test-secret-of-36-characters-12345";
 
 impl Program {
     async fn start(net: &Net, exchange: Address, url: &str, log: &std::path::Path) -> Self {
@@ -220,12 +223,15 @@ impl Program {
             .env("EXCHANGE_DATABASE_URL", url)
             .env("EXCHANGE_MARKET_REQUESTS", "on")
             .env("EXCHANGE_LISTEN", LISTEN)
+            .env("EXCHANGE_WALLETS", [USER, USER + 1, USER + 2].map(|i| who(i).to_string()).join(","))
+            .env("EXCHANGE_SITE_SECRET", SECRET)
             .env_remove("EXCHANGE_MARKETS")
             .stdout(Stdio::from(out.try_clone().expect("a log")))
             .stderr(Stdio::from(out))
             .spawn()
             .expect("the program was built");
-        let program = Self { child, http: Client::new() };
+        let show = HeaderMap::from_iter([(AUTHORIZATION, HeaderValue::from_static(SHOWN))]);
+        let program = Self { child, http: Client::builder().default_headers(show).build().expect("a client") };
         for _ in 0..100 {
             if program.http.get(format!("http://{LISTEN}/v1/health")).send().await.is_ok() {
                 return program;
@@ -303,6 +309,10 @@ async fn a_killed_server_starts_again_with_the_same_orders_and_pays_everybody() 
     let url = new_tables().await;
     let log = std::env::temp_dir().join(format!("probex-restart-{}.log", std::process::id()));
     let server = Program::start(&net, exchange, &url, &log).await;
+    // Neither a stranger nor a wallet that is not on the list gets in.
+    let stranger = Client::new().get(format!("http://{LISTEN}/v1/health")).send().await.expect("answers");
+    assert_eq!(stranger.status().as_u16(), 401);
+    assert_eq!(server.get("health").await["tradingWallets"], 3);
     let now = server.get("rules").await["now"].as_u64().expect("a time");
 
     let ends = now + 86_400;
@@ -356,6 +366,8 @@ async fn a_killed_server_starts_again_with_the_same_orders_and_pays_everybody() 
     let usdc_of = async |user: usize| net.call(usdc, Calls::balanceOfCall { who: who(user) }).await.to::<u64>();
     let (a, a_body) = order(ann, true, 60, 1_000, 1);
     let (w, w_body) = order(cem, true, 30, 500, 2);
+    let (_, not_listed) = order(PROPOSER, true, 30, 500, 9);
+    assert_eq!(server.post("orders", not_listed).await, (403, json!({ "error": "not_invited" })));
     for body in [a_body, w_body] {
         assert_eq!(server.post("orders", body).await.0, 201);
     }
@@ -423,5 +435,6 @@ async fn a_killed_server_starts_again_with_the_same_orders_and_pays_everybody() 
     drop(server);
     let said = std::fs::read_to_string(&log).expect("a log");
     std::fs::remove_file(&log).expect("removed");
+    assert!(said.starts_with("3 wallets may trade.") && !said.contains(SECRET), "{said}");
     assert!(said.contains("kept in the database") && !said.contains("55433") && !said.contains("probex_test"), "{said}");
 }

@@ -15,7 +15,7 @@ pub mod store;
 pub mod views;
 
 pub use chain::{Chain, ChainError};
-pub use config::{Config, ConfigError, MAINNET_OPEN};
+pub use config::{Config, ConfigError, MAINNET_OPEN, Secret, Wallets};
 pub use evm::EvmChain;
 pub use postgres::PgStore;
 pub use service::{CancelAnswer, Placed, Reject, Service, Settings, Step};
