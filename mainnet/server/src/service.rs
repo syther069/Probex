@@ -46,7 +46,8 @@ pub struct Settings {
     /// The pause between two questions about events. Arc's public node takes 12 in a row and then refuses; with 0.7 seconds
     /// between them it took all of 63 (measured 30 December 2026).
     pub between_ranges: Duration,
-    /// How long a server keeps the turn. Longer than one round takes.
+    /// How long a server keeps the turn. Longer than one round takes, and shorter than `work_within`: a server that was
+    /// killed or paused keeps it until it runs out, and one request must be able to outlast that.
     pub turn: Duration,
     /// How often, and with what pause, it looks for a result before it leaves that to the next round.
     pub looks: u32,
@@ -55,6 +56,8 @@ pub struct Settings {
     pub replace_after: u64,
     /// Whether the owner can add and hide markets with a signed request (`listing.rs`).
     pub market_requests: bool,
+    /// How long `POST /v1/work` stays open at most.
+    pub work_within: Duration,
 }
 
 impl Settings {
@@ -65,11 +68,12 @@ impl Settings {
             first_block,
             good_for: Duration::from_secs(10),
             between_ranges: Duration::from_millis(700),
-            turn: Duration::from_secs(60),
+            turn: Duration::from_secs(30),
             looks: 20,
             pause: Duration::from_millis(500),
             replace_after: 30,
             market_requests: false,
+            work_within: Duration::from_secs(50),
         }
     }
 }

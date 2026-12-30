@@ -50,6 +50,7 @@ Amounts are text with whole units (1 USDC is `"1000000"`), prices whole cents, t
 | `GET /v1/wallets/{wallet}/markets/{id}` | One wallet in one market: USDC, permission, tokens, orders |
 | `POST /v1/orders`, `GET /v1/orders/{hash}` | Place a signed order, and what became of it |
 | `POST /v1/orders/{hash}/cancel` | Cancel, with a signature of the same wallet |
+| `POST /v1/work` | For our site only, after it has answered its visitor. Does everything that waits: matches, payouts, a transaction without an answer, reading the events. It answers `{"state": "done"}` when nothing waits any more, or `{"state": "waiting"}` after 50 seconds, when the server ends, or when somebody has to look at it. No body. Any number of them at once is harmless |
 
 An order is `waiting`, `matched` (written down, not sent), `sent` (on its way to Arc), `done` or `closed`. `filled` is only what
 Arc has confirmed. An order that was cancelled on Arc (`cancelOrder`, `cancelAllOrders`) leaves the list without asking this

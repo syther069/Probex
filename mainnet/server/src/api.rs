@@ -36,7 +36,7 @@ const MOST_MARKET_BODY: usize = 70_000;
 const READS_A_MINUTE: u32 = 3_000;
 const WRITES_A_MINUTE: u32 = 300;
 /// Requests that are worked on at once: this many readers, as many orders and cancels, and as many visitors of the numbers, who
-/// all wait for one reading. None of the three takes a place of another.
+/// all wait for one reading, and as many who wait for the work to end. None of the four takes a place of another.
 const AT_ONCE: usize = 64;
 /// How long the answer to a new order waits for its match.
 const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
@@ -45,6 +45,7 @@ const FRESH: Duration = Duration::from_secs(2);
 /// How long a page waits for the newest events. The first reading after a start can take minutes, and nobody waits for that.
 const WAIT_FOR_HISTORY: Duration = Duration::from_secs(3);
 const NUMBERS: &str = "/v1/analytics";
+const WORK: &str = "/v1/work";
 /// How old the numbers of the Analytics page may be.
 const FRESH_ANALYTICS: Duration = Duration::from_secs(5);
 /// The same while a part of them is not known. Without it every visitor would start a new reading.
@@ -60,22 +61,73 @@ pub struct App<S, C> {
     pub service: Service<S, C>,
     usdc: Address,
     wake: Notify,
-    /// Runs of the worker: started, finished.
-    runs: watch::Sender<(u64, u64)>,
-    /// The same for the reader of the history, and when the last reading started.
+    /// Runs of the worker: started, finished, and what the last one found.
+    runs: watch::Sender<(u64, u64, Found)>,
+    /// The same for the reader of the history: started, finished, when the last one started, and whether it got to the end.
     read: Notify,
-    reads: watch::Sender<(u64, u64, Instant)>,
+    reads: watch::Sender<(u64, u64, Instant, bool)>,
     markets: tokio::sync::Mutex<Option<Kept>>,
     /// Goes up when the list of markets is out of date. The worker only counts: it never waits for a page that is worked out.
     changes: AtomicU64,
     analytics: tokio::sync::Mutex<Option<(Instant, Arc<AnalyticsView>)>>,
-    callers: Mutex<HashMap<(IpAddr, bool), (Instant, u32)>>,
-    /// Places for reading, for writing, and for the numbers.
-    rooms: [Semaphore; 3],
+    callers: Mutex<HashMap<(IpAddr, Kind), (Instant, u32)>>,
+    /// Places for each kind of request.
+    rooms: [Semaphore; 4],
     /// When there is one, only who knows it gets an answer.
     secret: Option<Secret>,
     /// The program was told to end, and the worker has ended.
     stop: watch::Sender<(bool, bool)>,
+}
+
+/// Requests that count and have places apart from the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kind {
+    Read,
+    Write,
+    Numbers,
+    Work,
+}
+
+impl Kind {
+    fn of(request: &Request) -> Self {
+        match request.uri().path() {
+            NUMBERS => Self::Numbers,
+            WORK => Self::Work,
+            _ if request.method().is_safe() => Self::Read,
+            _ => Self::Write,
+        }
+    }
+
+    fn a_minute(self) -> u32 {
+        match self {
+            Self::Read | Self::Numbers => READS_A_MINUTE,
+            Self::Write | Self::Work => WRITES_A_MINUTE,
+        }
+    }
+}
+
+/// What a run of the worker found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Found {
+    Nothing,
+    /// It did something, so there may be more.
+    News,
+    /// A transaction has no answer yet, another server has the turn, or Arc or the store did not answer.
+    Waits,
+    /// Somebody has to look at it: trying again changes nothing.
+    Stuck,
+}
+
+impl Found {
+    fn of(result: &Result<Vec<Step>, WorkError>) -> Self {
+        match result {
+            Err(WorkError::Refused(_) | WorkError::UsdcStopped) => Self::Stuck,
+            Err(WorkError::Arc(_) | WorkError::Store(_)) => Self::Waits,
+            Ok(steps) if matches!(steps.last(), Some(Step::Waiting(_) | Step::Busy)) => Self::Waits,
+            Ok(steps) if steps.iter().any(|s| *s != Step::Nothing) => Self::News,
+            Ok(_) => Self::Nothing,
+        }
+    }
 }
 
 /// How the program ended.
@@ -104,14 +156,14 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             service,
             usdc,
             wake: Notify::new(),
-            runs: watch::Sender::new((0, 0)),
+            runs: watch::Sender::new((0, 0, Found::Waits)),
             read: Notify::new(),
-            reads: watch::Sender::new((0, 0, Instant::now())),
+            reads: watch::Sender::new((0, 0, Instant::now(), false)),
             markets: tokio::sync::Mutex::new(None),
             changes: AtomicU64::new(0),
             analytics: tokio::sync::Mutex::new(None),
             callers: Mutex::default(),
-            rooms: [Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE), Semaphore::new(AT_ONCE)],
+            rooms: std::array::from_fn(|_| Semaphore::new(AT_ONCE)),
             secret,
             stop: watch::Sender::new((false, false)),
         });
@@ -138,6 +190,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             .route("/v1/orders", post(place::<S, C>))
             .route("/v1/orders/{hash}", get(order::<S, C>))
             .route("/v1/orders/{hash}/cancel", post(cancel::<S, C>))
+            .route(WORK, post(work::<S, C>))
             .fallback(async || Code::new(StatusCode::NOT_FOUND, "not_found"))
             .method_not_allowed_fallback(async || Code::new(StatusCode::METHOD_NOT_ALLOWED, "not_found"))
             .layer(DefaultBodyLimit::max(MOST_BODY))
@@ -192,10 +245,42 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         self.wake();
         let mut stop = self.stop.subscribe();
         tokio::select! {
-            _worked = runs.wait_for(|(_, finished)| *finished >= next) => {}
+            _worked = runs.wait_for(|r| r.1 >= next) => {}
             // The order is stored, and the next server matches it.
             _told = stop.wait_for(|s| s.0) => {}
             () = tokio::time::sleep(WAIT_FOR_MATCH) => {}
+        }
+    }
+
+    /// Works until nothing waits any more: matches, payouts, a transaction without an answer, and new events. False when the time
+    /// is up, the program ends, or somebody has to look at it; then the next one goes on. Any number may call it at once: they
+    /// all wait for the same worker, and servers wait for each other's turn.
+    async fn work_off(&self) -> bool {
+        let mut stop = self.stop.subscribe();
+        tokio::select! {
+            done = self.until_nothing_waits() => done,
+            _told = stop.wait_for(|s| s.0) => false,
+            () = tokio::time::sleep(self.service.settings().work_within) => false,
+        }
+    }
+
+    async fn until_nothing_waits(&self) -> bool {
+        let (mut runs, mut reads) = (self.runs.subscribe(), self.reads.subscribe());
+        loop {
+            // The events first: they say who is owed a payout when the store was lost, and what was cancelled on Arc. Only what
+            // starts after this line counts, because what runs already may have looked too early.
+            let next = reads.borrow().0 + 1;
+            self.read.notify_one();
+            let read = reads.wait_for(|r| r.1 >= next).await.is_ok_and(|r| r.3);
+            let next = runs.borrow().0 + 1;
+            self.wake();
+            let found = runs.wait_for(|r| r.1 >= next).await.map_or(Found::Stuck, |r| r.2);
+            match found {
+                Found::Nothing if read => return true,
+                Found::Stuck => return false,
+                Found::News => {}
+                Found::Nothing | Found::Waits => tokio::time::sleep(LOOK_AGAIN.1).await,
+            }
         }
     }
 
@@ -207,7 +292,7 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             return true;
         }
         let mut reads = self.reads.subscribe();
-        let (started, finished, since) = *reads.borrow();
+        let (started, finished, since, _) = *reads.borrow();
         self.read.notify_one();
         // The first reading takes long, and one that hangs was waited for already.
         if age.is_none() || (started > finished && since.elapsed() > WAIT_FOR_HISTORY) {
@@ -261,19 +346,19 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         shown.is_some_and(|text| secret.is(text))
     }
 
-    fn may_call(&self, who: IpAddr, writes: bool) -> bool {
+    fn may_call(&self, who: IpAddr, kind: Kind) -> bool {
         let mut callers = self.callers.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         let minute = Duration::from_secs(60);
         if callers.len() > 10_000 {
             callers.retain(|_, (start, _)| now.duration_since(*start) < minute);
         }
-        let entry = callers.entry((who, writes)).or_insert((now, 0));
+        let entry = callers.entry((who, kind)).or_insert((now, 0));
         if now.duration_since(entry.0) >= minute {
             *entry = (now, 0);
         }
         entry.1 += 1;
-        entry.1 <= if writes { WRITES_A_MINUTE } else { READS_A_MINUTE }
+        entry.1 <= kind.a_minute()
     }
 }
 
@@ -297,7 +382,8 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         }
         app.runs.send_modify(|r| r.0 += 1);
         let result = app.service.work().await;
-        app.runs.send_modify(|r| r.1 = r.0);
+        let found = Found::of(&result);
+        app.runs.send_modify(|r| (r.1, r.2) = (r.0, found));
         if result.as_ref().is_ok_and(|steps| steps.iter().any(|s| matches!(s, Step::Done(_)))) {
             app.read.notify_one();
         }
@@ -307,10 +393,6 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
             app.stop.send_modify(|s| s.1 = true);
             return;
         }
-        let waits = match &result {
-            Ok(steps) => matches!(steps.last(), Some(Step::Waiting(_) | Step::Busy)),
-            Err(e) => matches!(e, WorkError::Arc(_) | WorkError::Store(_)),
-        };
         let now = result.as_ref().err().map(work_code);
         if let Some(code) = now.filter(|_| now != trouble) {
             eprintln!("work: {code}");
@@ -319,7 +401,7 @@ async fn worker<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         looks = match &result {
             // Without the store nobody knows what is under way, so this never gives up. One question at a time.
             Err(WorkError::Store(_)) => 1,
-            _ if waits && looks < LOOK_AGAIN.0 => looks + 1,
+            _ if found == Found::Waits && looks < LOOK_AGAIN.0 => looks + 1,
             _ => 0,
         };
     }
@@ -339,10 +421,11 @@ async fn reader<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
             continue;
         }
         app.reads.send_modify(|r| (r.0, r.2) = (r.0 + 1, Instant::now()));
-        if let Err(e) = app.service.read_history().await {
-            eprintln!("history: {}", work_code(&e));
+        let result = app.service.read_history().await;
+        if let Err(e) = &result {
+            eprintln!("history: {}", work_code(e));
         }
-        app.reads.send_modify(|r| r.1 = r.0);
+        app.reads.send_modify(|r| (r.1, r.3) = (r.0, result.is_ok()));
     }
 }
 
@@ -436,15 +519,14 @@ const BAD_REQUEST: Code = Code(StatusCode::BAD_REQUEST, "bad_request");
 
 async fn limits<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>, request: Request, next: Next) -> Response {
     let who = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
-    let writes = !request.method().is_safe();
+    let kind = Kind::of(&request);
     // First of all: behind a host everybody has the same address, and a stranger must not use up what our site may ask.
     let mut response = if !app.knows(&request) {
         Code::new(StatusCode::UNAUTHORIZED, "unauthorized").into_response()
-    } else if who.is_some_and(|ip| !app.may_call(ip, writes)) {
+    } else if who.is_some_and(|ip| !app.may_call(ip, kind)) {
         Code::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests").into_response()
     } else {
-        let room = if request.uri().path() == NUMBERS { 2 } else { usize::from(writes) };
-        match app.rooms[room].try_acquire() {
+        match app.rooms[kind as usize].try_acquire() {
             Ok(_place) => next.run(request).await,
             Err(_) => Code::new(StatusCode::SERVICE_UNAVAILABLE, "busy").into_response(),
         }
@@ -769,4 +851,14 @@ async fn hide_market<S: Store + 'static, C: Chain + 'static>(
         result: &'static str,
     }
     Ok(json(StatusCode::OK, &Body { result: if hidden { "hidden" } else { "not_listed" } }))
+}
+
+/// For our site, after it has answered its visitor. While this is open, a host that pauses programs without requests lets this
+/// one go on.
+async fn work<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Response {
+    #[derive(Serialize)]
+    struct Body {
+        state: &'static str,
+    }
+    json(StatusCode::OK, &Body { state: if app.work_off().await { "done" } else { "waiting" } })
 }
