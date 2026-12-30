@@ -399,5 +399,17 @@ contract DeployProbexExchangeTest is Test {
             vm.expectRevert(bytes("LIMIT_TOTAL_USDC is above 1,000 USDC (write whole USDC, without decimals)"));
             script.readPlan();
         }
+        vm.setEnv("LIMIT_TOTAL_USDC", "50");
+
+        // Two letters changed places, and an address without its large and small letters.
+        string[2] memory wrong =
+            ["0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAde", "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"];
+        for (uint256 i; i < 2; ++i) {
+            vm.setEnv("PAUSER_WALLET", wrong[i]);
+            vm.expectRevert();
+            script.readPlan();
+        }
+        vm.setEnv("PAUSER_WALLET", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+        assertEq(script.readPlan().setup.pauser, 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed);
     }
 }

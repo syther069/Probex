@@ -265,18 +265,28 @@ contract DeployProbexExchange is Script {
     // ---------------------------------------------------------------- settings and record
 
     function readPlan() public view returns (Plan memory p) {
-        p.deployer = vm.envAddress("DEPLOYER_ADDRESS");
+        p.deployer = _wallet("DEPLOYER_ADDRESS");
         ExchangeAccess.Setup memory s = p.setup;
         s.usdc = vm.envAddress("USDC_ADDRESS");
-        s.admin = vm.envAddress("ADMIN_SAFE");
-        s.arbiter = vm.envAddress("ARBITER_SAFE");
-        s.proposer = vm.envAddress("PROPOSER_WALLET");
-        s.pauser = vm.envAddress("PAUSER_WALLET");
-        s.operator = vm.envAddress("OPERATOR_WALLET");
-        s.treasury = vm.envAddress("TREASURY");
+        s.admin = _wallet("ADMIN_SAFE");
+        s.arbiter = _wallet("ARBITER_SAFE");
+        s.proposer = _wallet("PROPOSER_WALLET");
+        s.pauser = _wallet("PAUSER_WALLET");
+        s.operator = _wallet("OPERATOR_WALLET");
+        s.treasury = _wallet("TREASURY");
         s.limits = ExchangeAccess.Limits(_usdc("LIMIT_ORDER_USDC"), _usdc("LIMIT_MARKET_USDC"), _usdc("LIMIT_TOTAL_USDC"));
         s.hardLimits = ExchangeAccess.Limits(
             _usdc("PERMANENT_ORDER_USDC"), _usdc("PERMANENT_MARKET_USDC"), _usdc("PERMANENT_TOTAL_USDC")
+        );
+    }
+
+    /// An address with its large and small letters, which catch a typing mistake. All small or all large is refused.
+    function _wallet(string memory name) internal view returns (address wallet) {
+        string memory text = vm.envString(name);
+        wallet = vm.parseAddress(text);
+        require(
+            keccak256(bytes(vm.toString(wallet))) == keccak256(bytes(text)),
+            string.concat(name, " has a typing mistake, or its large and small letters are lost. Copy it again")
         );
     }
 

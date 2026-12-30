@@ -10,8 +10,17 @@ PORT="${PORT:-8547}"; A="http://127.0.0.1:$PORT"; WORDS="test test test test tes
 RECORD=deployments/dry-run/arc-5042-exchange.json
 step() { echo; echo "== $*"; }
 fail() { echo "PRACTICE FAILED: $*" >&2; exit 1; }
-addr() { cast wallet address --mnemonic "$WORDS" --mnemonic-index "$1"; }
-rpc() { cast rpc --rpc-url "$A" "$@" >/dev/null; }
+# The addresses of these words, by number. `cast wallet address` gives the same.
+W700=0x25E56a4625293Fa350F3c754ec21a7Ad0BF20C35 W702=0xaEc2eDc2285Cb58Ef11825020B3aE8f7eF5D69ce W703=0x9F5eC7Bf27d202fA868644030e1C1e90aFD5f1aE
+W704=0x999f3c64fc060CbEa8f93165B34cc1460d2d7eb1 W705=0x56bfd4d733941775A3a425bC9159Cf1f9B349bce W706=0xD872476FA8f644936373D0bEceF86F6cAe29fF8a
+W707=0x009826D8012fAbEdCaD156ac314BF759FBc244ee W710=0x765881490aD1f0e46Dd74D797AA724c0ef7fbc3F W720=0x67F8F9372024450ce51FdFd55dD5e1FE08762b90
+W721=0xEcEC21fafBB0CCbce593ADf563a3eC0eD86165F4
+addr() { local n="W$1"; echo "${!n}"; }
+rpc() { # method, text values
+  local m="$1" p; shift; p=$(printf ',"%s"' "$@"); [ $# -gt 0 ] || p=","
+  printf '{"jsonrpc":"2.0","id":1,"method":"%s","params":[%s]}' "$m" "${p:1}" | curl -sf -H 'content-type: application/json' -d @- "$A" | grep -q '"result"' || fail "$m"
+}
+nonce() { echo $(($(printf '{"jsonrpc":"2.0","id":1,"method":"eth_getTransactionCount","params":["%s","latest"]}' "$1" | curl -s -H 'content-type: application/json' -d @- "$A" | sed 's/.*"result":"\([^"]*\)".*/\1/'))); }
 
 args=(--port "$PORT" --chain-id 5042 --hardfork osaka --enable-tx-gas-limit --silent)
 [ "$KIND" = fork ] && args=(--fork-url https://rpc.mainnet.arc.io --port "$PORT" --hardfork osaka --enable-tx-gas-limit --silent)
@@ -28,6 +37,8 @@ REAL="$(command -v forge)"
 cat > "$WORK/bin/forge" <<WRAP
 #!/usr/bin/env bash
 args=(); while [ \$# -gt 0 ]; do if [ "\$1" = --account ]; then args+=(--keystore "$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/keys/\$2" --password-file "$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/password"); shift 2; else args+=("\$1"); shift; fi; done
+# The same build for every run of this practice, which saves minutes.
+[ "\${args[0]}" != script ] || args+=(--out "$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/out" --cache-path "$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/cache")
 exec "$REAL" "\${args[@]}"
 WRAP
 chmod +x "$WORK/bin/forge"; export PATH="$WORK/bin:$PATH" ARC_MAINNET_RPC_URL="$A" PROBEX_KEYSTORE=good
@@ -82,9 +93,12 @@ refuse() {
   echo "  refused: $words"
 }
 
+step "Dry run"
+"${D[@]}" | tee "$WORK/dry.txt"
+[ "$(nonce "$DEPLOYER")" = 0 ] || fail "the dry run sent something"
+
 step "Mistakes in the settings"
 refuse "PAUSER_WALLET looks like a private key" "PAUSER_WALLET=0x$(printf 'ab%.0s' $(seq 32))"
-refuse "PAUSER_WALLET has a typing mistake" "PAUSER_WALLET=$(tr 'a-f' 'A-F' <<<"${PAUSER:2}" | sed 's/^/0x/')"
 refuse "not filled in: TREASURY" "TREASURY="
 refuse "LIMIT_TOTAL_USDC must be whole USDC" "LIMIT_TOTAL_USDC=50.5"
 refuse "src/contracts/exchange is not the reviewed one" "EXCHANGE_REVIEWED_COMMIT=$(git rev-parse db7f695)"
@@ -94,28 +108,19 @@ if git diff --quiet HEAD -- foundry.toml; then
   refuse "changes that are not committed"
   cp "$WORK/foundry.toml" foundry.toml
 fi
-# These need the contract script, which is built anew each time: two at a time.
-twice() { "${@}" & }
-twice refuse "one wallet has two roles" "PROPOSER_WALLET=$PAUSER"
-twice refuse "a compromised wallet is used" "PROPOSER_WALLET=0x93c55fDC841835fB61b944C6970f334AD4A2A5d6"
-jobs_ok() { local bad=0; for p in $(jobs -p); do [ "$p" = "$NODE" ] || wait "$p" || bad=1; done; [ $bad = 0 ] || fail "see above"; }
-jobs_ok
-twice refuse "the admin has no code on Arc: it must be a Safe" "ADMIN_SAFE=$(addr 710)" "TREASURY=$(addr 710)"
-twice refuse "PERMANENT_TOTAL_USDC is above 1,000 USDC" "PERMANENT_TOTAL_USDC=1001"
-jobs_ok
-
-step "Dry run"
-"${D[@]}" | tee "$WORK/dry.txt"
-[ "$(cast nonce "$DEPLOYER" --rpc-url "$A")" = 0 ] || fail "the dry run sent something"
+refuse "PAUSER_WALLET has a typing mistake" "PAUSER_WALLET=0x999f3c64fc060CbEa8f93165B34cc1460d2d7be1"
+refuse "one wallet has two roles" "PROPOSER_WALLET=$PAUSER"
+refuse "a compromised wallet is used" "PROPOSER_WALLET=0x93c55fDC841835fB61b944C6970f334AD4A2A5d6"
+refuse "the admin has no code on Arc: it must be a Safe" "ADMIN_SAFE=$(addr 710)" "TREASURY=$(addr 710)"
+refuse "PERMANENT_TOTAL_USDC is above 1,000 USDC" "PERMANENT_TOTAL_USDC=1001"
 
 step "Mistakes while sending"
 said() { grep -E "^STOP|Error:" "$1" | tail -2 | sed 's/^/  /'; }
-(echo no | "${D[@]}" --send > "$WORK/no.txt" 2>&1 && fail "sent without DEPLOY"; said "$WORK/no.txt") &
-(echo DEPLOY | PROBEX_KEYSTORE=other "${D[@]}" --send > "$WORK/other.txt" 2>&1 && fail "sent with another key"; said "$WORK/other.txt") &
-jobs_ok
+(echo no | "${D[@]}" --send > "$WORK/no.txt" 2>&1 && fail "sent without DEPLOY"; said "$WORK/no.txt")
+(echo DEPLOY | PROBEX_KEYSTORE=other "${D[@]}" --send > "$WORK/other.txt" 2>&1 && fail "sent with another key"; said "$WORK/other.txt")
 rpc anvil_setBalance "$DEPLOYER" 0x16345785d8a0000 # 0.1 USDC
 (echo DEPLOY | "${D[@]}" --send > "$WORK/poor.txt" 2>&1 && fail "sent with too little USDC"; said "$WORK/poor.txt")
-[ "$(cast nonce "$DEPLOYER" --rpc-url "$A")" = 0 ] || fail "one of them sent something"
+[ "$(nonce "$DEPLOYER")" = 0 ] || fail "one of them sent something"
 rpc anvil_setBalance "$DEPLOYER" 0xde0b6b3a7640000
 
 step "For real, on this private chain"
@@ -151,7 +156,7 @@ if [ "$KIND" = fork ]; then
   }
   by_safe "$ADMIN" "$(cast calldata 'scheduleLimitRaise((uint128,uint128,uint128))' '(100000000,250000000,1000000000)')"
   if (by_safe "$ADMIN" "$(cast calldata 'applyLimitRaise()')") >/dev/null 2>&1; then fail "raised too early"; else echo "  applying at once is refused"; fi
-  rpc evm_increaseTime 172801; rpc evm_mine
+  rpc evm_increaseTime 0x2a301; rpc evm_mine
   by_safe "$ADMIN" "$(cast calldata 'applyLimitRaise()')"
   echo "  limits: $(cast call "$EX" 'limits()(uint128,uint128,uint128)' --rpc-url "$A" | cut -d' ' -f1 | tr '\n' ' ')"
   echo "  and the pauser lowers them at once"; by 704 "lowerLimits((uint128,uint128,uint128))" "(10000000,25000000,50000000)"

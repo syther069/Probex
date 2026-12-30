@@ -42,7 +42,6 @@ for name in "${names[@]}"; do [ -n "${!name:-}" ] || missing+=("$name"); done
 [ ${#missing[@]} -eq 0 ] || stop "not filled in: ${missing[*]}"
 for name in "${wallets[@]}"; do
   [[ "${!name}" =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "$name is not an address"
-  [ "$(cast to-check-sum-address "${!name}")" = "${!name}" ] || stop "$name has a typing mistake, or its large and small letters are lost. Copy it again"
 done
 for name in "${limits[@]}"; do [[ "${!name}" =~ ^[1-9][0-9]*$ ]] || stop "$name must be whole USDC, such as 50"; done
 export USDC_ADDRESS=0x3600000000000000000000000000000000000000
