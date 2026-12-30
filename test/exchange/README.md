@@ -25,3 +25,4 @@ Costs on Arc: see the top of `measure-gas.mjs`.
 
 `ExchangeLedger.t.sol` keeps a second bookkeeping from the events alone and compares it after every step. `ExchangeArcNode.t.sol`
 runs the contract inside Arc's own node, with the real USDC and precompiles, as a read-only call (needs `ARC_MAINNET_RPC_URL`).
+`ExchangeWaiting.t.sol` has the two waiting times: no ruling before the dispute window is over, and 2 days for a new arbiter.

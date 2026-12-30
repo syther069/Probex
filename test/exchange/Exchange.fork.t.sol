@@ -120,6 +120,7 @@ contract ExchangeForkTest is ExchangeBase {
         usdc.approve(address(ex), 50 * USDC);
         ex.dispute(id);
         vm.stopPrank();
+        vm.warp(terms.closeTime + terms.disputeWindow);
         vm.prank(arbiter);
         ex.rule(id, Outcome.YES);
         _block(wallets[0], true);
@@ -241,6 +242,7 @@ contract ExchangeForkTest is ExchangeBase {
         _save("propose", proposer, abi.encodeCall(ex.propose, (id, Outcome.NO)));
         uint256 s = vm.snapshotState();
         _save("dispute", wallets[3], abi.encodeCall(ex.dispute, (id)));
+        vm.warp(block.timestamp + terms.disputeWindow);
         _save("ruling", arbiter, abi.encodeCall(ex.rule, (id, Outcome.YES)));
         uint256 keep = count;
         string memory soFar = steps;
@@ -251,6 +253,7 @@ contract ExchangeForkTest is ExchangeBase {
         vm.warp(block.timestamp - 1);
         vm.prank(wallets[3]);
         ex.dispute(id);
+        vm.warp(block.timestamp + 1);
         vm.prank(arbiter);
         ex.rule(id, Outcome.YES);
         address[] memory some = new address[](10);

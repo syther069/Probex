@@ -145,6 +145,7 @@ contract ArcNodeScenes {
         _do(a[3], address(USDC), abi.encodeCall(IERC20.approve, (address(ex), 50e6)));
         _do(a[3], address(ex), abi.encodeCall(ex.dispute, (id)));
         _block(address(a[3]), true);
+        ex.age(id, 1 days); // no ruling before the dispute window is over
         _do(a[5], address(ex), abi.encodeCall(ex.rule, (id, Outcome.YES)));
         require(ex.unpaid(address(a[3])) == 50e6, "blocked disputer");
         uint256 before = USDC.balanceOf(address(a[2]));

@@ -96,10 +96,12 @@ abstract contract ExchangeSettlement is ExchangeAccess, ReentrancyGuard {
     }
 
     /// @notice The arbiter's ruling is final. The bond comes back when it differs from the proposal, else it joins the fees.
+    /// Only after the dispute window, so that a stolen arbiter key can be stopped, and only by an arbiter whose wait is over.
     function rule(bytes32 marketId, Outcome outcome) external onlyRole(ARBITER_ROLE) nonReentrant {
         if (outcome == Outcome.NONE) revert InvalidOutcome();
         MarketState storage m = _markets[marketId];
         if (m.status != Status.DISPUTED) revert WrongStatus();
+        if (block.timestamp < uint256(m.proposedAt) + m.disputeWindow || block.timestamp < arbiterFrom[msg.sender]) revert TooEarly();
         bool disputerWon = outcome != m.outcome;
         _finalize(marketId, m, outcome);
         _settleBond(marketId, m, disputerWon);

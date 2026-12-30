@@ -212,6 +212,13 @@ abstract contract ExchangeRandom is ExchangeBase {
             }
         } else if (m.status == Status.DISPUTED) {
             if (_next(2) == 0) {
+                uint256 from = uint256(m.proposedAt) + m.disputeWindow;
+                if (block.timestamp < from) {
+                    vm.prank(arbiter);
+                    vm.expectRevert(ExchangeSettlement.TooEarly.selector);
+                    ex.rule(id, Outcome.NO);
+                    vm.warp(from);
+                }
                 vm.prank(arbiter);
                 ex.rule(id, Outcome(1 + _next(3)));
                 ++did[uint256(Did.RULE)];
