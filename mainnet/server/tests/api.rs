@@ -238,7 +238,9 @@ async fn what_is_refused_has_a_code_and_never_a_text_from_inside() {
         assert_eq!(s.get(path).await, (404, code("not_found")), "{path}");
     }
     assert_eq!(s.get(&format!("/v1/markets/{}", B256::repeat_byte(9))).await, (404, code("not_found")));
-    assert_eq!(s.post("/v1/markets", "{}".into()).await, (405, code("not_found")), "nobody can add a market");
+    assert_eq!(s.post("/v1/rules", "{}".into()).await, (405, json!({ "error": "not_found" })));
+    // `listing.rs` tries the requests for markets. Here they are off, as in every server that was not told otherwise.
+    assert_eq!(s.post("/v1/markets", "{}".into()).await, (400, json!({ "error": "bad_request" })));
     // No money, no permission, Arc away.
     s.town.chain.lock().approved.insert(good.wallet, 0);
     assert_eq!(s.place(0, &good).await, (422, code("not_enough_approval")));
