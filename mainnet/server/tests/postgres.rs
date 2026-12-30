@@ -225,6 +225,37 @@ async fn a_changed_order_or_market_or_a_note_nobody_understands_is_an_error() {
     assert!(s.pending().await.is_err(), "no row is no answer");
 }
 
+/// The way to a hosted Postgres: encryption, a certificate for the right name, and the password bound to that certificate.
+/// EXCHANGE_TEST_CA is the file of the test's own authority; the server has a certificate for "database.example" and lets
+/// `tls_user` in with the password "local-test" and with encryption only.
+#[tokio::test]
+#[ignore = "needs Postgres with TLS"]
+async fn a_hosted_database_is_reached_with_encryption_and_only_under_its_own_name() {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let file = std::env::var("EXCHANGE_TEST_CA").expect("EXCHANGE_TEST_CA is the certificate of the test authority");
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(CertificateDer::from_pem_file(file).expect("a certificate")).expect("good");
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let tls = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().expect("good");
+    let tls = tls.with_root_certificates(roots).with_no_client_auth();
+    let plain = new_tables().await;
+    let (address, schema) = plain.split_once('?').expect("has options");
+    let schema = schema.rsplit('=').next().expect("a name");
+    let port = address.split_once("127.0.0.1:").and_then(|(_, r)| r.split('/').next()).expect("a port");
+    let to = |name: &str, more: &str| {
+        format!("postgres://tls_user:local-test@{name}:{port}/postgres?hostaddr=127.0.0.1&options=-csearch_path%3D{schema}{more}")
+    };
+    // As Neon writes it, and with the encryption switched off in the address: it is used all the same.
+    for more in ["&sslmode=require&channel_binding=require", "&sslmode=disable", ""] {
+        let s = PgStore::open_with(&to("database.example", more), PLACE.0, PLACE.1, tls.clone()).await.expect("opens");
+        assert_eq!(s.pending().await, Ok(None));
+    }
+    let refused = Some(OpenError::NoAnswer(StoreError("error performing TLS handshake".into())));
+    let other = PgStore::open_with(&to("other.example", ""), PLACE.0, PLACE.1, tls).await.err();
+    assert_eq!(other, refused, "the certificate is for another name");
+    assert_eq!(Some(why(&to("database.example", "")).await), refused, "this computer does not know the authority");
+}
+
 /// Runs without Postgres: nothing listens there, and the names are made up.
 #[tokio::test]
 async fn an_error_never_shows_where_the_database_is() {

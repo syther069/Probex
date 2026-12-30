@@ -141,6 +141,8 @@ impl PgStore {
         }
         if !is_local(&config) {
             config.ssl_mode(SslMode::Require);
+        } else if config.get_ssl_mode() == SslMode::Prefer {
+            config.ssl_mode(SslMode::Disable);
         }
         config.connect_timeout(CONNECT_WITHIN);
         config.keepalives_idle(Duration::from_secs(30));
