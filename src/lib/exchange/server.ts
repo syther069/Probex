@@ -1,35 +1,56 @@
 /**
- * How this site's own server reaches the Rust server. The browser never learns the address. Until the owner opens mainnet the
- * only address there can be is one on this computer, for the development server (exchange/local.ts).
+ * How this site's own server reaches the Rust server. The browser never learns the address. While mainnet is closed in the code
+ * (networks.ts) the only address there can be is one on this computer, for the development server (exchange/local.ts). Once it is
+ * open, EXCHANGE_URL names the server and EXCHANGE_SITE_SECRET proves that our site asks. Server only: never in the browser, a log
+ * or an error.
  */
+import { getNetwork } from '@/lib/networks';
 import { exchangeLocal } from './local';
 import { readAnalytics, readHealth, readMarket, readMarkets, type ExchangeHealth, type ExchangeMarket, type ExchangeNumbers } from './types';
 
 const HERE = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const TIMEOUT_MS = 12_000;
 
-/** Null while mainnet is closed: then nobody is asked. */
-export function exchangeUrl(): string | null {
-  if (!exchangeLocal()) return null;
+type Target = { origin: string; secret: string | null };
+
+/** The server of the open mainnet: https, nothing but a host, and only together with a secret. Anything else is no server. */
+function remote(): Target | null {
+  const { status, exchange } = getNetwork('mainnet');
+  if (status !== 'live' || !exchange) return null;
+  const value = process.env.EXCHANGE_URL?.trim(); const secret = process.env.EXCHANGE_SITE_SECRET?.trim() ?? '';
+  if (!value || !URL.canParse(value) || !/^[\x21-\x7e]{32,}$/.test(secret)) return null;
+  const url = new URL(value);
+  const onlyHost = url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+  return url.protocol === 'https:' && onlyHost ? { origin: url.origin, secret } : null;
+}
+
+function target(): Target | null {
+  if (!exchangeLocal()) return remote();
   const value = process.env.EXCHANGE_LOCAL_URL?.trim();
   if (!value || !URL.canParse(value)) return null;
   const url = new URL(value);
-  return url.protocol === 'http:' && HERE.has(url.hostname) && !url.username && !url.password ? url.origin : null;
+  return url.protocol === 'http:' && HERE.has(url.hostname) && !url.username && !url.password ? { origin: url.origin, secret: null } : null;
 }
+
+/** Null while mainnet is closed: then nobody is asked. */
+export const exchangeUrl = (): string | null => target()?.origin ?? null;
 
 export class ExchangeUnavailable extends Error {}
 
 /** Asks the server. Throws when it is closed, does not answer in time or answers with something else than JSON. */
 export async function askExchange(path: string, body?: string): Promise<{ status: number; json: unknown }> {
-  const base = exchangeUrl();
-  if (!base) throw new ExchangeUnavailable('closed');
+  const to = target();
+  if (!to) throw new ExchangeUnavailable('closed');
   try {
-    const response = await fetch(`${base}/v1/${path}`, {
+    // `redirect: error`: the secret goes to this host and to no other.
+    const response = await fetch(`${to.origin}/v1/${path}`, {
       method: body === undefined ? 'GET' : 'POST', body, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(to.secret ? { authorization: `Bearer ${to.secret}` } : {}) },
     });
+    if (response.status === 401) throw new ExchangeUnavailable('unauthorized');
     return { status: response.status, json: await response.json() };
   } catch (error) {
+    if (error instanceof ExchangeUnavailable) throw error;
     // Never the message: it can name the address.
     throw new ExchangeUnavailable(error instanceof Error ? error.name : 'unknown');
   }
