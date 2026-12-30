@@ -51,7 +51,9 @@ The production address is open to the internet. What protects it is the secret b
 
 - Containers are a beta at Vercel. Nothing was tried there: not the build, not `vercel.json`, not how fast the server wakes up.
 - `main` has no folder `mainnet` yet. If Vercel builds `main` first when the project is made, that build fails and does no harm. It is repaired by the production branch.
-- When Vercel ends a server it gives it [30 seconds](https://vercel.com/docs/functions/runtimes/container#scale-in-behavior). The server must be done before that.
+- The request for the work (`POST /v1/work`) is designed and not built yet. The trial cannot start without it.
+- When Vercel ends a server it gives it [30 seconds](https://vercel.com/docs/functions/runtimes/container#scale-in-behavior). The server takes up to 40 today and must become quicker. Nothing would be lost, because the
+  transaction under way is in the database.
 - Neon with this server: tried only with an ordinary Postgres 17.
 - The log is kept for [1 hour on the free plan](https://vercel.com/docs/logs/runtime) and 1 day on Pro. So look at it at once when something is wrong.
 

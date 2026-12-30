@@ -9,7 +9,7 @@ do there needs no protection: finalize a result, start a payout (it goes to the 
 
 There are three locks, and each one holds alone:
 
-1. **The server takes orders only from listed wallets.** 
+1. **The server takes orders only from listed wallets.**
 2. **The contract holds at most 50 USDC** during the trial, 25 in one market. It is set at the deployment, and raising it takes 2 signatures and 2 days.
 3. **The public website keeps mainnet closed.** The trial site runs on the owner's computer.
 
