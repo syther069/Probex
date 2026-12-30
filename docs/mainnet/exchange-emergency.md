@@ -43,7 +43,8 @@ cast send $USDC "approve(address,uint256)" $EX <bond, 6 decimals: 25000000> --ac
 cast send $EX "dispute(bytes32)" $MARKET --account <the same wallet> --rpc-url $RPC
 ```
 
-Then the arbiter Safe decides with `rule(bytes32,uint8)`: 1 is YES, 2 is NO, 3 is cancelled. It has at least 48 hours. **Do not let that time run out:** after the
+Then the arbiter Safe decides with `rule(bytes32,uint8)`: 1 is YES, 2 is NO, 3 is cancelled. It can do so only when the time to dispute
+is over, also when the dispute came at once. From then on it has at least 48 hours. **Do not let that time run out:** after the
 cancel time anybody can cancel the market, and then every token pays 0.50, also the losing ones.
 
 After the time to dispute nothing can be changed any more. Tell the people who lost by it, and decide whether to pay them back from the fees.
@@ -57,14 +58,18 @@ After the time to dispute nothing can be changed any more. Tell the people who l
 | Operator | No matches | Matches orders to its own advantage, but only inside what people signed. Spends its fee money | Pause. Stop the server. Admin Safe: give the role to a new wallet, take it from the old one. New key in Render |
 | Proposer | No results. After the cancel time every token pays 0.50 | Proposes wrong results. If nobody disputes in time, they pay | Dispute every wrong one. Admin Safe: change the role |
 | Pauser | Nobody can pause | Pauses, and lowers the limits to almost nothing. Takes nothing | Admin Safe: change the role, then resume. Raising the limits again takes 2 days |
-| Arbiter Safe (2 signers) | Disputes end in a cancel | **Decides disputes wrongly, also ones it starts itself. It can move everything that is locked to the wrong side** | Admin Safe at once: change the role. Pause |
-| Admin Safe (2 signers) | No role can ever be changed, and the fees stay there. Results and payouts go on | **Gives itself every role, at once. The same harm as the arbiter** | Pause, but the thief can resume. Tell everybody to cancel their orders and to set their permission to 0. Put up a new exchange |
+| Arbiter Safe (2 signers) | Disputes end in a cancel | **Decides disputes wrongly, also ones it starts itself. It can move everything that is locked to the wrong side.** Never before the time to dispute is over, so there are up to 24 hours or more to stop it | Admin Safe at once: take the role away. Pause. Then name a new arbiter |
+| Admin Safe (2 signers) | No role can ever be changed, and the fees stay there. Results and payouts go on | **Gives itself every role. A new arbiter can decide only after 2 days, then the same harm as the arbiter.** It can also take the real arbiter away, so that disputes end at 0.50 | If two signers still have their keys: take back every role it gave, and move the admin to a new Safe (2 days). If not: pause, but the thief can resume. Tell everybody to cancel their orders and to set their permission to 0. Put up a new exchange |
 | One signer of a Safe | Nothing. Two are left | Nothing alone | Replace this signer in both Safes the same day |
 | Deploying wallet | Nothing | Nothing | Nothing. It has no power |
 
 The limits of the contract bound all of this: during the trial 50 USDC, later at most 1,000. USDC in people's own wallets can only be taken by a match they signed.
 
-Changing a role takes two transactions of the admin Safe. The new wallet must not have one of the other roles.
+Changing a role takes two transactions of the admin Safe. The new wallet must not have one of the other roles. **A new arbiter
+can decide only 2 days after it was named**, so name it the same day: a market is cancelled at 0.50 when nobody decided by its cancel time.
+`cast call $EX "arbiterFrom(address)(uint256)" <wallet> --rpc-url $RPC` says from when, in seconds; 0 means no wait.
+
+**Look every day** whether somebody disputed, and whether a role changed. The waiting times help only when somebody notices.
 
 ```bash
 cast keccak "OPERATOR_ROLE"        # or PROPOSER_ROLE, ARBITER_ROLE, PAUSER_ROLE

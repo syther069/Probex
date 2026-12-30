@@ -160,7 +160,7 @@ hidden until its first match.
 | 1 | Restart the server while an order waits | The order is still there |
 | 2 | Market A closes. Propose the right result | The site shows how long it can be disputed: 24 hours |
 | 2 | Market B closes. Propose a **wrong** result, dispute it with a trading wallet (bond 25 USDC) | The site shows the dispute. Nobody is paid |
-| 3 | Rule market B right with the arbiter Safe | The right side is paid and the bond is back |
+| 3 | When the 24 hours of market B are over, not before: rule it right with the arbiter Safe | The right side is paid and the bond is back |
 | 3 | Finalize market A | The winner is paid without doing anything |
 | 3 | Sell tokens in market C. Merge a YES and a NO | USDC in the wallet, equal to the portfolio page |
 | 5 | Switch the server off. Pause and propose without it | Both work |
