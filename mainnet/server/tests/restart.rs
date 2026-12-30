@@ -3,16 +3,20 @@
 //!   EXCHANGE_OUT=<absolute path of out/> EXCHANGE_TEST_DATABASE=postgres://probex_test@127.0.0.1:55433/postgres \
 //!     cargo test -p probex-server --test restart -- --ignored
 
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use alloy::primitives::{Address, B256, Bytes, U256};
-use net::{Calls, Net, OPERATOR, USER, sign, who};
+use alloy::sol_types::SolCall;
+use alloy::transports::http::reqwest::Client;
+use net::{Calls, KEYS, Net, OPERATOR, PROPOSER, USER, sign, who};
 use probex_core::{Eip712Domain, LAUNCH_FEE_BPS, LOT, Market, Order, domain, order_digest, order_hash};
 use probex_server::chain::{Funds, LimitsNow, MarketNow, MoneyNow, OnChain, Tokens, Trial};
 use probex_server::history::{Event, What};
 use probex_server::store::Signed;
 use probex_server::{Chain, ChainError, Closed, EvmChain, PgStore, Placed, Service, Settings, Store};
+use serde_json::{Value, json};
 use stores::{AnyStore, Life, Mortal, client, new_tables};
 
 #[path = "common/net.rs"]
@@ -192,4 +196,229 @@ async fn stopped_at_any_step_a_match_happens_exactly_once() {
     let events = healthy.store.0.events().await.expect("answers");
     assert_eq!(events.iter().filter(|e| matches!(e.what, What::Matched(_))).count() as u64, runs);
     println!("{runs} stops, {dropped_notes} with an unreleased match, {found_notes} with a released one");
+}
+
+/// The real program, as somebody would start it. Killed without a warning when it is dropped.
+struct Program {
+    child: Child,
+    http: Client,
+}
+
+const LISTEN: &str = "127.0.0.1:8798";
+
+impl Program {
+    async fn start(net: &Net, exchange: Address, url: &str, log: &std::path::Path) -> Self {
+        let out = std::fs::OpenOptions::new().create(true).append(true).open(log).expect("a log");
+        let child = Command::new(env!("CARGO_BIN_EXE_probex-server"))
+            .env("EXCHANGE_RPC_URL", format!("http://127.0.0.1:{}", net.port))
+            .env("EXCHANGE_ADDRESS", exchange.to_string())
+            .env("EXCHANGE_FIRST_BLOCK", net.first_block.load(Ordering::Relaxed).to_string())
+            .env("EXCHANGE_OPERATOR_KEY", KEYS[OPERATOR])
+            .env("EXCHANGE_DATABASE_URL", url)
+            .env("EXCHANGE_MARKET_REQUESTS", "on")
+            .env("EXCHANGE_LISTEN", LISTEN)
+            .env_remove("EXCHANGE_MARKETS")
+            .stdout(Stdio::from(out.try_clone().expect("a log")))
+            .stderr(Stdio::from(out))
+            .spawn()
+            .expect("the program was built");
+        let program = Self { child, http: Client::new() };
+        for _ in 0..100 {
+            if program.http.get(format!("http://{LISTEN}/v1/health")).send().await.is_ok() {
+                return program;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("it did not start: {}", std::fs::read_to_string(log).unwrap_or_default());
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        let r = self.http.get(format!("http://{LISTEN}/v1/{path}")).send().await.expect("answers");
+        serde_json::from_str(&r.text().await.expect("text")).expect("JSON")
+    }
+
+    async fn post(&self, path: &str, body: Value) -> (u16, Value) {
+        let r = self.http.post(format!("http://{LISTEN}/v1/{path}")).body(body.to_string()).send().await.expect("answers");
+        (r.status().as_u16(), serde_json::from_str(&r.text().await.expect("text")).expect("JSON"))
+    }
+
+    async fn until(&self, path: &str, what: &str, there: impl Fn(&Value) -> bool) -> Value {
+        // A server that was killed while it was sending keeps the turn until it runs out, for a minute at most.
+        for _ in 0..800 {
+            let now = self.get(path).await;
+            if there(&now) {
+                return now;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("{what} never happened: {}", self.get(path).await);
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.child.kill().expect("it ran until now");
+        self.child.wait().expect("ends");
+    }
+}
+
+fn order_body(o: &Order, signature: &Bytes) -> Value {
+    json!({ "order": {
+        "wallet": o.wallet, "marketId": o.marketId, "buy": o.buy, "yes": o.yes, "priceCents": o.priceCents,
+        "amount": o.amount.to_string(), "maxFeeBps": o.maxFeeBps, "expiry": o.expiry, "epoch": o.epoch.to_string(),
+        "salt": o.salt.to_string(),
+    }, "signature": signature })
+}
+
+/// What a wallet shows and signs, as in `mainnet/README.md`.
+fn typed(exchange: Address, kind: &str, fields: &str, message: &Value) -> Value {
+    // The order of the fields counts.
+    let list = fields.split(',').map(|f| f.trim().split_once(' ').expect("a name and a type"));
+    let list: Vec<Value> = list.map(|(n, t)| json!({ "name": n, "type": t })).collect();
+    json!({
+        "domain": { "name": "Probex Exchange", "version": "1", "chainId": CHAIN, "verifyingContract": exchange },
+        "types": {
+            "EIP712Domain": [
+                { "name": "name", "type": "string" }, { "name": "version", "type": "string" },
+                { "name": "chainId", "type": "uint256" }, { "name": "verifyingContract", "type": "address" },
+            ],
+            kind: list,
+        },
+        "primaryType": kind,
+        "message": message,
+    })
+}
+
+/// The owner adds a market with a signature another program makes, people place orders, and the server is killed twice: with a
+/// match on its way to Arc, and between the result and the payout. The same orders are matched and everybody is paid.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs anvil, the compiled contract and Postgres"]
+async fn a_killed_server_starts_again_with_the_same_orders_and_pays_everybody() {
+    let _one = ONE.lock().await;
+    let net = Net::start(PORT, CHAIN).await;
+    let (usdc, exchange) = net.deploy().await;
+    let url = new_tables().await;
+    let log = std::env::temp_dir().join(format!("probex-restart-{}.log", std::process::id()));
+    let server = Program::start(&net, exchange, &url, &log).await;
+    let now = server.get("rules").await["now"].as_u64().expect("a time");
+
+    let ends = now + 86_400;
+    let market = json!({
+        "category": "economics", "question": "Will \"it\" rain – yes?", "rule": "YES if it rains.", "ifUnclear": "It is cancelled.",
+        "sourceName": "The office", "sourceUrl": "https://office.example/a", "tradingEnds": ends, "closeTime": ends,
+        "cancelTime": ends + 6 * 86_400, "disputeWindow": 86_400, "bond": "50000000", "feeBps": 100,
+    });
+    let fields = "category string,question string,rule string,ifUnclear string,sourceName string,sourceUrl string,\
+        tradingEnds uint64,closeTime uint64,cancelTime uint64,disputeWindow uint64,bond uint128,feeBps uint16,validUntil uint64";
+    let mut message = market.clone();
+    message["validUntil"] = json!(now + 600);
+    let data = typed(exchange, "AddMarket", fields, &message);
+    let signature = net.raw("eth_signTypedData_v4", json!([who(PROPOSER), data])).await;
+    let body = json!({ "market": market, "wallet": who(PROPOSER), "validUntil": now + 600, "signature": signature });
+    let (status, added) = server.post("markets", body.clone()).await;
+    assert_eq!(status, 201, "{added}");
+    let id: B256 = serde_json::from_value(added["id"].clone()).expect("an id");
+    // One that was a mistake.
+    let mut wrong = body;
+    wrong["market"]["question"] = json!("Will it rian?");
+    message["question"] = json!("Will it rian?");
+    let data = typed(exchange, "AddMarket", fields, &message);
+    wrong["signature"] = net.raw("eth_signTypedData_v4", json!([who(PROPOSER), data])).await;
+    let (_, mistake) = server.post("markets", wrong).await;
+    let hide = json!({ "marketId": mistake["id"], "validUntil": now + 600 });
+    let data = typed(exchange, "HideMarket", "marketId bytes32,validUntil uint64", &hide);
+    let signature = net.raw("eth_signTypedData_v4", json!([who(PROPOSER), data])).await;
+    let body = json!({ "wallet": who(PROPOSER), "validUntil": now + 600, "signature": signature });
+    let path = format!("markets/{}/hide", mistake["id"].as_str().expect("an id"));
+    assert_eq!(server.post(&path, body).await, (200, json!({ "result": "hidden" })));
+
+    let domain = domain(CHAIN, exchange);
+    let order = |user: usize, yes: bool, cents: u8, hundredths: u128, salt: u64| {
+        let o = Order {
+            wallet: who(user),
+            marketId: id,
+            buy: true,
+            yes,
+            priceCents: cents,
+            amount: hundredths * LOT,
+            maxFeeBps: LAUNCH_FEE_BPS,
+            expiry: ends,
+            epoch: 0,
+            salt: U256::from(salt),
+        };
+        let signature = sign(user, order_digest(&o, &domain));
+        (order_hash(&o), order_body(&o, &signature))
+    };
+    let (ann, ben, cem) = (USER, USER + 1, USER + 2);
+    let usdc_of = async |user: usize| net.call(usdc, Calls::balanceOfCall { who: who(user) }).await.to::<u64>();
+    let (a, a_body) = order(ann, true, 60, 1_000, 1);
+    let (w, w_body) = order(cem, true, 30, 500, 2);
+    for body in [a_body, w_body] {
+        assert_eq!(server.post("orders", body).await.0, 201);
+    }
+
+    // Ben meets 4 of Ann's 10 tokens. Arc takes the transaction and does not mine it, and the server is killed.
+    net.raw("evm_setAutomine", json!([false])).await;
+    let (b, b_body) = order(ben, false, 40, 400, 3);
+    let waiting = tokio::spawn({
+        let http = server.http.clone();
+        async move { http.post(format!("http://{LISTEN}/v1/orders")).body(b_body.to_string()).send().await.is_ok() }
+    });
+    server.until(&format!("orders/{b}"), "the sending", |o| o["state"] == "sent").await;
+    for _ in 0..100 {
+        if net.raw("txpool_status", json!([])).await["pending"] == "0x1" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(server);
+    assert!(!waiting.await.expect("ends"), "it was killed before it answered");
+
+    let server = Program::start(&net, exchange, &url, &log).await;
+    let list = server.get("markets").await;
+    assert_eq!((list["markets"].as_array().map(Vec::len), &list["markets"][0]["id"]), (Some(1), &json!(id)));
+    for hash in [a, b] {
+        let o = server.get(&format!("orders/{hash}")).await;
+        assert_eq!((&o["state"], &o["filled"]), (&json!("sent"), &json!("0")));
+    }
+    assert_eq!(server.get(&format!("orders/{w}")).await["state"], "waiting");
+    net.raw("evm_setAutomine", json!([true])).await;
+    net.raw("evm_mine", json!([])).await;
+    server.until(&format!("orders/{b}"), "the match", |o| o["state"] == "done").await;
+    let o = server.get(&format!("orders/{a}")).await;
+    assert_eq!((&o["state"], &o["filled"]), (&json!("waiting"), &json!("4000000")));
+    assert_eq!(server.get(&format!("orders/{w}")).await["state"], "waiting");
+
+    // The orders from before the end meet a new one: first the better price, then the other.
+    let (d, d_body) = order(ben, false, 70, 1_100, 4);
+    assert_eq!(server.post("orders", d_body).await.0, 201);
+    for hash in [a, w, d] {
+        server.until(&format!("orders/{hash}"), "the second match", |o| o["state"] == "done").await;
+    }
+    let spent = |tokens: u64, cents: u64| tokens * 1_000_000 * cents / 100;
+    assert_eq!(usdc_of(ann).await, 1_000_000_000 - spent(10, 60));
+    assert_eq!(usdc_of(cem).await, 1_000_000_000 - spent(5, 30));
+    let paid = [spent(4, 40), spent(6, 40), spent(5, 70)];
+    let fees: u64 = paid.iter().map(|p| p / 100).sum();
+    let ben_has = 1_000_000_000 - paid.iter().sum::<u64>() - fees;
+    assert_eq!(usdc_of(ben).await, ben_has);
+    drop(server);
+
+    // The result becomes final while no server runs. The next one pays as soon as it starts, without being asked.
+    net.at(ends).await;
+    net.send(PROPOSER, Some(exchange), Calls::proposeCall { marketId: id, outcome: 2 }.abi_encode()).await;
+    net.at(ends + 86_400 + 60).await;
+    net.send(PROPOSER, Some(exchange), Calls::finalizeCall { marketId: id }.abi_encode()).await;
+    let server = Program::start(&net, exchange, &url, &log).await;
+    server.until(&format!("markets/{id}"), "the payout", |m| m["locked"] == "0").await;
+    assert_eq!(usdc_of(ben).await, ben_has + 15_000_000);
+    assert_eq!(net.call(usdc, Calls::balanceOfCall { who: exchange }).await.to::<u64>(), fees);
+    let nonce = net.raw("eth_getTransactionCount", json!([who(OPERATOR), "latest"])).await;
+    assert_eq!(nonce, "0x3", "two matches and one payout");
+    let portfolio = server.until(&format!("wallets/{}/portfolio", who(ben)), "the history", |p| p["complete"] == true).await;
+    assert_eq!(portfolio["markets"][0]["history"]["paidOut"], "15000000");
+    drop(server);
+    let said = std::fs::read_to_string(&log).expect("a log");
+    std::fs::remove_file(&log).expect("removed");
+    assert!(said.contains("kept in the database") && !said.contains("55433") && !said.contains("probex_test"), "{said}");
 }
