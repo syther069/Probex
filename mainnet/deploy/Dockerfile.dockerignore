@@ -1,0 +1,7 @@
+# Only the source goes into the build.
+*
+!Cargo.toml
+!Cargo.lock
+!core
+!server
+**/target

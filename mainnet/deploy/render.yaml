@@ -1,0 +1,31 @@
+# The exchange server on Render (docs/mainnet/hosting.md). A Blueprint: in Render choose New, Blueprint, this repository, and
+# name this file as its path. Nothing happens until somebody presses Apply there. Never tried yet.
+services:
+  - type: web
+    name: probex-exchange
+    runtime: docker
+    region: virginia
+    plan: 0.5c-512mb
+    # One server. Two would be safe with the Postgres store, but there is no reason for it.
+    numInstances: 1
+    branch: main
+    # A push never changes the running server. The owner presses Manual Deploy.
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./mainnet/deploy/Dockerfile
+    dockerContext: ./mainnet
+    maxShutdownDelaySeconds: 60
+    # No healthCheckPath on purpose: Render then only looks whether the port is open. /v1/health reads Arc and the database.
+    envVars:
+      - key: PORT
+        value: '10000'
+      # Render asks for each of these once and never shows it in this file.
+      - key: EXCHANGE_RPC_URL
+        sync: false
+      - key: EXCHANGE_ADDRESS
+        sync: false
+      - key: EXCHANGE_FIRST_BLOCK
+        sync: false
+      - key: EXCHANGE_OPERATOR_KEY
+        sync: false
+      - key: EXCHANGE_DATABASE_URL
+        sync: false
