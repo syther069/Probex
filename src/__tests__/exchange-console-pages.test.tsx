@@ -8,7 +8,7 @@ import type { ArcMarket, ArcState, Role } from '@/lib/exchange/console';
 
 /** The mainnet console as the owner sees it. The state is put in by hand; reading and sending are in exchange-console.test.ts. */
 const EXCHANGE = `0x${'e5'.repeat(20)}` as const; const ME = `0x${'a1'.repeat(20)}` as const;
-const h = vi.hoisted(() => ({ wallet: null as string | null, open: true, site: 'testnet', client: {} as object, fetch: vi.fn() }));
+const h = vi.hoisted(() => ({ wallet: null as string | null, open: true, site: 'testnet', arbiterFrom: undefined as number | undefined, client: {} as object, fetch: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {} }), usePathname: () => '/' }));
 vi.mock('@/lib/admin/guard', () => ({ requireAdminSession: async () => ({ config: { slug: 'console' }, session: { passkeyId: 'p', expiresAt: new Date(1.8e12) }, store: { listPasskeys: async () => [], recentEvents: async () => [] } }) }));
 vi.mock('wagmi', () => ({ useAccount: () => ({ address: h.wallet ?? undefined }), usePublicClient: () => h.client, useWalletClient: () => ({ data: h.wallet ? {} : undefined }) }));
@@ -26,6 +26,7 @@ vi.mock('@/lib/networks', async (original) => {
 
 import Advice from '@/app/probex-console-internal/exchange/Advice';
 import Controls from '@/app/probex-console-internal/exchange/Controls';
+import { Ruling } from '@/app/probex-console-internal/exchange/MarketItem';
 import Markets, { ExactMarket } from '@/app/probex-console-internal/exchange/Markets';
 import PayOut from '@/app/probex-console-internal/exchange/PayOut';
 import { ConsoleState } from '@/app/probex-console-internal/exchange/useConsole';
@@ -50,6 +51,7 @@ function look(node: ReactNode, state?: ArcState, roles: Role[] = [], ids: Hex[] 
   const client = new QueryClient();
   if (state) client.setQueryData(['exchange-console', 'arc', EXCHANGE, ids], state);
   if (h.wallet) client.setQueryData(['exchange-console', 'roles', EXCHANGE, h.wallet], roles);
+  if (h.wallet && h.arbiterFrom !== undefined) client.setQueryData(['exchange-console', 'arbiter-from', EXCHANGE, h.wallet], h.arbiterFrom);
   const html = renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
   return { html, text: html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'), buttons: [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, '')).filter(Boolean) };
 }
@@ -105,6 +107,23 @@ describe('the settlement list', () => {
     expect(queue(proposed, [], {}, advice(null)).text).toContain('Compare the proposed result with the source yourself');
     // Advice is never a choice.
     expect(queue(market(), ['PROPOSER'], {}, advice('NO')).html).toMatch(/<option value="" selected="">Choose/);
+  });
+  it('offers a ruling only from its time on, and shows the call for a Safe with that time', () => {
+    const disputed = market({ status: 'disputed', outcome: 'yes', proposedAt: T.closeTime }); const ends = T.closeTime + T.disputeWindow;
+    const at = (now: number, from?: number) => { h.arbiterFrom = from; const r = queue(disputed, ['ARBITER'], { now }); return r; };
+    const early = at(ends - 1, 0);
+    expect(early.text).toContain('Waiting, nothing to do yet (1)'); expect(early.text).toMatch(/The arbiter can rule\|? ?\|?in 1m/); expect(early.text).toContain('Without a ruling anyone can cancel it');
+    expect(at(ends, 0).text).toContain('Needs you now (1)');
+    // What stands below the choice, once a result is chosen.
+    const chosen = (now: number, roles: Role[], from: number | null | undefined) => look(<ConsoleState ids={[MARKET]}><Ruling row={{ id: MARKET, words: null, market: disputed, stage: 'disputed' }} outcome="no" now={now} roles={roles} from={from} /></ConsoleState>, arc(disputed, { now }), roles);
+    const before = chosen(ends - 1, ['ARBITER'], 0);
+    expect(before.text).toContain('rule(bytes32 marketId, uint8 outcome)'); expect(before.text).toContain('Arc refuses it before'); expect(before.buttons).not.toContain('Rule NO');
+    expect(chosen(ends, ['ARBITER'], 0).buttons).toContain('Rule NO');
+    const named = chosen(ends, ['ARBITER'], ends + 100); expect(named.buttons).not.toContain('Rule NO'); expect(named.text).toMatch(/named as an arbiter not long ago\. It can rule from .* UTC/);
+    expect(chosen(ends + 100, ['ARBITER'], ends + 100).buttons).toContain('Rule NO');
+    // Not read yet: no button. Not readable: the checks before the signature decide.
+    expect(chosen(ends, ['ARBITER'], undefined).buttons).not.toContain('Rule NO'); expect(chosen(ends, ['ARBITER'], null).buttons).toContain('Rule NO');
+    expect(chosen(ends, ['PROPOSER'], undefined).text).toContain('does not have the ARBITER role');
   });
   it('lets anyone finalize and cancel, and lists an unused market apart', () => {
     expect(queue(market({ status: 'proposed', outcome: 'no', proposedAt: T.closeTime }), [], { now: T.closeTime + T.disputeWindow }).buttons).toContain('Finalize');

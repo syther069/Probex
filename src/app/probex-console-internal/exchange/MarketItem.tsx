@@ -1,11 +1,12 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import React, { useState, type ReactNode } from 'react';
 import { encodeFunctionData, type Hex } from 'viem';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { formatRemaining } from '@/components/ui/Countdown';
-import { actions, callData, disputeEnds, HELD_BOND, lastCall, outcomeNumber, RESULT_WORDS, STAGE_TITLE, type Row, type Stage } from '@/lib/exchange/console';
+import { actions, arbiterFrom, callData, disputeEnds, HELD_BOND, lastCall, outcomeNumber, RESULT_WORDS, STAGE_TITLE, type Role, type Row, type Stage } from '@/lib/exchange/console';
 import type { Outcome } from '@/lib/exchange/types';
 import { exactText } from '@/lib/exchange/words';
 import { USDC_ABI } from '@/lib/usdc';
@@ -16,7 +17,7 @@ import { useConsole } from './useConsole';
 
 const note = 'text-xs text-ink-2';
 const TONE: Record<Stage, ChipTone> = {
-  unknown: 'warning', trading: 'neutral', closing: 'neutral', unused: 'neutral', propose: 'warning', late: 'danger', expired: 'danger', window: 'info', finalize: 'success', disputed: 'danger', pay: 'success', bond: 'warning', done: 'neutral',
+  unknown: 'warning', trading: 'neutral', closing: 'neutral', unused: 'neutral', propose: 'warning', late: 'danger', expired: 'danger', window: 'info', finalize: 'success', early: 'neutral', disputed: 'danger', pay: 'success', bond: 'warning', done: 'neutral',
 };
 export const RESULT_NAME: Record<Outcome, string> = { yes: 'YES', no: 'NO', cancelled: 'Cancelled' };
 export const RESULT_TONE: Record<Outcome, ChipTone> = { yes: 'yes', no: 'no', cancelled: 'neutral' };
@@ -33,7 +34,8 @@ function Moments({ row: { market: m, words, stage } }: { row: Row }) {
     {(stage === 'trading' || stage === 'closing') && closes ? <Moment text="A result can be proposed" at={closes} /> : null}
     {stage === 'propose' ? <><Moment text="The last moment for a result is" at={lastCall(m)} /><Moment text="Without one it can be cancelled" at={m.cancelTime} /></> : null}
     {stage === 'window' ? <Moment text="The dispute window ends" at={disputeEnds(m)} /> : null}
-    {stage === 'disputed' ? <Moment text="Without a ruling anyone can cancel it" at={m.cancelTime} /> : null}
+    {stage === 'early' ? <Moment text="The arbiter can rule" at={disputeEnds(m)} /> : null}
+    {stage === 'early' || stage === 'disputed' ? <Moment text="Without a ruling anyone can cancel it" at={m.cancelTime} /> : null}
     {stage === 'late' ? <Moment text="It can be cancelled" at={m.cancelTime} /> : null}
   </ul>;
 }
@@ -66,19 +68,40 @@ function HowToDispute({ row }: { row: Row }) {
   </details>;
 }
 
-function Disputed({ row }: { row: Row }) {
+/** From when the connected arbiter may rule. Undefined: not read yet. Null: it cannot be read. */
+function useArbiterFrom(): number | null | undefined {
   const { exchange } = useTradeNetwork();
-  const { roles } = useConsole();
-  const { id, words, market } = row;
+  const { account, roles, reader } = useConsole();
+  const asked = useQuery({ queryKey: ['exchange-console', 'arbiter-from', exchange, account], enabled: Boolean(reader && account && roles?.includes('ARBITER')), refetchInterval: 60_000, retry: 1, queryFn: () => arbiterFrom(reader!, account!) });
+  return asked.data ?? (asked.errorUpdateCount > 0 ? null : undefined);
+}
+
+/** The chosen ruling: the call to copy at any time, with the time from which Arc takes it, and the button only from then on. */
+export function Ruling({ row: { id, words, market }, outcome, now, roles, from }: { row: Row; outcome: Outcome; now: number; roles: Role[] | undefined; from: number | null | undefined }) {
+  const { exchange } = useTradeNetwork();
   if (!exchange || !market.outcome) return null;
-  const proposed = market.outcome;
+  const opens = disputeEnds(market);
+  let button: ReactNode;
+  if (!roles?.includes('ARBITER')) button = <p className={note}>Your connected wallet does not have the ARBITER role, so there is no button here.</p>;
+  else if (now < opens) button = null;
+  else if (from === undefined) button = <p role="status" className={note}>Reading from when your wallet may rule</p>;
+  else if (from !== null && now < from) button = <p className="text-xs text-warning">Your wallet was named as an arbiter not long ago. It can rule from {unixTime(from)} UTC.</p>;
+  else button = <SignButton action={actions.rule(id, words, outcome, market.outcome)} tone="primary" label={`Rule ${RESULT_NAME[outcome]}`} />;
+  return <div className="space-y-3">
+    {now < opens ? <p className="text-xs text-warning">Arc refuses it before {unixTime(opens)} UTC, when the time to dispute is over. Copy it now if you like, and send it after that.</p> : null}
+    <CallToCopy name="The ruling" to={exchange} signature="rule(bytes32 marketId, uint8 outcome)" values={[['marketId', id], [`outcome (${RESULT_NAME[outcome]})`, String(outcomeNumber(outcome))]]} data={callData('rule', [id, outcomeNumber(outcome)])} />
+    <p className={note}>An arbiter that was named after the start waits 2 days before its first ruling.</p>
+    {button}
+  </div>;
+}
+
+function Disputed({ row }: { row: Row }) {
+  const { arc, roles } = useConsole();
+  const from = useArbiterFrom();
+  const { market } = row;
   return <div className="space-y-3">
     <p className={note}>{market.disputer} disputed the proposed result with a bond of {exactText(market.bond, 'USDC')}. Only the arbiter can rule. When the arbiter is a Safe, choose the ruling and copy the values into it.</p>
-    <Choose label="Ruling">{(outcome) => <div className="space-y-3">
-      <CallToCopy name="The ruling" to={exchange} signature="rule(bytes32 marketId, uint8 outcome)" values={[['marketId', id], [`outcome (${RESULT_NAME[outcome]})`, String(outcomeNumber(outcome))]]} data={callData('rule', [id, outcomeNumber(outcome)])} />
-      {roles?.includes('ARBITER') ? <SignButton action={actions.rule(id, words, outcome, proposed)} tone="primary" label={`Rule ${RESULT_NAME[outcome]}`} />
-        : <p className={note}>Your connected wallet does not have the ARBITER role, so there is no button here.</p>}
-    </div>}</Choose>
+    <Choose label="Ruling">{(outcome) => <Ruling row={row} outcome={outcome} now={arc?.now ?? 0} roles={roles} from={from} />}</Choose>
   </div>;
 }
 
@@ -103,7 +126,7 @@ function NextStep({ row }: { row: Row }): ReactNode {
     <SignButton action={actions.cancelExpired(id, words)} tone="danger" />
     {m.status === 'disputed' ? <><p className={note}>Until somebody cancels it, the arbiter can still rule.</p><Disputed row={row} /></> : null}
   </>;
-  if (stage === 'disputed') return <Disputed row={row} />;
+  if (stage === 'early' || stage === 'disputed') return <Disputed row={row} />;
   if (stage === 'late') return <p className={note}>The exchange takes no result any more, because the dispute window and the ruling would not fit. At its last moment it can be cancelled, and every token then pays 0.50 USDC.</p>;
   if (stage === 'unused') return <p className={note}>Nobody has anything in this market. It needs no result, and the contract does not know it.</p>;
   if (stage === 'unknown') return <p className={note}>The contract does not know this id: either nobody ever traded in it, or the id is wrong.</p>;

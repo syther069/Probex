@@ -29,6 +29,7 @@ export const CONSOLE_ABI = parseAbi([
   'function feesOwed() view returns (uint256)',
   'function unpaid(address wallet) view returns (uint256)',
   'function hasRole(bytes32 role, address account) view returns (bool)',
+  'function arbiterFrom(address arbiter) view returns (uint256)',
   'function propose(bytes32 marketId, uint8 outcome)',
   'function dispute(bytes32 marketId)',
   'function rule(bytes32 marketId, uint8 outcome)',
@@ -115,9 +116,13 @@ export async function rolesOf({ publicClient, exchange }: Reader, wallet: Addres
   return ROLES.filter((_, i) => has[i]);
 }
 
+/** From when this arbiter may rule: 2 days after it was named. 0 for the one of the deployment, which does not wait. */
+export const arbiterFrom = async ({ publicClient, exchange }: Reader, wallet: Address): Promise<number> =>
+  Number(await publicClient.readContract({ address: siteExchange({ exchange }), abi: CONSOLE_ABI, functionName: 'arbiterFrom', args: [wallet] }));
+
 // ------------------------------------------------------------------------------------------------- the next step
 
-export type Stage = 'unknown' | 'trading' | 'closing' | 'unused' | 'propose' | 'late' | 'expired' | 'window' | 'finalize' | 'disputed' | 'pay' | 'bond' | 'done';
+export type Stage = 'unknown' | 'trading' | 'closing' | 'unused' | 'propose' | 'late' | 'expired' | 'window' | 'finalize' | 'early' | 'disputed' | 'pay' | 'bond' | 'done';
 type Times = Pick<ArcMarket, 'cancelTime' | 'disputeWindow'>;
 /** The last second the contract takes a result: the dispute window and the arbiter's time must fit before the cancel time. */
 export const lastCall = (m: Times): number => m.cancelTime - m.disputeWindow - RULING;
@@ -130,20 +135,21 @@ export function stageOf(words: Pick<ExchangeMarket, 'tradingEnds'> | null, m: Ar
   // Nobody can cancel a proposed result away, whatever the time is.
   if (m.status === 'proposed') return now < disputeEnds(m) ? 'window' : 'finalize';
   if (now >= m.cancelTime) return 'expired';
-  if (m.status === 'disputed') return 'disputed';
+  // The arbiter rules only after the dispute window, also when the dispute came at once.
+  if (m.status === 'disputed') return now < disputeEnds(m) ? 'early' : 'disputed';
   if (now < m.closeTime) return words && now >= words.tradingEnds ? 'closing' : 'trading';
   return now <= lastCall(m) ? 'propose' : 'late';
 }
 
 export const STAGE_TITLE: Record<Stage, string> = {
   unknown: 'Not known on Arc', trading: 'Open', closing: 'Trading ended', unused: 'Ended without a trade', propose: 'Waiting for a result', late: 'Too late for a result', expired: 'Past its last moment',
-  window: 'In the dispute window', finalize: 'Ready to be final', disputed: 'Disputed', pay: 'Final, payouts wait', bond: 'Final, a bond is kept', done: 'Finished',
+  window: 'In the dispute window', finalize: 'Ready to be final', early: 'Disputed, too early to rule', disputed: 'Disputed', pay: 'Final, payouts wait', bond: 'Final, a bond is kept', done: 'Finished',
 };
 
 export type Row = { id: Hex; words: ExchangeMarket | null; market: ArcMarket; stage: Stage };
 const deadline = ({ stage, market, words }: Row): number => {
   if (stage === 'propose') return lastCall(market);
-  if (stage === 'window') return disputeEnds(market);
+  if (stage === 'window' || stage === 'early') return disputeEnds(market);
   if (stage === 'disputed' || stage === 'late') return market.cancelTime;
   if (stage === 'trading' || stage === 'closing') return market.closeTime || words?.closeTime || 0;
   // Nothing is lost by waiting, but somebody waits for USDC.
@@ -151,7 +157,7 @@ const deadline = ({ stage, market, words }: Row): number => {
 };
 const GROUPS: [string, Stage[]][] = [
   ['Needs you now', ['propose', 'window', 'disputed', 'expired', 'finalize', 'pay', 'bond']],
-  ['Waiting, nothing to do yet', ['closing', 'late']],
+  ['Waiting, nothing to do yet', ['closing', 'early', 'late']],
   ['Open', ['trading']],
   ['Not known on Arc', ['unknown']],
   ['Nothing to do: ended without a trade', ['unused']],

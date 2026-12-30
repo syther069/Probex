@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BaseError, ContractFunctionRevertedError, encodeErrorResult, UserRejectedRequestError, zeroAddress, type Hex } from 'viem';
 import {
-  actions, checkAgain, CONSOLE_ABI, findMarkets, findWallets, groupMarkets, keepWords, keptWords, lastCall, missingUsdc, nextPart, prepare, readArc, rolesOf, send, stageOf, waitingWallets, type ArcMarket, type Stage,
+  actions, arbiterFrom, checkAgain, CONSOLE_ABI, findMarkets, findWallets, groupMarkets, keepWords, keptWords, lastCall, missingUsdc, nextPart, prepare, readArc, rolesOf, send, stageOf, waitingWallets, type ArcMarket, type Stage,
 } from '@/lib/exchange/console';
 import { readMarket } from '@/lib/exchange/types';
 import { marketJson } from './fixtures/exchange';
@@ -15,7 +15,7 @@ const EXCHANGE = `0x${'e5'.repeat(20)}` as const; const USDC = `0x36${'0'.repeat
 /** The contract in memory: enough of it to see that a second transaction is refused or changes nothing. */
 const arc = {
   now: words.closeTime, block: 100n, market: {} as Record<string, unknown>, other: null as object | null, paused: false, marketPaused: false, roles: ['PROPOSER'] as string[], limits: [100n, 500n, 1000n] as readonly bigint[],
-  unpaid: 0n, fees: 7n, positions: {} as Record<string, readonly [bigint, bigint]>, code: '0x6001' as Hex | undefined, chain: 31337, walletChain: 31337, refuse: null as string | null, offline: false,
+  unpaid: 0n, arbiterFrom: 0n, fees: 7n, positions: {} as Record<string, readonly [bigint, bigint]>, code: '0x6001' as Hex | undefined, chain: 31337, walletChain: 31337, refuse: null as string | null, offline: false,
 };
 const state = (over: object = {}) => ({ closeTime: words.closeTime, cancelTime: words.cancelTime, disputeWindow: words.disputeWindow, proposedAt: 0, bondHeldAt: 0, status: 1, outcome: 0, locked: 10_000_000n, bond: words.bond, disputer: zeroAddress, ...over });
 const ROLE_NAMES = ['OPERATOR', 'PROPOSER', 'ARBITER', 'PAUSER', 'ADMIN'];
@@ -34,6 +34,7 @@ const view = async ({ functionName, args = [] }: { functionName: string; args?: 
     case 'totalBonds': case 'totalUnpaid': return 0n;
     case 'feesOwed': return arc.fees;
     case 'unpaid': return arc.unpaid;
+    case 'arbiterFrom': return arc.arbiterFrom;
     case 'balanceOf': return 10_000_007n;
     case 'positions': return arc.positions[args[1] as string] ?? [0n, 0n];
     case 'hasRole': return args[1] === ME && arc.roles.includes(ROLE_NAMES[roleIndex.indexOf(args[0] as string)]);
@@ -84,6 +85,8 @@ describe('what a market needs', () => {
     ['proposed', m({ status: 'proposed', proposedAt, outcome: 'yes' }), proposedAt + words.disputeWindow - 1, 'window'],
     ['nobody disputed', m({ status: 'proposed', proposedAt, outcome: 'yes' }), proposedAt + words.disputeWindow, 'finalize'],
     ['a proposal can never be cancelled away', m({ status: 'proposed', proposedAt, outcome: 'yes' }), words.cancelTime + DAY, 'finalize'],
+    ['disputed at once, the window still runs', m({ status: 'disputed', proposedAt, outcome: 'yes' }), proposedAt + words.disputeWindow - 1, 'early'],
+    ['disputed, and the window is over', m({ status: 'disputed', proposedAt, outcome: 'yes' }), proposedAt + words.disputeWindow, 'disputed'],
     ['disputed', m({ status: 'disputed', proposedAt, outcome: 'yes' }), words.cancelTime - 1, 'disputed'],
     ['nobody ruled', m({ status: 'disputed', proposedAt, outcome: 'yes' }), words.cancelTime, 'expired'],
     ['final and not paid', m({ status: 'final', outcome: 'yes' }), 0, 'pay'],
@@ -95,6 +98,12 @@ describe('what a market needs', () => {
     expect(stageOf(null, m(), words.closeTime)).toBe('propose');
     expect(stageOf(null, none, words.closeTime)).toBe('unknown');
     expect(lastCall(m())).toBe(last);
+  });
+
+  it('does not call for a ruling before one is possible', () => {
+    const row = (stage: Stage) => ({ id: ID, words: null, market: m({ status: 'disputed', proposedAt, outcome: 'yes' }), stage });
+    expect(groupMarkets([row('early')]).map((g) => g.title)).toEqual(['Waiting, nothing to do yet']);
+    expect(groupMarkets([row('disputed')]).map((g) => g.title)).toEqual(['Needs you now']);
   });
 
   it('puts the nearest deadline first, and never lists an unused market among the work', () => {
@@ -113,6 +122,10 @@ describe('reading Arc', () => {
     const s = await readArc(clients, [ID]);
     expect(s).toMatchObject({ now: arc.now, block: 100n, paused: false, limits: { order: 100n, market: 500n, total: 1000n }, raise: null, newTreasury: null, treasury: BEN, money: { held: 10_000_007n, owed: 10_000_007n, fees: 7n } });
     expect(s.markets.get(ID)).toMatchObject({ status: 'proposed', outcome: 'no', proposedAt: 5, paused: true });
+  });
+  it('knows from when an arbiter may rule', async () => {
+    arc.arbiterFrom = 1_800_100_000n; expect(await arbiterFrom(clients, ME)).toBe(1_800_100_000);
+    arc.arbiterFrom = 0n; expect(await arbiterFrom(clients, ME)).toBe(0);
   });
   it('knows the roles of a wallet from the contract', async () => {
     expect(await rolesOf(clients, ME)).toEqual(['PROPOSER']);
