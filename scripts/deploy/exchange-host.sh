@@ -53,6 +53,7 @@ OPERATOR="${EXCHANGE_OPERATOR:-$OPERATOR}"
 [[ "$OPERATOR" =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "EXCHANGE_OPERATOR is not an address"
 [[ "$PROJECT" =~ ^[a-z][a-z0-9-]{3,50}$ ]] || stop "the name of the project may have small letters, numbers and -"
 for w in $WEBSITE; do [ "$PROJECT" != "$w" ] || stop "$PROJECT is the project of the website"; done
+[ ! -f "$SITE" ] || ! grep -qE '^[[:space:]]*(export[[:space:]]+)?EXCHANGE_LOCAL_URL[[:space:]]*=[[:space:]]*[^[:space:]]' "$SITE" || stop "$SITE has EXCHANGE_LOCAL_URL. With it the site shows a private chain and not this server. Take the line out first"
 git check-ignore -q "$SITE" || stop "git does not ignore $SITE, so the secret must not go there"
 
 COMMIT="$(git rev-parse HEAD)"
@@ -62,8 +63,9 @@ git show HEAD:mainnet/server/src/config.rs | grep "^pub const MAINNET_OPEN: bool
 git show HEAD:src/lib/networks.ts | grep -i "^export const MAINNET_EXCHANGE.*$EXCHANGE" >/dev/null || other="the site of this commit does not name this exchange (MAINNET_EXCHANGE in src/lib/networks.ts)"
 
 v() { vercel "$@" --scope "$TEAM" --cwd "$COPY" --non-interactive </dev/null; }
-COPY="$(mktemp -d)"
-trap 'rm -rf "$COPY"' EXIT
+COPY="$(mktemp -d)"; SAID="$(mktemp)" # what Vercel said last; no secret is ever in these calls
+trap 'rm -rf "$COPY" "$SAID"' EXIT
+vercel_stop() { sed 's/^/  Vercel: /' "$SAID" | grep -v '^  Vercel: *$' | tail -12 >&2; stop "$*"; }
 git -c core.autocrlf=false archive HEAD:mainnet Cargo.toml Cargo.lock Dockerfile .dockerignore vercel.json core server | tar -x -C "$COPY"
 
 echo "THE EXCHANGE SERVER ON VERCEL"
@@ -109,7 +111,7 @@ echo "Database: ready."
 look() { v api "$1" 2>/dev/null; }
 json() { node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{let o;try{o=JSON.parse(s)}catch{process.exit(1)}const x=new Function("o","return "+process.argv[1])(o);console.log(x??"")})' "$1" | tr -d '\r'; }
 if ! found="$(look "/v9/projects/$PROJECT")" || [ -z "$(json 'o.id' <<<"$found")" ]; then
-  v project create "$PROJECT" >/dev/null 2>&1 || stop "the project $PROJECT was not made"
+  v project create "$PROJECT" >"$SAID" 2>&1 || vercel_stop "the project $PROJECT was not made"
   found="$(look "/v9/projects/$PROJECT")" || stop "the project $PROJECT cannot be read"
   echo "Project: made."
 else echo "Project: there already."; fi
@@ -120,7 +122,7 @@ for w in $WEBSITE; do [ "$ID" != "$w" ] || stop "that is the project of the webs
 [[ "$(json 'o.framework ?? "none"' <<<"$found")" =~ ^(none|container)$ ]] || stop "$PROJECT holds something else already"
 # Every address except the one of the running version asks for a Vercel login. That one must be open for our site, and has the secret.
 printf '%s' '{"ssoProtection":{"deploymentType":"prod_deployment_urls_and_all_previews"}}' \
-  | vercel api "/v9/projects/$ID" -X PATCH --input - --scope "$TEAM" --cwd "$COPY" --non-interactive >/dev/null 2>&1 || stop "the protection of $PROJECT was not set"
+  | vercel api "/v9/projects/$ID" -X PATCH --input - --scope "$TEAM" --cwd "$COPY" --non-interactive >"$SAID" 2>&1 || vercel_stop "the protection of $PROJECT was not set"
 
 # The same secret again when this site has one for this server.
 SECRET="$([ -f "$SITE" ] && sed -n 's/^EXCHANGE_SITE_SECRET=\([0-9a-f]\{64\}\)[[:space:]]*$/\1/p' "$SITE" | tail -1 || true)"
@@ -144,8 +146,8 @@ unset KEY DATABASE
 
 # ---------------------------------------------------------------- the server, and a look at it
 
-echo "Building and starting it. The first time takes several minutes."
-v deploy --prod --yes --project "$PROJECT" >/dev/null 2>&1 || stop "Vercel did not finish. Look at the build: vercel logs --project $PROJECT, or the project on vercel.com. Then run this again"
+echo "Building and starting it. The first time can take 10 minutes or more."
+v deploy --prod --yes --project "$PROJECT" >"$SAID" 2>&1 || vercel_stop "Vercel did not finish. More about the build: vercel logs --project $PROJECT, or the project on vercel.com. Then run this again"
 HOST="$(look "/v9/projects/$ID/domains" | json '(o.domains ?? []).filter((d) => d.name.endsWith(".vercel.app") && !d.redirect && !d.gitBranch).map((d) => d.name)[0]')" || true
 [[ "$HOST" =~ ^[a-z0-9-]+\.vercel\.app$ ]] || stop "the address of the server is not known. Look at the project on vercel.com, Domains"
 URL="https://$HOST"
