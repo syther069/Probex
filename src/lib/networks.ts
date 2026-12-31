@@ -52,8 +52,8 @@ const REFUSED_MAINNET_MARKET_ADDRESSES = new Set([
  * The exchange contract on Arc mainnet. Empty until it is deployed, and then nothing can be signed or sent on the mainnet pages.
  * It is set by a reviewed change of this line: never by a setting, and never by an answer of the exchange server.
  */
-// TRIAL: replace null by the "exchange" of deployments/arc-5042-exchange-trial.json, in quotes: '0x...'.
-export const MAINNET_EXCHANGE: `0x${string}` | null = null;
+// The exchange of the private trial: "exchange" in deployments/arc-5042-exchange-trial.json.
+export const MAINNET_EXCHANGE: `0x${string}` | null = '0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d';
 
 export type MarketContracts = {
   /** Contract generation: testnet runs V2.1 today; mainnet gets a fresh V3 set (plan 6.5). */
