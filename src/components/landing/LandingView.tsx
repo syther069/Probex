@@ -27,7 +27,7 @@ export default function LandingView({ markets, network }: { markets: Serializabl
         <Facts openMarkets={markets === null ? null : open.length} net={net} />
         <HowItWorks net={net} />
         <Steps net={net} />
-        <AiVsPrice market={picked[0]} net={net} />
+        <AiVsPrice market={picked[0]} />
         <Settlement market={picked[0]} net={net} />
         <Costs net={net} />
         <Faq net={net} />

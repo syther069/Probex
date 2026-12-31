@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import MarketDetailClient from './MarketDetailClient';
 import ExchangeMarketClient from '@/components/exchange/ExchangeMarketClient';
 import DataUnavailable from '@/components/DataUnavailable';
+import { forecastDatabase, mainnetSummaries } from '@/lib/exchange/database';
 import { exchangeMarket } from '@/lib/exchange/server';
 import { getSingleMarketFromChain, serializeMarket } from '@/lib/markets';
 import { getIndexedMarketById } from '@/lib/indexed-markets';
@@ -135,9 +136,11 @@ export default async function MarketDetailPage({
   }
   if (loaded === 'prelaunch') return null;
   if (loaded.exchange) {
+    const scope = forecastDatabase();
+    const [forecasts, signals] = await Promise.all([mainnetSummaries([loaded.exchange.id]), scope ? getSignals(loaded.exchange.id, 'latest', scope).catch(() => undefined) : []]);
     return (
       <MarketNetwork id={loaded.scope.network}>
-        <ExchangeMarketClient initial={loaded.exchange} renderedAt={Math.floor(Date.now() / 1000)} />
+        <ExchangeMarketClient initial={loaded.exchange} forecast={forecasts?.get(loaded.exchange.id) ?? null} signals={signals} renderedAt={Math.floor(Date.now() / 1000)} />
       </MarketNetwork>
     );
   }

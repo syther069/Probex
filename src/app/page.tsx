@@ -6,7 +6,7 @@ import type { Metadata } from 'next';
 
 const DESCRIPTION = {
   testnet: 'Prediction markets drawn from debates on X. Compare an AI forecast with the live price, then trade YES or NO in USDC on Arc.',
-  mainnet: 'Prediction markets on real questions. Choose your price and trade YES or NO in USDC on Arc.',
+  mainnet: 'Prediction markets on real questions. Compare an AI forecast with the live price, then trade YES or NO in USDC on Arc.',
 };
 
 export async function generateMetadata(): Promise<Metadata> {

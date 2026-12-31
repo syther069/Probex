@@ -119,9 +119,9 @@ describe('Landing page on mainnet', () => {
     for (const [name, limit] of [['One order', order], ['One market', market], ['All markets together', total]] as const) expect(words).toMatch(new RegExp(`${name} .{0,140}Up to ${limit} USDC`));
   });
 
-  it('offers nothing that mainnet does not have: no pool, no passkey, no claim, no forecast', () => {
+  it('offers nothing that mainnet does not have: no pool, no passkey, no claim', () => {
     expect(words).not.toMatch(/No order book|Sign in with a passkey or|\bredeem|at the current price until/i);
-    expect(words).toContain('AI forecasts are on Arc Testnet today');
+    expect(words).not.toMatch(/AI forecasts? (is|are) on Arc Testnet|do not have one yet|No AI forecast on mainnet/);
     expect(words).toContain('X Intents run on Arc Testnet today');
   });
 
@@ -129,6 +129,14 @@ describe('Landing page on mainnet', () => {
     expect(html).toContain(`href="/market/${listed.marketId}"`);
     expect(listed.exchange!.yesPrice).not.toBeNull();
     expect(words).toContain(`YES ${Math.round(listed.exchange!.yesPrice! * 100)}\u00a2`);
+  });
+
+  it('shows the AI forecast of a market as testnet does, and says so where there is none', () => {
+    const analysis = { prediction: 'YES', probability: 62, confidence: 60, agreement: { agree: 2, total: 3, family: 'Grok' } };
+    const plain = (of: unknown) => render([of as SerializableMarket], 'mainnet').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const withAi = plain({ ...listed, analysis });
+    for (const part of ['AI forecast 62% YES', 'AI says 62% YES', '2 of 3 agents agree', 'See an AI forecast next to the live price', 'Where do the AI forecasts come from?', 'Can the AI decide who wins?']) expect(withAi).toContain(part);
+    expect(plain(listed)).toContain('AI forecast unavailable'); expect(plain(listed)).not.toMatch(/AI says/);
   });
 
   it('draws no price where there is none: half and half would look like 50%', () => {

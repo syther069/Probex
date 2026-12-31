@@ -25,6 +25,7 @@ vi.mock('@/lib/platform-stats', async (importOriginal) => {
 describe('stats availability behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'true');
   });
 
   it('keeps zero stats when there are no public markets', async () => {
@@ -62,16 +63,23 @@ describe('stats availability behavior', () => {
     const { GET } = await import('@/app/api/stats/route');
     getPlatformStats.mockResolvedValue({ lockedUsdc: 8, activeMarkets: 1, totalMarkets: 3, source: 'neon', complete: true });
     getAiRecord.mockResolvedValue({ right: 2, total: 4 });
-    await expect((await GET()).json()).resolves.toMatchObject({ totalMarkets: 3, aiRecord: { right: 2, total: 4 } });
+    await expect((await GET(new Request('https://x.test/api/stats'))).json()).resolves.toMatchObject({ totalMarkets: 3, aiRecord: { right: 2, total: 4 } });
     getAiRecord.mockResolvedValue(null);
-    await expect((await GET()).json()).resolves.toMatchObject({ totalMarkets: 3, aiRecord: null });
+    await expect((await GET(new Request('https://x.test/api/stats'))).json()).resolves.toMatchObject({ totalMarkets: 3, aiRecord: null });
+  });
+
+  it('gives mainnet its own AI record and none of the numbers of testnet', async () => {
+    const { GET } = await import('@/app/api/stats/route');
+    getAiRecord.mockResolvedValue({ right: 1, total: 1 });
+    await expect((await GET(new Request('https://x.test/api/stats?network=mainnet'))).json()).resolves.toEqual({ aiRecord: { right: 1, total: 1 } });
+    expect(getAiRecord).toHaveBeenCalledWith('mainnet'); expect(getPlatformStats).not.toHaveBeenCalled();
   });
 
   it('returns an explicit retryable 503 when stats are unavailable', async () => {
     getPlatformStats.mockRejectedValue(new Error('database unavailable'));
     const { GET } = await import('@/app/api/stats/route');
 
-    const response = await GET();
+    const response = await GET(new Request('https://x.test/api/stats'));
     await expect(response.json()).resolves.toEqual({
       error: 'Stats are temporarily unavailable',
       source: 'unavailable',

@@ -79,7 +79,7 @@ function LiveTicket({ markets, net }: { markets: LandingMarket[]; net: LandingNe
               </div>
               <div className={s.forecast}>
                 {market.aiYes === null
-                  ? <span>{net.exchange ? 'No AI forecast on mainnet yet' : 'AI forecast unavailable'}</span>
+                  ? <span>AI forecast unavailable</span>
                   : <span className="text-ai"><Sparkles size={15} aria-hidden /> AI forecast <b>{Math.round(market.aiYes * 100)}% YES</b></span>}
                 <span>{yes === null ? loading ? 'Loading…' : net.exchange ? 'No price yet' : 'No quote' : net.currency}</span>
               </div>

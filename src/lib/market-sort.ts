@@ -23,10 +23,7 @@ export const MARKET_SORT_LABELS: Record<MarketSortKey, string> = {
   imbalance: 'Imbalance',
 };
 
-/** The exchange on mainnet has no AI forecast, no pools and no opening time, so only these say something there. */
-const EXCHANGE_SORTS: readonly MarketSortKey[] = ['closingSoon', 'liquidity'];
-export const sortsOf = (exchange: boolean): readonly MarketSortKey[] => (exchange ? EXCHANGE_SORTS : Object.keys(MARKET_SORT_LABELS) as MarketSortKey[]);
-export const defaultSort = (exchange: boolean): MarketSortKey => (exchange ? 'closingSoon' : 'disagreement');
+export const MARKET_SORTS = Object.keys(MARKET_SORT_LABELS) as MarketSortKey[];
 
 export type SortableMarket = Pick<SerializableMarket, 'protocolVersion' | 'followPool' | 'fadePool' | 'resolutionTime' | 'openedAt'> & {
   analysis?: SerializableMarket['analysis'];

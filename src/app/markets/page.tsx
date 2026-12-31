@@ -25,10 +25,9 @@ export default async function MarketsPage() {
       console.error('Markets index unavailable:', error);
       return null;
     }),
-    // The exchange has no forecasts yet.
+    // How far a forecast is on its way is known only where a job makes them.
     scope.version === 'exchange' ? [] : getSignalCoverage(undefined, 320, scope).catch(() => []),
-    // The AI record is counted over the build network's settled markets, so it is not shown for V3.
-    scope.version !== 'v2_1' ? null : getAiRecord(scope.network)]);
+    scope.version === 'v3' ? null : getAiRecord(scope.network)]);
 
   if (!markets) {
     return <DataUnavailable />;

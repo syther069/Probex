@@ -55,11 +55,11 @@ function getTimeframe(marketId: string) {
 }
 
 /** Column labels above the rows (desktop only). */
-export function MarketRowHeader({ priceOnly = false }: { priceOnly?: boolean }) {
+export function MarketRowHeader() {
   return (
     <div className={cx(MARKET_ROW_GRID, 'hidden border-b border-rule px-4 pb-2 text-xs font-medium text-ink-3 lg:grid')} aria-hidden>
       <span>Market</span>
-      <span>{priceOnly ? 'Market price' : 'Market, AI and X'}</span>
+      <span>Market, AI and X</span>
       <span className="text-right">Trade</span>
     </div>
   );
@@ -163,7 +163,7 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
         <div data-cell="price" className="min-w-0">
           <span className="sr-only">{priceLabel} {priceText ? priceText.text : unfunded || market.exchange ? 'No price yet' : isV2 ? 'Price on the market page' : 'No stakes yet'}</span>
           {forecastDisplay && <span className="sr-only">{forecastDisplay.label} {forecastDisplay.text}</span>}
-          <MarketScale price={yesNumber} priceKind={isV2 ? 'price' : 'pool'} ai={forecast} xLean={xIntent?.xLean ?? null} priceOnly={market.exchange !== undefined} />
+          <MarketScale price={yesNumber} priceKind={isV2 ? 'price' : 'pool'} ai={forecast} xLean={xIntent?.xLean ?? null} noPrice={market.exchange ? 'No price yet' : undefined} />
         </div>
 
         {/* Toggle */}
@@ -223,7 +223,8 @@ export const MarketRow = React.memo(function MarketRow({ market, onFollow, onFad
                   )}
                   . AI output can be wrong. Not financial advice.
                 </>
-              ) : market.exchange ? 'An order waits until someone takes the other side.' : 'No Probex forecast for this market.'}
+              ) : 'No Probex forecast for this market.'}
+              {market.exchange && ' An order waits until someone takes the other side.'}
             </span>
             <Link href={href} className="text-ink-2 underline-offset-2 hover:text-ink hover:underline">Rules and details</Link>
           </p>

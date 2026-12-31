@@ -95,6 +95,17 @@ describe('when it cannot be made', () => {
   });
 });
 
+describe('the answer about the agents', () => {
+  const ask = async () => { const { GET } = await import('@/app/api/markets/[id]/signals/route'); return GET(new Request(`https://x.test/api/markets/${market().id}/signals?network=mainnet`), { params: Promise.resolve({ id: market().id }) }); };
+  it('is an empty list without a database of mainnet, and never one from testnet', async () => {
+    vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'true'); vi.stubEnv('DATABASE_URL_MAINNET', '');
+    const answer = await ask();
+    expect(answer.status).toBe(200); expect(await answer.json()).toEqual({ signals: [], coverage: null, anchors: [], pulse: null }); expect(m.asked).toEqual([]);
+    vi.stubEnv('DATABASE_URL_MAINNET', 'postgres://a/mainnet');
+    expect((await ask()).status).toBe(200); expect(new Set(m.asked.map((a) => a.network))).toEqual(new Set(['mainnet']));
+  });
+});
+
 describe('the button of the console', () => {
   it('says what is asked, what it costs and that it stays, built from the server and not from the browser', async () => {
     const { payload, summary } = await MAINNET_FORECAST.prepare('mainnet', { market: market().id, question: 'something else' });
