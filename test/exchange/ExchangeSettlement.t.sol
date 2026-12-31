@@ -155,6 +155,7 @@ contract ExchangeSettlementTest is ExchangeBase {
         _exact();
         vm.expectRevert(ExchangeSettlement.WrongStatus.selector);
         ex.finalize(id);
+        vm.warp(block.timestamp + terms.disputeWindow);
         vm.expectRevert();
         vm.prank(admin);
         ex.rule(id, Outcome.NO);
@@ -170,6 +171,7 @@ contract ExchangeSettlementTest is ExchangeBase {
         _propose(Outcome.YES);
         _dispute();
         usdc.setBlocked(treasury, true); // a blocked treasury cannot stop the ruling
+        vm.warp(block.timestamp + terms.disputeWindow);
         vm.prank(arbiter);
         ex.rule(id, Outcome.YES);
         assertEq(ex.feesOwed(), 50 * USDC + 30_000);
@@ -185,6 +187,7 @@ contract ExchangeSettlementTest is ExchangeBase {
         _propose(Outcome.YES);
         _dispute();
         usdc.setBlocked(disputer, true);
+        vm.warp(block.timestamp + terms.disputeWindow);
         vm.prank(arbiter);
         ex.rule(id, Outcome.CANCELLED);
         assertEq(uint256(_status()), uint256(Status.FINAL));

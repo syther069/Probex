@@ -55,6 +55,9 @@ abstract contract ExchangeAccess is AccessControlDefaultAdminRules {
     address public pendingTreasury;
     uint64 public pendingTreasuryAt;
 
+    /// @notice When an arbiter that was named after the deployment may decide. 0 for the first one.
+    mapping(address arbiter => uint256) public arbiterFrom;
+
     error InvalidSetup();
     error RolesConflict();
     error NotReady();
@@ -84,6 +87,7 @@ abstract contract ExchangeAccess is AccessControlDefaultAdminRules {
         _grantRole(OPERATOR_ROLE, s.operator);
         _grantRole(PROPOSER_ROLE, s.proposer);
         _grantRole(ARBITER_ROLE, s.arbiter);
+        arbiterFrom[s.arbiter] = 0; // the first one does not wait
         _grantRole(PAUSER_ROLE, s.pauser);
         treasury = s.treasury;
         emit TreasuryChanged(address(0), s.treasury);
@@ -148,12 +152,14 @@ abstract contract ExchangeAccess is AccessControlDefaultAdminRules {
     }
 
     /// @dev Matching, proposing, ruling and pausing are four wallets: one that has any of these roles gets no second one.
+    /// A new arbiter waits 2 days, so a stolen admin key cannot name one and decide at once.
     function _grantRole(bytes32 role, address account) internal override returns (bool) {
         if (role != DEFAULT_ADMIN_ROLE && !hasRole(role, account)) {
             if (
                 hasRole(OPERATOR_ROLE, account) || hasRole(PROPOSER_ROLE, account) || hasRole(ARBITER_ROLE, account)
                     || hasRole(PAUSER_ROLE, account)
             ) revert RolesConflict();
+            if (role == ARBITER_ROLE) arbiterFrom[account] = block.timestamp + ADMIN_DELAY;
         }
         return super._grantRole(role, account);
     }
