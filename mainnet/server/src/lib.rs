@@ -4,6 +4,7 @@
 pub mod analytics;
 pub mod api;
 pub mod chain;
+pub mod clock;
 pub mod config;
 pub mod evm;
 pub mod history;

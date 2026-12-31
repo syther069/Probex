@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use alloy::primitives::{Address, B256, Bytes};
 use probex_core::{Market, Order, Refusal, Terms};
@@ -112,6 +112,9 @@ type Answer<T> = Result<T, StoreError>;
 
 /// Each method is one step that happens completely or not at all, also when several servers call it at once.
 pub trait Store: Send + Sync {
+    /// The time since 1970, by a clock that goes on while this program stands still.
+    fn now(&self) -> impl Future<Output = Answer<Duration>> + Send;
+
     /// Adds a market with its words. Adding it again changes nothing, except that a market without words gets them.
     fn add_market(&self, id: B256, market: Market, terms: Option<Terms>) -> impl Future<Output = Answer<Added>> + Send;
     /// Takes a market off the list for good and closes its open orders. A hidden market is for no other method there any more.
@@ -141,6 +144,9 @@ pub trait Store: Send + Sync {
     fn traders(&self, market: B256) -> impl Future<Output = Answer<Vec<Address>>> + Send;
     /// Writes down what Arc says. `filled` never goes down, and a closed order stays closed for its first reason.
     fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> impl Future<Output = Answer<()>> + Send;
+    /// Closes an open order because this server found that it cannot be filled. False, and nothing changes, when `who` does not
+    /// have the turn: a server that stood still would judge by what was true before.
+    fn close_order(&self, who: u64, hash: B256, why: Closed) -> impl Future<Output = Answer<bool>> + Send;
 
     /// The first block whose events are not here. 0 when nothing was read.
     fn history_next(&self) -> impl Future<Output = Answer<u64>> + Send;
@@ -162,7 +168,8 @@ pub trait Store: Send + Sync {
     fn set_pending(&self, who: u64, pending: Option<Pending>) -> impl Future<Output = Answer<bool>> + Send;
 }
 
-/// Everything in memory, for tests and for trying things out. Copies share it, as several servers share one database.
+/// Everything in memory, for tests and for trying things out. Copies share it, as several servers share one database. Not for a
+/// host that pauses programs: it is gone when the program ends, and the turn goes by the clock of this computer.
 #[derive(Clone, Default)]
 pub struct MemoryStore(Arc<Mutex<Memory>>);
 
@@ -194,6 +201,10 @@ impl Memory {
 }
 
 impl Store for MemoryStore {
+    async fn now(&self) -> Answer<Duration> {
+        UNIX_EPOCH.elapsed().map_err(|_| StoreError("the clock of this computer is wrong".to_owned()))
+    }
+
     async fn add_market(&self, id: B256, market: Market, terms: Option<Terms>) -> Answer<Added> {
         let mut m = self.lock();
         if m.hidden.contains(&id) {
@@ -350,6 +361,18 @@ impl Store for MemoryStore {
             r.closed = r.closed.or(closed);
         }
         Ok(())
+    }
+
+    async fn close_order(&self, who: u64, hash: B256, why: Closed) -> Answer<bool> {
+        let mut m = self.lock();
+        if !m.has_turn(who) {
+            return Ok(false);
+        }
+        if let Some(i) = m.place.get(&hash).copied() {
+            let r = &mut m.orders[i];
+            r.closed = r.closed.or(Some(why));
+        }
+        Ok(true)
     }
 
     async fn take_turn(&self, who: u64, time: Duration) -> Answer<bool> {

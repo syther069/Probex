@@ -205,6 +205,22 @@ paused, the server does not start and says why; the same for a moment in the fut
 closed, so the setting may stay there, also over many restarts. A match that was already on its way when the database was saved is
 looked up on Arc and never sent twice.
 
+## On a host that pauses programs
+
+Vercel pauses the server when no request is open, starts more than one when it likes, and ends one that is quiet for some minutes.
+The server also runs as a program that is always on; nothing here needs a switch for that.
+
+- **Nothing is left to a task in the background.** `POST /v1/work` stays open until everything is done. What is still open then
+  goes on with the next request, on any server: the note about the transaction is in the database.
+- **The clock.** The one of the computer may stand still during a pause. So each request first asks the database for the time,
+  and "fresh", "known" and the limits per minute go by that. When more time has passed there than here, the server stood still:
+  it throws away its connections to the database and to Arc, and a reading of events that waits for an old answer begins again.
+  When the database does not say the time, everything that was kept counts as old.
+- **In the middle of its work.** A server that goes on after a pause does so with answers from before. It can send only bytes that
+  were written down, which Arc takes once, and it can change the note or close an order as "cannot be filled" only while it still
+  has the turn, by the clock of the database.
+- The turn runs out after 30 seconds, less than one `POST /v1/work` may take.
+
 ## Ending the server
 
 SIGTERM or Ctrl+C (on Windows Ctrl+C or Ctrl+Break) ends it in order. It takes no new connection, answers the requests that are

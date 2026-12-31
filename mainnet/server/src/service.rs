@@ -17,6 +17,7 @@ use probex_core::{
 };
 
 use crate::chain::{Chain, ChainError, MarketStatus, Outcome, Trial};
+use crate::clock::Clock;
 use crate::config::Wallets;
 use crate::history::Reading;
 use crate::store::{Closed, Inserted, Job, Pending, Record, Store, StoreError};
@@ -29,6 +30,8 @@ pub const MAX_OPEN_ORDERS: usize = 20;
 pub const MAX_SIGNATURE: usize = 8_192;
 const DAY: u64 = 86_400;
 
+/// How long a request waits for the time of the store. Without it, everything that is kept counts as old.
+const TIME_WITHIN: Duration = Duration::from_secs(4);
 /// Waiting orders and wallets in one transaction. Far below Arc's limit of 16.7 million gas.
 const MAX_MAKERS: usize = 20;
 const MAX_WALLETS: usize = 50;
@@ -58,6 +61,8 @@ pub struct Settings {
     pub market_requests: bool,
     /// How long `POST /v1/work` stays open at most.
     pub work_within: Duration,
+    /// The host pauses this program while no request is open.
+    pub paused_when_idle: bool,
 }
 
 impl Settings {
@@ -74,6 +79,7 @@ impl Settings {
             replace_after: 30,
             market_requests: false,
             work_within: Duration::from_secs(50),
+            paused_when_idle: false,
         }
     }
 }
@@ -156,6 +162,8 @@ pub enum WorkError {
     Refused(Bytes),
     /// USDC itself moves for nobody. Nothing was closed or sent.
     UsdcStopped,
+    /// The turn went to another server in the middle of it. Nothing was closed or sent.
+    TurnLost,
 }
 impl std::fmt::Display for WorkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -164,6 +172,7 @@ impl std::fmt::Display for WorkError {
             Self::Arc(e) => e.fmt(f),
             Self::Refused(why) => write!(f, "the exchange refuses matches: {why}"),
             Self::UsdcStopped => f.write_str("USDC is stopped by its issuer"),
+            Self::TurnLost => f.write_str("another server has the turn now"),
         }
     }
 }
@@ -190,6 +199,7 @@ pub struct Service<S, C> {
     rounds: AtomicU32,
     /// This server is about to end: it sends no new match or payout.
     stopping: AtomicBool,
+    pub(crate) clock: Clock,
     pub(crate) reading: Reading,
 }
 
@@ -220,12 +230,37 @@ impl<S: Store, C: Chain> Service<S, C> {
     pub fn new(store: S, chain: C, settings: Settings, me: u32) -> Self {
         let domain = domain(settings.chain_id, settings.exchange);
         let (me, rounds, reading) = (u64::from(me) << 32, AtomicU32::new(0), Reading::default());
-        Self { store, chain, settings, domain, wallets: Wallets::Everyone, me, rounds, stopping: AtomicBool::new(false), reading }
+        Self {
+            store,
+            chain,
+            settings,
+            domain,
+            wallets: Wallets::Everyone,
+            me,
+            rounds,
+            stopping: AtomicBool::new(false),
+            clock: Clock::default(),
+            reading,
+        }
     }
 
     /// Takes and matches only the orders of these wallets.
     pub fn only_for(self, wallets: Wallets) -> Self {
         Self { wallets, ..self }
+    }
+
+    /// Asks the store for the time. Every request does this first, because the program may have stood still before it. True when
+    /// it did: then nothing that was kept is used any more, connections included.
+    pub async fn look_at_clock(&self) -> bool {
+        let Ok(Ok(time)) = tokio::time::timeout(TIME_WITHIN, self.store.now()).await else {
+            self.clock.forget();
+            return false;
+        };
+        let stood = self.clock.set(time);
+        if stood {
+            self.chain.after_pause();
+        }
+        stood
     }
 
     /// From now on only the transaction under way is worked on. It is finished, or its note stays for the next server.
@@ -418,12 +453,13 @@ impl<S: Store, C: Chain> Service<S, C> {
             }
             // When Arc does not answer at all, there is no point in asking about every market.
             let now = self.chain.now().await?;
-            match self.next_job(id, &market, now).await {
+            match self.next_job(me, id, &market, now).await {
                 // Nothing of it is stored yet, so it is as if it was never planned.
                 Ok(Some(_)) if self.stopping() => return Ok(Step::Nothing),
                 Ok(Some(pending)) => return self.send(me, pending).await,
                 Ok(None) => {}
                 Err(WorkError::Store(e)) => return Err(e.into()),
+                Err(WorkError::TurnLost) => return Ok(Step::Busy),
                 // One market with a problem must not hold up the others.
                 Err(e) => trouble = trouble.or(Some(e)),
             }
@@ -432,7 +468,7 @@ impl<S: Store, C: Chain> Service<S, C> {
     }
 
     /// The next match or payout of a market, signed but not stored.
-    async fn next_job(&self, id: B256, market: &Market, now: u64) -> Result<Option<Pending>, WorkError> {
+    async fn next_job(&self, me: u64, id: B256, market: &Market, now: u64) -> Result<Option<Pending>, WorkError> {
         let there = self.chain.market(id).await?;
         if now >= market.tradingEnds {
             for r in self.store.open_orders(id).await? {
@@ -445,10 +481,10 @@ impl<S: Store, C: Chain> Service<S, C> {
         }
         for _ in 0..MAX_PLANS {
             let Some(mut plan) = self.plan(id, market).await? else { return Ok(None) };
-            if matches!(self.check_plan(&plan, market).await?, Checked::Again) {
+            if matches!(self.check_plan(me, &plan, market).await?, Checked::Again) {
                 continue;
             }
-            match self.try_plan(&mut plan, market).await? {
+            match self.try_plan(me, &mut plan, market).await? {
                 Tried::Send(call) => {
                     let makers = plan.makers.iter().map(|m| m.hash).collect();
                     let before = [&plan.taker].into_iter().chain(&plan.makers).map(|r| (r.hash, r.filled)).collect();
@@ -498,7 +534,7 @@ impl<S: Store, C: Chain> Service<S, C> {
     }
 
     /// Asks Arc about every order of the plan again. One that cannot be filled any more is closed.
-    async fn check_plan(&self, plan: &Plan, market: &Market) -> Result<Checked, WorkError> {
+    async fn check_plan(&self, me: u64, plan: &Plan, market: &Market) -> Result<Checked, WorkError> {
         let mut again = false;
         for r in plan.makers.iter().chain([&plan.taker]) {
             again |= self.read_back(r).await?;
@@ -528,13 +564,19 @@ impl<S: Store, C: Chain> Service<S, C> {
                 other => other,
             };
             if let Some(why) = reason {
-                self.store.update(r.hash, r.filled, Some(Closed::Refused(why))).await?;
+                self.close(me, r.hash, Closed::Refused(why)).await?;
                 return Ok(Checked::Again);
             }
         }
         // Also a match of two sales waits: the contract would have to keep back what it owes them.
         self.usdc_moves().await?;
         Ok(Checked::Good)
+    }
+
+    /// Closes an order that turned out to be no good, only while this server still has the turn. One that stood still since it
+    /// asked Arc must not close an order that is good by now.
+    async fn close(&self, me: u64, order: B256, why: Closed) -> Result<(), WorkError> {
+        if self.store.close_order(me, order, why).await? { Ok(()) } else { Err(WorkError::TurnLost) }
     }
 
     /// Whether this wallet can pay. An error when nobody can, so that no order is blamed for it.
@@ -552,7 +594,7 @@ impl<S: Store, C: Chain> Service<S, C> {
 
     /// Tries the match on Arc without sending it. An order that makes it fail is closed, so a round always gets further. Any
     /// other failure closes nothing.
-    async fn try_plan(&self, plan: &mut Plan, market: &Market) -> Result<Tried, WorkError> {
+    async fn try_plan(&self, me: u64, plan: &mut Plan, market: &Market) -> Result<Tried, WorkError> {
         loop {
             let call = match_call(plan, market);
             let Trial::Reverts(why) = self.chain.try_call(&call).await? else { return Ok(Tried::Send(call)) };
@@ -583,7 +625,7 @@ impl<S: Store, C: Chain> Service<S, C> {
             };
             // USDC may have stopped just now. Then nobody can pay, and it is not this order's fault.
             self.usdc_moves().await?;
-            self.store.update(record.hash, record.filled, Some(reason)).await?;
+            self.close(me, record.hash, reason).await?;
             return Ok(Tried::Again);
         }
     }
@@ -720,12 +762,11 @@ impl<S: Store, C: Chain> Service<S, C> {
             }
         }
         // These would be passed over again, at our cost. A server that lost its turn may have read what a later match did, so
-        // it has to show that it still has it.
-        if !passed_over.is_empty() && !self.store.set_pending(me, Some(pending.clone())).await? {
-            return Ok(Step::Busy);
-        }
+        // each is closed only with the turn.
         for r in passed_over {
-            self.store.update(r.hash, r.filled, Some(Closed::Skipped)).await?;
+            if !self.store.close_order(me, r.hash, Closed::Skipped).await? {
+                return Ok(Step::Busy);
+            }
         }
         if !self.store.set_pending(me, None).await? {
             return Ok(Step::Busy);

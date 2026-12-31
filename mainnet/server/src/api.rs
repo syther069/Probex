@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use alloy::primitives::{Address, B256, Bytes, U256};
 use axum::Router;
@@ -50,6 +50,8 @@ const WORK: &str = "/v1/work";
 const FRESH_ANALYTICS: Duration = Duration::from_secs(5);
 /// The same while a part of them is not known. Without it every visitor would start a new reading.
 const FRESH_INCOMPLETE: Duration = Duration::from_secs(2);
+/// How long the last answer waits for a round of the worker, on a host that pauses the program.
+const LET_IT_END: Duration = Duration::from_secs(3);
 /// A transaction without an answer is looked at again by the worker, this often and with this pause.
 const LOOK_AGAIN: (u32, Duration) = (60, Duration::from_secs(2));
 /// When the program is told to end: how long requests may still take, and how long everything together. Hosts wait 60 seconds
@@ -65,12 +67,14 @@ pub struct App<S, C> {
     runs: watch::Sender<(u64, u64, Found)>,
     /// The same for the reader of the history: started, finished, when the last one started, and whether it got to the end.
     read: Notify,
-    reads: watch::Sender<(u64, u64, Instant, bool)>,
+    reads: watch::Sender<(u64, u64, Option<Duration>, bool)>,
+    /// This program stood still, so a reading that waits for an answer from before begins again.
+    stood: Notify,
     markets: tokio::sync::Mutex<Option<Kept>>,
     /// Goes up when the list of markets is out of date. The worker only counts: it never waits for a page that is worked out.
     changes: AtomicU64,
-    analytics: tokio::sync::Mutex<Option<(Instant, Arc<AnalyticsView>)>>,
-    callers: Mutex<HashMap<(IpAddr, Kind), (Instant, u32)>>,
+    analytics: tokio::sync::Mutex<Option<(Duration, Arc<AnalyticsView>)>>,
+    callers: Mutex<HashMap<(IpAddr, Kind), (Duration, u32)>>,
     /// Places for each kind of request.
     rooms: [Semaphore; 4],
     /// When there is one, only who knows it gets an answer.
@@ -122,7 +126,7 @@ impl Found {
     fn of(result: &Result<Vec<Step>, WorkError>) -> Self {
         match result {
             Err(WorkError::Refused(_) | WorkError::UsdcStopped) => Self::Stuck,
-            Err(WorkError::Arc(_) | WorkError::Store(_)) => Self::Waits,
+            Err(WorkError::Arc(_) | WorkError::Store(_) | WorkError::TurnLost) => Self::Waits,
             Ok(steps) if matches!(steps.last(), Some(Step::Waiting(_) | Step::Busy)) => Self::Waits,
             Ok(steps) if steps.iter().any(|s| *s != Step::Nothing) => Self::News,
             Ok(_) => Self::Nothing,
@@ -140,8 +144,9 @@ pub enum Ended {
     Unknown,
 }
 
-/// The list of markets, when it was made, and `changes` at that time.
-type Kept = (Instant, u64, Arc<Vec<MarketView>>);
+/// The list of markets, when it was made, and `changes` at that time. Every time here is by `Clock`: the one of this computer may
+/// stand still with the program.
+type Kept = (Duration, u64, Arc<Vec<MarketView>>);
 type Shared<S, C> = State<Arc<App<S, C>>>;
 
 impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
@@ -158,7 +163,8 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             wake: Notify::new(),
             runs: watch::Sender::new((0, 0, Found::Waits)),
             read: Notify::new(),
-            reads: watch::Sender::new((0, 0, Instant::now(), false)),
+            reads: watch::Sender::new((0, 0, None, false)),
+            stood: Notify::new(),
             markets: tokio::sync::Mutex::new(None),
             changes: AtomicU64::new(0),
             analytics: tokio::sync::Mutex::new(None),
@@ -295,10 +301,15 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         let (started, finished, since, _) = *reads.borrow();
         self.read.notify_one();
         // The first reading takes long, and one that hangs was waited for already.
-        if age.is_none() || (started > finished && since.elapsed() > WAIT_FOR_HISTORY) {
+        if age.is_none() || (started > finished && !self.younger(since, WAIT_FOR_HISTORY)) {
             return false;
         }
         tokio::time::timeout(WAIT_FOR_HISTORY, reads.wait_for(|r| r.1 > started)).await.is_ok()
+    }
+
+    /// Whether that was less than this long ago. No, when nobody knows.
+    fn younger(&self, at: Option<Duration>, than: Duration) -> bool {
+        at.and_then(|at| self.service.clock.age(at)).is_some_and(|age| age < than)
     }
 
     /// The history can be a match behind the contract. Then it is read once more before "not known" is said.
@@ -318,12 +329,13 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         if let Some((at, made, list)) = kept.as_ref()
             && !again
             && *made == changes
-            && at.elapsed() < FRESH
+            && self.younger(Some(*at), FRESH)
         {
             return Ok(Arc::clone(list));
         }
+        let pauses = self.service.clock.pauses();
         let list = Arc::new(self.market_views().await?);
-        *kept = Some((Instant::now(), changes, Arc::clone(&list)));
+        *kept = self.service.clock.made(pauses).map(|at| (at, changes, Arc::clone(&list)));
         Ok(list)
     }
 
@@ -346,15 +358,35 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         shown.is_some_and(|text| secret.is(text))
     }
 
+    async fn answer(&self, who: Option<IpAddr>, kind: Kind, request: Request, next: Next) -> Response {
+        if who.is_some_and(|ip| !self.may_call(ip, kind)) {
+            return Code::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests").into_response();
+        }
+        let Ok(_place) = self.rooms[kind as usize].try_acquire() else {
+            return Code::new(StatusCode::SERVICE_UNAVAILABLE, "busy").into_response();
+        };
+        let response = next.run(request).await;
+        let open: usize = self.rooms.iter().map(|r| AT_ONCE - r.available_permits()).sum();
+        if self.service.settings().paused_when_idle && open == 1 {
+            // This is the last request, so the host pauses the program after it. If the worker is in the middle of a round it
+            // would keep the turn while it stands still, and other servers would have to wait until that runs out.
+            let mut runs = self.runs.subscribe();
+            let started = runs.borrow().0;
+            let _late = tokio::time::timeout(LET_IT_END, runs.wait_for(|r| r.1 >= started)).await;
+        }
+        response
+    }
+
     fn may_call(&self, who: IpAddr, kind: Kind) -> bool {
+        // Without the time of the store hardly anything can be done, and nobody can be counted.
+        let Some(now) = self.service.clock.now() else { return true };
         let mut callers = self.callers.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = Instant::now();
-        let minute = Duration::from_secs(60);
+        let recent = |start: Duration| self.younger(Some(start), Duration::from_secs(60));
         if callers.len() > 10_000 {
-            callers.retain(|_, (start, _)| now.duration_since(*start) < minute);
+            callers.retain(|_, (start, _)| recent(*start));
         }
         let entry = callers.entry((who, kind)).or_insert((now, 0));
-        if now.duration_since(entry.0) >= minute {
+        if !recent(entry.0) {
             *entry = (now, 0);
         }
         entry.1 += 1;
@@ -420,8 +452,15 @@ async fn reader<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         if tokio::time::timeout(Duration::from_secs(5), app.read.notified()).await.is_err() {
             continue;
         }
-        app.reads.send_modify(|r| (r.0, r.2) = (r.0 + 1, Instant::now()));
-        let result = app.service.read_history().await;
+        let now = app.service.clock.now();
+        app.reads.send_modify(|r| (r.0, r.2) = (r.0 + 1, now));
+        let result = loop {
+            tokio::select! {
+                result = app.service.read_history() => break result,
+                // What was read is stored. The answer it waits for will never come.
+                () = app.stood.notified() => {}
+            }
+        };
         if let Err(e) = &result {
             eprintln!("history: {}", work_code(e));
         }
@@ -464,6 +503,7 @@ fn work_code(e: &WorkError) -> &'static str {
         WorkError::Arc(_) => "arc_unavailable",
         WorkError::Refused(_) => "exchange_refuses",
         WorkError::UsdcStopped => "usdc_stopped",
+        WorkError::TurnLost => "busy",
     }
 }
 
@@ -521,15 +561,14 @@ async fn limits<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>
     let who = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let kind = Kind::of(&request);
     // First of all: behind a host everybody has the same address, and a stranger must not use up what our site may ask.
-    let mut response = if !app.knows(&request) {
-        Code::new(StatusCode::UNAUTHORIZED, "unauthorized").into_response()
-    } else if who.is_some_and(|ip| !app.may_call(ip, kind)) {
-        Code::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests").into_response()
-    } else {
-        match app.rooms[kind as usize].try_acquire() {
-            Ok(_place) => next.run(request).await,
-            Err(_) => Code::new(StatusCode::SERVICE_UNAVAILABLE, "busy").into_response(),
+    let mut response = if app.knows(&request) {
+        // Everything after this goes by the time, and the program may have stood still until now.
+        if app.service.look_at_clock().await {
+            app.stood.notify_waiters();
         }
+        app.answer(who, kind, request, next).await
+    } else {
+        Code::new(StatusCode::UNAUTHORIZED, "unauthorized").into_response()
     };
     // Whatever refused the body before a handler saw it answers in text.
     if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
@@ -660,10 +699,11 @@ async fn analytics<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S,
     // One visitor makes the reading, and the others take what it finds, complete or not.
     let mut kept = app.analytics.lock().await;
     if let Some((at, view)) = kept.as_ref()
-        && at.elapsed() < if whole(view) { FRESH_ANALYTICS } else { FRESH_INCOMPLETE }
+        && app.younger(Some(*at), if whole(view) { FRESH_ANALYTICS } else { FRESH_INCOMPLETE })
     {
         return Ok(json(StatusCode::OK, view.as_ref()));
     }
+    let pauses = app.service.clock.pauses();
     let list = app.market_list(false).await?;
     let in_time = app.read_on(false).await;
     let mut view = app.service.analytics_view(&list).await?;
@@ -675,7 +715,7 @@ async fn analytics<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S,
         app.wake();
     }
     let view = Arc::new(view);
-    *kept = Some((Instant::now(), Arc::clone(&view)));
+    *kept = app.service.clock.made(pauses).map(|at| (at, Arc::clone(&view)));
     Ok(json(StatusCode::OK, view.as_ref()))
 }
 

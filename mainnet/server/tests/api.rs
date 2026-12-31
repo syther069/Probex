@@ -567,7 +567,7 @@ async fn without_its_store_the_server_accepts_and_sends_nothing_and_then_goes_on
     let off = Arc::new(AtomicBool::new(true));
     let mut settings = Settings::new(common::CHAIN, EXCHANGE, common::FIRST);
     (settings.looks, settings.pause) = (2, Duration::from_millis(1));
-    let store = Moody(town.store.clone(), Arc::clone(&off));
+    let store = Moody(town.store.clone(), Arc::clone(&off), Arc::default());
     let app = App::start(Service::new(store, town.chain.clone(), settings, 1), Address::ZERO);
     let (a, b, c) = (town.order(0, true, true, 50, 200), town.order(1, true, false, 50, 200), town.order(2, true, true, 40, 300));
     for (who, o) in [(0, &a), (1, &b)] {

@@ -58,6 +58,7 @@ on_both! {
     one_server_has_the_turn_until_it_runs_out
     many_servers_and_one_turn
     only_the_turn_changes_the_note
+    only_the_turn_closes_an_order_and_the_clock_goes_on
 }
 
 fn id(n: u8) -> B256 {
@@ -494,4 +495,26 @@ async fn only_the_turn_changes_the_note((a, b): Two) {
     assert_eq!(a.pending().await, Ok(Some(pay)));
     assert_eq!(b.set_pending(2, None).await, Ok(true));
     assert_eq!(a.pending().await, Ok(None));
+}
+
+async fn only_the_turn_closes_an_order_and_the_clock_goes_on((a, b): Two) {
+    let m = listed(&a, 1).await;
+    let (r, other) = (order(m, who(1), 1), order(m, who(1), 2));
+    put(&a, &r).await;
+    put(&a, &other).await;
+    a.update(r.hash, 30_000, None).await.expect("stored");
+    assert_eq!(a.close_order(1, r.hash, Closed::Skipped).await, Ok(false));
+    assert_eq!(a.take_turn(1, Duration::from_millis(400)).await, Ok(true));
+    assert_eq!(b.close_order(2, r.hash, Closed::Skipped).await, Ok(false));
+    assert_eq!(read(&a, &r).await.closed, None);
+    let why = Closed::Refused(Refusal::NoUsdc);
+    assert_eq!(a.close_order(1, r.hash, why).await, Ok(true));
+    assert_eq!(a.close_order(1, r.hash, Closed::Skipped).await, Ok(true), "it has the turn, and the first reason stays");
+    assert_eq!((read(&b, &r).await.filled, read(&b, &r).await.closed), (30_000, Some(why)));
+    let before = a.now().await.expect("answers");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(a.close_order(1, other.hash, why).await, Ok(false), "it ran out");
+    assert_eq!(read(&b, &other).await.closed, None);
+    let passed = b.now().await.expect("answers") - before;
+    assert!((Duration::from_millis(450)..Duration::from_secs(5)).contains(&passed), "{passed:?}");
 }

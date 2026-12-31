@@ -23,6 +23,11 @@ use serde_json::{Value, json};
 
 #[path = "common/net.rs"]
 mod net;
+#[path = "common/wire.rs"]
+mod wire;
+
+/// Two tests share the port of this session's private chain. One at a time has it.
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
 #[ignore = "needs anvil and the compiled contract"]
@@ -388,6 +393,7 @@ async fn strict_node(chain: u16, refuse: std::ops::Range<u32>, http_error: bool)
 #[ignore = "needs anvil and the compiled contract"]
 async fn a_node_with_a_limit_is_asked_again_for_the_same_blocks() {
     const CHAIN: u64 = 31_337;
+    let _one = ONE.lock().await;
     let net = Net::start(8_546, CHAIN).await;
     let (_, exchange) = net.deploy().await;
     for http_error in [false, true] {
@@ -406,4 +412,24 @@ async fn a_node_with_a_limit_is_asked_again_for_the_same_blocks() {
         assert_eq!(asked.len(), 1 + 3 + 2, "{asked:?}");
         assert!(asked[3] == asked[4] && asked[4] == asked[5], "{asked:?}");
     }
+}
+
+#[tokio::test]
+#[ignore = "needs anvil and the compiled contract"]
+async fn after_a_pause_arc_is_asked_over_a_new_connection() {
+    let _one = ONE.lock().await;
+    let net = Net::start(8_546, 31_337).await;
+    let (_, exchange) = net.deploy().await;
+    let wire = wire::Wire::new(net.port).await;
+    let mut config = net.config(exchange, OPERATOR);
+    config.rpc_url = format!("http://127.0.0.1:{}", wire.port);
+    let chain = EvmChain::start(config).await.expect("starts");
+    let before = wire.made();
+    chain.now().await.expect("answers");
+    assert_eq!(wire.made(), before, "the connection is kept open");
+    wire.cut();
+    chain.after_pause();
+    let since = std::time::Instant::now();
+    chain.now().await.expect("answers");
+    assert!(since.elapsed() < Duration::from_secs(2) && wire.made() == before + 1);
 }

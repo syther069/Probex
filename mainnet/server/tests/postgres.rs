@@ -3,6 +3,8 @@
 //!   EXCHANGE_TEST_DATABASE=postgres://probex_test@127.0.0.1:55433/postgres cargo test -p probex-server --test postgres -- --ignored
 
 mod common;
+#[path = "common/wire.rs"]
+mod wire;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -217,6 +219,38 @@ async fn a_silent_database_is_given_up_after_a_moment() {
     assert!(since.elapsed() < Duration::from_secs(14), "{:?}", since.elapsed());
     between.mode.store(PASS, Ordering::SeqCst);
     assert_eq!(s.pending().await, Ok(None));
+}
+
+/// The first question after a pause finds out that the connections are dead, and all others work at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Postgres"]
+async fn after_a_pause_the_dead_connections_are_thrown_away_together() {
+    let url = new_tables().await;
+    let (_, rest) = url.split_once("127.0.0.1:").expect("an address");
+    let (port, rest) = rest.split_once('/').expect("a port");
+    let wire = wire::Wire::new(port.parse().expect("a number")).await;
+    let s = open(&format!("postgres://probex_test@127.0.0.1:{}/{rest}", wire.port)).await;
+    let many = async || {
+        let all: Vec<_> = (0..40)
+            .map(|_| {
+                tokio::spawn({
+                    let s = s.clone();
+                    async move { s.events().await }
+                })
+            })
+            .collect();
+        for one in all {
+            assert_eq!(one.await.expect("ends"), Ok(Vec::new()));
+        }
+    };
+    many().await;
+    assert!(wire.made() > 4, "{}", wire.made());
+    // By its own clock they were used a moment ago.
+    wire.cut();
+    let since = Instant::now();
+    s.now().await.expect("answers");
+    many().await;
+    assert!(since.elapsed() < Duration::from_secs(4), "{:?}", since.elapsed());
 }
 
 /// A request that is given up, because the visitor left, leaves no connection behind that is in the middle of something.

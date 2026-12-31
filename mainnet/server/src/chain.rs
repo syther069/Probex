@@ -117,6 +117,9 @@ pub enum Trial {
 }
 
 pub trait Chain: Send + Sync {
+    /// This program stood still. What is kept open to the node may be dead without a sign.
+    fn after_pause(&self) {}
+
     /// The wallet that sends the matches and the payouts, and pays Arc's fees for them.
     fn operator(&self) -> Address;
     /// The time of the newest block, which is what the contract goes by.

@@ -20,6 +20,7 @@ use tokio_postgres::{Client, Config, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::chain::Outcome;
+use crate::clock::Clock;
 use crate::history::{Event, Match, What};
 use crate::store::{Added, Closed, Inserted, Pending, Record, Store, StoreError};
 
@@ -41,6 +42,7 @@ const CONNECTIONS: usize = 10;
 /// Everything together: waiting for a connection, making one, and the answer.
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
+const CHECK_WITHIN: Duration = Duration::from_secs(2);
 /// A connection that was not used for this long is asked whether it still works. A database that sleeps closes them.
 const TRUSTED_FOR: Duration = Duration::from_secs(1);
 
@@ -108,6 +110,7 @@ struct Inner {
     /// Connections nobody uses now, with the time of the last answer.
     idle: Mutex<Vec<(Client, Instant)>>,
     places: Semaphore,
+    clock: Clock,
 }
 
 /// Only this computer may be reached without encryption.
@@ -153,6 +156,7 @@ impl PgStore {
             exchange,
             idle: Mutex::default(),
             places: Semaphore::new(CONNECTIONS),
+            clock: Clock::default(),
         }));
         in_time(store.claim()).await?;
         Ok(store)
@@ -220,10 +224,20 @@ impl PgStore {
             if used.elapsed() < TRUSTED_FOR {
                 return Ok(client);
             }
-            if tokio::time::timeout(Duration::from_secs(2), client.check_connection()).await.is_ok_and(|r| r.is_ok()) {
+            if tokio::time::timeout(CHECK_WITHIN, client.check_connection()).await.is_ok_and(|r| r.is_ok()) {
                 return Ok(client);
             }
+            self.drop_idle();
         }
+        self.new_client().await
+    }
+
+    /// The others were made and left at the same time, so they are no better.
+    fn drop_idle(&self) {
+        self.0.idle.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    async fn new_client(&self) -> Answer<Client> {
         let store_error = |e| match e {
             OpenError::NoAnswer(e) => e,
             other => StoreError(other.to_string()),
@@ -531,6 +545,35 @@ fn fits(n: u64, what: &str) -> Answer<i64> {
 }
 
 impl Store for PgStore {
+    /// The first question after a pause, and the connections from before it may be dead without a sign. So it does not wait for
+    /// one of them long, and when the program stood still it throws the others away.
+    async fn now(&self) -> Answer<Duration> {
+        let ask = async |client: &Client| {
+            let sql = "select (extract(epoch from clock_timestamp()) * 1000000)::bigint";
+            let row = client.query_typed_one(sql, &[]).await.map_err(|e| unclear(&e))?;
+            whole(&row, 0).map(Duration::from_micros)
+        };
+        in_time(async {
+            let kept = self.0.idle.lock().unwrap_or_else(PoisonError::into_inner).pop();
+            if let Some((client, _)) = kept
+                && let Ok(Ok(time)) = tokio::time::timeout(CHECK_WITHIN, ask(&client)).await
+            {
+                if self.0.clock.set(time) {
+                    self.drop_idle();
+                }
+                self.keep(client);
+                return Ok(time);
+            }
+            self.drop_idle();
+            let client = self.new_client().await?;
+            let time = ask(&client).await?;
+            self.0.clock.set(time);
+            self.keep(client);
+            Ok(time)
+        })
+        .await
+    }
+
     async fn add_market(&self, id: B256, market: Market, terms: Option<Terms>) -> Answer<Added> {
         let word = |f: fn(&Terms) -> &String| terms.as_ref().map(f);
         let numbers = [market.tradingEnds, market.closeTime, market.cancelTime, market.disputeWindow].map(|n| n.to_string());
@@ -673,6 +716,17 @@ impl Store for PgStore {
         let params: Params =
             &[(&hash.as_slice(), Type::BYTEA), (&filled.to_string(), Type::TEXT), (&closed.map(closed_text), Type::TEXT)];
         self.ask(sql, params).await.map(drop)
+    }
+
+    async fn close_order(&self, who: u64, hash: B256, why: Closed) -> Answer<bool> {
+        // The turn is looked at in the same statement, so nothing can come between.
+        let sql = "with mine as (select 1 from exchange_sender where turn_of = $1 and turn_until > clock_timestamp() for update),
+             done as (update exchange_orders set closed = $3
+                where hash = $2 and closed is null and exists (select 1 from mine) returning 1)
+             select exists (select 1 from mine) from (select count(*) from done) as d";
+        let params: Params =
+            &[(&who.cast_signed(), Type::INT8), (&hash.as_slice(), Type::BYTEA), (&closed_text(why), Type::TEXT)];
+        self.value(sql, params).await
     }
 
     async fn history_next(&self) -> Answer<u64> {

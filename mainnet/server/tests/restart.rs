@@ -101,22 +101,30 @@ impl Place {
     }
 
     async fn server(&self, me: u32, life: Life) -> Service<Mortal<AnyStore>, MortalChain> {
-        let store = PgStore::open(&self.url, CHAIN, self.exchange).await.expect("opens");
+        self.server_at(&self.url, me, life, 20).await
+    }
+
+    async fn server_at(&self, url: &str, me: u32, life: Life, looks: u32) -> Service<Mortal<AnyStore>, MortalChain> {
+        let store = PgStore::open(url, CHAIN, self.exchange).await.expect("opens");
         let chain = EvmChain::start(self.net.config(self.exchange, OPERATOR)).await.expect("starts");
         let mut settings = Settings::new(CHAIN, self.exchange, self.net.first_block.load(Ordering::Relaxed));
-        (settings.looks, settings.pause) = (20, Duration::from_millis(50));
+        (settings.looks, settings.pause) = (looks, Duration::from_millis(50));
         Service::new(Mortal(AnyStore::Postgres(store), life.clone()), MortalChain(chain, life), settings, me)
     }
 
     fn order(&mut self, user: usize, yes: bool) -> (Order, Bytes) {
+        self.order_at(user, yes, 50)
+    }
+
+    fn order_at(&mut self, user: usize, yes: bool, cents: u8) -> (Order, Bytes) {
         self.salt += 1;
         let o = Order {
             wallet: who(user),
             marketId: self.market,
             buy: true,
             yes,
-            priceCents: 50,
-            amount: 200 * LOT,
+            priceCents: cents,
+            amount: 100 / u128::from(cents) * 100 * LOT,
             maxFeeBps: LAUNCH_FEE_BPS,
             expiry: self.ends,
             epoch: 0,
@@ -202,6 +210,106 @@ async fn stopped_at_any_step_a_match_happens_exactly_once() {
     println!("{runs} stops, {dropped_notes} with an unreleased match, {found_notes} with a released one");
 }
 
+/// The host pauses a server at any single question, with its connections cut, and wakes it up much later. Meanwhile another one
+/// had the turn, finished what there was, and has a transaction of its own on the way. The first one goes on in the middle of
+/// its work with answers from before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs anvil, the compiled contract and Postgres"]
+async fn paused_at_any_step_it_changes_nothing_when_it_goes_on() {
+    let _one = ONE.lock().await;
+    let mut p = Box::pin(Place::new()).await;
+    let healthy = Box::pin(p.server_at(&p.url, 2, Life::default(), 2)).await;
+    // It meets nobody, and nobody may close it.
+    let (quiet, signed) = p.order_at(USER + 2, true, 1);
+    healthy.place(quiet.clone(), signed).await.expect("accepted");
+    let (mut runs, mut late_answers) = (0u64, 0);
+    for happens in [false, true] {
+        for step in 1.. {
+            assert!(step < 200, "it never ends");
+            let (ended, no_error) = Box::pin(one_pause(&mut p, &healthy, step, happens)).await;
+            let r = healthy.store.0.order(order_hash(&quiet)).await.expect("answers").expect("is there");
+            assert_eq!((r.filled, r.closed), (0, None), "step {step}, {happens}");
+            runs += 1;
+            late_answers += u32::from(!ended && no_error);
+            if ended {
+                assert!(step > 30, "{step}");
+                break;
+            }
+        }
+    }
+    println!("{runs} pauses, {late_answers} went on to the end without an error");
+}
+
+/// Whether the server came to its end before that step, and whether it saw no error.
+async fn one_pause(p: &mut Place, healthy: &Service<Mortal<AnyStore>, MortalChain>, step: u32, happens: bool) -> (bool, bool) {
+    // The calls are boxed: without optimization they are too large for the stack of a test.
+    let (ann, ben) = (USER, USER + 1);
+    let db = client(&p.url).await;
+    // The connections of the one that is paused have a name of their own.
+    let (address, _) = p.url.rsplit_once('=').expect("a name");
+    let url = format!("{address}=paused");
+    let at = format!("step {step}, {happens}");
+    let [(a, a_signed), (b, b_signed), (c, c_signed), (d, d_signed)] =
+        [p.order(ann, true), p.order(ben, false), p.order(ann, true), p.order(ben, false)];
+    Box::pin(healthy.place(a.clone(), a_signed)).await.expect("accepted");
+    let nonce = healthy.chain.0.next_nonce().await.expect("answers");
+    let money = (p.usdc_of(who(ann)).await, p.usdc_of(who(ben)).await, p.usdc_of(p.exchange).await);
+
+    let life = Life::frozen_at(step, happens);
+    let first = Box::pin(p.server_at(&url, 100 + step, life.clone(), 2)).await;
+    let paused = tokio::spawn({
+        let (b, signed) = (b.clone(), b_signed.clone());
+        async move {
+            let placed = Box::pin(first.place(b, signed)).await;
+            (placed, Box::pin(first.work()).await)
+        }
+    });
+    let ended = tokio::select! {
+        () = life.frozen() => false,
+        () = async { while !paused.is_finished() { tokio::time::sleep(Duration::from_millis(5)).await } } => true,
+    };
+    let pass = "select count(pg_terminate_backend(pid, 5000)) from pg_stat_activity where application_name = 'paused'";
+    db.batch_execute(pass).await.expect("cut");
+    db.batch_execute("update exchange_sender set turn_until = clock_timestamp() where turn_until is not null").await.expect("ok");
+
+    // The other server finishes that match, and sends one more that gets no answer yet.
+    Box::pin(healthy.place(b.clone(), b_signed)).await.expect("accepted, now or before");
+    Box::pin(healthy.work()).await.expect("works");
+    assert_eq!(healthy.chain.0.next_nonce().await, Ok(nonce + 1), "{at}");
+    net_mining(p, false).await;
+    Box::pin(healthy.place(c.clone(), c_signed)).await.expect("accepted");
+    Box::pin(healthy.place(d.clone(), d_signed)).await.expect("accepted");
+    Box::pin(healthy.work()).await.expect("works");
+    let note = healthy.store.0.pending().await.expect("answers").expect("is there");
+    assert!(note.released && note.nonce == nonce + 1, "{at}");
+
+    life.thaw();
+    let (_, result) = tokio::time::timeout(Duration::from_secs(20), paused).await.expect("in time").expect("no panic");
+    let now = healthy.store.0.pending().await.expect("answers").expect("is there");
+    assert_eq!((now.nonce, &now.job), (note.nonce, &note.job), "{at}: the other one's note stays");
+
+    net_mining(p, true).await;
+    Box::pin(healthy.work()).await.expect("works");
+    assert_eq!(healthy.store.0.pending().await, Ok(None), "{at}");
+    assert_eq!(healthy.chain.0.next_nonce().await, Ok(nonce + 2), "{at}: two matches, two transactions");
+    for o in [&a, &b, &c, &d] {
+        let r = healthy.store.0.order(order_hash(o)).await.expect("answers").expect("no order is lost");
+        assert_eq!((r.filled, r.closed), (o.amount, Some(Closed::Filled)), "{at}");
+    }
+    assert_eq!(p.usdc_of(who(ann)).await, money.0 - 2_000_000, "{at}");
+    assert_eq!(p.usdc_of(who(ben)).await, money.1 - 2_020_000, "{at}");
+    assert_eq!(p.usdc_of(p.exchange).await, money.2 + 4_020_000, "{at}");
+    (ended, result.is_ok())
+}
+
+/// Whether the private chain takes transactions into blocks at once.
+async fn net_mining(p: &Place, on: bool) {
+    p.net.raw("evm_setAutomine", json!([on])).await;
+    if on {
+        p.net.raw("evm_mine", json!([])).await;
+    }
+}
+
 /// The real program, as somebody would start it. Killed without a warning when it is dropped.
 struct Program {
     child: Child,
@@ -227,6 +335,7 @@ impl Program {
             .env("EXCHANGE_WALLETS", [USER, USER + 1, USER + 2].map(|i| who(i).to_string()).join(","))
             .env("EXCHANGE_SITE_SECRET", SECRET)
             .env_remove("EXCHANGE_MARKETS")
+            .env_remove("PORT")
             .env_remove("EXCHANGE_CLOSE_ORDERS_BEFORE")
             .envs(more.iter().map(|(name, value)| (name, value)))
             .stdout(Stdio::from(out.try_clone().expect("a log")))

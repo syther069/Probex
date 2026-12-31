@@ -1,7 +1,7 @@
 //! The two stores behind one type, so the same test can run on both, and stores that go wrong on purpose.
 #![allow(dead_code)]
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -68,11 +68,11 @@ pub async fn new_store() -> AnyStore {
     }
 }
 
-/// Hands every method of `Store` to another macro, after `set_pending`, which one of the stores below has in its own way.
+/// Hands every method of `Store` to another macro, after the two that one of the stores below has in its own way.
 macro_rules! every_method {
-    ($make:ident, $($set_pending:item)?) => {
+    ($make:ident, $($own:item),*) => {
         $make! {
-            [$($set_pending)?]
+            [$($own)*]
         add_market(id: B256, market: Market, terms: Option<Terms>) -> Added,
         hide_market(who: u64, id: B256) -> bool,
         market(id: B256) -> Option<Market>,
@@ -86,6 +86,7 @@ macro_rules! every_method {
         open_orders(market: B256) -> Vec<Record>,
         wallet_orders(wallet: Address, since: u64) -> Vec<Record>,
         traders(market: B256) -> Vec<Address>,
+        close_order(who: u64, hash: B256, why: Closed) -> bool,
         update(hash: B256, filled: u128, closed: Option<Closed>) -> (),
         history_next() -> u64,
         add_events(from: u64, to: u64, events: Vec<Event>) -> bool,
@@ -100,9 +101,9 @@ macro_rules! every_method {
 }
 
 macro_rules! either {
-    ([$set_pending:item] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
+    ([$($own:item)*] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
         impl Store for AnyStore {
-            $set_pending
+            $($own)*
             $(async fn $name(&self, $($arg: $kind),*) -> Answer<$out> {
                 match self {
                     Self::Memory(s) => s.$name($($arg),*).await,
@@ -114,6 +115,12 @@ macro_rules! either {
 }
 every_method!(
     either,
+    async fn now(&self) -> Answer<Duration> {
+        match self {
+            Self::Memory(s) => s.now().await,
+            Self::Postgres(s) => s.now().await,
+        }
+    },
     async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
         match self {
             Self::Memory(s) => s.set_pending(who, pending).await,
@@ -122,8 +129,9 @@ every_method!(
     }
 );
 
-/// The store a test can switch off.
-pub struct Moody(pub AnyStore, pub Arc<AtomicBool>);
+/// The store a test can switch off. The number is how many seconds its clock is ahead: for a server that is how a pause looks in
+/// which its own clock stood still.
+pub struct Moody(pub AnyStore, pub Arc<AtomicBool>, pub Arc<AtomicU64>);
 
 impl Moody {
     fn there(&self) -> Answer<&AnyStore> {
@@ -133,13 +141,15 @@ impl Moody {
 
 /// A program that is killed: the store and the chain it uses share one, and at the chosen step nothing goes on any more.
 #[derive(Clone, Default)]
-pub struct Life(Arc<(Mutex<Steps>, Notify)>);
+pub struct Life(Arc<(Mutex<Steps>, Notify, Notify)>);
 
 #[derive(Default)]
 struct Steps {
     done: u32,
     /// The number of the last step, and whether it still happens. Its answer never arrives.
     last: Option<(u32, bool)>,
+    /// It is not killed there but stands still until `thaw`.
+    freezes: bool,
 }
 
 impl Life {
@@ -147,6 +157,19 @@ impl Life {
         let life = Self::default();
         life.0.0.lock().expect("lock").last = Some((step, happens));
         life
+    }
+    /// Stands still at this step, before it happens or right after it.
+    pub fn frozen_at(step: u32, happens: bool) -> Self {
+        let life = Self::until(step, happens);
+        life.0.0.lock().expect("lock").freezes = true;
+        life
+    }
+    /// Ends when it stands still.
+    pub async fn frozen(&self) {
+        self.0.1.notified().await;
+    }
+    pub fn thaw(&self) {
+        self.0.2.notify_one();
     }
     pub fn steps(&self) -> u32 {
         self.0.0.lock().expect("lock").done
@@ -156,12 +179,26 @@ impl Life {
         tokio::select! { out = work => Some(out), () = self.0.1.notified() => None }
     }
     pub async fn step<T>(&self, what: impl Future<Output = T>) -> T {
-        let (now, last) = {
+        let (now, last, freezes) = {
             let mut steps = self.0.0.lock().expect("lock");
             steps.done += 1;
-            (steps.done, steps.last)
+            (steps.done, steps.last, steps.freezes)
         };
         match last {
+            Some((at, happens)) if at == now && freezes => {
+                let stand = async || {
+                    self.0.1.notify_one();
+                    self.0.2.notified().await;
+                };
+                if happens {
+                    let out = what.await;
+                    stand().await;
+                    out
+                } else {
+                    stand().await;
+                    what.await
+                }
+            }
             Some((at, false)) if at == now => self.die().await,
             Some((at, true)) if at == now => {
                 what.await;
@@ -180,9 +217,9 @@ impl Life {
 pub struct Mortal<S>(pub S, pub Life);
 
 macro_rules! wrapped {
-    ([$set_pending:item] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
+    ([$($own:item)*] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
         impl<S: Store> Store for Mortal<S> {
-            $set_pending
+            $($own)*
             $(async fn $name(&self, $($arg: $kind),*) -> Answer<$out> {
                 self.1.step(self.0.$name($($arg),*)).await
             })*
@@ -191,6 +228,9 @@ macro_rules! wrapped {
 }
 every_method!(
     wrapped,
+    async fn now(&self) -> Answer<Duration> {
+        self.1.step(self.0.now()).await
+    },
     async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
         self.1.step(self.0.set_pending(who, pending)).await
     }
@@ -200,9 +240,9 @@ every_method!(
 pub struct LosesTurn(pub AnyStore);
 
 macro_rules! loses_turn {
-    ([$set_pending:item] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
+    ([$($own:item)*] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
         impl Store for LosesTurn {
-            $set_pending
+            $($own)*
             $(async fn $name(&self, $($arg: $kind),*) -> Answer<$out> {
                 self.0.$name($($arg),*).await
             })*
@@ -211,6 +251,9 @@ macro_rules! loses_turn {
 }
 every_method!(
     loses_turn,
+    async fn now(&self) -> Answer<Duration> {
+        self.0.now().await
+    },
     async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
         let lost = pending.as_ref().is_some_and(|p| !p.released);
         let stored = self.0.set_pending(who, pending).await?;
@@ -223,9 +266,9 @@ every_method!(
 );
 
 macro_rules! moody {
-    ([$set_pending:item] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
+    ([$($own:item)*] $($name:ident($($arg:ident: $kind:ty),*) -> $out:ty,)*) => {
         impl Store for Moody {
-            $set_pending
+            $($own)*
             $(async fn $name(&self, $($arg: $kind),*) -> Answer<$out> {
                 self.there()?.$name($($arg),*).await
             })*
@@ -234,6 +277,9 @@ macro_rules! moody {
 }
 every_method!(
     moody,
+    async fn now(&self) -> Answer<Duration> {
+        Ok(self.there()?.now().await? + Duration::from_secs(self.2.load(Ordering::Relaxed)))
+    },
     async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
         self.there()?.set_pending(who, pending).await
     }

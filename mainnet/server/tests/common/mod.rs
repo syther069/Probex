@@ -4,6 +4,7 @@
 pub mod stores;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -423,6 +424,8 @@ pub struct Fake {
     /// The order list. Whatever is sent must be written there first, as released.
     pub list: AnyStore,
     pub world: Arc<Mutex<World>>,
+    /// How often the server said that it stood still.
+    pub pauses: Arc<AtomicU32>,
     pub domain: Eip712Domain,
 }
 
@@ -442,6 +445,9 @@ impl Fake {
 }
 
 impl Chain for Fake {
+    fn after_pause(&self) {
+        self.pauses.fetch_add(1, Ordering::Relaxed);
+    }
     fn operator(&self) -> Address {
         OPERATOR
     }
@@ -673,6 +679,7 @@ impl Town {
             spent_at_trial: Arc::default(),
             list: store.clone(),
             world: Arc::new(Mutex::new(world)),
+            pauses: Arc::default(),
             domain: domain(CHAIN, EXCHANGE),
         };
         let town = Self { chain, store, id: market_id(&market), market, users, salt: 0 };

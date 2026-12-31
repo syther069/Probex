@@ -5,7 +5,7 @@
 //! now. A node that is behind answers with fewer events and no error, and the second check finds that.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use alloy::primitives::{Address, B256};
 use probex_core::cost;
@@ -239,8 +239,8 @@ pub fn trade_of(m: &Match, wallet: Address) -> Option<TradeOf> {
 pub(crate) struct Reading {
     /// Blocks in the next question. Held while reading, so one task reads at a time.
     blocks: tokio::sync::Mutex<u64>,
-    /// When the newest block was asked for that everything is read up to.
-    reached: Mutex<Option<Instant>>,
+    /// When the newest block was asked for that everything is read up to, by the clock of the store.
+    reached: Mutex<Option<Duration>>,
 }
 
 impl Default for Reading {
@@ -258,12 +258,15 @@ impl<S: Store, C: Chain> Service<S, C> {
         let mut blocks = self.reading.blocks.lock().await;
         let first = self.settings().first_block;
         let mut from = first.max(self.store.history_next().await?.saturating_sub(AGAIN));
+        // The time before this may be from before a pause.
+        self.look_at_clock().await;
         let pause = self.settings().between_ranges;
         let (mut wait, mut too_often) = (Duration::ZERO, 0);
         loop {
             tokio::time::sleep(wait).await;
             wait = pause;
-            let asked = Instant::now();
+            // Before the question: the program can stand still between it and the end of this.
+            let asked = self.clock.now();
             // Asked again after a refusal: a node that does not answer at all ends it here.
             let head = self.chain.head().await?;
             if head < from {
@@ -293,16 +296,16 @@ impl<S: Store, C: Chain> Service<S, C> {
             }
             *blocks = (*blocks * 2).min(MOST_BLOCKS);
             if to == head {
-                *self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner) = Some(asked);
+                *self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner) = asked;
                 return Ok(());
             }
             from = to + 1;
         }
     }
 
-    /// How long ago everything was read. `None`: never since this server started.
+    /// How long ago everything was read. `None`: never since this server started, or the time is not known.
     pub fn history_age(&self) -> Option<Duration> {
-        self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner).map(|at| at.elapsed())
+        self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner).and_then(|at| self.clock.age(at))
     }
 
     pub fn history_known(&self) -> bool {
