@@ -243,10 +243,16 @@ describe('every console endpoint', () => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? routeFiles(path) : name === 'route.ts' ? [path.replaceAll('\\', '/')] : [];
   });
-  it('is one of the two known routes, and only the action route can act, after a fresh passkey', () => {
+  it('is one of the three known routes, and only the action route can act, after a fresh passkey', () => {
     expect(routeFiles('src/app/probex-console-internal').sort()).toEqual([
       'src/app/probex-console-internal/actions/[step]/route.ts', 'src/app/probex-console-internal/auth/[step]/route.ts',
+      'src/app/probex-console-internal/exchange/[step]/route.ts',
     ]);
+    // Mainnet: it hands on what the owner's wallet signed, after the session check. It has no key, no database and no action.
+    const relay = readFileSync('src/app/probex-console-internal/exchange/[step]/route.ts', 'utf8');
+    expect(relay.indexOf('readSession(')).toBeGreaterThan(0);
+    expect(relay.indexOf('if (!session')).toBeLessThan(relay.indexOf('request.text()'));
+    expect(relay).not.toMatch(/scheduleAction|runAction|getSql|signer|PRIVATE_KEY|walletClient/);
     const source = readFileSync('src/app/probex-console-internal/actions/[step]/route.ts', 'utf8');
     expect(source.indexOf('readSession(')).toBeLessThan(source.indexOf('request.json()'));
     expect(source.indexOf('await requireFreshPasskey(')).toBeLessThan(source.indexOf('await scheduleAction('));

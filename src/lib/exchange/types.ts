@@ -31,7 +31,9 @@ export const orderDigest = (order: ExchangeOrder, rules: Pick<ExchangeRules, 'ch
   hashTypedData({ domain: orderDomain(rules), types: ORDER_TYPES, primaryType: 'Order', message: order });
 
 export type ExchangeRules = {
-  chainId: number; exchange: Address; usdc: Address; minBuy: bigint; maxBuysADay: bigint; orderLimit: bigint; maxOpenOrders: number; now: number;
+  chainId: number; exchange: Address; usdc: Address; minBuy: bigint; maxBuysADay: bigint; orderLimit: bigint; maxOpenOrders: number;
+  /** The fee of a market that is added now, in hundredths of a percent. */
+  launchFeeBps: number; now: number;
 };
 export type Level = { cents: number; amount: bigint };
 export type Book = { bids: Level[]; asks: Level[] };
@@ -112,13 +114,22 @@ export function readRules(v: unknown): ExchangeRules {
   const r = object(v);
   return {
     chainId: int(r.chainId), exchange: address(r.exchange), usdc: address(r.usdc), minBuy: whole(r.minBuy), maxBuysADay: whole(r.maxBuysADay),
-    orderLimit: whole(r.orderLimit), maxOpenOrders: int(r.maxOpenOrders), now: int(r.now),
+    orderLimit: whole(r.orderLimit), maxOpenOrders: int(r.maxOpenOrders), launchFeeBps: int(r.launchFeeBps), now: int(r.now),
   };
 }
 
 /** The text whose hash is in the market id. The same as `Terms::text` in mainnet/core/src/terms.rs. */
 export const termsText = (t: MarketTerms): string =>
   `Probex market terms, version 1\nCategory: ${t.category}\nQuestion: ${t.question}\nRule: ${t.rule}\nIf unclear: ${t.ifUnclear}\nSource: ${t.sourceName}\nSource address: ${t.sourceUrl}`;
+
+/** The id of a market: the hash of its terms, times and numbers, as the contract works it out. */
+export const marketId = (m: Pick<ExchangeMarket, 'termsHash' | 'tradingEnds' | 'closeTime' | 'cancelTime' | 'disputeWindow' | 'bond' | 'feeBps'>): Hex => hashStruct({
+  primaryType: 'Market', types: MARKET_TYPES,
+  data: {
+    termsHash: m.termsHash, tradingEnds: BigInt(m.tradingEnds), closeTime: BigInt(m.closeTime), cancelTime: BigInt(m.cancelTime),
+    disputeWindow: BigInt(m.disputeWindow), bond: m.bond, feeBps: m.feeBps,
+  },
+});
 
 /**
  * One market. The words, the times and the id must belong together: this site works the hashes out again, so what a visitor
@@ -136,13 +147,7 @@ export function readMarket(v: unknown): ExchangeMarket {
     paused: flag(m.paused), trading: flag(m.trading), locked: whole(m.locked), book: { bids: levels(book.bids), asks: levels(book.asks) },
     lastMatch: last && { yesCents: cents(last.yesCents), at: int(last.at) }, volume: m.volume === null ? null : whole(m.volume), now: int(m.now),
   };
-  const id = hashStruct({
-    primaryType: 'Market', types: MARKET_TYPES,
-    data: {
-      termsHash: market.termsHash, tradingEnds: BigInt(market.tradingEnds), closeTime: BigInt(market.closeTime), cancelTime: BigInt(market.cancelTime),
-      disputeWindow: BigInt(market.disputeWindow), bond: market.bond, feeBps: market.feeBps,
-    },
-  });
+  const id = marketId(market);
   if (market.termsText !== termsText(market) || keccak256(stringToHex(market.termsText)) !== market.termsHash || id !== market.id) bad('the words do not belong to this market');
   if (!/^https:\/\//.test(market.sourceUrl)) bad('source');
   return market;
@@ -171,10 +176,17 @@ export function readWallet(v: unknown): WalletView {
 }
 
 /** What the server says about itself, for the owner's console. `historyAge`: seconds since it read every event, null when it never did. */
-export type ExchangeHealth = { chainId: number; exchange: Address; operator: Address; historyAge: number | null };
+export type ExchangeHealth = {
+  chainId: number; exchange: Address; operator: Address; historyAge: number | null;
+  /** Whether it takes markets by the owner's signed request. */
+  marketRequests: boolean;
+  /** How many wallets may trade during a private trial. Null: every wallet. Undefined: the server does not say. */
+  tradingWallets?: number | null;
+};
 export function readHealth(v: unknown): ExchangeHealth {
   const h = object(v);
-  return { chainId: int(h.chainId), exchange: address(h.exchange), operator: address(h.operator), historyAge: h.historyAge === null ? null : int(h.historyAge) };
+  return { chainId: int(h.chainId), exchange: address(h.exchange), operator: address(h.operator), historyAge: h.historyAge === null ? null : int(h.historyAge), marketRequests: h.marketRequests === true,
+    tradingWallets: h.tradingWallets === undefined || h.tradingWallets === null ? h.tradingWallets : int(h.tradingWallets) };
 }
 export const readTraders = (v: unknown): Address[] => list(object(v).wallets).map(address);
 

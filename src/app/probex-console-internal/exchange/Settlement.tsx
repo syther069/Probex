@@ -48,7 +48,7 @@ export function Missing({ ids, asking, onFound }: { ids: Hex[]; asking: boolean;
   return <div role="alert" className="space-y-2 rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm">
     <p className="font-bold text-danger">{exactText(missing, 'USDC')} are locked in markets that are not on this list.</p>
     <p className="text-xs text-ink-2">The exchange server did not name them, so nobody settles them. Find them by their matches on Arc, or add one by its id on the Settlement page.</p>
-    <button type="button" className={button('primary')} disabled={!reader || found.isFetching} onClick={() => void find()}>{found.isFetching ? 'Looking through the matches on Arc' : !found.data ? 'Find these markets on Arc' : found.data.next === null ? 'Look through all matches again' : 'Look further back on Arc'}</button>
+    <button type="button" className={button('primary')} disabled={!reader || found.isFetching} onClick={() => void find()}>{found.isFetching ? 'Looking through the matches on Arc, up to two minutes' : !found.data ? 'Find these markets on Arc' : found.data.next === null ? 'Look through all matches again' : 'Look further back on Arc'}</button>
     {found.isError && !found.isFetching ? <p className="text-xs text-danger">Arc did not answer. Try again in a moment.</p> : null}
   </div>;
 }

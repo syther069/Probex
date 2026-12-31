@@ -29,6 +29,7 @@ export const CONSOLE_ABI = parseAbi([
   'function feesOwed() view returns (uint256)',
   'function unpaid(address wallet) view returns (uint256)',
   'function hasRole(bytes32 role, address account) view returns (bool)',
+  'function arbiterFrom(address arbiter) view returns (uint256)',
   'function propose(bytes32 marketId, uint8 outcome)',
   'function dispute(bytes32 marketId)',
   'function rule(bytes32 marketId, uint8 outcome)',
@@ -115,9 +116,13 @@ export async function rolesOf({ publicClient, exchange }: Reader, wallet: Addres
   return ROLES.filter((_, i) => has[i]);
 }
 
+/** From when this arbiter may rule: 2 days after it was named. 0 for the one of the deployment, which does not wait. */
+export const arbiterFrom = async ({ publicClient, exchange }: Reader, wallet: Address): Promise<number> =>
+  Number(await publicClient.readContract({ address: siteExchange({ exchange }), abi: CONSOLE_ABI, functionName: 'arbiterFrom', args: [wallet] }));
+
 // ------------------------------------------------------------------------------------------------- the next step
 
-export type Stage = 'unknown' | 'trading' | 'closing' | 'unused' | 'propose' | 'late' | 'expired' | 'window' | 'finalize' | 'disputed' | 'pay' | 'bond' | 'done';
+export type Stage = 'unknown' | 'trading' | 'closing' | 'unused' | 'propose' | 'late' | 'expired' | 'window' | 'finalize' | 'early' | 'disputed' | 'pay' | 'bond' | 'done';
 type Times = Pick<ArcMarket, 'cancelTime' | 'disputeWindow'>;
 /** The last second the contract takes a result: the dispute window and the arbiter's time must fit before the cancel time. */
 export const lastCall = (m: Times): number => m.cancelTime - m.disputeWindow - RULING;
@@ -130,20 +135,21 @@ export function stageOf(words: Pick<ExchangeMarket, 'tradingEnds'> | null, m: Ar
   // Nobody can cancel a proposed result away, whatever the time is.
   if (m.status === 'proposed') return now < disputeEnds(m) ? 'window' : 'finalize';
   if (now >= m.cancelTime) return 'expired';
-  if (m.status === 'disputed') return 'disputed';
+  // The arbiter rules only after the dispute window, also when the dispute came at once.
+  if (m.status === 'disputed') return now < disputeEnds(m) ? 'early' : 'disputed';
   if (now < m.closeTime) return words && now >= words.tradingEnds ? 'closing' : 'trading';
   return now <= lastCall(m) ? 'propose' : 'late';
 }
 
 export const STAGE_TITLE: Record<Stage, string> = {
   unknown: 'Not known on Arc', trading: 'Open', closing: 'Trading ended', unused: 'Ended without a trade', propose: 'Waiting for a result', late: 'Too late for a result', expired: 'Past its last moment',
-  window: 'In the dispute window', finalize: 'Ready to be final', disputed: 'Disputed', pay: 'Final, payouts wait', bond: 'Final, a bond is kept', done: 'Finished',
+  window: 'In the dispute window', finalize: 'Ready to be final', early: 'Disputed, too early to rule', disputed: 'Disputed', pay: 'Final, payouts wait', bond: 'Final, a bond is kept', done: 'Finished',
 };
 
 export type Row = { id: Hex; words: ExchangeMarket | null; market: ArcMarket; stage: Stage };
 const deadline = ({ stage, market, words }: Row): number => {
   if (stage === 'propose') return lastCall(market);
-  if (stage === 'window') return disputeEnds(market);
+  if (stage === 'window' || stage === 'early') return disputeEnds(market);
   if (stage === 'disputed' || stage === 'late') return market.cancelTime;
   if (stage === 'trading' || stage === 'closing') return market.closeTime || words?.closeTime || 0;
   // Nothing is lost by waiting, but somebody waits for USDC.
@@ -151,7 +157,7 @@ const deadline = ({ stage, market, words }: Row): number => {
 };
 const GROUPS: [string, Stage[]][] = [
   ['Needs you now', ['propose', 'window', 'disputed', 'expired', 'finalize', 'pay', 'bond']],
-  ['Waiting, nothing to do yet', ['closing', 'late']],
+  ['Waiting, nothing to do yet', ['closing', 'early', 'late']],
   ['Open', ['trading']],
   ['Not known on Arc', ['unknown']],
   ['Nothing to do: ended without a trade', ['unused']],
@@ -295,8 +301,8 @@ const orNoAnswer = <T>(asked: Promise<T>): Promise<T> => asked.catch(() => { thr
 const requestOf = (clients: Clients, a: Action) =>
   ({ address: siteExchange(clients), abi: CONSOLE_ABI, functionName: a.functionName, args: a.args, account: clients.account, chain: clients.chain }) as unknown as Parameters<WalletClient['writeContract']>[0];
 
-/** Every check before a signature. Asks the wallet for nothing. Throws the sentence to show. */
-export async function prepare(clients: Clients, a: Action): Promise<void> {
+/** The right networks, a contract at its address, and a wallet with the role. Asks the wallet for nothing. Throws the sentence to show. */
+export async function checkSigner(clients: Clients, role: Role | null): Promise<void> {
   const { chain, publicClient, walletClient, account } = clients;
   const exchange = siteExchange(clients);
   const [chainId, code] = await orNoAnswer(Promise.all([publicClient.getChainId(), publicClient.getCode({ address: exchange })]));
@@ -304,8 +310,14 @@ export async function prepare(clients: Clients, a: Action): Promise<void> {
   if (!code || code === '0x') throw new PlainError('There is no exchange at its address on this network. Nothing was sent.');
   const walletChain = await walletClient.getChainId().catch(() => { throw new PlainError('Your wallet does not answer. Nothing was sent.'); });
   if (walletChain !== chain.id) throw new PlainError(`Switch your wallet to ${chain.name} first. Nothing was sent.`);
-  const read = reader(publicClient, exchange);
-  if (a.role && !await orNoAnswer(read('hasRole', [roleId(a.role), account]))) throw new PlainError(`This needs the ${a.role} role, and the connected wallet does not have it. Nothing was sent.`);
+  if (role && !await orNoAnswer(reader(publicClient, exchange)('hasRole', [roleId(role), account]))) throw new PlainError(`This needs the ${role} role, and the connected wallet does not have it. Nothing was sent.`);
+}
+
+/** Every check before a transaction. */
+export async function prepare(clients: Clients, a: Action): Promise<void> {
+  const { publicClient } = clients;
+  await checkSigner(clients, a.role);
+  const read = reader(publicClient, siteExchange(clients));
   if (await orNoAnswer(a.settled(read))) throw new PlainError('This is already done on Arc. Nothing was sent.');
   try {
     await publicClient.simulateContract(requestOf(clients, a) as unknown as Parameters<PublicClient['simulateContract']>[0]);
@@ -365,17 +377,31 @@ export const unpaidOf = ({ publicClient, exchange }: Reader, wallet: Address): P
 
 // ------------------------------------------------------------------------------------------------- the matches on Arc
 
-/** Arc answers for this many blocks at once. It makes about two a second, so one search covers some three weeks. */
+/** Arc answers for this many blocks at once. It makes about two a second, so one search covers some six days and takes about two minutes. */
 const BLOCKS = 10_000n;
-const MOST_LOOKS = 400;
+const MOST_LOOKS = 100;
+/** Arc refuses more than about ten questions in a row. With this pause it answered 63 of 63 (30 December 2026). */
+const PAUSE_MS = 700;
+type Wait = (ms: number) => Promise<unknown>;
+const sleep: Wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 type Match = { marketId?: Hex; maker?: Address; taker?: Address };
-/** Reads matches from the newest back, until `enough` says so. Gives the block to go on from, or null when there is no older one. */
-async function walkBack({ publicClient, exchange }: Reader, marketId: Hex | null, from: bigint | undefined, enough: (matches: Match[]) => Promise<boolean>): Promise<bigint | null> {
+/**
+ * Reads matches from the newest back, until `enough` says so. Gives the block to go on from, or null when there is no older one.
+ * When Arc refuses halfway, what was read stays and the next search goes on from there.
+ */
+async function walkBack({ publicClient, exchange }: Reader, marketId: Hex | null, from: bigint | undefined, wait: Wait, enough: (matches: Match[]) => Promise<boolean>): Promise<bigint | null> {
   let to = from ?? await publicClient.getBlockNumber();
   for (let look = 0; look < MOST_LOOKS; look++) {
+    if (look > 0) await wait(PAUSE_MS);
     const start = to >= BLOCKS ? to - BLOCKS + 1n : 0n;
-    const logs = await publicClient.getContractEvents({ address: siteExchange({ exchange }), abi: CONSOLE_ABI, eventName: 'Matched', ...(marketId ? { args: { marketId } } : {}), fromBlock: start, toBlock: to });
-    const done = logs.length > 0 && await enough(logs.map((l) => l.args as Match));
+    let done: boolean;
+    try {
+      const logs = await publicClient.getContractEvents({ address: siteExchange({ exchange }), abi: CONSOLE_ABI, eventName: 'Matched', ...(marketId ? { args: { marketId } } : {}), fromBlock: start, toBlock: to });
+      done = logs.length > 0 && await enough(logs.map((l) => l.args as Match));
+    } catch (error) {
+      if (look === 0) throw error;
+      return to;
+    }
     if (start === 0n) return null;
     to = start - 1n;
     if (done) break;
@@ -386,11 +412,11 @@ async function walkBack({ publicClient, exchange }: Reader, marketId: Hex | null
 /** `seen`: every wallet that had a match, for asking Arc again after a part is paid. `next`: where the next search goes on. */
 export type FoundWallets = Waiting & { seen: Address[]; next: bigint | null };
 /** Who still waits, without our server: the matches of the market until every USDC is explained. `before` is an earlier search that did not get there. */
-export async function findWallets(clients: Reader, id: Hex, outcome: Outcome, locked: bigint, before?: Pick<FoundWallets, 'seen' | 'next'>): Promise<FoundWallets> {
+export async function findWallets(clients: Reader, id: Hex, outcome: Outcome, locked: bigint, before?: Pick<FoundWallets, 'seen' | 'next'>, wait: Wait = sleep): Promise<FoundWallets> {
   const seen = new Set<Address>(before?.seen);
   let waiting = await waitingWallets(clients, id, [...seen], outcome, locked);
   if (waiting.whole) return { ...waiting, seen: [...seen], next: before?.next ?? null };
-  const next = await walkBack(clients, id, before?.next ?? undefined, async (matches) => {
+  const next = await walkBack(clients, id, before?.next ?? undefined, wait, async (matches) => {
     const known = seen.size;
     for (const { maker, taker } of matches) { if (maker) seen.add(maker); if (taker) seen.add(taker); }
     if (seen.size > known) waiting = await waitingWallets(clients, id, [...seen], outcome, locked);
@@ -404,12 +430,12 @@ export const missingUsdc = (arc: ArcState): bigint => arc.money.locked - [...arc
 
 export type FoundMarkets = { ids: Hex[]; whole: boolean; next: bigint | null };
 /** The markets behind that USDC, by their matches on Arc. `listed` are the ones that are known already. */
-export async function findMarkets(clients: Reader, listed: readonly Hex[], missing: bigint, before?: FoundMarkets): Promise<FoundMarkets> {
+export async function findMarkets(clients: Reader, listed: readonly Hex[], missing: bigint, before?: FoundMarkets, wait: Wait = sleep): Promise<FoundMarkets> {
   const { publicClient, exchange } = clients;
   const known = new Set<Hex>([...listed, ...before?.ids ?? []]);
   const ids = [...before?.ids ?? []];
   let explained = 0n;
-  const next = await walkBack(clients, null, before?.next ?? undefined, async (matches) => {
+  const next = await walkBack(clients, null, before?.next ?? undefined, wait, async (matches) => {
     const fresh = [...new Set(matches.flatMap((m) => (m.marketId && !known.has(m.marketId) ? [m.marketId] : [])))];
     for (const id of fresh) {
       known.add(id);

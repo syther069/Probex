@@ -9,12 +9,14 @@ import { ConsoleShell, Notice, Section } from '../ConsoleShell';
 import NavLink from '../NavLink';
 import Advice from './Advice';
 import Controls from './Controls';
+import Markets from './Markets';
 import Settlement, { Summary } from './Settlement';
 import { Arrived } from './useConsole';
 
 /**
  * The console of the exchange (mainnet). The page around it has checked the passkey session, and that is all the passkey
- * does here: every action is a transaction the owner signs in their own wallet. There is no server route behind it.
+ * does here: every action is signed in the owner's own wallet. Only the request to add or hide a market goes through a route of
+ * this site ([step]/route.ts), which hands it to the exchange server as it is.
  */
 export const onExchange = (network: NetworkId): boolean => getNetwork(network).source === 'exchange';
 
@@ -26,8 +28,7 @@ type View = keyof typeof TITLE;
 
 /** What a view would show on testnet, and where it is on mainnet. */
 const NOT_HERE: Partial<Record<View, string>> = {
-  '/creation': 'Markets cannot be added or changed from the console yet. The exchange server starts with the markets of its own file. This comes with the database of the exchange.',
-  '/markets': 'All markets of the exchange, with their state and next step, are on the Settlement page.',
+  '/creation': 'A market of the exchange is added on the Markets page. Nothing is created on Arc for it.',
   '/trades': 'There is no list of single matches here. The totals and each market’s volume are on the Analytics page, and every match is an event of the exchange on Arc.',
   '/users': 'There is no list of wallets here. What a wallet holds is on its own Portfolio page.',
   '/report': 'There are no X Intent markets on this network, so there is nothing to report.',
@@ -51,10 +52,11 @@ async function FromServer({ withAdvice }: { withAdvice: boolean }) {
 function Body({ base, view }: { base: string; view: View }): ReactNode {
   const elsewhere = NOT_HERE[view];
   if (elsewhere) return <Section title="Not here"><p className="text-sm text-ink-2">{elsewhere}</p>
-    {view === '/markets' ? <NavLink className="text-sm underline" href={`${base}/settlement?net=mainnet`}>Open Settlement</NavLink> : null}</Section>;
+    {view === '/creation' ? <NavLink className="text-sm underline" href={`${base}/markets?net=mainnet`}>Open Markets</NavLink> : null}</Section>;
   const later = <Suspense fallback={null}><FromServer withAdvice={view === '/settlement'} /></Suspense>;
   return <MarketNetwork id="mainnet">
-    {view === '/settlement' ? <Settlement>{later}</Settlement> : view === '/controls' ? <Controls>{later}</Controls> : <Summary base={base}>{later}</Summary>}
+    {view === '/settlement' ? <Settlement>{later}</Settlement> : view === '/controls' ? <Controls>{later}</Controls>
+      : view === '/markets' ? <Markets base={base}>{later}</Markets> : <Summary base={base}>{later}</Summary>}
   </MarketNetwork>;
 }
 

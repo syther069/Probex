@@ -8,7 +8,7 @@ import type { ArcMarket, ArcState, Role } from '@/lib/exchange/console';
 
 /** The mainnet console as the owner sees it. The state is put in by hand; reading and sending are in exchange-console.test.ts. */
 const EXCHANGE = `0x${'e5'.repeat(20)}` as const; const ME = `0x${'a1'.repeat(20)}` as const;
-const h = vi.hoisted(() => ({ wallet: null as string | null, open: true, site: 'testnet', client: {} as object, fetch: vi.fn() }));
+const h = vi.hoisted(() => ({ wallet: null as string | null, open: true, site: 'testnet', arbiterFrom: undefined as number | undefined, client: {} as object, fetch: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {} }), usePathname: () => '/' }));
 vi.mock('@/lib/admin/guard', () => ({ requireAdminSession: async () => ({ config: { slug: 'console' }, session: { passkeyId: 'p', expiresAt: new Date(1.8e12) }, store: { listPasskeys: async () => [], recentEvents: async () => [] } }) }));
 vi.mock('wagmi', () => ({ useAccount: () => ({ address: h.wallet ?? undefined }), usePublicClient: () => h.client, useWalletClient: () => ({ data: h.wallet ? {} : undefined }) }));
@@ -26,6 +26,8 @@ vi.mock('@/lib/networks', async (original) => {
 
 import Advice from '@/app/probex-console-internal/exchange/Advice';
 import Controls from '@/app/probex-console-internal/exchange/Controls';
+import { Ruling } from '@/app/probex-console-internal/exchange/MarketItem';
+import Markets, { ExactMarket } from '@/app/probex-console-internal/exchange/Markets';
 import PayOut from '@/app/probex-console-internal/exchange/PayOut';
 import { ConsoleState } from '@/app/probex-console-internal/exchange/useConsole';
 import Settlement from '@/app/probex-console-internal/exchange/Settlement';
@@ -33,6 +35,7 @@ import ControlsPage from '@/app/probex-console-internal/controls/page';
 import CreationPage from '@/app/probex-console-internal/creation/page';
 import HomePage from '@/app/probex-console-internal/page';
 import SettlementPage from '@/app/probex-console-internal/settlement/page';
+import { readMarket } from '@/lib/exchange/types';
 import { marketJson, MARKET } from './fixtures/exchange';
 import { streamedHtml } from './helpers/server-tree';
 
@@ -48,6 +51,7 @@ function look(node: ReactNode, state?: ArcState, roles: Role[] = [], ids: Hex[] 
   const client = new QueryClient();
   if (state) client.setQueryData(['exchange-console', 'arc', EXCHANGE, ids], state);
   if (h.wallet) client.setQueryData(['exchange-console', 'roles', EXCHANGE, h.wallet], roles);
+  if (h.wallet && h.arbiterFrom !== undefined) client.setQueryData(['exchange-console', 'arbiter-from', EXCHANGE, h.wallet], h.arbiterFrom);
   const html = renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
   return { html, text: html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'), buttons: [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, '')).filter(Boolean) };
 }
@@ -103,6 +107,23 @@ describe('the settlement list', () => {
     expect(queue(proposed, [], {}, advice(null)).text).toContain('Compare the proposed result with the source yourself');
     // Advice is never a choice.
     expect(queue(market(), ['PROPOSER'], {}, advice('NO')).html).toMatch(/<option value="" selected="">Choose/);
+  });
+  it('offers a ruling only from its time on, and shows the call for a Safe with that time', () => {
+    const disputed = market({ status: 'disputed', outcome: 'yes', proposedAt: T.closeTime }); const ends = T.closeTime + T.disputeWindow;
+    const at = (now: number, from?: number) => { h.arbiterFrom = from; const r = queue(disputed, ['ARBITER'], { now }); return r; };
+    const early = at(ends - 1, 0);
+    expect(early.text).toContain('Waiting, nothing to do yet (1)'); expect(early.text).toMatch(/The arbiter can rule\|? ?\|?in 1m/); expect(early.text).toContain('Without a ruling anyone can cancel it');
+    expect(at(ends, 0).text).toContain('Needs you now (1)');
+    // What stands below the choice, once a result is chosen.
+    const chosen = (now: number, roles: Role[], from: number | null | undefined) => look(<ConsoleState ids={[MARKET]}><Ruling row={{ id: MARKET, words: null, market: disputed, stage: 'disputed' }} outcome="no" now={now} roles={roles} from={from} /></ConsoleState>, arc(disputed, { now }), roles);
+    const before = chosen(ends - 1, ['ARBITER'], 0);
+    expect(before.text).toContain('rule(bytes32 marketId, uint8 outcome)'); expect(before.text).toContain('Arc refuses it before'); expect(before.buttons).not.toContain('Rule NO');
+    expect(chosen(ends, ['ARBITER'], 0).buttons).toContain('Rule NO');
+    const named = chosen(ends, ['ARBITER'], ends + 100); expect(named.buttons).not.toContain('Rule NO'); expect(named.text).toMatch(/named as an arbiter not long ago\. It can rule from .* UTC/);
+    expect(chosen(ends + 100, ['ARBITER'], ends + 100).buttons).toContain('Rule NO');
+    // Not read yet: no button. Not readable: the checks before the signature decide.
+    expect(chosen(ends, ['ARBITER'], undefined).buttons).not.toContain('Rule NO'); expect(chosen(ends, ['ARBITER'], null).buttons).toContain('Rule NO');
+    expect(chosen(ends, ['PROPOSER'], undefined).text).toContain('does not have the ARBITER role');
   });
   it('lets anyone finalize and cancel, and lists an unused market apart', () => {
     expect(queue(market({ status: 'proposed', outcome: 'no', proposedAt: T.closeTime }), [], { now: T.closeTime + T.disputeWindow }).buttons).toContain('Finalize');
@@ -162,8 +183,35 @@ describe('USDC that the list does not explain', () => {
   });
 });
 
+describe('the markets page', () => {
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: 3, marketRequests: true };
+  const page = (m: ArcMarket, roles: Role[], over: object = {}) => look(<Markets base="/c" sent={sent} health={{ ...health, ...over }} />, arc(m), roles);
+  it('has the form only for the PROPOSER, on a server that takes markets', () => {
+    const mine = page(market(), ['PROPOSER']);
+    expect(mine.text).toContain('Question'); expect(mine.text).toContain('(UTC)'); expect(mine.buttons).toContain('Check this market');
+    expect(mine.text).toContain('can never be changed');
+    expect(page(market(), ['PAUSER']).text).toContain('Adding a market needs the PROPOSER role, which your connected wallet does not have.');
+    expect(page(market(), ['PAUSER']).buttons).not.toContain('Check this market');
+    expect(page(market(), ['PROPOSER'], { marketRequests: false }).text).toContain('EXCHANGE_MARKET_REQUESTS');
+    expect(page(market(), ['PROPOSER'], { marketRequests: false }).buttons).not.toContain('Check this market');
+    expect(look(<Markets base="/c" sent={null} health={null} />, arc(market()), ['PROPOSER']).buttons).not.toContain('Check this market');
+  });
+  it('offers to hide a market only before its first match', () => {
+    expect(page(market({ status: 'none', closeTime: 0, cancelTime: 0, locked: 0n }), ['PROPOSER']).buttons).toContain('Hide this market');
+    const traded = page(market(), ['PROPOSER']);
+    expect(traded.buttons).not.toContain('Hide this market'); expect(traded.text).toContain('It had a match, so it stays on the list. It can be paused under |Controls|.');
+  });
+  it('shows everything that is signed, word for word', () => {
+    const { category, question, rule, ifUnclear, sourceName, sourceUrl, tradingEnds, closeTime, cancelTime, disputeWindow, bond } = readMarket(marketJson());
+    const { text } = look(<ExactMarket draft={{ category, question, rule, ifUnclear, sourceName, sourceUrl, tradingEnds, closeTime, cancelTime, disputeWindow, bond }} feeBps={100} now={closeTime - 86_400} />);
+    expect(text).toContain(MARKET); expect(text).toContain('Probex market terms, version 1'); expect(text).toContain(rule); expect(text).toContain('50.00 USDC'); expect(text).toContain('1%');
+    expect(text).toContain('These words, times and numbers can never be changed.');
+    expect(text).toMatch(/The last moment for a result/);
+  });
+});
+
 describe('controls', () => {
-  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: 3 };
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: 3, marketRequests: true };
   it('has both buttons while the state is not known', () => {
     const { text, buttons } = look(<Controls sent={sent} health={health} />, undefined, ['PAUSER']);
     expect(text).toContain('Now: |Unknown'); expect(buttons).toEqual(expect.arrayContaining(['Pause all matches', 'Resume all matches', 'Pause', 'Resume']));
@@ -176,6 +224,11 @@ describe('controls', () => {
     const kept = arc(market(), { money: { held: 12_000_000n, owed: 12_000_000n, locked: 10_000_000n, bonds: 0n, kept: 2_000_000n, fees: 0n } });
     expect(look(<Controls sent={sent} health={health} />, kept).text).toContain('2.00 USDC are kept, because USDC refused the payment.');
     expect(look(<Controls sent={sent} health={health} />, arc(market())).text).not.toContain('because USDC refused the payment');
+  });
+  it('says how many wallets may trade, when the server tells', () => {
+    const said = (tradingWallets?: number | null) => look(<Controls sent={sent} health={{ ...health, tradingWallets }} />, arc(market())).text;
+    expect(said(3)).toContain('3 wallets may trade.'); expect(said(1)).toContain('1 wallet may trade.'); expect(said(null)).toContain('Every wallet may trade.');
+    expect(said(undefined)).not.toContain('may trade');
   });
   it('says loudly when the exchange holds less than it owes, or the server is not right', () => {
     const short = arc(market(), { money: { held: 1_000_000n, owed: 3_500_000n, locked: 3_500_000n, bonds: 0n, kept: 0n, fees: 0n } });
@@ -190,7 +243,7 @@ it('reads the server as far as it answers, and nothing of an answer that is not 
   vi.stubEnv('NODE_ENV', 'development'); vi.stubEnv('NEXT_PUBLIC_EXCHANGE_LOCAL', 'true'); vi.stubEnv('EXCHANGE_LOCAL_URL', 'http://127.0.0.1:8797');
   const { exchangeForConsole } = await import('@/lib/exchange/server');
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: null };
+  const health = { chainId: 5042, exchange: EXCHANGE, operator: ME, historyAge: null, marketRequests: true };
   h.fetch.mockImplementation(async (url: string) => Response.json(url.endsWith('/health') ? health : sent));
   expect(await exchangeForConsole()).toEqual({ markets: sent, health });
   h.fetch.mockImplementation(async (url: string) => (url.endsWith('/health') ? Promise.reject(new Error('off')) : Response.json({ markets: [{ ...marketJson(), question: 'Another question?' }] })));
@@ -199,7 +252,7 @@ it('reads the server as far as it answers, and nothing of an answer that is not 
 });
 
 it('has no server route and never reloads by itself', () => {
-  for (const f of ['Controls', 'ExchangeView', 'MarketItem', 'PayOut', 'Settlement', 'Sign', 'useConsole', 'Advice']) {
+  for (const f of ['Controls', 'ExchangeView', 'MarketItem', 'PayOut', 'Settlement', 'Sign', 'useConsole', 'Advice', 'Markets']) {
     const code = readFileSync(`src/app/probex-console-internal/exchange/${f}.tsx`, 'utf8');
     expect(code).not.toMatch(/\/actions\/|router\.refresh|getSql|PRIVATE_KEY/);
   }

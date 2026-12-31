@@ -7,7 +7,7 @@ import { MARKET, orderJson } from './fixtures/exchange';
 
 const T = 1_000_000n;
 const account = privateKeyToAccount(`0x${'0'.repeat(61)}3e9`); // the number 1001: a test key of the shared examples
-const rules = readRules({ chainId: 31337, exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, minBuy: '1000000', maxBuysADay: '500000000', orderLimit: '100000000', maxOpenOrders: 20, now: 1 });
+const rules = readRules({ chainId: 31337, exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, minBuy: '1000000', maxBuysADay: '500000000', orderLimit: '100000000', maxOpenOrders: 20, launchFeeBps: 100, now: 1 });
 const market = { id: MARKET, feeBps: 100, tradingEnds: 1_800_086_400 };
 const wallet = (change: object = {}) => ({ wallet: account.address, epoch: '3', usdc: '100000000', approved: '0', needed: '0', boughtToday: '0', openOrders: 0, yes: '0', no: '0', yesOffered: '0', noOffered: '0', orders: [], ...change });
 
@@ -87,6 +87,18 @@ describe('placing an order', () => {
     expect(sign).not.toHaveBeenCalled();
     // The same call at a higher fee is the same call.
     instead('repriced'); await expect(cancelAllOnArc(clients)).resolves.toMatch(/is cancelled on Arc/);
+  });
+
+  it('tells a wallet that is not invited so, and what became of its USDC permission', async () => {
+    const refuse = () => site.mockImplementation(async (path: string) => (path.includes('/wallets/') ? Response.json(wallet()) : Response.json({ error: 'not_invited' }, { status: 403 })));
+    refuse();
+    const said = await place().catch((e) => e.message);
+    expect(said).toBe('Trading is open to invited wallets only for now, and this wallet is not one of them. No order was placed. The USDC permission you just gave stays until you use or change it.');
+    // A sale needs no permission, so there is none to speak of.
+    const sale = await place({ side: { buy: false, yes: true } }).catch((e) => e.message);
+    expect(sale).toBe('Trading is open to invited wallets only for now, and this wallet is not one of them. No order was placed.');
+    // It is an answer, so nobody asks whether the order arrived.
+    expect(site.mock.calls.some(([path]) => /\/orders\/0x/.test(path))).toBe(false);
   });
 
   it('passes on why the exchange refused', async () => {

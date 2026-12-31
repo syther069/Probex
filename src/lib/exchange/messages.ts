@@ -15,6 +15,7 @@ const MESSAGES: Record<string, string> = {
   filled: 'This order was already filled.',
   unknown_market: 'The exchange does not know this market.',
   not_found: 'The exchange does not know this order or market.',
+  not_invited: 'Trading is open to invited wallets only for now, and this wallet is not one of them. No order was placed.',
   country_blocked: 'New trades are not available in your country. You can still sell and cancel.',
   too_many_requests: 'Too many requests. Wait a minute and try again.',
   busy: 'Many orders arrived at once. Try again in a moment.',

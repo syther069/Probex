@@ -49,7 +49,7 @@ export default function PayOut({ id, outcome, locked }: { id: Hex; outcome: Outc
     <p className="text-sm">{list?.whole ? `${list.wallets.length} ${list.wallets.length === 1 ? 'wallet waits' : 'wallets wait'} for ${exactText(list.due, 'USDC')}.` : `${exactText(locked, 'USDC')} still wait for their wallets.`}
       {off ? ' The exchange server does not answer, so it does not pay now.' : ' The exchange server pays by itself.'}</p>
     {list && !list.whole ? <p className="text-xs text-warning">Not every wallet is known: {list.wallets.length} of them, with {exactText(list.due, 'USDC')}. These can be paid already.</p> : null}
-    {!list?.whole ? <button type="button" className={button('plain')} disabled={!reader || found.isFetching} onClick={() => void found.refetch()}>{found.isFetching ? 'Looking through the matches on Arc' : !found.data ? 'Find the wallets on Arc' : found.data.next === null ? 'Look through all matches again' : 'Look further back on Arc'}</button> : null}
+    {!list?.whole ? <button type="button" className={button('plain')} disabled={!reader || found.isFetching} onClick={() => void found.refetch()}>{found.isFetching ? 'Looking through the matches on Arc, up to two minutes' : !found.data ? 'Find the wallets on Arc' : found.data.next === null ? 'Look through all matches again' : 'Look further back on Arc'}</button> : null}
     {found.isError && !found.isFetching ? <p role="alert" className="text-xs text-danger">Arc did not answer. Try again in a moment.</p> : null}
     {part.length ? <>
       <p className={note}>{parts > 1 ? `If the server does not pay, you can, in ${parts} parts of at most ${PAY_AT_ONCE} wallets.` : 'If the server does not pay, you can.'} Any wallet can send it. Nobody is paid twice.</p>

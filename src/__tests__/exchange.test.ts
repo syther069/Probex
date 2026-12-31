@@ -12,7 +12,7 @@ const examples = JSON.parse(readFileSync('test/exchange/examples.json', 'utf8'))
 const T = 1_000_000n;
 const YES_BUY = { buy: true, yes: true }; const NO_BUY = { buy: true, yes: false }; const YES_SELL = { buy: false, yes: true }; const NO_SELL = { buy: false, yes: false };
 const book = { bids: [{ cents: 40, amount: 6n * T }, { cents: 35, amount: 2n * T }], asks: [{ cents: 45, amount: 3n * T }, { cents: 50, amount: 10n * T }] };
-const rules: ExchangeRules = { chainId: 31337, exchange: '0x00000000000000000000000000000000000000e5', usdc: '0x3600000000000000000000000000000000000000', minBuy: T, maxBuysADay: 500n * T, orderLimit: 100n * T, maxOpenOrders: 20, now: 1 };
+const rules: ExchangeRules = { chainId: 31337, exchange: '0x00000000000000000000000000000000000000e5', usdc: '0x3600000000000000000000000000000000000000', minBuy: T, maxBuysADay: 500n * T, orderLimit: 100n * T, maxOpenOrders: 20, launchFeeBps: 100, now: 1 };
 const wallet: WalletView = { wallet: '0x0000000000000000000000000000000000000001', epoch: 0n, usdc: 100n * T, approved: 0n, needed: 0n, boughtToday: 0n, openOrders: 0, yes: 5n * T, no: 0n, yesOffered: 2n * T, noOffered: 0n, orders: [] };
 
 describe('the shared examples', () => {

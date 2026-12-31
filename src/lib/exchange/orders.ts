@@ -71,7 +71,7 @@ export function siteExchange({ exchange }: Pick<Clients, 'exchange'>): Address {
 }
 
 /** The server must be for the same chain, exchange and USDC as this site. */
-function checkRules(rules: ExchangeRules, clients: Clients): void {
+export function checkRules(rules: ExchangeRules, clients: Clients): void {
   if (rules.chainId !== clients.chain.id || !same(rules.exchange, siteExchange(clients)) || !same(rules.usdc, clients.usdc)) {
     throw new PlainError('The exchange server is not for the network of this page. Nothing was signed.');
   }
@@ -125,7 +125,7 @@ export async function placeOrder(clients: Clients, { market, rules, side, tokens
     const answer = await ask('orders', body) as { order?: unknown };
     return { hash, order: answer.order ? readOrder(answer.order) : null };
   } catch (error) {
-    if (error instanceof ExchangeError && !/unavailable/.test(error.code)) throw error;
+    if (error instanceof ExchangeError && !/unavailable/.test(error.code)) throw error.code === 'not_invited' && approvedNow ? new PlainError(`${error.message} The USDC permission you just gave stays until you use or change it.`) : error;
     // No answer does not mean no order. The hash is known here, so ask for it before saying anything.
     const order = await fetchOrder(hash).catch(() => null);
     if (order) return { hash, order };
