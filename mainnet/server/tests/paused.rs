@@ -28,14 +28,19 @@ struct Site {
 
 impl Site {
     async fn new(t: &Town) -> Self {
-        Self::with(t, false, (2, Duration::from_millis(1))).await
+        Self::slow(t, Duration::ZERO).await
     }
 
-    async fn with(t: &Town, paused_when_idle: bool, looks: (u32, Duration)) -> Self {
+    /// One that waits between two questions about events.
+    async fn slow(t: &Town, between_ranges: Duration) -> Self {
+        Self::with(t, false, (2, Duration::from_millis(1)), between_ranges).await
+    }
+
+    async fn with(t: &Town, paused_when_idle: bool, looks: (u32, Duration), between_ranges: Duration) -> Self {
         let (off, ahead) = (Arc::<AtomicBool>::default(), Arc::<AtomicU64>::default());
         let store = Moody(t.store.clone(), Arc::clone(&off), Arc::clone(&ahead));
         let mut settings = Settings { paused_when_idle, ..Settings::new(CHAIN, EXCHANGE, FIRST) };
-        (settings.looks, settings.pause, settings.between_ranges) = (looks.0, looks.1, Duration::ZERO);
+        (settings.looks, settings.pause, settings.between_ranges) = (looks.0, looks.1, between_ranges);
         let app: Arc<App<Moody, Fake>> = App::start(Service::new(store, t.chain.clone(), settings, 1), Address::ZERO);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
         let url = format!("http://{}", listener.local_addr().expect("has one"));
@@ -156,6 +161,47 @@ async fn the_requests_from_before_the_pause_count_no_more() {
     assert_eq!(ask().await, 400);
 }
 
+/// The usual start on a host that ends quiet programs: the store has the history up to some hours ago.
+#[tokio::test]
+async fn the_first_page_after_a_start_waits_for_a_short_reading() {
+    let mut t = town().await;
+    trade(&mut t).await;
+    t.server(9).read_history().await.expect("reads");
+    trade(&mut t).await;
+    t.chain.lock().height += 35_000;
+    let s = Site::slow(&t, Duration::from_millis(300)).await;
+    let since = Instant::now();
+    assert_eq!(s.volume().await, json!("4000000"), "at the first try");
+    assert!((Duration::from_millis(900)..Duration::from_secs(4)).contains(&since.elapsed()), "{:?}", since.elapsed());
+    // The same after a long pause.
+    trade(&mut t).await;
+    t.chain.lock().height += 35_000;
+    s.pause();
+    assert_eq!(s.volume().await, json!("6000000"));
+}
+
+#[tokio::test]
+async fn nobody_waits_for_a_long_reading_or_for_one_that_hangs_twice() {
+    let mut t = town().await;
+    trade(&mut t).await;
+    t.chain.lock().height += 300_000;
+    let s = Site::slow(&t, Duration::from_millis(100)).await;
+    let since = Instant::now();
+    assert_eq!(s.volume().await, Value::Null);
+    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+    known(&s).await;
+
+    // A start with a node that never answers about events: the first page waits a little, the next ones do not.
+    t.chain.lock().logs_hang = true;
+    let s = Site::new(&t).await;
+    let since = Instant::now();
+    assert_eq!(s.volume().await, Value::Null);
+    assert!(since.elapsed() < Duration::from_secs(9), "{:?}", since.elapsed());
+    let since = Instant::now();
+    assert_eq!(s.volume().await, Value::Null);
+    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+}
+
 /// Without the time of the store nothing that is kept is used, and nothing breaks.
 #[tokio::test]
 async fn without_the_time_everything_counts_as_old() {
@@ -183,7 +229,7 @@ async fn the_last_answer_waits_until_the_turn_is_given_back() {
         }
         // The first round after the start sends a match and looks for its result for a while.
         t.chain.lock().post = Post::Silent;
-        let s = Site::with(&t, paused_when_idle, (8, Duration::from_millis(100))).await;
+        let s = Site::with(&t, paused_when_idle, (8, Duration::from_millis(100)), Duration::ZERO).await;
         while t.chain.lock().sends == 0 {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }

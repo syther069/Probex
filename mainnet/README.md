@@ -219,6 +219,9 @@ The server also runs as a program that is always on; nothing here needs a switch
 - **In the middle of its work.** A server that goes on after a pause does so with answers from before. It can send only bytes that
   were written down, which Arc takes once, and it can change the note or close an order as "cannot be filled" only while it still
   has the turn, by the clock of the database.
+- **A start is usual, not rare.** The first page after a start or a quiet time waits up to 6 seconds for the events, when no
+  more than 50,000 blocks (about seven hours on Arc) are missing. With more it says at once that the numbers are not known;
+  `POST /v1/work` reads the rest.
 - The turn runs out after 30 seconds, less than one `POST /v1/work` may take.
 
 ## Ending the server

@@ -22,6 +22,7 @@ use tokio::sync::{Notify, Semaphore, watch};
 use crate::analytics::AnalyticsView;
 use crate::chain::Chain;
 use crate::config::Secret;
+use crate::history::MOST_BLOCKS;
 use crate::listing::{ListError, Signature};
 use crate::seed::Entry;
 use crate::service::{CancelAnswer, Placed, Reject, Service, Step, WorkError};
@@ -42,8 +43,15 @@ const AT_ONCE: usize = 64;
 const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
 /// How old the list of markets may be.
 const FRESH: Duration = Duration::from_secs(2);
-/// How long a page waits for the newest events. The first reading after a start can take minutes, and nobody waits for that.
+/// How long a page waits for the newest events.
 const WAIT_FOR_HISTORY: Duration = Duration::from_secs(3);
+/// The same after a start or a long quiet time, which are usual on a host that ends programs nobody asks. Our site gives up
+/// after 12 seconds.
+const WAIT_AFTER_QUIET: Duration = Duration::from_secs(6);
+const QUIET: Duration = Duration::from_secs(60);
+/// But only when no more than this is missing: five questions with their pauses, about seven hours on Arc. Reading more can
+/// take minutes, and nobody waits for that.
+const FEW_BLOCKS: u64 = 5 * MOST_BLOCKS;
 const NUMBERS: &str = "/v1/analytics";
 const WORK: &str = "/v1/work";
 /// How old the numbers of the Analytics page may be.
@@ -297,14 +305,23 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         if !again && age.is_some_and(|age| age < FRESH) {
             return true;
         }
+        let quiet = age.is_none_or(|age| age > QUIET);
+        let most = if quiet { WAIT_AFTER_QUIET } else { WAIT_FOR_HISTORY };
         let mut reads = self.reads.subscribe();
         let (started, finished, since, _) = *reads.borrow();
         self.read.notify_one();
-        // The first reading takes long, and one that hangs was waited for already.
-        if age.is_none() || (started > finished && !self.younger(since, WAIT_FOR_HISTORY)) {
+        // One that hangs was waited for already.
+        if started > finished && !self.younger(since, most) {
             return false;
         }
-        tokio::time::timeout(WAIT_FOR_HISTORY, reads.wait_for(|r| r.1 > started)).await.is_ok()
+        // After a quiet time the reading that runs is good enough. Otherwise only one that starts now has what just happened.
+        let enough = if quiet { finished + 1 } else { started + 1 };
+        let mut left = self.service.reading.left.subscribe();
+        tokio::select! {
+            read = reads.wait_for(|r| r.1 >= enough) => read.is_ok(),
+            _far = left.wait_for(|left| quiet && left.is_some_and(|blocks| blocks > FEW_BLOCKS)) => false,
+            () = tokio::time::sleep(most) => false,
+        }
     }
 
     /// Whether that was less than this long ago. No, when nobody knows.
@@ -452,6 +469,8 @@ async fn reader<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         if tokio::time::timeout(Duration::from_secs(5), app.read.notified()).await.is_err() {
             continue;
         }
+        // The first time after a start nobody has asked for it yet.
+        app.service.look_at_clock().await;
         let now = app.service.clock.now();
         app.reads.send_modify(|r| (r.0, r.2) = (r.0 + 1, now));
         let result = loop {
@@ -464,6 +483,7 @@ async fn reader<S: Store + 'static, C: Chain + 'static>(app: Arc<App<S, C>>) {
         if let Err(e) = &result {
             eprintln!("history: {}", work_code(e));
         }
+        app.service.reading.left.send_replace(None);
         app.reads.send_modify(|r| (r.1, r.3) = (r.0, result.is_ok()));
     }
 }

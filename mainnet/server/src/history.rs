@@ -9,13 +9,14 @@ use std::time::Duration;
 
 use alloy::primitives::{Address, B256};
 use probex_core::cost;
+use tokio::sync::watch;
 
 use crate::chain::{Chain, ChainError, EventsError, Outcome};
 use crate::service::{Service, WorkError};
 use crate::store::Store;
 
 /// Blocks in one question. Arc's public nodes take 10,000; one that refuses gets smaller questions.
-const MOST_BLOCKS: u64 = 10_000;
+pub(crate) const MOST_BLOCKS: u64 = 10_000;
 /// How often in a row the same question is asked again when the node says that they come too often. Then it gets a smaller one,
 /// because some nodes say the same about too many blocks.
 const TOO_OFTEN: u32 = 4;
@@ -241,11 +242,13 @@ pub(crate) struct Reading {
     blocks: tokio::sync::Mutex<u64>,
     /// When the newest block was asked for that everything is read up to, by the clock of the store.
     reached: Mutex<Option<Duration>>,
+    /// Blocks the reading that runs now still has in front of it. `None` before it asked Arc, and when none runs.
+    pub(crate) left: watch::Sender<Option<u64>>,
 }
 
 impl Default for Reading {
     fn default() -> Self {
-        Self { blocks: tokio::sync::Mutex::new(MOST_BLOCKS), reached: Mutex::new(None) }
+        Self { blocks: tokio::sync::Mutex::new(MOST_BLOCKS), reached: Mutex::new(None), left: watch::Sender::new(None) }
     }
 }
 
@@ -272,6 +275,7 @@ impl<S: Store, C: Chain> Service<S, C> {
             if head < from {
                 return Err(ChainError("a node that is behind".to_owned()).into());
             }
+            self.reading.left.send_replace(Some(head - from));
             let to = head.min(from + *blocks - 1);
             let events = match self.chain.events(from, to).await {
                 Ok(events) => events,
