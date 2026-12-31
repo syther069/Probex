@@ -52,11 +52,13 @@ S="$STATE"; printf 'curl %s\n' "$*" >> "$S/calls"; said="$(cat)"
 [ ! -f "$S/login" ] || { printf '<!doctype html><html>Log in to Vercel</html>\n401'; exit; }
 if [ -f "$S/open-door" ] || [ "$said" = "header = \"Authorization: Bearer $(cat "$S/env-EXCHANGE_SITE_SECRET")\"" ]; then
   n="$(tr ',' '\n' < "$S/env-EXCHANGE_WALLETS" | grep -c 0x)"
-  printf '{"chainId":5042,"exchange":"%s","operator":"%s","tradingWallets":%s}\n200' "$(cat "$S/env-EXCHANGE_ADDRESS")" "$OPERATOR" "$n"
+  printf '{"chainId":5042,"exchange":"%s","operator":"%s","tradingWallets":%s}\n200' "$(cat "$S/env-EXCHANGE_ADDRESS")" "$(cat "$S/operator")" "$n"
 else printf '{"error":"unauthorized"}\n401'; fi
 C
 chmod +x "$WORK/bin/"*
-export STATE="$WORK/state" OPERATOR KEYSTORE_DIR="$(cygpath -m "$WORK/keys" 2>/dev/null || echo "$WORK/keys")" PAUSE=0 PATH="$WORK/bin:$PATH"
+export STATE="$WORK/state" KEYSTORE_DIR="$(cygpath -m "$WORK/keys" 2>/dev/null || echo "$WORK/keys")" PAUSE=0 PATH="$WORK/bin:$PATH"
+
+echo "$OPERATOR" > "$STATE/operator"
 
 D="$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")/data"
 initdb -D "$D" -U probex_test -A trust -E UTF8 --no-locale > "$WORK/initdb.log"
@@ -96,6 +98,7 @@ expect no "must be addresses" "$P" "$E" everyone --go
 touch "$STATE/signed-out"; expect no "vercel login" "$P" "$E" "$L" --go; rm "$STATE/signed-out"
 expect no "does not open with this password" "wrong" "$E" "$L" --go
 (export OPERATOR_KEYSTORE=other; expect no "is not the operator of the exchange" "$P" "$E" "$L" --go)
+(export OPERATOR_KEYSTORE=other EXCHANGE_OPERATOR=0x25D469c086f51F4a93815D27f54588bC5CC72096; expect no "Connection pooling" "$P" "postgresql://a:hiddenword@x-pooler.neon.tech/x" "$L" --go) # a new operator is taken
 expect no "Connection pooling" "$P" "postgresql://a:hiddenword@ep-x-pooler.us-east-1.aws.neon.tech/x" "$L" --go
 expect no "this database cannot be used" "$P" "$(at website)" "$L" --go
 expect no "belongs to another exchange" "$P" "$(at foreign)" "$L" --go

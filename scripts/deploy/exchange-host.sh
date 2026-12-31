@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 PROJECT="${EXCHANGE_PROJECT:-probex-exchange}"
 SITE="${SITE_SETTINGS:-.env.local}"
 RPC="${ARC_MAINNET_RPC_URL:-https://rpc.mainnet.arc.io}"
-KEYSTORE="${OPERATOR_KEYSTORE:-probex-operator}"
+KEYSTORE="${OPERATOR_KEYSTORE:-probex-operator}" # after a change of the operator: its new file, and EXCHANGE_OPERATOR its address
 RECORD="deployments/arc-5042-exchange-${EXCHANGE_NAME:-trial}.json"
 
 stop() { echo "STOP: $*" >&2; exit 1; }
@@ -49,6 +49,8 @@ console.log(["ok", r.exchange, r.firstBlock, r.wallets.operator, team, website.f
 ' "$RECORD" "$WALLETS" "$(cd "$(git rev-parse --git-common-dir)/.." && pwd -W 2>/dev/null || pwd)" | tr -d '\r')"
 [[ "$facts" == ok* ]] || stop "${facts#bad }"
 { read -r _; read -r EXCHANGE; read -r BLOCK; read -r OPERATOR; read -r TEAM; read -r WEBSITE; } <<<"$facts"
+OPERATOR="${EXCHANGE_OPERATOR:-$OPERATOR}"
+[[ "$OPERATOR" =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "EXCHANGE_OPERATOR is not an address"
 [[ "$PROJECT" =~ ^[a-z][a-z0-9-]{3,50}$ ]] || stop "the name of the project may have small letters, numbers and -"
 for w in $WEBSITE; do [ "$PROJECT" != "$w" ] || stop "$PROJECT is the project of the website"; done
 git check-ignore -q "$SITE" || stop "git does not ignore $SITE, so the secret must not go there"
