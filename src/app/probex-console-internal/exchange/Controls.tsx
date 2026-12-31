@@ -50,14 +50,14 @@ function OneMarket({ id, words }: { id: Hex; words: ExchangeMarket | null }) {
 }
 
 /** Only markets that can still have a match, or that were left paused. */
-function EachMarket({ ids, words }: { ids: Hex[]; words: Map<Hex, ExchangeMarket> }) {
+function EachMarket({ ids, words, known }: { ids: Hex[]; words: Map<Hex, ExchangeMarket>; /** The list came from the server, now or earlier. */ known: boolean }) {
   const { arc } = useConsole();
   const shown = ids.filter((id) => {
     const on = arc?.markets.get(id); const ends = words.get(id)?.tradingEnds ?? on?.closeTime ?? 0;
     return !arc || !on || on.paused || ((on.status === 'none' || on.status === 'open') && arc.now < ends);
   });
   return <Section title="One market">
-    {shown.length === 0 ? <p className="text-sm text-ink-2">No market is open for matches now.</p> : shown.map((id) => <OneMarket key={id} id={id} words={words.get(id) ?? null} />)}
+    {shown.length === 0 ? <p className="text-sm text-ink-2">{known ? 'No market is open for matches now.' : 'Which markets there are is not known here. The pause above stops all of them.'}</p> : shown.map((id) => <OneMarket key={id} id={id} words={words.get(id) ?? null} />)}
   </Section>;
 }
 
@@ -173,7 +173,7 @@ export default function Controls({ children, ...first }: Answer & { children?: R
     <Everything />
     <WordsNote since={since} asking={asking} />
     <Missing ids={ids} asking={asking} onFound={add} />
-    <EachMarket ids={ids} words={words} />
+    <EachMarket ids={ids} words={words} known={since !== ''} />
     <Money words={words} />
     <KeptForWallets />
     <LimitsAndTreasury />

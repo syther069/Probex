@@ -33,6 +33,13 @@ describe('the exchange server on another computer', () => {
     }
     expect(fetched).not.toHaveBeenCalled();
   });
+  it('that is not named yet does not answer, which is not the same as an order it does not know', async () => {
+    set('', ''); vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
+    const { GET, POST } = await import('@/app/api/exchange/[...path]/route'); const at = (path: string[]) => ({ params: Promise.resolve({ path }) });
+    for (const answer of [await GET(new Request('https://x.test/api/exchange/rules'), at(['rules'])), await POST(new Request('https://x.test/api/exchange/orders', { method: 'POST', body: '{}' }), at(['orders']))]) expect([answer.status, await answer.json()]).toEqual([503, { error: 'exchange_unavailable' }]);
+    expect((await GET(new Request('https://x.test/api/exchange/work'), at(['work']))).status).toBe(404);
+    h.mainnet = { status: 'prelaunch', local: false, exchange: null }; expect((await GET(new Request('https://x.test/api/exchange/rules'), at(['rules']))).status).toBe(404);
+  });
   it('needs both settings, and an address that is nothing but a host', () => {
     for (const url of [undefined, '', 'x', 'http://exchange.example', 'https://user:pw@exchange.example', 'https://exchange.example/path', 'https://exchange.example/?a=1', 'https://exchange.example/#a', 'ftp://exchange.example']) { set(url, SECRET); expect(exchangeUrl(), String(url)).toBeNull(); }
     for (const secret of [undefined, '', 'k'.repeat(31), `${'k'.repeat(40)} x`, `${'k'.repeat(40)}\nx`, 'ä'.repeat(40)]) { set(URL_THERE, secret); expect(exchangeUrl(), String(secret)).toBeNull(); }
