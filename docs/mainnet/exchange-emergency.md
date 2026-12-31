@@ -56,7 +56,7 @@ After the time to dispute nothing can be changed any more. Tell the people who l
 
 | Wallet | Lost | Stolen: the worst | Do this |
 |---|---|---|---|
-| Operator | No matches | Matches orders to its own advantage, but only inside what people signed. Spends its fee money | Pause. Stop the server: Vercel, the project of the server, Settings, "Pause Project". Admin Safe: give the role to a new wallet, take it from the old one. New `EXCHANGE_OPERATOR_KEY` on Vercel, redeploy, resume the project |
+| Operator | No matches | Matches orders to its own advantage, but only inside what people signed. Spends its fee money | Pause. Stop the server: `vercel project pause probex-exchange`. Admin Safe: give the role to a new wallet, take it from the old one. `vercel project resume probex-exchange`, then [send the server again](#a-new-operator) |
 | Proposer | No results. After the cancel time every token pays 0.50 | Proposes wrong results. If nobody disputes in time, they pay | Dispute every wrong one. Admin Safe: change the role |
 | Pauser | Nobody can pause | Pauses, and lowers the limits to almost nothing. Takes nothing | Admin Safe: change the role, then resume. The Safe can set the limits back, up to the permanent ones, and that takes 2 days |
 | Arbiter Safe (2 signers) | Disputes end in a cancel | **Decides disputes wrongly, also ones it starts itself. It can move everything that is locked to the wrong side.** Never before the time to dispute is over, so there are up to 24 hours or more to stop it | Admin Safe at once: take the role away. Pause. Then name a new arbiter |
@@ -78,6 +78,18 @@ cast calldata "revokeRole(bytes32,address)" <that value> <old wallet>
 cast calldata "grantRole(bytes32,address)" <that value> <new wallet>
 cast call $EX "hasRole(bytes32,address)(bool)" <that value> <wallet> --rpc-url $RPC
 ```
+
+### A new operator
+
+After the admin Safe gave the role to the new wallet:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy/new-wallets.ps1 -Names probex-operator-2      # this first: it prints the address for the Safe
+$env:OPERATOR_KEYSTORE = "probex-operator-2"; $env:EXCHANGE_OPERATOR = "<its address>"
+& $bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet> --go                         # as in step 5 of the runbook
+```
+
+The new wallet needs about 2 USDC for the network fees.
 
 ## Send something from a Safe
 

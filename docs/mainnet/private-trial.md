@@ -34,8 +34,8 @@ There are three locks, and each one holds alone:
 
 ## 3. The website
 
-`theprobex.xyz` does not know the exchange. The trial site runs on the owner's computer, from the branch `mainnet-trial`, with the secret in its `.env.local`. That branch switches off
-its own previews on Vercel, see step 3 of the [runbook](exchange-runbook.md).
+`theprobex.xyz` does not know the exchange. The trial site runs on the owner's computer, from the branch `mainnet-trial`, with the secret in its `.env.local`. The
+website's project on Vercel does not build that branch.
 
 ## Try it before any money is in
 

@@ -31,29 +31,34 @@ it is used up, Vercel [can pause the account](https://vercel.com/docs/functions/
 
 ## The settings, and the page of Vercel each one comes from
 
-| Setting | Where | Value | Page |
+`scripts/deploy/exchange-host.sh` sets all of them, and [step 5 of the runbook](exchange-runbook.md#5-the-server-owner) is the only thing the owner does.
+
+| Setting | How | Value | Page |
 |---|---|---|---|
-| Root folder | Project, Build and Deployment | `mainnet` | [Root Directory](https://vercel.com/docs/builds/configure-a-build#root-directory) |
+| Git | No connection. The code is sent from the owner's computer, from a commit | So no push ever builds or changes the server, and the code need not be public | [vercel deploy](https://vercel.com/docs/cli/deploy) |
 | Container | `mainnet/vercel.json`, `framework` | `container`, built from `mainnet/Dockerfile` | [Container](https://vercel.com/docs/functions/runtimes/container) |
 | Region | `mainnet/vercel.json`, `regions` | `iad1`, Washington, near the website's functions and the database | [vercel.json](https://vercel.com/docs/project-configuration/vercel-json#regions) |
-| Deployments | `mainnet/vercel.json`, `git` | Only the branch `mainnet-trial`, no other | [Git](https://vercel.com/docs/project-configuration/git-configuration) |
-| Production branch | Project, Environments, Production, Branch Tracking | `mainnet-trial`; `main` from the opening | [Environments](https://vercel.com/docs/deployments/environments) |
-| Previews | Project, Build and Deployment, Ignored Build Step | "Only build production" | [Project settings](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step) |
-| Protection | Project, Deployment Protection | Standard Protection: every address except the production one asks for a Vercel login | [Deployment Protection](https://vercel.com/docs/deployment-protection) |
+| Protection | The project, "(Legacy) Standard Protection" | Every address asks for a Vercel login, except the one of the running version. The newer "Standard Protection" may close that one too | [Deployment Protection](https://vercel.com/docs/deployment-protection) |
 | Longest request | Nothing to set | 300 seconds, the standard and the most of the free plan. Pro allows 800, which we do not need | [Duration](https://vercel.com/docs/functions/configuring-functions/duration) |
 | Memory | Nothing to set | 2 GB, fixed on the free plan | [Memory](https://vercel.com/docs/functions/configuring-functions/memory) |
-| `PORT` | Project, Environment Variables | `10000`, the same number as in the Dockerfile | [Container, port](https://vercel.com/docs/functions/runtimes/container#port-resolution) |
-| Keys and passwords | Project, Environment Variables, type Secret, only for Production | See the [runbook](exchange-runbook.md#5-the-server-owner) | [Config and Secret](https://vercel.com/docs/environment-variables/sensitive-environment-variables) |
+| `PORT` | Environment variable | `10000`, the same number as in the Dockerfile | [Container, port](https://vercel.com/docs/functions/runtimes/container#port-resolution) |
+| Keys and passwords | Environment variables of type Secret, only for Production. They go in through the input of the command, never as a part of it | Operator key, database, site secret, Arc node | [Config and Secret](https://vercel.com/docs/environment-variables/sensitive-environment-variables) |
 
 The production address is open to the internet. What protects it is the secret between the site and the server: [private-trial.md](private-trial.md).
+
+## The database
+
+A project of its own, made by hand on the [website of Neon](https://console.neon.tech). `vercel integration add neon` would save one page, but it is the worse way here:
+
+- It opens a [second organization](https://neon.com/docs/guides/vercel-managed-integration) at Neon and moves the bill to Vercel.
+- It writes the address into a Vercel project under names such as `DATABASE_URL`. Our server reads another name on purpose, and the website uses exactly that one.
+- It stores the address so that nobody can read it back. We need it once more, to make the tables and the copies.
 
 ## Not known yet
 
 - Containers are a beta at Vercel. Nothing was tried there: not the build, not `vercel.json`, not how fast the server wakes up.
-- `main` has no folder `mainnet` yet. If Vercel builds `main` first when the project is made, that build fails and does no harm. It is repaired by the production branch.
-- The request for the work (`POST /v1/work`) is designed and not built yet. The trial cannot start without it.
-- When Vercel ends a server it gives it [30 seconds](https://vercel.com/docs/functions/runtimes/container#scale-in-behavior). The server takes up to 40 today and must become quicker. Nothing would be lost, because the
-  transaction under way is in the database.
+- The script was tried against a stand-in for the Vercel command, with a real database on this computer. Its options were compared with the help of the installed version 65.12.1.
+- When Vercel ends a server it gives it [30 seconds](https://vercel.com/docs/functions/runtimes/container#scale-in-behavior). The server ends within 25. That was tried on this computer, not on Vercel.
 - Neon with this server: tried only with an ordinary Postgres 17.
 - The log is kept for [1 hour on the free plan](https://vercel.com/docs/logs/runtime) and 1 day on Pro. So look at it at once when something is wrong.
 
