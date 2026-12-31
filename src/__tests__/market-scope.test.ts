@@ -30,7 +30,7 @@ vi.mock('@/lib/indexed-markets', async (original) => ({ ...await original<object
 vi.mock('react', async (original) => ({ ...await original<object>(), cache: <T,>(fn: T) => fn }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => ({ value: 'mainnet' }) }) }));
 vi.mock('next/navigation', () => ({
-  notFound: () => { throw new Error('NOT_FOUND'); },
+  notFound: () => { throw new Error('NOT_FOUND'); }, redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); },
   useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => '/', useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/app/market/[id]/MarketDetailClient', () => ({ default: () => null }));
@@ -100,15 +100,19 @@ describe('a mainnet request reads only mainnet data', () => {
     onlyMainnet();
   });
 
-  it('the market page, and it is never looked up in the V1 contracts when it is missing', async () => {
+  it('the market page, and a market of testnet is never shown as one of mainnet: the visitor is sent to testnet', async () => {
     db.rows = [[row], [display]];
     await MarketPage(params);
     onlyMainnet();
     db.rows = [[row], [display]];
     expect((await generateMetadata(params)).alternates?.canonical).toContain(`/market/${ID}?network=mainnet`);
     db.opened = [];
-    await expect(MarketPage({ params: Promise.resolve({ id: `0x${'cd'.repeat(32)}` }) })).rejects.toThrow('NOT_FOUND');
+    const missing = { params: Promise.resolve({ id: `0x${'cd'.repeat(32)}` }) };
+    expect((await generateMetadata(missing)).title).toBe('Market not found | Probex');
     onlyMainnet();
+    await expect(MarketPage(missing)).rejects.toThrow('NOT_FOUND');
+    v1.index.mockResolvedValue({ marketId: 'x' });
+    await expect(MarketPage(missing)).rejects.toThrow(`REDIRECT /market/0x${'cd'.repeat(32)}?network=testnet`);
   });
 
   it('says it failed, not that the market does not exist, when the mainnet database is down', async () => {
