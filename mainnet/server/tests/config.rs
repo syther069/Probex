@@ -40,10 +40,10 @@ fn start(changes: &[(&str, &str)], open: bool) -> Result<(), ConfigError> {
 }
 
 #[test]
-fn arc_mainnet_is_closed_in_the_code() {
-    const { assert!(!MAINNET_OPEN) };
-    assert_eq!(start(&[], MAINNET_OPEN), Err(ConfigError::MainnetClosed));
-    assert_eq!(start(&[], true), Ok(()));
+fn arc_mainnet_is_open_in_the_code_and_can_be_closed_there() {
+    const { assert!(MAINNET_OPEN) };
+    assert_eq!(start(&[], MAINNET_OPEN), Ok(()));
+    assert_eq!(start(&[], false), Err(ConfigError::MainnetClosed));
 }
 
 #[test]

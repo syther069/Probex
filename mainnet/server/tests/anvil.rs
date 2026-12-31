@@ -350,9 +350,12 @@ async fn money_of(net: &Net, usdc: Address, who: Address) -> U256 {
 
 #[tokio::test]
 #[ignore = "needs anvil"]
-async fn it_does_not_start_on_the_chain_id_of_arc_mainnet() {
+async fn on_the_chain_id_of_arc_mainnet_it_does_not_start_with_orders_in_memory_only() {
     let net = Net::start(8_552, 5_042).await;
-    assert_eq!(EvmChain::start(net.config(Address::repeat_byte(9), OPERATOR)).await.err(), Some(ConfigError::MainnetClosed));
+    assert_eq!(
+        EvmChain::start(net.config(Address::repeat_byte(9), OPERATOR)).await.err(),
+        Some(ConfigError::MainnetNeeds("EXCHANGE_DATABASE_URL"))
+    );
 }
 
 /// Between the server and the chain: a node that refuses the questions about events it gets too often, as Arc's does.
