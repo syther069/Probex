@@ -136,7 +136,7 @@ function poolReading(events: AnalyticsEvent[], yesToken: string): { yes: number;
 }
 
 /** Each agent's last forecast before trading stopped, then the same median the market page shows (two agents at least). */
-function aiReading(rows: NonNullable<AnalyticsInput['forecasts']>, stop: number): { yes: number; agents: number } | null {
+export function aiReading(rows: NonNullable<AnalyticsInput['forecasts']>, stop: number): { yes: number; agents: number } | null {
   const last = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
     const at = Date.parse(row.at);

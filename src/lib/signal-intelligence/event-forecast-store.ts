@@ -1,4 +1,5 @@
 import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
+import type { AnalyticsInput } from '@/lib/analytics';
 import { summarizeAgentForecasts, type ForecastSummary } from './forecast-summary';
 
 /**
@@ -26,4 +27,18 @@ export async function getEventForecastSummaries(marketIds: string[], scope: Data
     if (summary) result.set(id, summary);
   }
   return result;
+}
+
+/** Every stored forecast of the agents for these markets, revisions included: what the record of right and wrong is counted from. */
+export async function getForecastHistory(marketIds: string[], scope: DataScope): Promise<NonNullable<AnalyticsInput['forecasts']>> {
+  if (marketIds.length === 0) return [];
+  const rows = await scope.sql()`
+    select s.market_id, s.agent_id, s.analysis->>'probability' as probability, s.analysis->>'confidence' as confidence,
+      s.analysis->>'modelProvider' as model_provider, s.generated_at
+    from ai_signals s join markets_index m on m.market_id = s.market_id and m.chain_id = ${scope.chainId}
+    where s.market_id = any(${marketIds}) and s.agent_id not like 'baseline-%'`;
+  return rows.map((r) => ({
+    marketId: String(r.market_id), agentId: String(r.agent_id), probability: Number(r.probability), confidence: Number(r.confidence),
+    modelProvider: String(r.model_provider ?? ''), at: new Date(r.generated_at).toISOString(),
+  }));
 }

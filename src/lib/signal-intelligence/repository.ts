@@ -3,7 +3,6 @@ import { validateAnalysis, verifyAnalysis } from './audit';
 import { expectedSignalCount } from './agents';
 import { buildLeaderboard, scorePrediction } from './scoring';
 import type { AIAgent, AISignal, SignalAnalysis, SignalCoverageRecord, SignalResolution } from './types';
-import { arcChain } from '@/lib/contracts';
 import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
 
 export async function getAgents(): Promise<AIAgent[]> {
@@ -94,10 +93,10 @@ export async function getSignalCoverage(marketId?: string, limit = 10_000, scope
     };
   });
 }
-export async function storeSignal(agent: AIAgent, signal: SignalAnalysis): Promise<void> {
+export async function storeSignal(agent: AIAgent, signal: SignalAnalysis, scope: DataScope = TODAY_SCOPE): Promise<void> {
   validateAnalysis(signal);
   if (agent.id !== signal.agentId) throw new Error('Agent identity mismatch');
-  const sql = getSql();
+  const sql = scope.sql();
   // One ROOT signal per agent per market (unique index), then a linear chain of revisions via previous_signal_id (also unique):
   // a repeat submission cannot fork the chain, and only the latest signal before the cutoff is scored.
   // Immutable inserts and all dependent writes commit or roll back together.
@@ -107,7 +106,7 @@ export async function storeSignal(agent: AIAgent, signal: SignalAnalysis): Promi
         select ${signal.id}, ${signal.marketId}, ${signal.agentId}, ${JSON.stringify(signal)}::jsonb,
           ${signal.analysisHash}, ${signal.generatedAt}::timestamptz, ${signal.previousSignalId}
         from markets_index m join ai_agents a on a.id = ${agent.id}
-        where m.market_id = ${signal.marketId} and m.chain_id = ${arcChain.id} and not m.resolved and m.status = 'OPEN'
+        where m.market_id = ${signal.marketId} and m.chain_id = ${scope.chainId} and not m.resolved and m.status = 'OPEN'
           and m.resolution_time > extract(epoch from now()) and a.status = 'active'`,
     sql`insert into signal_scores (signal_id) values (${signal.id})`,
     ...signal.sources.map((source, i) => sql`insert into signal_sources (signal_id, ordinal, name, url, accessed_at)

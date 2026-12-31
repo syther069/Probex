@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { generateAnalysis } from '@/lib/gemini';
-import { getSql } from '@/lib/db';
 import { fetchCryptoMarkets, fetchFreshCryptoPrices } from '@/lib/coingecko';
 import { fetchFixtureById } from '@/lib/apifootball';
 import { parseCryptoOracleSpec, parseFootballOracleSpec } from '@/lib/oracle-policy';
@@ -9,7 +8,7 @@ import { getSignals, storeSignal } from './repository';
 import type { AIAgent, SignalAnalysis, SignalSource, TimeHorizon } from './types';
 
 import { activeAgentStyles, type AgentStyle } from './agents';
-import { arcChain } from '@/lib/contracts';
+import { TODAY_SCOPE, type DataScope } from '@/lib/market-scope';
 import { isMirroredVenueAnalysis, type AnalysisLike } from '@/lib/market-display';
 import { loadMarketContext, type MarketContext } from '@/lib/market-context';
 import { eventForecastsEnabled } from './flags';
@@ -63,15 +62,16 @@ function evidenceOf(snapshot: unknown): EvidenceSnapshot | null {
  * agent's id; the old rows are never touched. A refresh is one new evidence brief: agents still on an older brief than
  * the newest stored one are an unfinished refresh, which a retry completes with the stored brief and no new search.
  */
-export async function generateMarketSignals(marketId: string, options: { revision?: boolean } = {}) {
+export async function generateMarketSignals(marketId: string, options: { revision?: boolean; /** Another network's rows and the market as that network knows it. */ elsewhere?: { scope: DataScope; context: MarketContext } } = {}) {
   const revision = options.revision === true;
+  const scope = options.elsewhere?.scope ?? TODAY_SCOPE;
   const eventMode = eventForecastsEnabled();
   if (revision && !eventMode) throw new Error('Event forecasts are off: nothing to refresh');
   const [rows, previous, ctx] = await Promise.all([
-    getSql()`select market_id, question, category, analysis_json, resolution_time from markets_index
-      where market_id = ${marketId} and chain_id = ${arcChain.id} and not resolved and status = 'OPEN' and resolution_time > extract(epoch from now())`,
-    getSignals(marketId),
-    eventMode ? loadMarketContext(marketId) : Promise.resolve(null),
+    scope.sql()`select market_id, question, category, analysis_json, resolution_time from markets_index
+      where market_id = ${marketId} and chain_id = ${scope.chainId} and not resolved and status = 'OPEN' and resolution_time > extract(epoch from now())`,
+    getSignals(marketId, 'latest', scope),
+    options.elsewhere ? Promise.resolve(options.elsewhere.context) : eventMode ? loadMarketContext(marketId) : Promise.resolve(null),
   ]);
   // A completed request is idempotent even if the market subsequently closes
   // or its data provider becomes unavailable. No further provider call is needed.
@@ -179,7 +179,7 @@ The range is your subjective uncertainty interval around the YES estimate and mu
       supportingFactors: analysis.keyFactors, contradictingFactors: analysis.riskFactors,
       sources: [source, ...(evidence ? evidence.citations.map(c => ({ name: c.kind === 'x' ? `Post on X${c.title ? `: ${c.title}` : ''}` : (c.title ?? safeHost(c.url)), url: c.url, accessedAt: evidence.accessedAt })) : []), ...receipts], previousSignalId: revision && latest ? latest.id : null, originalAnalysis: p.raw, snapshot: recordSnapshot,
     };
-    await storeSignal(agent, { ...original, analysisHash: hashAnalysis(original) });
+    await storeSignal(agent, { ...original, analysisHash: hashAnalysis(original) }, scope);
     results.push({ agent: style.name, status: 'recorded' });
   }
   return results;

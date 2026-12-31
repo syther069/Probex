@@ -20,7 +20,8 @@ import { buildScope } from '@/lib/market-scope';
 import { getV2Market } from '@/lib/v2-repository';
 import { parseXIntentDisplay, safeHttpUrl } from '@/lib/x-intent-display';
 
-export type MarketGeneration = 'v1' | 'v2' | 'v2_1';
+/** `exchange`: a mainnet market, whose words come from the exchange server (exchange/forecast.ts) and not from a table. */
+export type MarketGeneration = 'v1' | 'v2' | 'v2_1' | 'exchange';
 
 export type MarketContext = {
   marketId: string;
