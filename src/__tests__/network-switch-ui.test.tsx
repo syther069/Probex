@@ -51,6 +51,11 @@ describe('the network bar', () => {
     for (const html of [real, test]) expect(html.match(/<a /g)).toHaveLength(1);
   });
 
+  it('keeps the money and the button on the narrowest phone, and leaves the name of the network out there', () => {
+    expect(bar('mainnet')).toMatch(/<span class="max-\[374px\]:hidden[^"]*">Arc mainnet<\/span>/);
+    expect(bar('mainnet')).toMatch(/<strong class="font-semibold">Real USDC<\/strong>/);
+  });
+
   it('is a link, so it works before the page has loaded its code', () => {
     expect(bar('mainnet', '/portfolio')).toContain('href="/portfolio?network=testnet"');
     expect(bar('testnet', '/docs/faq')).toContain('href="/docs/faq?network=mainnet"');

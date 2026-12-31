@@ -1,7 +1,7 @@
 # Probex on Arc mainnet: guide
 
-**Status: open.** One contract holds real USDC on Arc mainnet ([record](../../deployments/arc-5042-exchange-trial.json)), with permanent limits of 10 USDC an order, 25 in a market and 50 in all markets. There has been no external audit. Closing it is a
-reviewed code change of `status` in [`src/lib/networks.ts`](../../src/lib/networks.ts); pausing new matches is a button in the owner's console and works at once.
+**Status: closed.** Mainnet is being built and tested on private chains. No contract of it is on Arc mainnet, and there has been no external audit. While `status` for mainnet is `prelaunch` in
+[`src/lib/networks.ts`](../../src/lib/networks.ts), the site offers no mainnet trade. Opening is a reviewed code change, not a setting.
 
 | Read this | For |
 |---|---|
@@ -15,7 +15,7 @@ reviewed code change of `status` in [`src/lib/networks.ts`](../../src/lib/networ
 
 | | Arc Testnet (5042002) | Arc mainnet (5042) |
 |---|---|---|
-| Open today | Yes | Yes, with low limits |
+| Open today | Yes | No |
 | Money | Test USDC, no value | Real USDC |
 | Markets | A contract for each, version 2.1 | Records of the server. One contract, [`ProbexExchange`](../../src/contracts/exchange), holds the USDC of every bet |
 | Who trades with whom | Everybody with a pool | Two people whose orders match |

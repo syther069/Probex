@@ -29,7 +29,6 @@ If people paid 100,000 USDC for shares on testnet, the protocol fee would be **4
 
 :::steps
 Now | Very low limits on mainnet. We learn if it works, and if the fee feels fair. Trust comes before income.
-Next | An external audit, and a new contract with higher limits.
 After that | We look at real trades and what users tell us. Then we decide if the fee is right.
 :::
 
