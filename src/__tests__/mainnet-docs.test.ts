@@ -172,6 +172,14 @@ describe('the mainnet guide and runbooks', () => {
     }
   });
 
+  it('the schema changes no table that only a later migration makes, so an empty database can be set up', () => {
+    const statements = splitStatements(readFileSync('db/schema.sql', 'utf8')) as string[];
+    const made = new Set(statements.flatMap((x) => /^create table if not exists (\w+)/i.exec(x)?.[1] ?? []));
+    const changed = statements.flatMap((x) => /^alter table (?!if exists )(\w+)/i.exec(x)?.[1] ?? []);
+    expect(made.size).toBeGreaterThan(3);
+    expect(changed.filter((table) => !made.has(table))).toEqual([]);
+  });
+
   it('splits the schema and every migration into whole statements', () => {
     const files = ['db/schema.sql', ...readdirSync('db/migrations').filter((f) => f.endsWith('.sql')).map((f) => `db/migrations/${f}`)];
     for (const file of files) {

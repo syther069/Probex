@@ -172,9 +172,9 @@ create index if not exists external_market_settlements_status_idx
     on external_market_settlements (chain_id, status, last_checked_at);
 create index if not exists external_market_settlements_arc_market_idx
     on external_market_settlements (chain_id, lower(arc_market_id));
--- Migration 013: V2.1 market fields and the settlement cross-check.
-alter table markets_v2 add column if not exists trading_cutoff bigint;
-alter table markets_v2 add column if not exists closed_early_at bigint;
+-- Migration 013: V2.1 market fields and the settlement cross-check. In an empty database markets_v2 comes with migration 003, and 013 adds them.
+alter table if exists markets_v2 add column if not exists trading_cutoff bigint;
+alter table if exists markets_v2 add column if not exists closed_early_at bigint;
 create table if not exists close_cross_checks (
   market_id text not null,
   provider text not null check (provider in ('pyth', 'chainlink')),
