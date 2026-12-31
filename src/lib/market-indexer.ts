@@ -62,6 +62,11 @@ export type IndexerTarget = {
 const CHUNK_SIZE = 2_000n;
 /** Arc's public RPC refuses a log query over more contracts than this (20 passed and 25 did not, 2026-12-25), however few blocks it covers. */
 const LOG_CONTRACTS = 20;
+/**
+ * The pause after each log query. Arc's public RPC refuses after about five in a row, so a step with 20 markets could never
+ * finish (measured 2026-12-29: 24 of 24 passed with 500 ms between them, 8 of 20 with 250 ms).
+ */
+const LOG_PAUSE_MS = 700;
 const LEASE_SECONDS = 55;
 
 type StoredAddress = {
@@ -368,7 +373,9 @@ export async function refreshMarkets(target: IndexerTarget, action?: { market: s
 }
 
 /** Projects the next `chunkSize` blocks (V2_INDEX_CHUNK_SIZE wins) into the index, in one transaction under a lease. */
-export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint): Promise<{ body: IndexReport; status: number }> {
+export async function indexNextBlocks(
+  target: IndexerTarget, chunkSize: bigint, wait: (ms: number) => Promise<unknown> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<{ body: IndexReport; status: number }> {
   const { label, factory, router, syncId } = target;
   const chainId = BigInt(target.chain.id);
   const client = indexClient(target);
@@ -458,6 +465,7 @@ export async function indexNextBlocks(target: IndexerTarget, chunkSize: bigint):
       while (waiting.length > 0) {
         const logs = await client.getLogs({ address: waiting.splice(0, LOG_CONTRACTS), fromBlock, toBlock });
         for (const log of logs) readers.get(log.address.toLowerCase())?.(log);
+        await wait(LOG_PAUSE_MS);
       }
     };
     const store = (abi: Abi) => (log: Log) => { prepared.push(decodeLog(log, abi)); };
