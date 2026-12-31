@@ -372,7 +372,7 @@ impl Program {
     }
 
     async fn until(&self, path: &str, what: &str, there: impl Fn(&Value) -> bool) -> Value {
-        // A server that was killed while it was sending keeps the turn until it runs out, for a minute at most.
+        // A server that was killed while it was sending keeps the turn until it runs out, for 30 seconds at most.
         for _ in 0..800 {
             let now = self.get(path).await;
             if there(&now) {
