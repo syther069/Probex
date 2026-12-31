@@ -4,6 +4,7 @@ import { actionsRefusal, queueMismatch } from '@/lib/admin/action-gate';
 import { ActionRefused, type ActionHandler } from '@/lib/admin/action-types';
 import { cancelAction, handlerFor, MAX_LATE_MS, runAction, runDueActions, scheduleAction, STALE_RUN_MINUTES } from '@/lib/admin/actions';
 import { ACTION_HANDLERS } from '@/lib/admin/action-handlers';
+import { closed } from './fixtures/closed';
 
 // Mainnet plan PR 9: an action runs only after its wait, once, and never after a cancel; every step is audited.
 const MINUTE = 60_000;
@@ -219,11 +220,18 @@ describe('which network may act', () => {
     set({ NEXT_PUBLIC_ARC_NETWORK: 'testnet', DATABASE_URL: 'postgres://a/db', DATABASE_URL_TESTNET: 'postgres://b/db' });
     expect(actionsRefusal('testnet')).toMatch(/not the one the market jobs use/);
   });
-  it('the other network never acts, and mainnet does not act before launch', () => {
+  it('the other network never acts: not on our site, which is a testnet build', () => {
     set({ NEXT_PUBLIC_ARC_NETWORK: 'testnet', DATABASE_URL: 'postgres://a/db', DATABASE_URL_MAINNET: 'postgres://a/db' });
     expect(queueMismatch('mainnet')).toMatch(/not available here/);
+    expect(actionsRefusal('mainnet')).toMatch(/not available here/);
     set({ NEXT_PUBLIC_ARC_NETWORK: 'mainnet', DATABASE_URL: 'postgres://a/db', DATABASE_URL_MAINNET: 'postgres://a/db' });
     expect(queueMismatch('mainnet')).toBeNull();
-    expect(actionsRefusal('mainnet')).toMatch(/prelaunch/);
+    expect(actionsRefusal('mainnet')).toBeNull();
+  });
+  it('and a closed mainnet does not act anywhere', async () => {
+    set({ NEXT_PUBLIC_ARC_NETWORK: 'mainnet', DATABASE_URL: 'postgres://a/db', DATABASE_URL_MAINNET: 'postgres://a/db' });
+    vi.resetModules(); vi.doMock('@/lib/networks', closed);
+    expect((await import('@/lib/admin/action-gate')).actionsRefusal('mainnet')).toMatch(/prelaunch/);
+    vi.doUnmock('@/lib/networks'); vi.resetModules();
   });
 });

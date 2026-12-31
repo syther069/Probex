@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authorizeCronRequest } from '../lib/cron-auth';
+import { closed } from './fixtures/closed';
 
 function request(query: string, secret = 'read-secret') {
   return new Request(`http://localhost/api/cron/index${query}`, { headers: { authorization: `Bearer ${secret}` } });
@@ -44,10 +45,19 @@ describe('cron routes and ?network=', () => {
     expect(result.response.status).toBe(409);
   });
 
-  it('refuses signing jobs, and only those, while the network is in prelaunch', async () => {
-    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'mainnet');
-    expect(authorizeCronRequest(request('?network=mainnet'))).toMatchObject({ ok: true, network: 'mainnet' });
+  it('refuses signing jobs for mainnet on our site too, which is a testnet build', () => {
     const result = authorizeCronRequest(request('?network=mainnet', 'sign-secret'), { signing: true });
+    expect(!result.ok && result.response.status).toBe(409);
+  });
+
+  it('refuses signing jobs, and only those, while the network is closed', async () => {
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'mainnet');
+    expect(authorizeCronRequest(request('?network=mainnet', 'sign-secret'), { signing: true })).toMatchObject({ ok: true, network: 'mainnet' });
+    vi.resetModules(); vi.doMock('@/lib/networks', closed);
+    const { authorizeCronRequest: whenClosed } = await import('@/lib/cron-auth');
+    vi.doUnmock('@/lib/networks'); vi.resetModules();
+    expect(whenClosed(request('?network=mainnet'))).toMatchObject({ ok: true, network: 'mainnet' });
+    const result = whenClosed(request('?network=mainnet', 'sign-secret'), { signing: true });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.response.status).toBe(503);

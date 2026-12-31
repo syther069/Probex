@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MAINNET_EXCHANGE } from '@/lib/networks';
 import { codeState, NO_SERVER, problems, readSettings, serverSays, siteEnv, testnetContracts } from '../../scripts/trial-site.mjs';
 
 /** The command that starts the trial site on the owner's computer: what it needs, what it says, and what it never says. */
@@ -70,8 +71,10 @@ describe('what the exchange server says at the start', () => {
 
 it('reads from the code whether mainnet is open here', () => {
   const code = readFileSync('src/lib/networks.ts', 'utf8');
-  expect(codeState(code)).toEqual({ status: expect.stringMatching(/^(prelaunch|live)$/), exchange: null });
-  expect(codeState(code.replace("| null = null;", `| null = '${EXCHANGE}';`).replace("status: 'prelaunch'", "status: 'live'"))).toEqual(open);
+  expect(codeState(code)).toEqual({ status: 'live', exchange: MAINNET_EXCHANGE });
+  expect(codeState(code.replace(/\| null = '0x\w+';/, `| null = '${EXCHANGE}';`))).toEqual(open);
+  const shut = code.replace(/\| null = '0x\w+';/, '| null = null;').replace(/(id: 'mainnet',[\s\S]*?status: )'live'/, "$1'prelaunch'");
+  expect(codeState(shut)).toEqual({ status: 'prelaunch', exchange: null });
   expect(codeState('')).toEqual({ status: null, exchange: null });
 });
 it('its settings file never goes into git, and the example names every setting without a value', () => {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
+import { closed } from './fixtures/closed';
 
 // Spies prove the generate job stops before any chain read or wallet client.
 const readContract = vi.fn();
@@ -57,12 +58,33 @@ describe('isV1WriteAllowed', () => {
 
 describe('generate job on mainnet when V2 is not ready', () => {
   // Mainnet plan PR 6: while mainnet is in prelaunch every signing job refuses first, so V1 can never be written.
-  it.each([[undefined], ['true']])('refuses before any V1 fallback while mainnet is in prelaunch (ENABLE_V1_WRITES=%s)', async (flag) => {
+  it.each([[undefined], ['true']])('refuses before any V1 fallback while mainnet is closed (ENABLE_V1_WRITES=%s)', async (flag) => {
     if (flag !== undefined) vi.stubEnv('ENABLE_V1_WRITES', flag);
+    vi.resetModules(); vi.doMock('@/lib/networks', closed);
     const { POST } = await import('@/app/api/cron/generate/route');
     const response = await POST(authorized());
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ error: 'Arc is in prelaunch; signing jobs are off' });
+    expect(readContract).not.toHaveBeenCalled();
+    expect(createWalletClient).not.toHaveBeenCalled();
+  });
+});
+
+describe('generate job now that mainnet is open', () => {
+  it.each([[undefined], ['true']])('still never writes with V1 on mainnet (ENABLE_V1_WRITES=%s)', async (flag) => {
+    if (flag !== undefined) vi.stubEnv('ENABLE_V1_WRITES', flag);
+    vi.doUnmock('@/lib/networks'); vi.resetModules();
+    const { POST } = await import('@/app/api/cron/generate/route');
+    const response = await POST(authorized());
+    await expect(response.json()).resolves.toMatchObject({ created: [], skipped: true, reason: V1_WRITES_DISABLED_REASON });
+    expect(readContract).not.toHaveBeenCalled();
+    expect(createWalletClient).not.toHaveBeenCalled();
+  });
+  it('and never runs for mainnet on our site, which is a testnet build', async () => {
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); vi.stubEnv('ENABLE_V1_WRITES', 'true');
+    vi.resetModules();
+    const { POST } = await import('@/app/api/cron/generate/route');
+    expect((await POST(authorized())).status).toBe(409);
     expect(readContract).not.toHaveBeenCalled();
     expect(createWalletClient).not.toHaveBeenCalled();
   });

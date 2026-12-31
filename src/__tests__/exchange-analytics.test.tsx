@@ -4,6 +4,7 @@ import ExchangeAnalyticsView from '@/components/exchange/ExchangeAnalyticsView';
 import { buildExchangeAnalytics } from '@/lib/exchange/analytics';
 import { BadAnswer, readAnalytics } from '@/lib/exchange/types';
 import { analyticsJson, emptyAnalytics, MARKET, marketJson } from './fixtures/exchange';
+import { closed } from './fixtures/closed';
 
 const START = 1_800_000_000; const CLOSE = START + 90_000; const DAY = 86_400;
 const TX = `0x${'ab'.repeat(32)}`;
@@ -112,12 +113,13 @@ describe('the page', () => {
 
 describe('the route of the page', () => {
   beforeEach(() => { vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'true'); });
-  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); vi.doUnmock('@/lib/request-network'); vi.doUnmock('@/lib/analytics-store'); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules(); vi.doUnmock('@/lib/request-network'); vi.doUnmock('@/lib/analytics-store'); vi.doUnmock('@/lib/networks'); });
   const page = async (network: string, open: boolean) => {
     vi.stubEnv('NODE_ENV', open ? 'development' : 'production'); vi.stubEnv('NEXT_PUBLIC_EXCHANGE_LOCAL', 'true'); vi.stubEnv('EXCHANGE_LOCAL_URL', 'http://127.0.0.1:8797');
     const fetched = vi.fn<(url: string) => Promise<Response>>(async () => Response.json(analyticsJson())); vi.stubGlobal('fetch', fetched);
     const stored = vi.fn(async () => { throw new Error('no database in this test'); });
     vi.resetModules();
+    if (!open) vi.doMock('@/lib/networks', closed);
     vi.doMock('@/lib/request-network', () => ({ getRequestNetwork: async () => network }));
     vi.doMock('@/lib/analytics-store', () => ({ getAnalytics: stored }));
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});

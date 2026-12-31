@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toHistory, toPosition } from '@/lib/exchange/portfolio';
 import { BadAnswer, readPortfolio } from '@/lib/exchange/types';
 import { historyJson, holdingJson, lineJson, MARKET, marketJson, orderJson, portfolioJson, WALLET } from './fixtures/exchange';
+import { closed } from './fixtures/closed';
 
 const s = vi.hoisted(() => ({ wallet: undefined as string | undefined, wrong: false }));
 vi.mock('wagmi', () => ({ useAccount: () => ({ address: s.wallet }), usePublicClient: () => ({}), useWalletClient: () => ({ data: {} }) }));
 vi.mock('@/hooks/useWallet', () => ({ useWallet: () => ({ isWrongNetwork: s.wrong, switchChain: () => undefined }) }));
-vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => ({ id: 'mainnet', version: 'exchange', local: true, testnet: false, live: true, explorer: 'https://explorer.test', exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, chain: { id: 31337, name: 'Arc' } }), useWalletNetwork: () => ({ id: 'mainnet' }) }));
+vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => ({ id: 'mainnet', version: 'exchange', local: true, testnet: false, live: true, explorer: 'https://explorer.test', exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, chain: { id: 31337, name: 'Arc' } }), useWalletNetwork: () => ({ id: 'mainnet' }), MarketNetwork: () => null }));
 vi.mock('@/components/wallet/ConnectWalletButton', () => ({ default: () => <button>Sign in</button> }));
 const { default: MergePairs } = await import('@/components/exchange/MergePairs');
 const { default: ExchangePortfolio } = await import('@/components/exchange/ExchangePortfolio');
@@ -133,14 +134,19 @@ describe('the page', () => {
 });
 
 describe('on a mainnet that is closed', () => {
-  afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); vi.doUnmock('@/lib/request-network'); });
-  it('the portfolio page has nothing', async () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); vi.doUnmock('@/lib/request-network'); vi.doUnmock('@/lib/networks'); });
+  const portfolio = async (shut: boolean) => {
     vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); vi.stubEnv('NODE_ENV', 'production'); vi.stubEnv('NEXT_PUBLIC_EXCHANGE_LOCAL', 'true');
     vi.resetModules();
+    if (shut) vi.doMock('@/lib/networks', closed);
     vi.doMock('@/lib/request-network', () => ({ getRequestNetwork: async () => 'mainnet' }));
-    const { default: Page } = await import('@/app/portfolio/page');
-    expect(await Page()).toBeNull();
-    expect(marketJson().status).toBe('new');
+    return (await import('@/app/portfolio/page')).default();
+  };
+  it('the portfolio page has nothing', async () => {
+    expect(await portfolio(true)).toBeNull();
+  });
+  it('and it is there now that mainnet is open', async () => {
+    expect(await portfolio(false)).not.toBeNull();
   });
 });
 
