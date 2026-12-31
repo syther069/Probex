@@ -50,10 +50,11 @@ export function problems(settings, code) {
   for (const name of Object.keys(settings)) {
     if (/KEY|MNEMONIC|SEED|PHRASE|PASSWORD|EXCHANGE_DATABASE/i.test(name)) out.push(`${name} does not belong in ${SETTINGS}. Take it out: this site needs no key and no address of the exchange server's database.`);
   }
-  if (!settings.EXCHANGE_URL) out.push('EXCHANGE_URL is missing: the address of the exchange server.');
-  else if (!onlyHost(settings.EXCHANGE_URL)) out.push('EXCHANGE_URL must start with https:// and be only the host, without anything after it.');
-  if (!settings.EXCHANGE_SITE_SECRET) out.push('EXCHANGE_SITE_SECRET is missing: the same secret as on the exchange server.');
-  else if (!/^[\x21-\x7e]{32,}$/.test(settings.EXCHANGE_SITE_SECRET)) out.push('EXCHANGE_SITE_SECRET must have at least 32 characters and no space.');
+  // Neither of the two: there is no server yet, and the site starts and says so.
+  if (settings.EXCHANGE_SITE_SECRET && !settings.EXCHANGE_URL) out.push('EXCHANGE_URL is missing: the address of the exchange server.');
+  else if (settings.EXCHANGE_URL && !onlyHost(settings.EXCHANGE_URL)) out.push('EXCHANGE_URL must start with https:// and be only the host, without anything after it.');
+  if (settings.EXCHANGE_URL && !settings.EXCHANGE_SITE_SECRET) out.push('EXCHANGE_SITE_SECRET is missing: the same secret as on the exchange server.');
+  else if (settings.EXCHANGE_SITE_SECRET && !/^[\x21-\x7e]{32,}$/.test(settings.EXCHANGE_SITE_SECRET)) out.push('EXCHANGE_SITE_SECRET must have at least 32 characters and no space.');
   if (settings.ARC_RPC_URL && !settings.ARC_RPC_URL.startsWith('https://')) out.push('ARC_RPC_URL must start with https://.');
   return out;
 }
@@ -81,6 +82,8 @@ export function siteEnv(settings, { setupCode, port, database }) {
     DATABASE_URL_ACCOUNTS: `postgres://trial@db.localtest/accounts?port=${database}`,
   };
 }
+
+export const NO_SERVER = 'No exchange server is named in .env.trial. The site starts, but it has no market and takes no order. In the console, looking at the exchange, pausing and proposing work, because they go straight to Arc.';
 
 /** The first answer of the exchange server, in words. `status` null: none came. */
 export function serverSays(status, health, exchange) {
@@ -149,6 +152,13 @@ async function build(env) {
   writeFileSync(file, stamp);
 }
 
+async function askServer(settings, exchange) {
+  const answer = await fetch(new URL('/v1/health', settings.EXCHANGE_URL), { headers: { authorization: `Bearer ${settings.EXCHANGE_SITE_SECRET}` }, redirect: 'error', signal: AbortSignal.timeout(30_000) })
+    .then(async (r) => ({ status: r.status, health: await r.json().catch(() => null) }), () => ({ status: null, health: null }));
+  const said = serverSays(answer.status, answer.health, exchange);
+  say(`${said.ok ? '' : 'ATTENTION: '}${said.text}`);
+}
+
 async function main() {
   if (!existsSync('src/lib/networks.ts')) throw new Stop('Start this in the main folder of the project.');
   if (!existsSync(SETTINGS)) throw new Stop(`${SETTINGS} is missing. Copy .env.trial.example to ${SETTINGS} and fill it in.`);
@@ -159,10 +169,7 @@ async function main() {
   if (!existsSync(join(bin, process.platform === 'win32' ? 'initdb.exe' : 'initdb'))) wrong.push('The Postgres programs were not found. Name their folder in PG_BIN.');
   if (wrong.length) throw new Stop(`Not started:\n- ${wrong.join('\n- ')}`);
 
-  const answer = await fetch(new URL('/v1/health', settings.EXCHANGE_URL), { headers: { authorization: `Bearer ${settings.EXCHANGE_SITE_SECRET}` }, redirect: 'error', signal: AbortSignal.timeout(30_000) })
-    .then(async (r) => ({ status: r.status, health: await r.json().catch(() => null) }), () => ({ status: null, health: null }));
-  const said = serverSays(answer.status, answer.health, code.exchange);
-  say(`${said.ok ? '' : 'ATTENTION: '}${said.text}`);
+  if (settings.EXCHANGE_URL) await askServer(settings, code.exchange); else say(`ATTENTION: ${NO_SERVER}`);
   if (process.argv.includes('--check')) return;
 
   const home = join(homedir(), '.probex-trial');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { codeState, problems, readSettings, serverSays, siteEnv, testnetContracts } from '../../scripts/trial-site.mjs';
+import { codeState, NO_SERVER, problems, readSettings, serverSays, siteEnv, testnetContracts } from '../../scripts/trial-site.mjs';
 
 /** The command that starts the trial site on the owner's computer: what it needs, what it says, and what it never says. */
 const SECRET = 'a-secret-of-the-trial-0123456789-abc'; const EXCHANGE = `0x${'e5'.repeat(20)}`;
@@ -14,7 +14,9 @@ describe('the settings file', () => {
   it('every missing or wrong setting is named, and no value ever is', () => {
     expect(problems(good, open)).toEqual([]);
     const said = (settings: Record<string, string>, code = open as { status: string | null; exchange: string | null }) => problems(settings, code).join('\n');
-    expect(said({})).toMatch(/EXCHANGE_URL is missing/); expect(said({})).toMatch(/EXCHANGE_SITE_SECRET is missing/);
+    // Without a server the owner can still pause, propose and look. One of the two alone is a mistake.
+    expect(said({})).toBe(''); expect(said({ EXCHANGE_URL: '', EXCHANGE_SITE_SECRET: '' })).toBe('');
+    expect(said({ EXCHANGE_SITE_SECRET: SECRET })).toMatch(/EXCHANGE_URL is missing/); expect(said({ EXCHANGE_URL: good.EXCHANGE_URL })).toMatch(/EXCHANGE_SITE_SECRET is missing/);
     expect(said({ ...good, EXCHANGE_URL: 'http://exchange.example' })).toMatch(/EXCHANGE_URL must start with https:\/\//);
     expect(said({ ...good, EXCHANGE_URL: 'https://exchange.example/v1' })).toMatch(/EXCHANGE_URL/);
     const short = said({ ...good, EXCHANGE_SITE_SECRET: 'hunter2-too-short' }); expect(short).toMatch(/at least 32/); expect(short).not.toContain('hunter2');
@@ -54,6 +56,9 @@ describe('the site it starts', () => {
 
 describe('what the exchange server says at the start', () => {
   const health = { chainId: 5042, exchange: EXCHANGE.toUpperCase().replace('0X', '0x'), operator: EXCHANGE, historyAge: 1, marketRequests: true, tradingWallets: 3 };
+  it('and that there is none yet', () => {
+    expect(NO_SERVER).toMatch(/no exchange server/i); expect(NO_SERVER).toMatch(/no market.*no order/s); expect(NO_SERVER).toMatch(/pausing/);
+  });
   it('in words', () => {
     expect(serverSays(200, health, EXCHANGE)).toEqual({ ok: true, text: expect.stringMatching(/answers.*3 wallets may trade.*can be added/s) });
     expect(serverSays(200, { ...health, chainId: 31337 }, EXCHANGE)).toMatchObject({ ok: false, text: expect.stringMatching(/chain 31337/) });
