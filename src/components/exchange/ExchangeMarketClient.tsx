@@ -186,7 +186,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
                   )}
                   actions={<ShareMenu marketId={market.id} question={market.question} aiPick={null} aiConfidence={null} marketYes={price} />}
                 />
-                <GapCard price={price} priceKind="price" ai={null} xLean={null} showX={false} marketOnly />
+                <GapCard price={price} priceKind="price" ai={null} xLean={null} showX={false} marketOnly ended={status !== 'OPEN'} />
                 <dl className="grid grid-cols-2 gap-3 text-sm">
                   {fact('USDC in this market', usd(market.locked))}
                   {fact('Traded so far', market.volume === null ? 'Not known' : usd(market.volume), market.volume !== null)}

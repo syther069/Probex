@@ -2,7 +2,7 @@
  * Starts the trial of Arc mainnet on this computer: `npm run trial`. Both networks with the switch, and the owner's console with a
  * passkey on localhost. Steps: docs/mainnet/exchange-runbook.md.
  *
- * It needs the branch where mainnet is open (trial-open) and the settings file .env.trial (.env.trial.example). It names what is missing
+ * It needs a copy of the code where mainnet is open (the commit on the branch trial-open) and the settings file .env.trial (.env.trial.example). It names what is missing
  * and never prints a value. The passkeys are kept in a small Postgres of their own under .probex-trial in the user folder; the accounts
  * database, the keys and the jobs of the public site are not used, whatever other settings files lie in this folder.
  */
@@ -45,7 +45,7 @@ const onlyHost = (value) => {
 /** Everything that stops the start, in words. Names only, never a value. */
 export function problems(settings, code) {
   const out = [];
-  if (code.status !== 'live') out.push('Mainnet is closed in this copy of the code. Start the trial from the branch trial-open.');
+  if (code.status !== 'live') out.push('Mainnet is closed in this copy of the code. The opening is the commit on the branch trial-open.');
   else if (!code.exchange) out.push('The address of the exchange is not in the code yet: MAINNET_EXCHANGE in src/lib/networks.ts. It comes from deployments/arc-5042-exchange-trial.json.');
   for (const name of Object.keys(settings)) {
     if (/KEY|MNEMONIC|SEED|PHRASE|PASSWORD|EXCHANGE_DATABASE/i.test(name)) out.push(`${name} does not belong in ${SETTINGS}. Take it out: this site needs no key and no address of the exchange server's database.`);

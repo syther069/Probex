@@ -86,10 +86,12 @@ Afterwards send what is left in the deploying wallet to the operator. It is not 
 
 ## 3. The branch of the trial
 
-After the deployment, on the branch `mainnet-trial` and not on `main`, one reviewed change: `MAINNET_OPEN` in the server, and for the site the exchange address
-(`MAINNET_EXCHANGE`), mainnet open for that copy, and the address of the server.
+The opening is one commit, ready on the branch `trial-open`: `MAINNET_OPEN` in the server and `status` of mainnet for the site. After the deployment it is joined into
+`mainnet-trial`, from which Vercel builds the server. It never goes to `main`: the tests that say that mainnet is closed fail with it, and that is meant so. Then one line is
+filled in and committed: `MAINNET_EXCHANGE` in `src/lib/networks.ts`, with
+the `exchange` of `deployments/arc-5042-exchange-trial.json`. The `firstBlock` of that file goes only into the server's setting `EXCHANGE_FIRST_BLOCK` (step 5).
 
-On the same branch the `vercel.json` in the main folder gets `"git": { "deploymentEnabled": { "mainnet-trial": false } }`. Without it the project of the website would build a preview
+The same commit switches `mainnet-trial` off under `"git": { "deploymentEnabled": … }` in the `vercel.json` of the main folder. Without it the project of the website would build a preview
 of the site with mainnet open. **Owner:** yes to pushing the branch.
 
 **Check** after the push: the website's project on Vercel shows no new deployment.
@@ -152,8 +154,16 @@ cast send $EX "setPaused(bool)" false --account probex-pauser --rpc-url $RPC
 
 ## 7. The website and the first markets (Owner)
 
-`theprobex.xyz` stays as it is, with mainnet closed. The trial site runs on the owner's computer from the branch
-`mainnet-trial`. None of it goes to `main` before the public opening.
+`theprobex.xyz` stays as it is, with mainnet closed. On the branch `mainnet-trial`, copy `.env.trial.example` to `.env.trial`, fill in the address of the server and the secret, and start:
+
+```bash
+npm run trial -- --check    # only looks whether everything is there and the server fits
+npm run trial               # builds the site after a change, then starts it at http://localhost:3105
+```
+
+It says what is missing, where the console is, and in which file the code for registering the passkey stands. The passkeys are kept in `.probex-trial` in the user folder.
+
+None of that branch goes to `main` before the public opening.
 
 Then put four markets on the list. The owner signs each one with the **proposer** wallet; the server asks Arc whether it has the role. All four: 24 hours to dispute, a bond of
 25 USDC, a cancel time 4 days after the close (the shortest there is), and a question whose answer is known at the close.
