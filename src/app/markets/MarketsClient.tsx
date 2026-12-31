@@ -14,7 +14,7 @@ import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import { cx } from '@/components/ui/cx';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
-import { compareMarkets, defaultSort, marketYesShare, MARKET_SORT_LABELS, sortsOf, type SortableMarket } from '@/lib/market-sort';
+import { compareMarkets, marketYesShare, MARKET_SORT_LABELS, MARKET_SORTS, type SortableMarket } from '@/lib/market-sort';
 import { followSideOf } from '@/lib/market-display';
 import { aiPicksYes, v2PoolUnfunded, v2YesProbability } from '@/lib/market-insight';
 import { aiRecordText } from '@/lib/market-scale';
@@ -147,11 +147,9 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
   const [stakeModal, setStakeModal] = useState<{ market: Market; side: StakeSide } | null>(null);
   const [v2Trade, setV2Trade] = useState<{ marketAddress: `0x${string}`; question: string; buyYes: boolean } | null>(null);
 
-  // Mainnet: no AI forecast, no X lean and nothing to claim, so the page does not speak of them.
+  // Mainnet: orders instead of claims. Everything else is the same list.
   const exchange = trade.version === 'exchange';
-  const sorts = sortsOf(exchange);
-  // A choice from the other network may not exist here.
-  const sortBy = chosenSort && sorts.includes(chosenSort) ? chosenSort : defaultSort(exchange);
+  const sortBy = chosenSort ?? 'disagreement';
   const nowUnix = useMarketBoundaryTime(markets, renderedAt);
 
   const selectSource = useCallback((source: MarketSource) => {
@@ -325,10 +323,10 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               <div>
                 <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">Markets</h1>
                 <p className="mt-1 max-w-reading text-sm text-ink-2">
-                  {exchange ? '' : 'Where the AI, X and the price disagree. '}{trade.testnet ? 'Trades use test USDC on Arc Testnet.' : trade.local ? 'Local copy of Arc mainnet with test USDC.' : 'Trades use real USDC on Arc mainnet. The contract is new, and no outside firm has audited it.'}
+                  Where the AI, X and the price disagree.{' '}{trade.testnet ? 'Trades use test USDC on Arc Testnet.' : trade.local ? 'Local copy of Arc mainnet with test USDC.' : 'Trades use real USDC on Arc mainnet. The contract is new, and no outside firm has audited it.'}
                 </p>
               </div>
-              {!exchange && <Legend />}
+              <Legend />
             </header>
 
             <div className="space-y-3">
@@ -368,7 +366,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                     hideLabel
                     value={sortBy}
                     onChange={setSortBy}
-                    options={sorts.map((key) => ({ value: key, label: MARKET_SORT_LABELS[key] }))}
+                    options={MARKET_SORTS.map((key) => ({ value: key, label: MARKET_SORT_LABELS[key] }))}
                     className="hidden w-44 sm:block"
                   />
                   <button
@@ -442,7 +440,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
                 </p>
                 {sortedMarkets.length > 0 ? (
                   <div className="overflow-hidden rounded-xl border border-rule bg-panel pt-3 [&>article:last-child]:border-b-0">
-                    <MarketRowHeader priceOnly={exchange} />
+                    <MarketRowHeader />
                     {sortedMarkets.map((market) => (
                       <MarketRow
                         key={market.marketId}
@@ -471,7 +469,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               </section>
           </div>
 
-          <aside className="space-y-3 xl:sticky xl:top-[calc(5rem+var(--net-bar))] xl:self-start" aria-label={exchange ? 'Your positions' : 'Your positions, AI record and recent trades'}>
+          <aside className="space-y-3 xl:sticky xl:top-[calc(5rem+var(--net-bar))] xl:self-start" aria-label={exchange ? 'Your positions and the AI record' : 'Your positions, AI record and recent trades'}>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
               {record && (
                 <RailCard title="AI track record">
@@ -511,7 +509,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
         onSelectView={setSelectedView}
         selectedTimeframe={selectedTimeframe}
         onSelectTimeframe={setSelectedTimeframe}
-        sorts={sorts}
+        sorts={MARKET_SORTS}
         sortBy={sortBy}
         onSelectSort={setSortBy}
         onReset={handleResetFilters}

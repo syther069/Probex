@@ -10,7 +10,7 @@ import Switch from '@/components/ui/Switch';
 import { cx } from '@/components/ui/cx';
 import { generationMessage, SignalCard, SIGNAL_DISCLAIMER, summarizeSignals, TrackRecordNote, XPulseCard } from './SignalIntelligence';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
-import { networkPath, buildNetwork } from '@/lib/network-selection';
+import { networkPath } from '@/lib/network-selection';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const clamp = (v: number) => Math.min(100, Math.max(0, v * 100));
@@ -68,11 +68,13 @@ export function AgentCard({ signal: s, open, onToggle, index }: { signal: AISign
  * Why the AI thinks so: the agents as compact cards (median, each agent's band and main reason), the honest track
  * record, the X Pulse, and every agent's full audit record one tap away.
  */
-export default function AgentForecasts({ marketId, initialSignals, initialCoverage, marketYesProbability }: {
+export default function AgentForecasts({ marketId, initialSignals, initialCoverage, marketYesProbability, none }: {
   marketId: string;
   initialSignals?: AISignal[];
   initialCoverage?: SignalCoverageRecord;
   marketYesProbability?: number | null;
+  /** Said while there is no forecast, where no job makes them. */
+  none?: { title: string; message: string };
 }) {
   const { id: network } = useTradeNetwork();
   const query = useQuery({ queryKey: ['market-signals', network, marketId], queryFn: async () => {
@@ -81,12 +83,11 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
     return await response.json() as { signals: AISignal[]; coverage: SignalCoverageRecord | null; anchors?: SignalAnchorRecord[]; pulse?: XPulse | null };
   }, initialData: initialSignals ? { signals: initialSignals, coverage: initialCoverage ?? null } : undefined,
     staleTime: 15_000, refetchInterval: 15_000, retry: 1 });
-  const record = useQuery({ queryKey: ['ai-record'], queryFn: async () => {
-    const response = await fetch('/api/stats');
+  const record = useQuery({ queryKey: ['ai-record', network], queryFn: async () => {
+    const response = await fetch(networkPath('/api/stats', network));
     if (!response.ok) throw new Error('Track record unavailable');
     return (await response.json() as { aiRecord: { right: number; total: number } | null }).aiRecord;
-  // The record is scored on the build network's settled markets.
-  }, staleTime: 60_000, retry: 0, enabled: network === buildNetwork() });
+  }, staleTime: 60_000, retry: 0 });
   const [openId, setOpenId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
@@ -95,7 +96,7 @@ export default function AgentForecasts({ marketId, initialSignals, initialCovera
   const anchors = new Map((query.data?.anchors ?? []).map((a) => [a.signalId, a]));
   const consensus = summarizeSignals(signals);
   const lean = leanLine(signals);
-  const emptyState = generationMessage(query.data?.coverage ?? initialCoverage);
+  const emptyState = none ?? generationMessage(query.data?.coverage ?? initialCoverage);
   const marketYes = typeof marketYesProbability === 'number' ? marketYesProbability : null;
   const detailed = showAll ? signals : signals.filter((s) => s.id === openId);
 

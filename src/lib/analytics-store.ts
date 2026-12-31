@@ -1,5 +1,8 @@
 import { unstable_cache } from 'next/cache';
 import { buildAnalytics, type Analytics, type AnalyticsInput, type Score } from './analytics';
+import { aiRecordOf } from './exchange/analytics';
+import { mainnetForecasts } from './exchange/database';
+import { exchangeMarkets } from './exchange/server';
 import { getIndexedTotals } from './indexed-markets';
 import { marketScope, type MarketScope } from './market-scope';
 import type { NetworkId } from './networks';
@@ -145,9 +148,18 @@ export async function getAnalytics(network: NetworkId): Promise<{ data: Analytic
   return { data: await forMinute(network, Math.floor(now / 60)), now };
 }
 
+/** The same for the exchange. It throws when a part cannot be read, so that a gap is not kept for a minute. */
+const exchangeRecord = unstable_cache(async (_minute: number): Promise<Score> => {
+  const markets = await exchangeMarkets();
+  const forecasts = await mainnetForecasts(markets.filter((m) => m.status === 'final').map((m) => m.id));
+  if (!forecasts) throw new Error('the forecasts could not be read');
+  return aiRecordOf(markets, forecasts);
+}, ['exchange-ai-record-v1'], { revalidate: 60 });
+
 /** The AI record that every page shows. Null when it cannot be read: a page leaves it out rather than show another number. */
 export async function getAiRecord(network: NetworkId): Promise<Score | null> {
-  return getAnalytics(network).then(({ data }) => data.record.ai).catch((error) => {
+  const read = marketScope(network).version === 'exchange' ? exchangeRecord(Math.floor(Date.now() / 60_000)) : getAnalytics(network).then(({ data }) => data.record.ai);
+  return read.catch((error) => {
     console.warn('AI record unavailable:', error instanceof Error ? error.message : String(error));
     return null;
   });

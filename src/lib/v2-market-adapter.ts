@@ -1,8 +1,9 @@
-import type { Market, MarketCategory, MarketOutcome, MarketStatus, SerializableMarket } from './types';
+import type { Market, MarketCategory, MarketStatus, SerializableMarket } from './types';
 import type { V2MarketRecord } from './v2-repository';
 import type { MarketScope } from './market-scope';
-import { aiPicksYes } from './market-insight';
-import { followSideOf, isMirroredVenueAnalysis, type AnalysisLike } from './market-display';
+import { outcomeFromV2, withEventForecast } from './event-analysis';
+import { followSideOf } from './market-display';
+export { outcomeFromV2, withEventForecast } from './event-analysis';
 import { getExternalSettlementsByArcMarketIds } from './markets/externalSettlement';
 import { eventForecastsEnabled } from '@/lib/signal-intelligence/flags';
 import { getEventForecastSummaries } from '@/lib/signal-intelligence/event-forecast-store';
@@ -22,18 +23,6 @@ function statusFromV2(state: string): MarketStatus {
   if (state === 'VOIDED') return 'VOIDED';
   if (state === 'CLOSED') return 'PENDING_RESOLUTION';
   return 'OPEN';
-}
-
-/**
- * Maps the on-chain YES/NO result to the product's FOLLOW/FADE label.
- * FOLLOW means the AI's pick won, so when the AI picked NO a YES result is FADE.
- */
-export function outcomeFromV2(outcome: string | null, aiPrediction?: string | null): MarketOutcome {
-  const aiIsYes = aiPicksYes(aiPrediction);
-  if (outcome === 'YES') return aiIsYes ? 'FOLLOW' : 'FADE';
-  if (outcome === 'NO') return aiIsYes ? 'FADE' : 'FOLLOW';
-  if (outcome === 'UNDETERMINED') return 'CANCELLED';
-  return 'PENDING';
 }
 
 function parseAnalysis(value: unknown): Market['analysis'] {
@@ -60,20 +49,6 @@ async function getV2DisplayRows(marketIds: string[], scope: MarketScope) {
       category: row.category ? String(row.category) : undefined,
     },
   ]));
-}
-
-/**
- * ENABLE_EVENT_FORECASTS: gives a market its stored AI forecast (median probability, pick, confidence, agreement).
- * Mirrored venue markets keep their venue price and get no ArcSignal forecast. The pick is also the follow side, so
- * the outcome label is computed from this same analysis.
- */
-export function withEventForecast(analysis: Market['analysis'], summary: ForecastSummary | undefined): Market['analysis'] {
-  if (!summary || isMirroredVenueAnalysis(analysis as AnalysisLike)) return analysis;
-  return {
-    summary: '', bullCase: '', bearCase: '', keyFactors: [], sources: [], generatedAt: new Date().toISOString(),
-    ...analysis,
-    prediction: summary.prediction, probability: summary.probability, confidence: summary.confidence, agreement: summary.agreement,
-  };
 }
 
 export async function toSerializableV2Markets(records: V2MarketRecord[], scope: MarketScope): Promise<SerializableMarket[]> {

@@ -28,6 +28,10 @@ import type { ExchangeMarket } from '@/lib/exchange/types';
 import { amountText } from '@/lib/exchange/words';
 import { formatDateTime } from '@/lib/format-time';
 import { closesInLabel } from '@/lib/market-scale';
+import AgentForecasts from '@/components/signals/AgentForecasts';
+import { agreementLabel, familyLabel, type ForecastSummary } from '@/lib/signal-intelligence/forecast-summary';
+import type { AISignal } from '@/lib/signal-intelligence/types';
+import DetailSection from '@/app/market/[id]/sections/DetailSection';
 import GapCard from '@/app/market/[id]/sections/GapCard';
 import MarketHeader from '@/app/market/[id]/sections/MarketHeader';
 import SettlementSection from '@/app/market/[id]/sections/SettlementSection';
@@ -49,7 +53,11 @@ const RESULT = { yes: 'YES', no: 'NO', cancelled: 'Cancelled' } as const;
  * A market of the exchange (Arc mainnet), from the same parts as the market page of the contracts. The server renders the first
  * answer; the browser asks again every few seconds. A number that is not there is left out or says so.
  */
-export default function ExchangeMarketClient({ initial, renderedAt }: { initial: ExchangeMarket; renderedAt: number }) {
+export default function ExchangeMarketClient({ initial, renderedAt, forecast = null, signals }: {
+  initial: ExchangeMarket; renderedAt: number;
+  /** The stored AI forecast. Null: there is none to show. */
+  forecast?: ForecastSummary | null; signals?: AISignal[];
+}) {
   const trade = useTradeNetwork();
   const client = useQueryClient();
   const refreshBalance = useRefreshUsdcBalance();
@@ -192,14 +200,24 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
                       <span className="text-ink-3">{formatDateTime(market.closeTime * 1000)}</span>
                     </span>
                   )}
-                  actions={<ShareMenu marketId={market.id} question={market.question} aiPick={null} aiConfidence={null} marketYes={price} />}
+                  actions={<ShareMenu marketId={market.id} question={market.question} aiPick={forecast?.prediction ?? null} aiConfidence={forecast?.confidence ?? null} marketYes={price} />}
                 />
-                <GapCard price={price} priceKind="price" ai={null} xLean={null} showX={false} marketOnly ended={status !== 'OPEN'} />
-                <dl className="grid grid-cols-2 gap-3 text-sm">
+                <GapCard price={price} priceKind="price" ai={forecast && forecast.probability / 100} xLean={null} showX={false}
+                  noPrice={status === 'OPEN' ? 'No price yet. A price needs orders that wait on both sides.' : 'Trading has ended, so there is no price any more.'} />
+                <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+                  {fact('AI agents', forecast ? `${agreementLabel(forecast.agreement)}${familyLabel(forecast.agreement) ? ` · ${familyLabel(forecast.agreement)}` : ''}` : '—', false)}
                   {fact('USDC in this market', usd(market.locked))}
                   {fact('Traded so far', market.volume === null ? 'Not known' : usd(market.volume), market.volume !== null)}
                 </dl>
               </div>
+              <DetailSection id="forecast" title="Why the AI thinks so" description="Each agent's chance of YES and its reasons. Forecasts can be wrong.">
+                <AgentForecasts marketId={market.id} initialSignals={signals} marketYesProbability={price} none={status === 'OPEN'
+                  ? { title: 'No AI forecast yet', message: 'Our team starts each forecast by hand. It shows here once it is made.' }
+                  : { title: 'No AI forecast', message: 'No forecast was made before trading ended.' }} />
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                  <span>Data sources:</span><span className="rounded-full border border-rule px-2 py-0.5 text-ink-2">{market.sourceName}</span>
+                </p>
+              </DetailSection>
               <SettlementSection
                 xIntent={null} question={market.question}
                 terms={{ rule: market.rule, ifUnclear: market.ifUnclear, sourceName: market.sourceName, sourceUrl: market.sourceUrl }}

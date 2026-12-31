@@ -12,8 +12,8 @@ export interface MarketScaleProps {
   ai: number | null;
   /** X Intents only: share of X posts expecting YES, 0–1. */
   xLean: number | null;
-  /** Mainnet has no forecasts, so none is missing there. */
-  priceOnly?: boolean;
+  /** Said under the line while there is a forecast and no price. On mainnet a price can be missing for long. */
+  noPrice?: string;
   className?: string;
 }
 
@@ -31,7 +31,7 @@ function Marker({ kind, value, className }: { kind: 'market' | 'ai' | 'x'; value
  * The market number, the AI forecast and the X lean on one 0–100% line, with every number also printed as text
  * (markers overlap when values are close, and colour alone is not a label).
  */
-export function MarketScale({ price, priceKind, ai, xLean, priceOnly = false, className }: MarketScaleProps) {
+export function MarketScale({ price, priceKind, ai, xLean, noPrice = 'Price loading', className }: MarketScaleProps) {
   const p = valid(price) ? price : null;
   const a = valid(ai) ? ai : null;
   const x = valid(xLean) ? xLean : null;
@@ -56,7 +56,7 @@ export function MarketScale({ price, priceKind, ai, xLean, priceOnly = false, cl
         {a !== null && <Marker kind="ai" value={a} className="bg-ai" />}
         {x !== null && <Marker kind="x" value={x} className="bg-info" />}
       </div>
-      <p className="text-xs text-ink-3">{priceOnly ? (p === null ? 'No price yet' : 'Between the best waiting orders') : a === null ? 'No Probex forecast' : note ?? 'Price loading'}</p>
+      <p className="text-xs text-ink-3">{a === null ? 'No Probex forecast' : note ?? noPrice}</p>
     </div>
   );
 }

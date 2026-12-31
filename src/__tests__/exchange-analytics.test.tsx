@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ExchangeAnalyticsView from '@/components/exchange/ExchangeAnalyticsView';
-import { buildExchangeAnalytics } from '@/lib/exchange/analytics';
-import { BadAnswer, readAnalytics } from '@/lib/exchange/types';
+import { aiRecordOf, buildExchangeAnalytics } from '@/lib/exchange/analytics';
+import { BadAnswer, readAnalytics, readMarket } from '@/lib/exchange/types';
 import { analyticsJson, emptyAnalytics, MARKET, marketJson } from './fixtures/exchange';
 import { closed } from './fixtures/closed';
 
@@ -65,6 +65,9 @@ describe('the numbers', () => {
     expect(of('yes', three).results[0].ai).toEqual({ yes: 0.7, agents: 3, right: true });
     expect(of('no', three).record.ai).toEqual({ right: 0, total: 1 });
     expect(of('cancelled', three).record.ai).toEqual({ right: 0, total: 0 });
+    // The one line of the list and of the market page is the same count.
+    const final = readMarket({ ...marketJson(), status: 'final', outcome: 'no', trading: false });
+    expect(aiRecordOf([final, readMarket(marketJson())], three)).toEqual({ right: 0, total: 1 });
     // One agent is no forecast, none is none, and what could not be read is not known.
     expect(of('yes', [row('a', 0.7, START)]).results[0].ai).toBeNull();
     expect(of('yes', []).record.ai).toEqual({ right: 0, total: 0 });

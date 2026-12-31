@@ -2,7 +2,7 @@
  * The numbers of the Analytics page on mainnet, in the shape its parts read (lib/analytics.ts). The Rust server counts them from
  * the events on Arc and checks them against the contract. Unknown is null, never zero. Pure.
  */
-import { aiReading, everyDay, isRight, scoreOf, type Analytics, type AnalyticsInput, type MarketResult } from '@/lib/analytics';
+import { aiReading, everyDay, isRight, scoreOf, type Analytics, type AnalyticsInput, type MarketResult, type Score } from '@/lib/analytics';
 import { MARKET_CATEGORIES, marketTopic } from '@/lib/market-categories';
 import { median } from '@/lib/signal-intelligence/forecast-summary';
 import { unusedMarket } from './listed';
@@ -30,6 +30,14 @@ function statusOf(m: ExchangeMarket, now: number): Status {
   return m.status !== 'settling' && now < m.tradingEnds ? 'open' : 'waiting';
 }
 
+/** What the AI said before trading ended, and whether it was right. Null without a forecast and for a market without a YES or NO. */
+function aiOf(m: ExchangeMarket, forecasts: AnalyticsInput['forecasts']): MarketResult['ai'] {
+  if (m.status !== 'final' || !m.outcome || m.outcome === 'cancelled') return null;
+  const ai = aiReading((forecasts ?? []).filter((f) => f.marketId === m.id), m.tradingEnds);
+  return ai && { ...ai, right: isRight(ai.yes, RESULT[m.outcome]) };
+}
+export const aiRecordOf = (markets: ExchangeMarket[], forecasts: NonNullable<AnalyticsInput['forecasts']>): Score => scoreOf(markets.map((m) => aiOf(m, forecasts)));
+
 /** `forecasts`: every stored forecast of these markets, null when they could not be read. */
 export function buildExchangeAnalytics(numbers: ExchangeNumbers, forecasts: AnalyticsInput['forecasts'] = null): ExchangeAnalytics {
   const { trading, money, settlements, now } = numbers;
@@ -43,13 +51,12 @@ export function buildExchangeAnalytics(numbers: ExchangeNumbers, forecasts: Anal
     const finalAt = own?.result?.at ?? null;
     // The contract takes no match after trading ended, so the last one is the last price before it.
     const yes = m.lastMatch && result !== 'CANCELLED' ? m.lastMatch.yesCents / 100 : null;
-    const ai = result === 'CANCELLED' ? null : aiReading((forecasts ?? []).filter((f) => f.marketId === m.id), m.tradingEnds);
     return {
       marketId: m.id, question: m.question, result, sourceName: m.sourceName, sourceUrl: m.sourceUrl, rule: m.rule, observed: null,
       closedAt: m.closeTime, finalAt, secondsToFinal: finalAt === null ? null : finalAt - m.closeTime, disputeSeconds: m.disputeWindow,
       disputed: own ? own.disputed !== null : null, proposal: own && (own.proposed && { result: RESULT[own.proposed.outcome], at: own.proposed.at }),
       proposedTx: own?.proposed?.tx ?? null, finalTx: own?.result?.tx ?? null,
-      x: null, ai: ai && result !== 'CANCELLED' ? { ...ai, right: isRight(ai.yes, result) } : null, market: yes === null || result === 'CANCELLED' ? null : { yes, right: isRight(yes, result), trades: traded.get(m.id)?.matches ?? 0 },
+      x: null, ai: aiOf(m, forecasts), market: yes === null || result === 'CANCELLED' ? null : { yes, right: isRight(yes, result), trades: traded.get(m.id)?.matches ?? 0 },
     };
   }).sort((a, b) => (b.finalAt ?? b.closedAt) - (a.finalAt ?? a.closedAt));
   const ended = results.filter((r) => r.result !== 'CANCELLED');
