@@ -114,8 +114,7 @@ Fees are 0.5% when USDC enters a market and 1% on each swap, which goes to the l
 
 - [ ] Automatic forecasts for every new market
 - [ ] X Intents V3: X, the AI and the market compared in one verdict
-- [ ] External audit of the mainnet contract, before higher limits
-- [ ] AI forecasts and passkey accounts on mainnet
+- [ ] External audit of the mainnet contract
 
 ## Contracts on Arc Testnet
 

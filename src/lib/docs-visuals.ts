@@ -110,14 +110,13 @@ export const ROADMAP: RoadmapStage[] = [
       { title: 'A forecast for every new market', text: 'Started automatically instead of by hand.' },
       { title: 'X Intents V3', text: 'Better questions, and one verdict that compares X, the AI and the market.' },
       { title: 'A second AI model family', text: 'So the forecasters are less alike.' },
-      { title: 'External audit', text: 'An independent review of the mainnet contract, before the limits go up.' },
+      { title: 'External audit', text: 'An independent review of the mainnet contract.' },
     ],
   },
   {
     label: 'Later', note: 'Only after the audit.',
     items: [
-      { title: 'Higher limits', text: 'A new contract, raised step by step when the markets have proved themselves.' },
-      { title: 'Forecasts and passkeys on mainnet', text: 'What people already use on testnet.' },
+      { title: 'Higher limits', text: 'Raised step by step, when the markets have proved themselves. The limits of the contract of today are permanent.' },
     ],
   },
   {

@@ -47,9 +47,8 @@ Wallet | Roles
 All three wallets belong to the Probex team, and each one needs only a single key. The arbiter and the treasury are the **same wallet**, so the wallet that decides a dispute also receives a lost bond. This is acceptable for a test with money that has no value. It is not good enough for real money.
 :::
 
-## What we want to change
+## What could change
 
-- An external audit, before a contract with higher limits.
-- An admin and a treasury that are not the same wallet.
+The limits of the mainnet contract are permanent. Higher ones would need a new contract, and this page would name it.
 
 Sharing settlement with more than one independent party is something we are [exploring](/docs/roadmap). It is not promised.

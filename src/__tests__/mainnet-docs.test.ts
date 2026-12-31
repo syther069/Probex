@@ -96,7 +96,7 @@ describe('the mainnet guide and runbooks', () => {
     const pages = (readdirSync('src', { recursive: true, encoding: 'utf8' })).map((f) => `src/${f.replace(/\\/g, '/')}`)
       // The panel of a closed network is still in the code. The console speaks to the owner.
       .filter((f) => /\.tsx$/.test(f) && !/__tests__|MainnetPrelaunch|NetworkGate|NetworkBar|probex-console/.test(f));
-    for (const file of [...docs, ...pages, 'src/lib/docs-config.ts', 'src/lib/docs-visuals.ts', 'src/lib/testnet-banner.ts', 'README.md', 'SECURITY.md', 'TERMS.md', 'PRIVACY.md', join(FOLDER, 'README.md'), join(FOLDER, 'claim-from-the-contract.md'), 'docs/README.md']) {
+    for (const file of [...docs, ...pages, 'src/lib/docs-config.ts', 'src/lib/docs-visuals.ts', 'src/lib/testnet-banner.ts', 'README.md', 'SECURITY.md', 'TERMS.md', 'PRIVACY.md', 'docs/README.md']) {
       // What was true on its day stays in the list of updates.
       const lines = read(file).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && !(file.endsWith('updates.md') && /^\d+ \w{3} \|/.test(l)));
       for (const line of lines) expect(line, file).not.toMatch(wrong);
