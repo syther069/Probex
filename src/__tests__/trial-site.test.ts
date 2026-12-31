@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { codeState, problems, readSettings, serverSays, siteEnv } from '../../scripts/trial-site.mjs';
+import { codeState, problems, readSettings, serverSays, siteEnv, testnetContracts } from '../../scripts/trial-site.mjs';
 
 /** The command that starts the trial site on the owner's computer: what it needs, what it says, and what it never says. */
 const SECRET = 'a-secret-of-the-trial-0123456789-abc'; const EXCHANGE = `0x${'e5'.repeat(20)}`;
@@ -35,6 +35,15 @@ describe('the site it starts', () => {
     // Never the accounts database, the signing keys or the jobs of the public site, also when a .env.local lies in the folder.
     expect(env.DATABASE_URL_ACCOUNTS).toBe('postgres://trial@db.localtest/accounts?port=55432');
     for (const name of ['CRON_SECRET', 'RESOLVER_PRIVATE_KEY', 'SETTLEMENT_PROPOSER_PRIVATE_KEY', 'PAUSE_GUARDIAN_PRIVATE_KEY', 'DATABASE_URL', 'EXCHANGE_LOCAL_URL', 'NEXT_PUBLIC_EXCHANGE_LOCAL']) expect((env as Record<string, string>)[name], name).toBe('');
+  });
+  it('knows the contracts of the testnet site, so its list is never empty by mistake', () => {
+    const live = JSON.parse(readFileSync('deployments/arc-5042002-v2_1.json', 'utf8'));
+    expect(testnetContracts(live)).toEqual({
+      NEXT_PUBLIC_ARCSIGNAL_V2_1_FACTORY_ADDRESS: '0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2', NEXT_PUBLIC_ARCSIGNAL_V2_1_ROUTER_ADDRESS: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
+      NEXT_PUBLIC_ARCSIGNAL_V2_1_DEPLOYMENT_BLOCK: expect.stringMatching(/^\d+$/), NEXT_PUBLIC_ENABLE_V2_1: 'true',
+    });
+    expect(() => testnetContracts({} as never)).toThrow();
+    expect(siteEnv({ ...good, DATABASE_URL_TESTNET: 'postgres://testnet.example/db' }, { setupCode: 'x', port: 1, database: 2 })).toMatchObject({ DATABASE_URL: 'postgres://testnet.example/db' });
   });
   it('gives the browser neither the address of the server nor the secret', () => {
     const shown = Object.entries(env).filter(([name]) => name.startsWith('NEXT_PUBLIC_')).map(([, v]) => v).join(' ');

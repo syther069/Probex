@@ -60,14 +60,22 @@ export function problems(settings, code) {
 
 /** Settings of the public site that this copy must never use. Empty counts as set, so a .env.local cannot bring them back. */
 const NOT_HERE = [
-  'CRON_SECRET', 'DATABASE_URL', 'POSTGRES_URL', 'RESOLVER_PRIVATE_KEY', 'SETTLEMENT_PROPOSER_PRIVATE_KEY', 'PAUSE_GUARDIAN_PRIVATE_KEY', 'ANCHOR_PRIVATE_KEY', 'EXCHANGE_LOCAL_URL', 'NEXT_PUBLIC_EXCHANGE_LOCAL',
+  'CRON_SECRET', 'POSTGRES_URL', 'RESOLVER_PRIVATE_KEY', 'SETTLEMENT_PROPOSER_PRIVATE_KEY', 'PAUSE_GUARDIAN_PRIVATE_KEY', 'ANCHOR_PRIVATE_KEY', 'EXCHANGE_LOCAL_URL', 'NEXT_PUBLIC_EXCHANGE_LOCAL',
 ];
+
+/** The public addresses of the testnet site, from deployments/arc-5042002-v2_1.json. Without them its list would be empty, which is not true. */
+export function testnetContracts({ contracts, deploymentBlock }) {
+  return {
+    NEXT_PUBLIC_ENABLE_V2_1: 'true', NEXT_PUBLIC_ARCSIGNAL_V2_1_FACTORY_ADDRESS: contracts.factory, NEXT_PUBLIC_ARCSIGNAL_V2_1_ROUTER_ADDRESS: contracts.router,
+    NEXT_PUBLIC_ARCSIGNAL_V2_1_DEPLOYMENT_BLOCK: deploymentBlock,
+  };
+}
 
 export function siteEnv(settings, { setupCode, port, database }) {
   return {
     ...Object.fromEntries(NOT_HERE.map((name) => [name, ''])),
     NEXT_TELEMETRY_DISABLED: '1', NEXT_PUBLIC_ARC_NETWORK: 'testnet', NEXT_PUBLIC_NETWORK_SWITCH: 'true', MAINTENANCE_MODE: 'false',
-    NEXT_PUBLIC_ARC_RPC_URL_MAINNET: settings.ARC_RPC_URL ?? '', DATABASE_URL_TESTNET: settings.DATABASE_URL_TESTNET ?? '',
+    NEXT_PUBLIC_ARC_RPC_URL_MAINNET: settings.ARC_RPC_URL ?? '', DATABASE_URL: settings.DATABASE_URL_TESTNET ?? '', DATABASE_URL_TESTNET: settings.DATABASE_URL_TESTNET ?? '',
     EXCHANGE_URL: settings.EXCHANGE_URL ?? '', EXCHANGE_SITE_SECRET: settings.EXCHANGE_SITE_SECRET ?? '',
     SITE_URL: `http://localhost:${port}`, ADMIN_RP_ID: 'localhost', ADMIN_CONSOLE_PATH: CONSOLE, ADMIN_SETUP_CODE: setupCode,
     DATABASE_URL_ACCOUNTS: `postgres://trial@db.localtest/accounts?port=${database}`,
@@ -160,10 +168,11 @@ async function main() {
   const home = join(homedir(), '.probex-trial');
   mkdirSync(home, { recursive: true });
   const { file, code: setup } = setupCode(home);
-  const env = { ...process.env, ...siteEnv(settings, { setupCode: setup, port: PORT, database: DATABASE_PORT }) };
+  const own = { ...testnetContracts(JSON.parse(readFileSync('deployments/arc-5042002-v2_1.json', 'utf8'))), ...siteEnv(settings, { setupCode: setup, port: PORT, database: DATABASE_PORT }) };
+  const env = { ...process.env, ...own };
   // Next reads these files by itself. Every name in them that is not set here is emptied, so this copy never touches the public site.
   const others = ['.env', '.env.local', '.env.production', '.env.production.local'].filter((f) => existsSync(f));
-  for (const f of others) for (const name of Object.keys(readSettings(readFileSync(f, 'utf8')))) env[name] = siteEnv(settings, { setupCode: setup, port: PORT, database: DATABASE_PORT })[name] ?? '';
+  for (const f of others) for (const name of Object.keys(readSettings(readFileSync(f, 'utf8')))) env[name] = own[name] ?? '';
   if (others.length) say(`The trial site does not use ${others.join(' and ')}.`);
   await build(env);
   const stopDatabase = accounts(bin, home);
