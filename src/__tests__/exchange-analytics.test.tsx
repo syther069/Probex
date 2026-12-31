@@ -89,11 +89,20 @@ describe('the page', () => {
       'Most traded markets', 'Traded Matches Wallets', 'All trades were on Jan 15.', 'Closes next', 'Read from Arc at']) expect(shown).toContain(part);
     expect(shown).not.toContain('test USDC');
   });
-  it('speaks only of the market: no AI, no X, no starting money, nothing to claim, tooltips and definitions included', () => {
+  it('says who was right with the forecasts that were made, "No reading" for X, and never a made-up number', () => {
+    const iso = new Date(START * 1000).toISOString(); const row = (agentId: string, probability: number) => ({ marketId: MARKET, agentId, probability, confidence: 0.6, modelProvider: 'xAI', at: iso });
+    const show = (forecasts: Parameters<typeof buildExchangeAnalytics>[1]) => renderToStaticMarkup(<ExchangeAnalyticsView data={buildExchangeAnalytics(readAnalytics(settled('yes')), forecasts)} networkName="Arc" explorer={null} test={false} />).replace(TOOLTIP, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const said = show([row('a', 0.7), row('b', 0.8), row('c', 0.2)]);
+    expect(said).toMatch(/The AI The middle of the AI forecasts 1 of 1 right/); expect(said).toMatch(/The market The price after the last trade 0 of 1 right/);
+    expect(said).toMatch(/70% right 3 agents/); expect(said).toMatch(/What posts on X expected No readings yet/); expect(said).toContain('No reading');
+    expect(show([])).toMatch(/The middle of the AI forecasts No readings yet/); expect(show([])).toContain('No forecast');
+    expect(show(null)).toMatch(/The middle of the AI forecasts Unknown just now/);
+  });
+  it('compares X, the market and the AI as testnet does, and speaks of no starting money, no pool and nothing to claim', () => {
     for (const json of [analyticsJson(), emptyAnalytics(), settled('yes'), settled('cancelled', { proposed: null }), analyticsJson({ trading: null, money: null, settlements: null })]) {
-      expect(all(json)).not.toMatch(/\bAI\b|\bX\b|forecast|starting (money|liquidity)|claim|swap|pool|Unknown just now/i);
+      expect(all(json)).not.toMatch(/starting (money|liquidity)|claim|swap|pool/i);
     }
-    expect(html(settled('yes')).match(/<h2[^>]*>(.*?)<\/h2>/g)!.map((h) => h.replace(/<[^>]+>/g, ''))).toEqual(['Summary', 'Was the market right?', 'How each market was settled', 'Open markets', 'Trading']);
+    expect(html(settled('yes')).match(/<h2[^>]*>(.*?)<\/h2>/g)!.map((h) => h.replace(/<[^>]+>/g, ''))).toEqual(['Summary', 'Who was right?', 'How each market was settled', 'Open markets', 'Trading']);
   });
   it('is finished before the first market and the first match: words, no zeros that say something wrong', () => {
     const shown = words(emptyAnalytics());
@@ -154,8 +163,8 @@ describe('the route of the page', () => {
     const mainnet = await page('mainnet', true);
     expect(mainnet.fetched.mock.calls.map(([url]) => url)).toEqual(['http://127.0.0.1:8797/v1/analytics']);
     expect(mainnet.stored).not.toHaveBeenCalled();
-    expect(renderToStaticMarkup(mainnet.node!)).toContain('Was the market right?');
-    expect(JSON.stringify(mainnet.meta)).not.toMatch(/\bX\b|\bAI\b/);
+    expect(renderToStaticMarkup(mainnet.node!)).toContain('Who was right?');
+    expect(JSON.stringify(mainnet.meta)).toContain('who was right');
     const testnet = await page('testnet', true);
     expect(testnet.fetched).not.toHaveBeenCalled(); expect(testnet.node).not.toBeNull();
     expect(JSON.stringify(testnet.meta)).toContain('who was right (X, the market or the AI)');

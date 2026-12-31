@@ -6,7 +6,7 @@ export default function Steps({ net }: { net: LandingNetwork }) {
   const { currency } = net;
   const steps = net.exchange ? [
     { icon: LayoutGrid, title: 'Pick a question', text: 'Every market is a YES or NO question with a deadline and the source that settles it.' },
-    { icon: Tag, title: 'Choose your price', text: 'Take the best order that waits, or name your own price. 40 cents for YES means about a 40% chance.' },
+    { icon: Tag, title: 'Choose your price', text: 'See the market price next to the AI forecast. Then take the best order that waits, or name your own price.' },
     { icon: Coins, title: 'Get matched, then paid', text: `When somebody takes the other side, you both have your tokens. A winning token pays 1 ${currency}, sent to your wallet by itself.` },
   ] : [
     { icon: LayoutGrid, title: 'Pick a question', text: 'Every market is a YES or NO question with a deadline and the source that settles it.' },

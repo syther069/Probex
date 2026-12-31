@@ -21,7 +21,6 @@ const OWN = {
   },
   fees: { label: 'Fees taken', text: 'What the newer order of each match paid as the fee, added together. The order that waited pays none.' },
   held: { label: 'Held for payouts', text: 'All USDC in the exchange contract, against all it owes: to open markets, as bonds of disputes, for payments that USDC refused, and fees that were not sent on yet.', more: 'Both are read at the same block. It must never hold less than it owes.' },
-  right: { label: 'Was the market right?', text: 'The price of YES in the last match before trading ended, compared with the official result. 50% or more counts as YES.', more: 'Cancelled markets are left out.' },
   market: { label: 'The market', text: 'The price of YES in the last match before trading ended.' },
   closed: { label: 'Closed', text: 'When the question closed. Nobody can trade after that.' },
   open: { label: 'Open markets', text: 'Markets whose trading time runs.', more: 'A market that ends without a single match needs no result, because nobody has anything in it.' },
@@ -30,7 +29,7 @@ const OWN = {
 const WORDS: Tips = { ...TIPS, ...OWN };
 const DEFINITIONS: Tip[] = [
   { label: 'Market', text: 'A market on the exchange with its exact terms, the same list as on the Markets page.' },
-  OWN.read, OWN.traded, OWN.fees, OWN.held, TIPS.disputed, OWN.right, OWN.closed, TIPS.toFinal, TIPS.dispute, TIPS.onArc, OWN.open, OWN.daily, TIPS.wallets,
+  OWN.read, OWN.traded, OWN.fees, OWN.held, TIPS.disputed, TIPS.right, TIPS.x, OWN.market, TIPS.ai, OWN.closed, TIPS.toFinal, TIPS.dispute, TIPS.onArc, OWN.open, OWN.daily, TIPS.wallets,
 ];
 
 const NONE = 'Nothing yet';
@@ -73,7 +72,7 @@ export default function ExchangeAnalyticsView({ data, networkName, explorer, tes
   return (
     <PageContainer className="pt-8 pb-24 md:pb-16">
       <PageHeader
-        title="Analytics" sub="What Probex markets asked, how they ended and what was traded."
+        title="Analytics" sub="What Probex markets asked, how they ended and who saw it coming."
         actions={<p className="text-[13px] text-ink-3">Read from {networkName} at <time dateTime={new Date(now * 1000).toISOString()}>{formatDateTime(now * 1000)}</time></p>}
       />
 
@@ -98,8 +97,8 @@ export default function ExchangeAnalyticsView({ data, networkName, explorer, tes
         </dl>
       </section>
 
-      <Section id="market-right" title={OWN.right.label} tip={OWN.right} sub="People set the price with their orders. The official result then shows whether the market was on the right side.">
-        <WhoWasRight record={record} results={results} only="market" words={WORDS} />
+      <Section id="who-was-right" title={TIPS.right.label} tip={TIPS.right} sub="X, the market and the AI can each give a chance of YES before trading stops. The official result then shows who was on the right side.">
+        <WhoWasRight record={record} results={results} words={WORDS} />
       </Section>
 
       <Section

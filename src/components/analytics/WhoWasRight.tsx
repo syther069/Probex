@@ -76,28 +76,26 @@ function ReadingCell({ result, side, none }: { result: MarketResult; side: Side;
   );
 }
 
-/** `only`: the one side this network has a reading of. */
-export default function WhoWasRight({ record, results, only, words = TIPS }: { record: Analytics['record']; results: MarketResult[]; only?: Side; words?: Tips }) {
-  const sides = only ? SIDES.filter((s) => s.side === only) : SIDES;
+export default function WhoWasRight({ record, results, words = TIPS }: { record: Analytics['record']; results: MarketResult[]; words?: Tips }) {
   const ended = results.filter((r) => r.result !== 'CANCELLED');
   if (ended.length === 0) return <p className="text-[15px] text-ink-2">{recordNote(0)}</p>;
   return (
     <>
-      <div className={cx('grid gap-3 sm:gap-4', only ? '' : 'sm:grid-cols-3')}>
-        {sides.map(({ side, what }) => <ScoreCard key={side} what={what} side={side} score={record[side]} results={ended} words={words} />)}
+      <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
+        {SIDES.map(({ side, what }) => <ScoreCard key={side} what={what} side={side} score={record[side]} results={ended} words={words} />)}
       </div>
       <p className="mt-4 max-w-reading text-sm leading-relaxed text-ink-2">
-        <strong className="font-semibold text-ink">{recordNote(record.results, only !== undefined)}</strong>
-        {!only && record.allThree < record.results && ` All three had a reading on ${record.allThree ? `only ${record.allThree}` : 'none'} of these markets, so the counts are not a ranking.`}
+        <strong className="font-semibold text-ink">{recordNote(record.results)}</strong>
+        {record.allThree < record.results && ` All three had a reading on ${record.allThree ? `only ${record.allThree}` : 'none'} of these markets, so the counts are not a ranking.`}
       </p>
       <div className={cx(PANEL, 'mt-5 overflow-hidden')}>
         <Table>
-          <caption className="sr-only">Chance of YES that {only ? 'the market' : 'X, the market and the AI'} gave before trading stopped, and whether it was on the side that won</caption>
+          <caption className="sr-only">Chance of YES that X, the market and the AI gave before trading stopped, and whether it was on the side that won</caption>
           <thead className="border-b border-rule">
             <tr>
               <Th className={NARROW}>Question</Th>
               <Th className="hidden sm:table-cell">Result</Th>
-              {sides.map(({ side, head }) => <Th key={side} className={NARROW}>{head}<span className="sr-only">: chance of YES</span></Th>)}
+              {SIDES.map(({ side, head }) => <Th key={side} className={NARROW}>{head}<span className="sr-only">: chance of YES</span></Th>)}
             </tr>
           </thead>
           <tbody>
@@ -108,7 +106,7 @@ export default function WhoWasRight({ record, results, only, words = TIPS }: { r
                   <span className="mt-1 block text-xs text-ink-2 sm:hidden">Result: {r.result}</span>
                 </RowHead>
                 <Td className="hidden sm:table-cell"><Chip tone={r.result === 'YES' ? 'yes' : 'no'}>{r.result}</Chip></Td>
-                {sides.map(({ side, none }) => <ReadingCell key={side} result={r} side={side} none={!record[side] ? 'Unknown' : none} />)}
+                {SIDES.map(({ side, none }) => <ReadingCell key={side} result={r} side={side} none={!record[side] ? 'Unknown' : none} />)}
               </Tr>
             ))}
           </tbody>

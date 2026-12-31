@@ -272,10 +272,10 @@ export function buildAnalytics(input: AnalyticsInput, now: number): Analytics {
 }
 
 /** What a record over `results` finished markets is worth. `alone`: only one side has a record, so nobody is compared. */
-export function recordNote(results: number, alone = false): string {
+export function recordNote(results: number): string {
   if (results === 0) return 'No market has a final result yet, so there is no record to judge.';
   const count = `${results} result${results === 1 ? '' : 's'} so far`;
-  if (results < SMALL_SAMPLE) return `Only ${count}. That is far too few to say ${alone ? 'how good it is' : 'who forecasts best'}.`;
+  if (results < SMALL_SAMPLE) return `Only ${count}. That is far too few to say who forecasts best.`;
   return results < EARLY_SAMPLE ? `${count}: an early sign, not proof.` : `${count}.`;
 }
 

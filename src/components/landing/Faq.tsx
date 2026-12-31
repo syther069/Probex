@@ -7,6 +7,8 @@ import SiteLink from '@/components/ui/SiteLink';
 
 type Item = { q: string; a: ReactNode };
 
+const AI_SOURCE: Item = { q: 'Where do the AI forecasts come from?', a: "Several AI agents, some using xAI's Grok, read the question and its sources and each give a chance of YES. Probex shows the middle answer and how many agents agree." };
+
 function onMainnet({ currency, guide }: LandingNetwork): Item[] {
   const { order, market, total } = MAINNET_LIMITS_USDC;
   return [
@@ -16,7 +18,9 @@ function onMainnet({ currency, guide }: LandingNetwork): Item[] {
     { q: 'Can I sell before the market closes?', a: 'Yes, if somebody wants to buy at your price. Nobody promises that there is a buyer.' },
     { q: 'What does a trade cost?', a: 'You see the price and the highest fee before you sign. Arc network fees are paid in USDC too.' },
     { q: 'Who decides the result?', a: 'Our team reads the source named in the market and proposes the result. Anyone can dispute it for at least 24 hours. Today our team also decides disputes, so this is not a decentralized oracle.' },
-    { q: 'Do these markets have an AI forecast?', a: 'Not yet. AI forecasts and X Intents are on Arc Testnet.' },
+    AI_SOURCE,
+    { q: 'Do I have to follow the AI forecast?', a: 'No. You can buy either side. Forecasts can be wrong and are not financial advice.' },
+    { q: 'Can the AI decide who wins?', a: 'No. The forecast is an estimate. Only the source named in the market’s rules decides, and anyone can dispute the proposed result.' },
     { q: 'Which wallet do I need?', a: 'Any wallet that can connect to Arc, such as MetaMask or Rabby. Probex passkey accounts work on Arc Testnet only.' },
     { q: 'Where can I read more?', a: <><SiteLink href={guide}>Trading on Arc mainnet</SiteLink> explains orders, results, limits and risks.</> },
   ];
@@ -25,7 +29,7 @@ function onMainnet({ currency, guide }: LandingNetwork): Item[] {
 function onTestnet({ accounts }: LandingNetwork): Item[] {
   return [
     { q: 'Is this real money?', a: 'No. This is Arc Testnet with test USDC, which has no real value.' },
-    { q: 'Where do the AI forecasts come from?', a: "Several AI agents, some using xAI's Grok, read the question and its sources and each give a chance of YES. Probex shows the middle answer and how many agents agree." },
+    AI_SOURCE,
     { q: 'Do I have to follow the AI forecast?', a: 'No. You can buy either side. Forecasts can be wrong and are not financial advice.' },
     { q: 'Can the AI decide who wins?', a: 'No. The forecast is an estimate. The market rules specify the source used to determine the outcome, and the proposed result can be challenged.' },
     { q: 'Can I sell before the market closes?', a: 'Yes. You can sell your shares back to the market at the current price until trading stops, shortly before the close.' },

@@ -11,12 +11,7 @@ import { getNetwork } from '@/lib/networks';
 import { getRequestNetwork } from '@/lib/request-network';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const exchange = marketScope(await getRequestNetwork()).version === 'exchange';
-  return {
-    title: 'Analytics | Probex',
-    description: exchange ? 'How Probex markets ended, what was traded and what the exchange holds, counted from Arc.'
-      : 'How Probex markets ended, who was right (X, the market or the AI), and what was traded, counted from Arc.',
-  };
+  return { title: 'Analytics | Probex', description: 'How Probex markets ended, who was right (X, the market or the AI), and what was traded, counted from Arc.' };
 }
 
 export const dynamic = 'force-dynamic';

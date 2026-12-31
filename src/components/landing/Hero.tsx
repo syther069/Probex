@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, CircleDollarSign, Scale, Sparkles, Wallet } from 'lucide-react';
+import { ArrowDown, ArrowRight, CircleDollarSign, Scale, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import type { LandingNetwork } from './landingNetwork';
 import type { LandingMarket } from './marketSummary';
@@ -17,7 +17,7 @@ export default function Hero({ markets, net }: { markets: LandingMarket[]; net: 
           <h1 id="landing-title">Trade your take.</h1>
           <p className={s.lede}>
             {exchange
-              ? <>Prediction markets on real questions. Choose your price and buy YES or NO in {currency} from somebody who sees it differently. Every market settles on {net.name}.</>
+              ? <>Prediction markets on real questions. See an AI forecast next to the live price, then buy YES or NO in {currency} at a price you choose. Every market settles on {net.name}.</>
               : <>Prediction markets drawn from debates on X. See an AI forecast next to the live price, then buy YES or NO in {currency}. Every market settles on {net.name}.</>}
           </p>
           <div className={s.actions}>
@@ -26,9 +26,7 @@ export default function Hero({ markets, net }: { markets: LandingMarket[]; net: 
           </div>
           <p className={s.trust}>
             <span><Scale aria-hidden size={15} /> Settles from a named source</span>
-            {exchange
-              ? <span><Wallet aria-hidden size={15} /> USDC stays in your wallet until a match</span>
-              : <span><Sparkles aria-hidden size={15} /> Forecasts from several AI agents</span>}
+            <span><Sparkles aria-hidden size={15} /> Forecasts from several AI agents</span>
             <span><CircleDollarSign aria-hidden size={15} /> Paid in {currency}</span>
           </p>
         </div>
