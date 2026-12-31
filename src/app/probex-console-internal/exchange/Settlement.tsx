@@ -66,11 +66,11 @@ function AddById({ onAdd }: { onAdd: (id: Hex) => void }) {
   </form>;
 }
 
-function List({ ids, words, advice, asking }: { ids: Hex[]; words: Map<Hex, ExchangeMarket>; advice: Record<string, ReactNode>; asking: boolean }) {
+function List({ ids, words, advice, known }: { ids: Hex[]; words: Map<Hex, ExchangeMarket>; advice: Record<string, ReactNode>; known: boolean }) {
   const { arc } = useConsole();
   if (!arc) return null;
   const groups = groupMarkets(rowsOf(arc, ids, words));
-  if (groups.length === 0) return asking ? null : <EmptyState title="No market" body="A market appears here as soon as the exchange server has one." />;
+  if (groups.length === 0) return !known ? null : <EmptyState title="No market" body="A market appears here as soon as the exchange server has one." />;
   return <>{groups.map((g) => <Section key={g.title} title={`${g.title} (${g.rows.length})`}>
     {g.rows.map((row) => <MarketItem key={row.id} row={row} advice={advice[row.id]} />)}
   </Section>)}</>;
@@ -86,7 +86,7 @@ export default function Settlement({ children, ...first }: Answer & { children?:
     <WordsNote since={since} asking={asking} />
     <ArcNote />
     <Missing ids={ids} asking={asking} onFound={add} />
-    <List ids={ids} words={words} advice={advice ?? {}} asking={asking} />
+    <List ids={ids} words={words} advice={advice ?? {}} known={!asking && since !== ''} />
     <Section title="Another market"><AddById onAdd={(id) => add([id])} /></Section>
     {later(children)}
   </ConsoleState>;
