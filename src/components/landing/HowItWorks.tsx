@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, BookOpen, Check, MessagesSquare, FileCheck2, Pause, Play } from 'lucide-react';
+import type { LandingNetwork } from './landingNetwork';
 import s from './landing.module.css';
 import SiteLink from '@/components/ui/SiteLink';
 
@@ -23,7 +24,7 @@ const examples = [
   },
 ];
 
-export default function HowItWorks() {
+export default function HowItWorks({ net }: { net: LandingNetwork }) {
   const [selected, setSelected] = useState(examples[0]);
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -47,6 +48,7 @@ export default function HowItWorks() {
             <li><span><Check aria-hidden size={14} /></span><span><b>Written as YES or NO.</b> Each draft gets a clear deadline and one source that settles it.</span></li>
             <li><span><Check aria-hidden size={14} /></span><span><b>Checked by a reviewer.</b> The question, deadline and source are approved before the market opens.</span></li>
           </ul>
+          {net.exchange && <p className={s.pending}>X Intents run on Arc Testnet today. The markets on mainnet are chosen by our team.</p>}
           <div className={s.sectionCta}>
             <SiteLink href="/docs/first-trade" className={`${s.btn} ${s.btnDark}`}>First trade guide <ArrowUpRight size={17} aria-hidden /></SiteLink>
           </div>

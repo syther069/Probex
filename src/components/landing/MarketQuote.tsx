@@ -27,7 +27,7 @@ function Reserves({ address, children }: Pick<Props, 'children'> & { address: `0
 export function MarketQuote({ market, children }: Props) {
   return market.amm
     ? <Reserves address={market.amm}>{children}</Reserves>
-    : <>{children(null, false)}</>;
+    : <>{children(market.price, false)}</>;
 }
 
 export function cents(price: number | null) {

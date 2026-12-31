@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import Logo from '@/components/ui/Logo';
 import ThemeToggle from '@/components/ui/ThemeToggle';
-import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
+import ByNetwork from '@/components/network/ByNetwork';
+import { ARC_NETWORKS } from '@/lib/arc-network';
 import { isDocsHref } from '@/components/ui/SiteLink';
 import { GITHUB_URL, X_URL } from '@/lib/links';
 
@@ -38,7 +39,6 @@ const columns = [
 ];
 
 export default function Footer({ showTheme = false }: { showTheme?: boolean }) {
-  const testnet = activeArcNetworkId === 'testnet';
   return (
     <footer className="border-t border-rule bg-page text-ink">
       <div className="mx-auto max-w-page px-4 pb-24 pt-12 sm:px-6 md:pb-12 lg:px-8">
@@ -48,8 +48,10 @@ export default function Footer({ showTheme = false }: { showTheme?: boolean }) {
               <Logo size={28} wordmark />
             </Link>
             <p className="mt-4 max-w-sm text-sm leading-6 text-ink-2">
-              Prediction markets on {activeArcNetwork.name} with AI forecasts you can check against the price.
-              {testnet && ' Test USDC has no real value.'}
+              <ByNetwork
+                testnet={`Prediction markets on ${ARC_NETWORKS.testnet.name} with AI forecasts you can check against the price. Test USDC has no real value.`}
+                mainnet="Prediction markets on Arc mainnet with real USDC. You can lose what you put in."
+              />
             </p>
             {showTheme && <ThemeToggle className="mt-5" />}
           </div>
@@ -85,7 +87,7 @@ export default function Footer({ showTheme = false }: { showTheme?: boolean }) {
             Probex is built on Arc. It is not made or endorsed by Circle or Arc. Arc is a trademark of Circle Internet Group, Inc. and/or its affiliates. Some AI forecasts and Ask Grok answers use xAI&apos;s Grok. AI output can be wrong. Not financial advice.
           </p>
           <p className="shrink-0 font-mono num">
-            {activeArcNetwork.name} · Chain {activeArcNetwork.chainId}
+            <ByNetwork testnet={`${ARC_NETWORKS.testnet.name} · Chain ${ARC_NETWORKS.testnet.chainId}`} mainnet={`Arc mainnet · Chain ${ARC_NETWORKS.mainnet.chainId}`} />
           </p>
         </div>
       </div>

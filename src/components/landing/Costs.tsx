@@ -1,17 +1,24 @@
-import { ACCOUNTS_ENABLED } from '@/lib/account/config';
 import { GAS_RESERVE_USDC } from '@/lib/account/reserve';
-import { activeArcNetwork, activeArcNetworkId } from '@/lib/arc-network';
+import { MAINNET_LIMITS_USDC } from '@/lib/networks';
 import { SLIPPAGE_LABEL } from '@/lib/v2-trade-ui';
+import type { LandingNetwork } from './landingNetwork';
 import s from './landing.module.css';
 
-export default function Costs() {
-  const testnet = activeArcNetworkId === 'testnet';
-  const currency = testnet ? 'test USDC' : 'USDC';
-  const rows = [
+export default function Costs({ net }: { net: LandingNetwork }) {
+  const { currency } = net;
+  const { order, market, total } = MAINNET_LIMITS_USDC;
+  const rows = net.exchange ? [
+    { name: 'Trading fee', detail: 'Paid by the newer order of a match. An order that waits and is taken pays none. You see it before you sign.', value: 'In the preview' },
+    { name: 'Arc network fee', detail: `Signing an order is free. Letting the exchange use your ${currency} is one small transaction, before your first buy or a larger one.`, value: `In ${currency}` },
+    { name: 'One order', detail: 'The smallest buy is 1 USDC. The contract refuses a larger order.', value: `Up to ${order} ${currency}` },
+    { name: 'One market', detail: 'All bets in it together. When it is full, you can still trade with somebody who sells.', value: `Up to ${market} ${currency}` },
+    { name: 'All markets together', detail: 'The most this contract can ever hold in bets. Nobody can raise it.', value: `Up to ${total} ${currency}` },
+    { name: 'Cancelled market', detail: 'If a market cannot be settled, every YES and NO token pays half. That can be less than you paid.', value: `0.50 ${currency}` },
+  ] : [
     { name: 'Trading fee', detail: 'Set per market and shown in the trade preview before you confirm.', value: 'In the preview' },
     { name: 'Arc network fee', detail: `Paid in ${currency}. Arc uses USDC for gas, so there is no other token to hold.`, value: `In ${currency}` },
     { name: 'Price protection', detail: 'The trade stops if the price moves further than this between your quote and your confirmation.', value: SLIPPAGE_LABEL },
-    ...(ACCOUNTS_ENABLED ? [{ name: 'Account reserve', detail: 'Kept in your Probex account so it can always pay its own network fee.', value: `${Number(GAS_RESERVE_USDC) / 1e6} ${currency}` }] : []),
+    ...(net.accounts ? [{ name: 'Account reserve', detail: 'Kept in your Probex account so it can always pay its own network fee.', value: `${Number(GAS_RESERVE_USDC) / 1e6} ${currency}` }] : []),
     { name: 'Voided market', detail: 'If a market cannot be settled, both YES and NO shares redeem at half value.', value: `0.50 ${currency}` },
   ];
   return (
@@ -30,9 +37,9 @@ export default function Costs() {
               <div key={r.name}><dt>{r.name}<small>{r.detail}</small></dt><dd>{r.value}</dd></div>
             ))}
           </dl>
-          {testnet && (
+          {net.exchange && (
             <p className={s.pending}>
-              Not live yet: real-money trading. Probex runs on {activeArcNetwork.name} with test USDC, and mainnet comes after the contracts are audited.
+              This contract is new. No outside firm has audited it, and a bug in it can lose your money. That is why its limits are so low. Only use what you can afford to lose.
             </p>
           )}
         </div>

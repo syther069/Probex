@@ -6,7 +6,8 @@
  * - Mainnet never falls back to an unsuffixed name.
  * - Testnet falls back to today's unsuffixed names only while testnet is the build's active network
  *   (`NEXT_PUBLIC_ARC_NETWORK`), so the current testnet deployment keeps working before the suffixed names are set.
- * - Mainnet status is fixed to `prelaunch` in code. Opening mainnet is a code change, not an env change.
+ * - The status of mainnet is fixed in code: opening or closing it is a code change, not an env change. While it is open, the pages
+ *   still show it only with NEXT_PUBLIC_NETWORK_SWITCH=true (network-selection.ts).
  *
  * This module is safe for the browser: it reads only `NEXT_PUBLIC_*` names, each written literally so Next.js can
  * inline it (node_modules/next/dist/docs/app/guides/environment-variables.md: dynamic lookups are not inlined).
@@ -28,7 +29,7 @@ export function isNetworkId(value: unknown): value is NetworkId {
   return value === 'testnet' || value === 'mainnet';
 }
 
-/** `live`: trading and jobs may run. `prelaunch`: read-only "launching after audit" mode. */
+/** `live`: trading and jobs may run. `prelaunch`: closed, the pages only say so. */
 export type NetworkStatus = 'live' | 'prelaunch';
 
 /**
@@ -49,11 +50,16 @@ const REFUSED_MAINNET_MARKET_ADDRESSES = new Set([
 ]);
 
 /**
- * The exchange contract on Arc mainnet. Empty until it is deployed, and then nothing can be signed or sent on the mainnet pages.
- * It is set by a reviewed change of this line: never by a setting, and never by an answer of the exchange server.
+ * The exchange contract on Arc mainnet: "exchange" in deployments/arc-5042-exchange-trial.json. It is set by a reviewed change of
+ * this line: never by a setting, and never by an answer of the exchange server. Null means closed: nothing can be signed or sent.
  */
-// The exchange of the private trial: "exchange" in deployments/arc-5042-exchange-trial.json.
 export const MAINNET_EXCHANGE: `0x${string}` | null = '0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d';
+
+/**
+ * The most USDC the exchange above can ever take: the permanent limits of the contract, in whole USDC (the same record). They can
+ * be lowered for a time and never raised, so "up to" is always true. How much room is left is read from Arc (exchange/limits.ts).
+ */
+export const MAINNET_LIMITS_USDC = { order: 10, market: 25, total: 50 } as const;
 
 export type MarketContracts = {
   /** Contract generation: testnet runs V2.1 today; mainnet gets a fresh V3 set (plan 6.5). */

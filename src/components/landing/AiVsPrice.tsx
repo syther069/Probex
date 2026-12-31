@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { LandingMarket } from './marketSummary';
 import { MarketQuote, cents } from './MarketQuote';
+import type { LandingNetwork } from './landingNetwork';
 import s from './landing.module.css';
 import SiteLink from '@/components/ui/SiteLink';
 
@@ -44,7 +45,7 @@ function Plot({ market, yes }: { market?: LandingMarket; yes: number | null }) {
   );
 }
 
-export default function AiVsPrice({ market }: { market?: LandingMarket }) {
+export default function AiVsPrice({ market, net }: { market?: LandingMarket; net: LandingNetwork }) {
   return (
     <section id="forecasts" aria-labelledby="compare-title" className={s.section}>
       <div className={`${s.frame} ${s.split} ${s.splitFlip}`}>
@@ -68,6 +69,7 @@ export default function AiVsPrice({ market }: { market?: LandingMarket }) {
             <li><span><Check aria-hidden size={14} /></span><span><b>Next to the price.</b> A gap between the two is a reason to look closer, not proof either is right.</span></li>
             <li><span><Check aria-hidden size={14} /></span><span><b>You decide.</b> Buy either side. Forecasts can be wrong and are not financial advice.</span></li>
           </ul>
+          {net.exchange && <p className={s.pending}>AI forecasts are on Arc Testnet today. Markets on mainnet do not have one yet.</p>}
           <div className={s.sectionCta}>
             <SiteLink href={market?.href ?? '/docs/ai-forecast'} className={`${s.btn} ${s.btnDark}`}>
               {market ? 'Open this market' : 'Read the docs'} <ArrowUpRight aria-hidden size={17} />

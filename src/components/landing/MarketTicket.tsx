@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, Clock3, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
-import { activeArcNetworkId } from '@/lib/arc-network';
+import type { LandingNetwork } from './landingNetwork';
 import type { LandingMarket } from './marketSummary';
 import { cents, MarketQuote } from './MarketQuote';
 import s from './landing.module.css';
@@ -31,26 +31,26 @@ function Chrome({ children, tag }: { children: ReactNode; tag: string }) {
   return <div className={s.chrome}><span>{children}</span><span className={s.tag}>{tag}</span></div>;
 }
 
-function Example() {
+function Example({ net }: { net: LandingNetwork }) {
   const [price, setPrice] = useState(60);
-  const currency = activeArcNetworkId === 'testnet' ? 'test USDC' : 'USDC';
+  const { currency } = net; const token = net.exchange ? 'token' : 'share';
   return (
     <>
       <Chrome tag="Practice only">probex · pricing example</Chrome>
       <div className={s.body}>
         <p className={s.label}>Pricing example</p>
-        <h2>What does a YES share cost?</h2>
+        <h2>What does a YES {token} cost?</h2>
         <Sides yes={price / 100} />
         <input aria-label="Example YES price in cents" type="range" min="1" max="99" value={price}
           onChange={event => setPrice(Number(event.target.value))} />
-        <p className={s.note}>Pay {(price / 100).toFixed(2)} {currency} before fees. A YES result pays 1 {currency} per share. A NO result pays zero.</p>
+        <p className={s.note}>Pay {(price / 100).toFixed(2)} {currency} before fees. A YES result pays 1 {currency} per {token}. A NO result pays zero.</p>
       </div>
-      <Stub href="/docs/first-trade" action="Read guide">No live quote</Stub>
+      <Stub href={net.guide} action="Read guide">No live quote</Stub>
     </>
   );
 }
 
-function LiveTicket({ markets }: { markets: LandingMarket[] }) {
+function LiveTicket({ markets, net }: { markets: LandingMarket[]; net: LandingNetwork }) {
   const [index, setIndex] = useState(0);
   const market = markets[index % markets.length];
   const move = (step: number) => setIndex(i => (i + step + markets.length) % markets.length);
@@ -77,9 +77,9 @@ function LiveTicket({ markets }: { markets: LandingMarket[] }) {
               </div>
               <div className={s.forecast}>
                 {market.aiYes === null
-                  ? <span>AI forecast unavailable</span>
+                  ? <span>{net.exchange ? 'No AI forecast on mainnet yet' : 'AI forecast unavailable'}</span>
                   : <span className="text-ai"><Sparkles size={15} aria-hidden /> AI forecast <b>{Math.round(market.aiYes * 100)}% YES</b></span>}
-                <span>{yes === null ? loading ? 'Loading…' : 'No quote' : activeArcNetworkId === 'testnet' ? 'test USDC' : 'USDC'}</span>
+                <span>{yes === null ? loading ? 'Loading…' : net.exchange ? 'No price yet' : 'No quote' : net.currency}</span>
               </div>
             </>
           )}
@@ -90,10 +90,10 @@ function LiveTicket({ markets }: { markets: LandingMarket[] }) {
   );
 }
 
-export function MarketTicket({ markets }: { markets: LandingMarket[] }) {
+export function MarketTicket({ markets, net }: { markets: LandingMarket[]; net: LandingNetwork }) {
   return (
     <article className={s.ticket}>
-      {markets.length ? <LiveTicket markets={markets} /> : <Example />}
+      {markets.length ? <LiveTicket markets={markets} net={net} /> : <Example net={net} />}
     </article>
   );
 }

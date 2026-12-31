@@ -1,19 +1,25 @@
 import LandingView from '@/components/landing/LandingView';
-import { buildScope } from '@/lib/market-scope';
+import { marketScope } from '@/lib/market-scope';
 import { getPublicMarkets } from '@/lib/public-market-source';
+import { getRequestNetwork } from '@/lib/request-network';
 import type { Metadata } from 'next';
 
-export const metadata: Metadata = {
-  title: 'Probex | Trade your take on Arc',
-  description: 'Prediction markets drawn from debates on X. Compare an AI forecast with the live price, then trade YES or NO in USDC on Arc.',
+const DESCRIPTION = {
+  testnet: 'Prediction markets drawn from debates on X. Compare an AI forecast with the live price, then trade YES or NO in USDC on Arc.',
+  mainnet: 'Prediction markets on real questions. Choose your price and trade YES or NO in USDC on Arc.',
 };
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Probex | Trade your take on Arc', description: DESCRIPTION[await getRequestNetwork()] };
+}
 
 export const dynamic = 'force-dynamic';
 
 export default async function LandingPage() {
-  const markets = await getPublicMarkets(buildScope()).catch((error) => {
+  const network = await getRequestNetwork();
+  const markets = await getPublicMarkets(marketScope(network)).catch((error) => {
     console.error('Landing markets unavailable:', error);
-    return [];
+    return null;
   });
-  return <LandingView markets={markets} />;
+  return <LandingView markets={markets} network={network} />;
 }

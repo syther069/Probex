@@ -11,6 +11,8 @@ export type LandingMarket = {
   /** AI YES probability 0..1, or null when there is no Probex forecast. */
   aiYes: number | null;
   amm: `0x${string}` | null;
+  /** The price from the orders of the exchange, 0..1. Null for a pool, whose price is read from Arc, and without orders. */
+  price: number | null;
   contract: string | null;
   liveness: number | null;
   agreement: string | null;
@@ -34,6 +36,7 @@ export function toLandingMarket(m: SerializableMarket): LandingMarket {
     liveness: m.proof?.liveness && m.proof.liveness > 0 ? m.proof.liveness : null,
     amm: m.proof?.ammAddress && /^0x[\da-f]{40}$/i.test(m.proof.ammAddress)
       ? m.proof.ammAddress as `0x${string}` : null,
+    price: m.exchange?.yesPrice ?? null,
     agreement: agreement ? agreementLabel(agreement) : null,
     closes: Number.isFinite(m.resolutionTime) && m.resolutionTime > 0 ? closeFormat.format(new Date(m.resolutionTime * 1000)) : '—',
   };
