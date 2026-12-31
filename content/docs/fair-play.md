@@ -23,7 +23,7 @@ Attack the service | You overload the site or use a bug instead of reporting it
 ## What we cannot do
 
 :::important The contracts are open to everyone
-We cannot block a wallet, take back shares or USDC, or reverse a trade. The contracts have no function for it. Unfair trades on Arc are public, but they stay.
+We cannot take back shares or USDC, or reverse a trade, and on testnet we cannot block a wallet. The contracts have no function for it. On mainnet our server keeps the list of orders, so it could refuse one. It cannot touch what a wallet holds. Unfair trades on Arc are public, but they stay.
 :::
 
 So these rules do not promise that every market is fair. The best protection comes earlier: we do not open questions that [one company or a few insiders can decide](/docs/how-we-choose-markets#the-insider-rule), and trading stops before the answer is public.
@@ -32,7 +32,7 @@ So these rules do not promise that every market is fair. The best protection com
 
 - Our team chooses the markets, proposes the results and decides disputes. [Who controls what](/docs/who-controls-what) lists the wallets.
 - Team members make test trades on testnet.
-- There is **no rule yet** that stops team members from trading in a market whose result we propose. That is a conflict of interest. It has to be settled before real money is used.
+- There is **no rule yet** that stops team members from trading in a market whose result we propose. That is a conflict of interest, and on mainnet it is about real money. Dispute a result that looks wrong.
 
 ## Report a problem
 

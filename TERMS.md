@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last Updated:** December 26, 2026
+**Last Updated:** December 31, 2026
 
 Welcome to Probex. These Terms of Service ("Terms") govern your access to and use of the Probex website, selected smart contract, and related operated services (collectively, the "Service").
 
@@ -9,7 +9,7 @@ By connecting your wallet and interacting with our smart contracts, you agree to
 ## 1. Service and Control
 Probex is an experimental prediction-market interface and smart-contract system on Arc. Wallet transactions interact directly with the selected contract, but the contract owner controls market creation, resolution, and cancellation. The interface, indexer, automation, and external-data services are operated off-chain. On Arc Testnet, assets are intended to have no monetary value.
 
-Trading on Arc mainnet is not open yet. When it opens, it uses real USDC, and this also applies:
+Trading on Arc mainnet uses real USDC, and this also applies:
 *   You can lose everything you put into a trade. Trade only what you can afford to lose.
 *   A winning token pays 1 USDC and a losing token pays nothing. If a market is cancelled, every YES or NO token pays 0.50 USDC, which can be less than you paid.
 *   The operator proposes each result from the rules on the market's page. Anyone can dispute it for a limited time by posting a bond, and an arbiter then decides. A result that nobody disputes in that time becomes final.

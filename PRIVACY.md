@@ -13,7 +13,7 @@ Probex minimizes application data where practical, but using the interface and i
 *   **Operational data:** Hosting, RPC, database, wallet-connection, AI, sports-data, and image-hosting providers may receive ordinary request metadata such as IP address, browser information, timestamps, and requested resources under their own policies.
 
 ## 2. Blockchain Transparency
-Please be aware that Probex operates on a public blockchain (Arc Testnet and, when it opens, Arc mainnet). All transactions, stakes, claims, and wallet interactions are immutable, public, and transparent. Anyone can view your trading history and wallet balances. We have no control over this public ledger.
+Please be aware that Probex operates on a public blockchain (Arc Testnet and Arc mainnet). All transactions, stakes, claims, and wallet interactions are immutable, public, and transparent. Anyone can view your trading history and wallet balances. We have no control over this public ledger.
 
 ## 3. How We Use Information
 We use the minimal data we collect strictly to:

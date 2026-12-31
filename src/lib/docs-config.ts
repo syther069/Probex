@@ -35,7 +35,7 @@ export const docsArticles: DocsArticle[] = [
   page('start', 'first-trade', 'Your first trade', 'Sign in, get free test USDC, buy, sell and claim.', 'guide, getting started, tutorial, buy, faucet'),
 
   page('use', 'accounts', 'Accounts and sign-in', 'Use a passkey or your own wallet. Probex never holds your keys or funds.', 'passkey, wallet, sign in, login, smart account, metamask'),
-  page('use', 'usdc', 'Get and withdraw USDC', 'Free test USDC, and how to take USDC out.', 'faucet, deposit, withdraw, gas'),
+  page('use', 'usdc', 'Get and withdraw USDC', 'Free test USDC, real USDC on mainnet, and how to take USDC out.', 'faucet, deposit, withdraw, gas'),
   page('use', 'buy-and-sell', 'Buy and sell', 'What each number in the trade panel means.', 'trade, slippage, price impact, sell, minimum'),
   page('use', 'portfolio', 'Portfolio and claims', 'See your positions, your history, and claim what you won.', 'claim, positions, history, winnings, payout'),
   page('use', 'profile', 'Your profile', 'What a profile can hold, and what other people can see.', 'privacy, public, bio, username, discord, email', 'planned'),
@@ -70,17 +70,17 @@ export const docsArticles: DocsArticle[] = [
 
   page('developers', 'architecture', 'Architecture', 'What runs where, and which part holds the truth.', 'database, next.js, stack, system'),
   page('developers', 'circle-and-arc', 'Built with Circle and Arc', 'The Circle and Arc tools, SDKs and resources Probex uses.', 'circle, arc, modular wallets, sdk, usdc, faucet'),
-  page('developers', 'contracts', 'Contracts and addresses', 'Every live contract on Arc Testnet.', 'address, factory, router, oracle, explorer'),
+  page('developers', 'contracts', 'Contracts and addresses', 'Every live contract, on mainnet and on testnet.', 'address, factory, router, oracle, explorer'),
   page('developers', 'contract-reference', 'Contract reference', 'The main functions, states and events.', 'abi, function, event, solidity, viem', 'reference'),
   page('developers', 'read-data', 'Read Probex data', 'Read markets from Arc, and what our own routes offer.', 'api, json, endpoint, integrate', 'reference'),
   page('developers', 'mainnet-resources', 'Arc network', 'Chain settings, USDC details and official Arc links.', 'rpc, chain id, 5042002, 5042, explorer, network', 'reference'),
 
   page('trust', 'security-and-risks', 'Security and risks', 'What could go wrong, said plainly.', 'audit, risk, bug, unaudited', 'risk'),
   page('trust', 'who-controls-what', 'Who controls what', 'Every role, and what it can and cannot do.', 'admin, role, owner, treasury, arbiter, pause', 'risk'),
-  page('trust', 'arc-mainnet', 'Trading on Arc mainnet', 'Not open yet. How buying, selling, results, disputes and claims will work with real USDC.', 'mainnet, real usdc, limit, terms', 'planned'),
+  page('trust', 'arc-mainnet', 'Trading on Arc mainnet', 'Real USDC: how orders, limits, results, disputes and payouts work, and what you can lose.', 'mainnet, real usdc, limit, terms, order, match, audit', 'risk'),
 
   page('project', 'roadmap', 'Roadmap', 'What is live, what we are working on, and what comes later.', 'plan, future, next, milestones', 'reference'),
-  page('project', 'revenue-model', 'Revenue model', 'How Probex earns today, and our first plan for mainnet.', 'business, fees, income, monetization, money', 'planned'),
+  page('project', 'revenue-model', 'Revenue model', 'How Probex earns today, and what we plan.', 'business, fees, income, monetization, money', 'planned'),
   page('project', 'updates', 'Updates', 'What we shipped, by date.', 'changelog, release, news', 'reference'),
   page('project', 'faq', 'Questions and answers', 'Short answers to what people ask most.', 'faq, help, question', 'reference'),
   page('project', 'glossary', 'Glossary', 'Every special word, explained in one sentence.', 'definitions, terms, meaning', 'reference'),

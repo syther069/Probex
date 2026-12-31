@@ -3,13 +3,11 @@
 On the exchange nobody has to claim: a final market pays every holder, straight into their wallet. If that does not happen, anyone can start it, without the website, our server or our
 permission. You need a wallet with a little USDC for the network fee, and Foundry's [`cast`](https://getfoundry.sh).
 
-**Mainnet is not open yet**, so there is nothing to pay there today.
-
 Never paste a private key into a command. Import it once into an encrypted keystore: `cast wallet import me --interactive`.
 
 ```bash
 export RPC=https://rpc.mainnet.arc.io
-export EX=<the exchange, from its record deployments/arc-5042-exchange-....json>
+export EX=0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d                                     # deployments/arc-5042-exchange-trial.json
 export ME=<your wallet address>
 export MARKET=<the market's id, from its page link>
 cast chain-id --rpc-url $RPC                                                             # must print 5042

@@ -1,5 +1,5 @@
 :::testnet This uses test money
-You need no real money for this. Test USDC is free and has no value.
+You need no real money for this. Test USDC is free and has no value. Choose testnet with the button at the top of the page first. For real USDC, read [Trading on Arc mainnet](/docs/arc-mainnet).
 :::
 
 ## Before you start

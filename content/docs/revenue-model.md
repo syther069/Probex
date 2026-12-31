@@ -1,12 +1,16 @@
 **Probex earns a small fee when people trade.** It does not earn more when you lose, and it does not matter to us whether the answer is YES or NO.
 
-:::testnet No real revenue today
-Everything runs on test USDC, so the fees we collect have no value.
+:::important Almost no revenue today
+On Arc Testnet the fees have no value. On Arc mainnet they are real USDC, but the contract can hold only 50 USDC in bets, so they are very small.
 :::
 
-## How it works now
+## On Arc mainnet
 
-These fees are set in the contracts on Arc Testnet:
+The fee is **1%** of the price, paid by the newer order of a match. An order that waited pays none. The contract does not allow more than 2%. The fee and the bonds of lost disputes go to the Probex treasury.
+
+## On Arc Testnet
+
+These fees are set in the contracts:
 
 :::table
 Fee | How much | Who gets it
@@ -19,14 +23,14 @@ The contract does not allow more than 2% for the protocol fee and 3% for the poo
 
 ## What that means in numbers
 
-If people paid 100,000 USDC for shares, the protocol fee would be **497.51 USDC**. This is only arithmetic. It is not a forecast of what we will earn.
+If people paid 100,000 USDC for shares on testnet, the protocol fee would be **497.51 USDC**. This is only arithmetic. It is not a forecast of what we will earn.
 
-## Our first plan for mainnet
+## Our plan
 
 :::steps
-Testnet, now | No real income. We test the product, and we test whether the fees feel fair.
-Mainnet launch | We plan to start with the same 0.5%, and with low limits. Trust comes before income.
-After the launch | We look at real trades, the cost of keeping pools filled, and what users tell us. Then we decide if the fee is right.
+Now | Very low limits on mainnet. We learn if it works, and if the fee feels fair. Trust comes before income.
+Next | An external audit, and a new contract with higher limits.
+After that | We look at real trades and what users tell us. Then we decide if the fee is right.
 :::
 
 ## What the revenue pays for
@@ -59,6 +63,6 @@ Trading, results and claims stay open to everyone.
 
 ## This plan will change
 
-This is our first revenue model, not a final one. Rates, fees and sources of income can vary over time as we learn from real use, and **we expect to update them when Probex launches on Arc mainnet**.
+This is our first revenue model, not a final one. Rates, fees and sources of income can vary over time as we learn from real use on Arc mainnet.
 
 We will publish any change on this page before it applies to new markets. Nothing here is a promise of income, or an offer to invest.

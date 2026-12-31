@@ -8,7 +8,7 @@ Price protection | 2.5% | {Website} It sets a least amount, and the contract sto
 Selling and claiming | No limit | {Contract}
 :::
 
-What a trade costs is on [Fees and limits](/docs/fees-and-limits). Mainnet will start with lower limits: see [Trading on Arc mainnet](/docs/arc-mainnet).
+What a trade costs is on [Fees and limits](/docs/fees-and-limits). Mainnet has much lower limits: see [Trading on Arc mainnet](/docs/arc-mainnet#the-limits).
 
 ## When trading stops
 

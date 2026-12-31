@@ -42,4 +42,4 @@ Time to dispute | 2 hours
 
 ## A second price source
 
-A check against a second source (Pyth or Chainlink, within 1%) is built but **switched off today**. So the result depends on CoinGecko alone. For real money on mainnet, two sources are planned to be compared first.
+A check against a second source (Pyth or Chainlink, within 1%) is built but **switched off today**. So the result depends on CoinGecko alone. Comparing two sources first is planned.

@@ -8,7 +8,7 @@ Chain ID | 5042002 | 5042
 RPC | `https://rpc.testnet.arc.io` | `https://rpc.mainnet.arc.io`
 Explorer | [explorer.testnet.arc.io](https://explorer.testnet.arc.io) | [explorer.arc.io](https://explorer.arc.io)
 USDC | Free, no value | Real money
-Probex | Live | Not open
+Probex | Live | Live, with low limits
 :::
 
 ## USDC on Arc
@@ -36,10 +36,10 @@ Link | What it is for
 
 ## Probex on Arc mainnet
 
-Probex is not open on Arc mainnet. Its mainnet contracts have not had an external audit and are not deployed yet.
+Probex uses one contract on Arc mainnet, and its address is on [Contracts and addresses](/docs/contracts#arc-mainnet). It has not had an external audit.
 
 :::security An older set of contracts exists there
-It is from before. It is paused or empty, and Probex does not use it. **Do not send funds to it.**
+It is from before. It is paused or empty, and Probex does not use it. **Do not send funds to it.** Never send USDC to a contract by hand: orders are signed on the site.
 :::
 
-[Trading on Arc mainnet](/docs/arc-mainnet) explains how it will work.
+[Trading on Arc mainnet](/docs/arc-mainnet) explains how it works, and what you can lose.

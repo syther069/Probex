@@ -4,6 +4,7 @@ import type { DocsArticle } from '@/lib/docs-config';
 import type { DocsHeading } from '@/lib/docs-content';
 import { docsSections, getAdjacentDocsArticles } from '@/lib/docs-config';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
+import ByNetwork from '@/components/network/ByNetwork';
 import DocsBreadcrumbs from './DocsBreadcrumbs';
 import DocsCopyPage from './DocsCopyPage';
 import DocsMarkdown from './DocsMarkdown';
@@ -63,6 +64,14 @@ export default function DocsArticlePage({ article, body, headings }: { article: 
           </>
         )}
 
+        {article.status === 'live' && (
+          <ByNetwork testnet={null} mainnet={(
+            <span role="note" className="mb-8 block rounded-2xl border border-info/30 bg-info/10 px-5 py-4 text-[14.5px] leading-relaxed text-ink">
+              You are on mainnet. This page describes Arc Testnet, unless it says something else. Real USDC works differently: read{' '}
+              <Link href="/docs/arc-mainnet" className="font-medium underline underline-offset-2">Trading on Arc mainnet</Link>.
+            </span>
+          )} />
+        )}
         <DocsTableOfContents headings={headings} />
         <div id="docs-article"><DocsMarkdown source={body} /></div>
         <DocsPagination previous={adjacent.previous} next={adjacent.next} />

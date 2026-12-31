@@ -1,4 +1,4 @@
-## Fees
+## Fees on testnet
 
 :::table
 Fee | How much | When | Who gets it
@@ -31,4 +31,4 @@ Selling and claiming have no limit.
 
 ## Limits on mainnet
 
-Mainnet will start much smaller, with limits for each trade, each wallet and each market. They are on [Trading on Arc mainnet](/docs/arc-mainnet).
+Much smaller, because the contract is new: 10 USDC for one order, 25 USDC in one market and 50 USDC in all markets together. The fee is 1%, paid by the newer order of a match, and there is no pool fee. More is on [Trading on Arc mainnet](/docs/arc-mainnet#the-limits).

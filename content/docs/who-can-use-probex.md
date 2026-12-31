@@ -1,5 +1,5 @@
-:::testnet Today everything is a test
-Probex runs on a test network. Test USDC is free and has no value, so there is nothing to win or lose in money.
+:::security On mainnet you use real money
+On Arc mainnet you win and lose real USDC. On Arc Testnet, USDC is free and has no value, so there is nothing to win or lose in money.
 :::
 
 ## Your part
@@ -13,10 +13,10 @@ Probex runs on a test network. Test USDC is free and has no value, so there is n
 :::table
 Network | Today
 Arc Testnet | No country is blocked by Probex
-Arc mainnet | Not open to anyone yet
+Arc mainnet | No country is blocked by Probex
 :::
 
-For mainnet we have built a switch that can stop **new buys** from chosen countries. It is off, and no list has been set. It would never stop anyone from selling or claiming. How it uses your location is in our [Privacy Policy](/privacy).
+For mainnet we have a switch that can stop **new buys** from chosen countries. It is off, and no list has been set. It would never stop anyone from selling or being paid. How it uses your location is in our [Privacy Policy](/privacy).
 
 ## What Probex does not claim
 

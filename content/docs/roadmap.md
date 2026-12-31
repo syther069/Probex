@@ -6,7 +6,7 @@ We show no dates for things that are not finished, because we do not want to pro
 ## How we decide what comes first
 
 :::steps
-Safe before big | Audit and limits come before real money.
+Safe before big | Real money started with very low limits. An audit comes before higher ones.
 Useful before new | We fix what people already use before we add more.
 Honest before loud | We call something live only when you can use it today.
 :::

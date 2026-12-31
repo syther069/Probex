@@ -7,8 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { docsArticles } from '@/lib/docs-config';
 import { V2_1_EVENT_LIVENESS_SECONDS } from '@/lib/contracts-v2_1';
 import { MAINNET_LIMITS, V3_DISPUTE_SECONDS } from '@/lib/mainnet-launch';
-import { NETWORKS } from '@/lib/networks';
-import { MAX_DAY_USDC, MAX_TRADE_USDC, MIN_TRADE_USDC } from '@/lib/trade-limits';
+import { MAINNET_LIMITS_USDC, NETWORKS } from '@/lib/networks';
 import { splitStatements } from '../../scripts/migration-target.mjs';
 
 const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
@@ -39,11 +38,18 @@ describe('the mainnet guide and runbooks', () => {
     }
   });
 
-  it('says the limits the code uses', () => {
+  it('says the limits of the contract, the same as its record', () => {
+    const { order, market, total } = MAINNET_LIMITS_USDC;
     const page = read(PUBLIC_PAGE);
-    const usdc = (n: bigint) => (n / 1_000_000n).toLocaleString('en-US');
-    expect(page).toContain(`One buy is from ${usdc(MIN_TRADE_USDC)} to ${usdc(MAX_TRADE_USDC)} USDC. One wallet can buy for ${usdc(MAX_DAY_USDC)} USDC in 24 hours.`);
-    expect(page).toContain(`a market can hold at most ${usdc(MAINNET_LIMITS.marketCap)} USDC, and all markets together at most ${usdc(MAINNET_LIMITS.protocolCap)} USDC`);
+    for (const row of [`One order | ${order} USDC`, `One market | ${market} USDC`, `All markets together | ${total} USDC`]) expect(page).toContain(row);
+    expect(page).toContain(NETWORKS.mainnet.exchange!);
+    for (const file of ['content/docs/faq.md', 'content/docs/fees-and-limits.md', 'README.md']) expect(read(file), file).toMatch(new RegExp(`\\b${order}\\b[^\\n]*\\b${market}\\b[^\\n]*\\b${total}\\b`));
+    // The website's own rules, as the exchange server has them.
+    const service = read('mainnet/server/src/service.rs');
+    expect(service).toContain('MIN_BUY: u128 = 1_000_000;'); expect(page).toContain('Smallest buy | 1 USDC');
+    expect(service).toContain('MAX_OPEN_ORDERS: usize = 20;'); expect(page).toContain('Waiting orders of one wallet | 20');
+    expect(read('mainnet/core/src/lib.rs')).toContain('LAUNCH_FEE_BPS: u16 = 100;'); expect(page).toContain('**1%**');
+    expect(read('src/contracts/exchange/ProbexExchange.sol')).toContain('MIN_DISPUTE_WINDOW = 24 hours;'); expect(page).toContain('at least 24 hours');
   });
 
   it('gives one dispute time and one seed range everywhere: the ones the code uses', () => {
@@ -52,7 +58,6 @@ describe('the mainnet guide and runbooks', () => {
     const template = read('.env.mainnet.example');
     // The oracle policy stores this as the shortest dispute time a price market may ever have.
     expect(template).toMatch(new RegExp(`^ORACLE_MIN_LIVENESS=${V3_DISPUTE_SECONDS}$`, 'm'));
-    expect(read(PUBLIC_PAGE)).toContain(`Anyone can dispute a proposed result for ${hours}.`);
     expect(read(join(FOLDER, 'incident-runbook.md'))).toContain(`You have ${hours}, counted from the proposal.`);
     expect(read(join(FOLDER, 'launch-runbook.md'))).toContain(`Request, propose, wait ${hours}, finalize`);
     for (const file of [...runbooks, PUBLIC_PAGE, 'src/app/probex-console-internal/settlement/Queue.tsx']) {
@@ -83,13 +88,26 @@ describe('the mainnet guide and runbooks', () => {
     }
   });
 
-  it('says that mainnet is closed for as long as it is', () => {
-    // When this fails because mainnet opened, follow step 7 of the launch runbook: the texts change with it.
-    expect(NETWORKS.mainnet.status).toBe('prelaunch');
-    expect(read(PUBLIC_PAGE)).toContain('Trading on Arc mainnet is not open.');
-    expect(read('content/docs/mainnet-resources.md')).toContain('Probex is not open on Arc mainnet.');
-    expect(read(join(FOLDER, 'README.md'))).toContain('**Status: closed.**');
-    expect(docsArticles.find((a) => a.slug === 'arc-mainnet')?.status).toBe('planned');
+  it('no public text says that mainnet is closed or comes later, for as long as it is open', () => {
+    // When this fails because mainnet was closed again, the texts have to say that too.
+    expect(NETWORKS.mainnet.status).toBe('live');
+    const wrong = /mainnet[^.|\n]{0,80}\b(not open|not deployed|closed|comes? (later|after)|is launching|will start|will open)|not (yet )?(open|deployed)[^.|\n]{0,60}mainnet|real money comes later|when it opens, (arc )?mainnet|before (mainnet|anything|real money)[^.|\n]{0,20}(opens|is used)|future mainnet|mainnet launch\b/i;
+    const docs = readdirSync('content/docs').map((f) => `content/docs/${f}`);
+    const pages = (readdirSync('src', { recursive: true, encoding: 'utf8' })).map((f) => `src/${f.replace(/\\/g, '/')}`)
+      // The panel of a closed network is still in the code. The console speaks to the owner.
+      .filter((f) => /\.tsx$/.test(f) && !/__tests__|MainnetPrelaunch|NetworkGate|NetworkBar|probex-console/.test(f));
+    for (const file of [...docs, ...pages, 'src/lib/docs-config.ts', 'src/lib/docs-visuals.ts', 'src/lib/testnet-banner.ts', 'README.md', 'SECURITY.md', 'TERMS.md', 'PRIVACY.md', join(FOLDER, 'README.md'), join(FOLDER, 'claim-from-the-contract.md'), 'docs/README.md']) {
+      // What was true on its day stays in the list of updates.
+      const lines = read(file).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && !(file.endsWith('updates.md') && /^\d+ \w{3} \|/.test(l)));
+      for (const line of lines) expect(line, file).not.toMatch(wrong);
+    }
+    expect(docsArticles.find((a) => a.slug === 'arc-mainnet')?.status).toBe('risk');
+  });
+
+  it('says on every page about real money that nobody outside has audited it', () => {
+    for (const file of [PUBLIC_PAGE, 'content/docs/index.md', 'content/docs/faq.md', 'content/docs/security-and-risks.md', 'content/docs/contracts.md', 'content/docs/mainnet-resources.md', 'README.md']) {
+      expect(read(file), file).toMatch(/(no outside firm has audited|not had an external audit)/i);
+    }
   });
 
   it('never tells anyone to use a factory batch call by hand: it hides a failure', () => {

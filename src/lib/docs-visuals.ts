@@ -86,8 +86,9 @@ export const roadmapId = (label: string) => label.toLowerCase().replace(' ', '-'
 /** No dates, except on the Updates page for what has shipped. "Exploring" is not a promise. */
 export const ROADMAP: RoadmapStage[] = [
   {
-    label: 'Live now', note: 'On Arc Testnet, with test USDC.',
+    label: 'Live now', note: 'Mainnet with real USDC, and everything else on Arc Testnet with test USDC.',
     items: [
+      { title: 'Arc mainnet, with low limits', text: 'Orders matched between people, in real USDC. New, and not audited by an outside firm.' },
       { title: 'YES and NO markets', text: 'Buy, sell and claim in USDC on Arc.' },
       { title: 'X Intents', text: 'Questions drafted from debates on X, approved by a person.' },
       { title: 'AI forecasts', text: 'A second opinion with its sources, next to the market price.' },
@@ -109,14 +110,14 @@ export const ROADMAP: RoadmapStage[] = [
       { title: 'A forecast for every new market', text: 'Started automatically instead of by hand.' },
       { title: 'X Intents V3', text: 'Better questions, and one verdict that compares X, the AI and the market.' },
       { title: 'A second AI model family', text: 'So the forecasters are less alike.' },
-      { title: 'External audit', text: 'An independent review of the mainnet contracts.' },
+      { title: 'External audit', text: 'An independent review of the mainnet contract, before the limits go up.' },
     ],
   },
   {
-    label: 'Later', note: 'Only after the audit and the launch checks.',
+    label: 'Later', note: 'Only after the audit.',
     items: [
-      { title: 'Arc mainnet', text: 'Real USDC, starting with low limits.' },
-      { title: 'Higher limits', text: 'Raised step by step, when the markets have proved themselves.' },
+      { title: 'Higher limits', text: 'A new contract, raised step by step when the markets have proved themselves.' },
+      { title: 'Forecasts and passkeys on mainnet', text: 'What people already use on testnet.' },
     ],
   },
   {

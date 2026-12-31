@@ -24,7 +24,7 @@ with an evidence-based AI forecast next to the market price.
 </div>
 
 > [!IMPORTANT]
-> Probex runs on Arc Testnet with test USDC, which has no real value. The contracts have not had an external audit.
+> Probex runs on Arc mainnet with real USDC and on Arc Testnet with test USDC, which has no real value. The contracts have not had an external audit. On mainnet you can lose what you put in, so its contract has low permanent limits: 10 USDC for one order, 25 in one market, 50 in all markets.
 
 ## Why Probex
 
@@ -100,9 +100,9 @@ Fees are 0.5% when USDC enters a market and 1% on each swap, which goes to the l
 
 | | Arc Testnet (`5042002`) | Arc mainnet (`5042`) |
 |---|---|---|
-| Status | **Live** with test USDC | **Not open.** Contracts are built and tested, not deployed |
-| Contracts | V2.1 YES/NO markets | V3 YES/NO markets |
-| Buy size | From 1 USDC | 1 to 100 USDC, up to 500 USDC per wallet in 24 hours |
+| Status | **Live** with test USDC | **Live** with real USDC, new and not audited by an outside firm |
+| Contracts | V2.1 YES/NO markets, each with its own pool | One [exchange](src/contracts/exchange) that matches the orders of two people ([record](deployments/arc-5042-exchange-trial.json)) |
+| Buy size | From 1 USDC | 1 to 10 USDC an order, 25 USDC in one market, 50 USDC in all markets |
 
 **What to know today**
 
@@ -114,8 +114,8 @@ Fees are 0.5% when USDC enters a market and 1% on each swap, which goes to the l
 
 - [ ] Automatic forecasts for every new market
 - [ ] X Intents V3: X, the AI and the market compared in one verdict
-- [ ] External audit of the V3 contracts
-- [ ] Arc mainnet launch, after the [launch checks](docs/mainnet/README.md) pass
+- [ ] External audit of the mainnet contract, before higher limits
+- [ ] AI forecasts and passkey accounts on mainnet
 
 ## Contracts on Arc Testnet
 

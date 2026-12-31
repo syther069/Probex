@@ -2,11 +2,15 @@
 
 ### Is this real money?
 
-No. Probex runs on Arc Testnet with test USDC, which is free and has no value.
+That depends on the network. On **Arc mainnet** it is real USDC, and you can lose it. On **Arc Testnet** it is test USDC, which is free and has no value. The bar at the top of every page says which one you are on.
 
-### When does mainnet open?
+### Is mainnet safe?
 
-After an external audit and our own launch checks. We do not have a date, and we will not guess one.
+It is new, and no outside firm has audited its contract. So it can hold very little: 10 USDC for one order, 25 USDC in one market and 50 USDC in all markets together. Read [Trading on Arc mainnet](/docs/arc-mainnet) before you use real money.
+
+### What happens when a limit is reached?
+
+The trade box tells you before you sign. Your USDC stays in your wallet, and you can still sell. See [the limits](/docs/arc-mainnet#the-limits).
 
 ### Is there a Probex token?
 
@@ -20,11 +24,11 @@ Not fully. Your USDC and shares are in contracts on Arc that we cannot take from
 
 ### Can I sell before the end?
 
-Yes, until trading stops. The price is the one in the pool at that moment.
+Yes, until trading stops. On testnet you sell to the pool, at its price. On mainnet you sell to another person, so there has to be a buyer.
 
 ### Why did I pay more than the price I saw?
 
-Your own trade moves the price, above all in a small market. The preview shows your average price before you confirm.
+On testnet your own trade moves the price, above all in a small market. The preview shows your average price before you confirm. On mainnet you never pay more than the price of your order, plus the fee.
 
 ### Can I lose more than I paid?
 
@@ -32,7 +36,7 @@ No. The most you can lose is what you paid, plus the network fee.
 
 ### Who is on the other side of my trade?
 
-The market's pool. You never wait for another person.
+On testnet, the market's pool. You never wait for another person. On mainnet, another person. Your order can wait until somebody takes the other side.
 
 ## About the AI and X
 
@@ -46,7 +50,7 @@ No. Only the official source named in the market decides.
 
 ### Why does a market have no forecast?
 
-Forecasts are started by hand today, so some markets do not have one yet.
+Forecasts are started by hand today, so some markets do not have one yet. Markets on mainnet have none.
 
 ### Does Probex post on X for me, or read my account?
 
@@ -64,7 +68,7 @@ Dispute it while the time is running. See [how to dispute a result](/docs/disput
 
 ### Do my winnings expire?
 
-No. You can claim at any time.
+No. On testnet you can claim at any time. On mainnet winnings are sent to your wallet.
 
 ## About your account
 
