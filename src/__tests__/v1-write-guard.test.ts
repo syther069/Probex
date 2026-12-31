@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
+import { MAINNET_CONSOLE_ONLY } from '@/lib/mainnet-launch';
 import { closed } from './fixtures/closed';
 
 // Spies prove the generate job stops before any chain read or wallet client.
@@ -71,12 +72,12 @@ describe('generate job on mainnet when V2 is not ready', () => {
 });
 
 describe('generate job now that mainnet is open', () => {
-  it.each([[undefined], ['true']])('still never writes with V1 on mainnet (ENABLE_V1_WRITES=%s)', async (flag) => {
+  it.each([[undefined], ['true']])('creates nothing on mainnet, with V1 or anything else (ENABLE_V1_WRITES=%s)', async (flag) => {
     if (flag !== undefined) vi.stubEnv('ENABLE_V1_WRITES', flag);
     vi.doUnmock('@/lib/networks'); vi.resetModules();
     const { POST } = await import('@/app/api/cron/generate/route');
     const response = await POST(authorized());
-    await expect(response.json()).resolves.toMatchObject({ created: [], skipped: true, reason: V1_WRITES_DISABLED_REASON });
+    await expect(response.json()).resolves.toEqual({ skipped: true, reason: MAINNET_CONSOLE_ONLY });
     expect(readContract).not.toHaveBeenCalled();
     expect(createWalletClient).not.toHaveBeenCalled();
   });
