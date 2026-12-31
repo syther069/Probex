@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 FROM="$(pwd)"; WORK="${1:?an empty folder}"; mkdir -p "$WORK/bin" "$WORK/keys" "$WORK/state"; WORK="$(cd "$WORK" && pwd)"; R="$WORK/repo"
+REAL="$(command -v vercel || true)"
 export PATH="${PG_BIN:?the folder of the Postgres programs}:$PATH" LC_ALL=C
 fail() { echo "FAILED: $*" >&2; exit 1; }
 W="test test test test test test test test test test test junk"
@@ -34,10 +35,10 @@ all=" $* "
 case "$1 ${2:-}" in
   "whoami "*) [ ! -f "$S/signed-out" ] ;;
   "api /v9/projects/"*) p="${2#/v9/projects/}"
+    if [[ "$all" == *" -X PATCH "* ]]; then cat > "$S/protection"; exit; fi
     case "$p" in */domains) echo '{"domains":[{"name":"old.vercel.app","redirect":"x"},{"name":"probex-exchange-two.vercel.app","redirect":null,"gitBranch":null}]}' ;;
       *) [ -f "$S/project-$p" ] && cat "$S/project-$p" || { echo '{"error":{"code":"not_found"}}'; exit 1; } ;; esac ;;
   "project create") echo "{\"id\":\"prj_new\",\"name\":\"$3\",\"framework\":null}" > "$S/project-$3" ;;
-  "project protection") [[ "$all" == *" --deployment-type legacy-standard "* ]] ;;
   "env add") cat > "$S/env-$3"; sed -E 's/.* --type ([a-z]+) .*/\1/' <<<"$all" > "$S/type-$3" ;;
   "deploy --prod") d="$(sed -E 's/.* --cwd ([^ ]+) .*/\1/' <<<"$all")"; (cd "$d" && find . -type f | sort) > "$S/sent"; [ ! -f "$S/no-build" ] ;;
   *) echo "unknown: $*" >&2; exit 9 ;;
@@ -48,6 +49,7 @@ cat > "$WORK/bin/curl" <<'C'
 #!/usr/bin/env bash
 S="$STATE"; printf 'curl %s\n' "$*" >> "$S/calls"; said="$(cat)"
 [ ! -f "$S/broken" ] || { printf 'oops\n500'; exit; }
+[ ! -f "$S/login" ] || { printf '<!doctype html><html>Log in to Vercel</html>\n401'; exit; }
 if [ -f "$S/open-door" ] || [ "$said" = "header = \"Authorization: Bearer $(cat "$S/env-EXCHANGE_SITE_SECRET")\"" ]; then
   n="$(tr ',' '\n' < "$S/env-EXCHANGE_WALLETS" | grep -c 0x)"
   printf '{"chainId":5042,"exchange":"%s","operator":"%s","tradingWallets":%s}\n200' "$(cat "$S/env-EXCHANGE_ADDRESS")" "$OPERATOR" "$n"
@@ -79,7 +81,7 @@ expect() {
   done
   echo "ok: $words"; LAST="$out"
 }
-untouched() { ! grep -qE "project create|env add|deploy|protection" "$STATE/calls" 2>/dev/null && [ ! -f "$R/.env.local" ] || fail "something was changed"; }
+untouched() { ! grep -qE "project create|env add|deploy|PATCH" "$STATE/calls" 2>/dev/null && [ ! -f "$R/.env.local" ] || fail "something was changed"; }
 P="a hidden password" E="$(at exchange)" L="$T1,$T2"
 expect yes "Nothing was changed and nobody was asked" "" "" "$L"; [ ! -f "$STATE/calls" ] || fail "the dry run called somebody"
 echo "$LAST" | sed 's/^/    /'
@@ -122,6 +124,16 @@ expect yes "Project: there already" "$P" "$E" "$L" --go
 [ "$("${Q[@]}" -d exchange -c "select count(*) from exchange_about" | tr -d '\r')" = 1 ] || fail "the tables"
 touch "$STATE/open-door"; expect no "without the secret. Stop it now" "$P" "$E" "$L" --go; rm "$STATE/open-door"
 touch "$STATE/broken"; expect no "does not answer (status 500)" "$P" "$E" "$L" --go; rm "$STATE/broken"
+touch "$STATE/login"; expect no "Deployment Protection" "$P" "$E" "$L" --go; rm "$STATE/login"
+[ "$(cat "$STATE/protection")" = '{"ssoProtection":{"deploymentType":"prod_deployment_urls_and_all_previews"}}' ] || fail "the protection"
+# Does the command that is installed here know every option the script uses? Its help needs no account.
+if [ -n "$REAL" ]; then
+  for c in "api" "project create" "env add" "deploy" "whoami"; do
+    { "$REAL" $c --help; "$REAL" --help; } > "$WORK/help" 2>&1 </dev/null || true
+    for option in $(grep "^$c" "$STATE/calls" | grep -oE ' --?[A-Za-z][a-z-]*' | sort -u); do grep -qE -- "(^|[ ,])$option([ ,]|$)" "$WORK/help" || fail "vercel $c does not know $option"; done
+  done
+  echo "ok: every option is known to $("$REAL" --version 2>/dev/null </dev/null | tail -1)"
+fi
 grep -v "^curl\|^whoami" "$STATE/calls" | grep -v -- "--scope team_owner" && fail "a call without the account"
-grep -v "^curl\|^whoami" "$STATE/calls" | grep -v "probex-exchange\|/v9/projects/prj_new/domains" && fail "a call for another project"
+grep -v "^curl\|^whoami" "$STATE/calls" | grep -v "probex-exchange\|/v9/projects/prj_new" && fail "a call for another project"
 echo "HOST PRACTICE PASSED"

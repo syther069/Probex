@@ -116,8 +116,9 @@ ID="$(json 'o.id' <<<"$found")"
 for w in $WEBSITE; do [ "$ID" != "$w" ] || stop "that is the project of the website"; done
 [ -z "$(json 'o.link ? "yes" : ""' <<<"$found")" ] || stop "$PROJECT is connected to a Git repository. It must be a project of its own without one"
 [[ "$(json 'o.framework ?? "none"' <<<"$found")" =~ ^(none|container)$ ]] || stop "$PROJECT holds something else already"
-# Every address except the one of the running version asks for a Vercel login.
-v project protection enable "$PROJECT" --vercel-authentication --deployment-type legacy-standard >/dev/null 2>&1 || stop "the protection of $PROJECT was not set"
+# Every address except the one of the running version asks for a Vercel login. That one must be open for our site, and has the secret.
+printf '%s' '{"ssoProtection":{"deploymentType":"prod_deployment_urls_and_all_previews"}}' \
+  | vercel api "/v9/projects/$ID" -X PATCH --input - --scope "$TEAM" --cwd "$COPY" --non-interactive >/dev/null 2>&1 || stop "the protection of $PROJECT was not set"
 
 # The same secret again when this site has one for this server.
 SECRET="$([ -f "$SITE" ] && sed -n 's/^EXCHANGE_SITE_SECRET=\([0-9a-f]\{64\}\)[[:space:]]*$/\1/p' "$SITE" | tail -1 || true)"
@@ -163,6 +164,9 @@ for try in 1 2 3 4 5 6; do
   [ "$(tail -1 <<<"$open")" = 200 ] && break
   [ "$try" = 6 ] || sleep "${PAUSE:-5}"
 done
+if [ "$(tail -1 <<<"$open")" != 200 ] && grep -qi "<html" <<<"$open"; then
+  stop "Vercel answers with a page of its own instead of the server (status $(tail -1 <<<"$open")). If it asks for a login: vercel.com, $PROJECT, Settings, Deployment Protection. The settings are done, so run this again afterwards"
+fi
 [ "$(tail -1 <<<"$open")" = 200 ] || stop "the server does not answer (status $(tail -1 <<<"$open")). Its log says why: vercel logs --project $PROJECT. The settings are done, so repair the cause and run this again"
 [ "$(tail -1 <<<"$shut")" = 401 ] && grep -q unauthorized <<<"$shut" || stop "the server answers somebody without the secret. Stop it now: vercel project pause $PROJECT"
 count="$(tr ',' '\n' <<<"$WALLETS" | wc -l | tr -d ' ')"
