@@ -7,6 +7,7 @@ import { USDC_ABI } from '@/lib/usdc';
 import { PlainError } from '@/lib/v2-trade-ui';
 import { exchangeMessage, UNAVAILABLE } from './messages';
 import { mostItTakes, type Side } from './trade';
+import { amountText } from './words';
 import { CANCEL_TYPES, ORDER_TYPES, orderDomain, orderHash, readMarket, readOrder, readPortfolio, readRules, readTraders, readWallet, type ExchangeMarket, type ExchangeOrder, type ExchangePortfolio, type ExchangeRules, type OrderView, type WalletView } from './types';
 
 export class ExchangeError extends PlainError {
@@ -154,8 +155,9 @@ const EXCHANGE_ABI = parseAbi([
   'function cancelOrder(Order order)',
   'function cancelAllOrders()',
   'function sendUnpaid(address wallet)',
+  'function merge(bytes32 marketId, uint128 amount)',
 ]);
-type Call = { functionName: 'cancelOrder'; args: [ExchangeOrder] } | { functionName: 'cancelAllOrders'; args: [] } | { functionName: 'sendUnpaid'; args: [Address] };
+type Call = { functionName: 'merge'; args: [Hex, bigint] } | { functionName: 'cancelOrder'; args: [ExchangeOrder] } | { functionName: 'cancelAllOrders'; args: [] } | { functionName: 'sendUnpaid'; args: [Address] };
 
 /** Tries the call, asks the wallet to send it, and waits until Arc has done it. Returns only then. */
 async function onArc(clients: Clients, call: Call, refused: string): Promise<void> {
@@ -201,6 +203,12 @@ export async function cancelOnArc(clients: Clients, o: OrderView): Promise<strin
 export async function cancelAllOnArc(clients: Clients): Promise<string> {
   await onArc(clients, { functionName: 'cancelAllOrders', args: [] }, NOT_TAKEN);
   return 'Every order you signed until now is cancelled on Arc. What was matched before stays.';
+}
+
+/** Turns the wallet's own YES and NO of one market, the same number of each, back into USDC. Possible until the result is final. */
+export async function mergePairs(clients: Clients, market: Hex, amount: bigint): Promise<string> {
+  await onArc(clients, { functionName: 'merge', args: [market, amount] }, 'Arc would not accept this. The result is already final, or you no longer hold that many of both. Nothing was sent.');
+  return `${amountText(amount, 'USDC')} went to your wallet for ${amountText(amount, 'YES')} and ${amountText(amount, 'NO')}.`;
 }
 
 /** Asks the exchange to send again what USDC refused before. It can only go to this wallet. */

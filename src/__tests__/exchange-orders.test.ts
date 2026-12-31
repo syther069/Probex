@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recoverTypedDataAddress, UserRejectedRequestError, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { cancelAllOnArc, cancelOnArc, cancelOrder, placeOrder, sendHeld } from '@/lib/exchange/orders';
+import { cancelAllOnArc, cancelOnArc, cancelOrder, mergePairs, placeOrder, sendHeld } from '@/lib/exchange/orders';
 import { CANCEL_TYPES, ORDER_TYPES, orderDomain, orderHash, readOrder, readRules } from '@/lib/exchange/types';
 import { MARKET, orderJson } from './fixtures/exchange';
 
@@ -87,6 +87,14 @@ describe('placing an order', () => {
     expect(sign).not.toHaveBeenCalled();
     // The same call at a higher fee is the same call.
     instead('repriced'); await expect(cancelAllOnArc(clients)).resolves.toMatch(/is cancelled on Arc/);
+  });
+
+  it('turns pairs of YES and NO back into USDC on Arc, without our server', async () => {
+    expect(await mergePairs(clients, MARKET, 5n * T)).toBe('5.00 USDC went to your wallet for 5.00 YES and 5.00 NO.');
+    expect(simulate.mock.calls[0][0]).toMatchObject({ address: rules.exchange, functionName: 'merge', args: [MARKET, 5n * T], account: account.address });
+    expect(approve).toHaveBeenCalledTimes(1); expect(site).not.toHaveBeenCalled();
+    simulate.mockRejectedValueOnce(new Error('WrongStatus')); await expect(mergePairs(clients, MARKET, 5n * T)).rejects.toThrow(/already final, or you no longer hold/);
+    approve.mockRejectedValueOnce(rejected()); await expect(mergePairs(clients, MARKET, 5n * T)).rejects.toThrow('You did not confirm it in your wallet, so nothing changed.');
   });
 
   it('tells a wallet that is not invited so, and what became of its USDC permission', async () => {

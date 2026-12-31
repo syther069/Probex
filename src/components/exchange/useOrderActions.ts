@@ -1,19 +1,21 @@
 'use client';
 
+import type { Hex } from 'viem';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { useTradeNetwork } from '@/components/network/TradeNetwork';
 import { useWallet } from '@/hooks/useWallet';
-import { cancelAllOnArc, cancelOnArc, cancelOrder, sendHeld, type Clients } from '@/lib/exchange/orders';
+import { cancelAllOnArc, cancelOnArc, cancelOrder, mergePairs, sendHeld, type Clients } from '@/lib/exchange/orders';
 import type { OrderView } from '@/lib/exchange/types';
 import { PlainError } from '@/lib/v2-trade-ui';
 
 export type OrderActions = {
   /** Free, asked of our server. */
   cancel: (order: OrderView) => Promise<string>;
-  /** These three are transactions of the wallet on Arc. */
+  /** These are transactions of the wallet on Arc. */
   cancelOnArc: (order: OrderView) => Promise<string>;
   cancelAll: () => Promise<string>;
   sendHeld: () => Promise<string>;
+  merge: (market: Hex, amount: bigint) => Promise<string>;
 };
 
 /** What the connected wallet can do with its orders. Each gives back the sentence to show, or throws one. Only `cancel` asks our server. */
@@ -35,5 +37,6 @@ export function useOrderActions(onDone: () => void): OrderActions {
     cancelOnArc: (order) => run((c) => cancelOnArc(c, order)),
     cancelAll: () => run(cancelAllOnArc),
     sendHeld: () => run(sendHeld),
+    merge: (market, amount) => run((c) => mergePairs(c, market, amount)),
   };
 }
