@@ -130,7 +130,7 @@ This way was practised with a real Safe 1.5.0 on a private copy of Arc. The orde
   5. Look at the list of markets: hide again what was hidden since, add again what was added since, with the same words and times.
   6. Resume the exchange. What happened on Arc has read itself back in.
 - **The contract** cannot be changed or taken back. To leave it: pause it, let the open markets end and pay out, send the fees (`sendFees()`), and put up a new one with a new deploying
-  wallet, for about 0.13 USDC: [step 9 of the runbook](exchange-runbook.md#9-after-the-trial-the-exchange-of-the-opening-owner).
+  wallet, for about 0.14 USDC: [step 9 of the runbook](exchange-runbook.md#9-after-the-trial-the-exchange-of-the-opening-owner).
 
 ## Afterwards
 

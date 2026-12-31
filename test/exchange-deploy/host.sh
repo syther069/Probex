@@ -40,7 +40,7 @@ case "$1 ${2:-}" in
       *) [ -f "$S/project-$p" ] && cat "$S/project-$p" || { echo '{"error":{"code":"not_found"}}'; exit 1; } ;; esac ;;
   "project create") echo "{\"id\":\"prj_new\",\"name\":\"$3\",\"framework\":null}" > "$S/project-$3" ;;
   "env add") cat > "$S/env-$3"; sed -E 's/.* --type ([a-z]+) .*/\1/' <<<"$all" > "$S/type-$3" ;;
-  "deploy --prod") d="$(sed -E 's/.* --cwd ([^ ]+) .*/\1/' <<<"$all")"; (cd "$d" && find . -type f | sort) > "$S/sent"; [ ! -f "$S/no-build" ] ;;
+  "deploy --prod") d="$(sed -E 's/.* --cwd ([^ ]+) .*/\1/' <<<"$all")"; (cd "$d" && find . -type f | sort) > "$S/sent"; [ ! -f "$S/no-build" ] || { echo "Error: cargo build failed" >&2; exit 1; } ;;
   *) echo "unknown: $*" >&2; exit 9 ;;
 esac
 V
@@ -109,8 +109,11 @@ echo '{"id":"prj_website","name":"probex-exchange"}' > "$STATE/project-probex-ex
 expect no "that is the project of the website" "$P" "$E" "$L" --go; untouched
 rm "$STATE/project-probex-exchange"
 
+echo 'EXCHANGE_LOCAL_URL=http://127.0.0.1:8797' > "$R/.env.local"
+expect no "has EXCHANGE_LOCAL_URL" "$P" "$E" "$L" --go
 printf 'DATABASE_URL="postgres://site"\nEXCHANGE_URL=https://old.example\nLAST=1' > "$R/.env.local"
 touch "$STATE/no-build"; expect no "Vercel did not finish" "$P" "$E" "$L" --go; rm "$STATE/no-build"
+grep -q "Vercel: Error: cargo build failed" <<<"$LAST" || fail "the words of Vercel are missing"
 grep -q old.example "$R/.env.local" || fail "the site was changed before the server ran"
 expect yes "Done. The server runs at https://probex-exchange-two.vercel.app" "$P" "$E" "$L" --go
 value() { cat "$STATE/env-$1"; }
