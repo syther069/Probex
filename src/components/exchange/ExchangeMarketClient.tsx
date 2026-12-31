@@ -4,7 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAccount } from 'wagmi';
+import { useAccount, usePublicClient } from 'wagmi';
 import { CheckCircle2, ChevronDown, ChevronRight, Clock, Gavel, ShieldCheck, XCircle } from 'lucide-react';
 import { detailPriceModel, PriceBar } from '@/components/markets/DetailTradeSummary';
 import { MarketTimeline } from '@/components/markets/MarketTimeline';
@@ -20,6 +20,7 @@ import Sheet from '@/components/ui/Sheet';
 import { formatUsd, usdcUnit } from '@/components/ui/format';
 import { useRefreshUsdcBalance } from '@/hooks/useArcUsdcBalance';
 import { useGlobalTime } from '@/hooks/useGlobalTime';
+import { fullNote, readLimits } from '@/lib/exchange/limits';
 import { fetchMarket, fetchRules, fetchWallet } from '@/lib/exchange/orders';
 import { statusOf, unusedMarket } from '@/lib/exchange/listed';
 import { bestCents, withoutOwn, yesPrice, type Token } from '@/lib/exchange/trade';
@@ -32,6 +33,7 @@ import MarketHeader from '@/app/market/[id]/sections/MarketHeader';
 import SettlementSection from '@/app/market/[id]/sections/SettlementSection';
 import WaitingOrders from './WaitingOrders';
 import MergePairs from './MergePairs';
+import RealMoneyNote from './RealMoneyNote';
 import { useOrderActions } from './useOrderActions';
 import YourOrders from './YourOrders';
 
@@ -58,10 +60,13 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
   const fresh = useQuery({ queryKey: ['exchange-market', initial.id], queryFn: () => fetchMarket(initial.id), initialData: initial, initialDataUpdatedAt: renderedAt * 1000, staleTime: 4_000, refetchInterval: 6_000, retry: 1 });
   const market = fresh.data;
   const rules = useQuery({ queryKey: ['exchange-rules'], queryFn: fetchRules, staleTime: 60_000, retry: 2 }).data ?? null;
+  // From the contract itself, because the server does not refuse a buy for which there is no room: it waits.
+  const arc = usePublicClient({ chainId: trade.chain.id });
+  const limits = useQuery({ queryKey: ['exchange-limits', trade.exchange], queryFn: () => readLimits(arc!, trade.exchange!), enabled: Boolean(arc && trade.exchange) && market.trading, staleTime: 10_000, refetchInterval: 20_000, retry: 1 }).data ?? null;
   const own = useQuery({ queryKey: ['exchange-wallet', address, initial.id], queryFn: () => fetchWallet(address!, initial.id), enabled: !!address, staleTime: 3_000, refetchInterval: 6_000, retry: 1 });
   const wallet = address ? own.data ?? null : null;
   const refresh = () => {
-    for (const key of ['exchange-market', 'exchange-wallet', 'exchange-order']) void client.invalidateQueries({ queryKey: [key] });
+    for (const key of ['exchange-limits', 'exchange-market', 'exchange-wallet', 'exchange-order']) void client.invalidateQueries({ queryKey: [key] });
     void refreshBalance();
   };
 
@@ -78,6 +83,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
   const book = withoutOwn(market.book, wallet?.orders ?? []);
   const buyCents = { YES: bestCents(book, { buy: true, yes: true }), NO: bestCents(book, { buy: true, yes: false }) };
   const centsText = (token: Token) => (buyCents[token] === null ? null : `${buyCents[token]}¢`);
+  const full = fullNote(limits, market.locked, unit);
   const holds = wallet !== null && wallet.yes + wallet.no > 0n;
 
   const label: [string, ChipTone, string] = resolved
@@ -98,6 +104,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
       {isOpen ? (
         <>
           <WaitingOrders book={book} />
+          {full && <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-[13px] text-ink">{full} You can sell, and you can buy from somebody who sells. Other buys wait.</p>}
           <div className="space-y-2.5">
             {(['YES', 'NO'] as const).map((token) => (
               <button key={token} type="button" onClick={() => setSheet({ buy: true, token })}
@@ -113,6 +120,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
               </button>
             )}
           </div>
+          <RealMoneyNote limits={limits} local={trade.local} />
         </>
       ) : (
         <div className="p-5 rounded-2xl bg-sunken/60 border border-rule space-y-2 text-center">
@@ -236,7 +244,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
       <MobileTradeBar yes={centsText('YES')} no={centsText('NO')} label={isOpen ? 'Trade' : resolved ? 'Settlement' : 'Details'} onOpen={() => setPanelOpen(true)} />
       <Sheet open={panelOpen && sheet === null} onClose={() => setPanelOpen(false)} title={title} description={subtitle}>{controls}</Sheet>
       {sheet && (
-        <ExchangeTradeSheet market={market} rules={rules} wallet={wallet} walletError={own.isError} initial={sheet} onChanged={refresh} onClose={() => { setSheet(null); refresh(); }} />
+        <ExchangeTradeSheet market={market} rules={rules} limits={limits} wallet={wallet} walletError={own.isError} initial={sheet} onChanged={refresh} onClose={() => { setSheet(null); refresh(); }} />
       )}
     </>
   );

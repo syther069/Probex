@@ -97,14 +97,14 @@ describe('placing an order', () => {
     approve.mockRejectedValueOnce(rejected()); await expect(mergePairs(clients, MARKET, 5n * T)).rejects.toThrow('You did not confirm it in your wallet, so nothing changed.');
   });
 
-  it('tells a wallet that is not invited so, and what became of its USDC permission', async () => {
+  it('tells a wallet whose orders the server does not take so, and what became of its USDC permission', async () => {
     const refuse = () => site.mockImplementation(async (path: string) => (path.includes('/wallets/') ? Response.json(wallet()) : Response.json({ error: 'not_invited' }, { status: 403 })));
     refuse();
     const said = await place().catch((e) => e.message);
-    expect(said).toBe('Trading is open to invited wallets only for now, and this wallet is not one of them. No order was placed. The USDC permission you just gave stays until you use or change it.');
+    expect(said).toBe('The exchange does not take orders from this wallet right now. No order was placed. The USDC permission you just gave stays until you use or change it.');
     // A sale needs no permission, so there is none to speak of.
     const sale = await place({ side: { buy: false, yes: true } }).catch((e) => e.message);
-    expect(sale).toBe('Trading is open to invited wallets only for now, and this wallet is not one of them. No order was placed.');
+    expect(sale).toBe('The exchange does not take orders from this wallet right now. No order was placed.');
     // It is an answer, so nobody asks whether the order arrived.
     expect(site.mock.calls.some(([path]) => /\/orders\/0x/.test(path))).toBe(false);
   });

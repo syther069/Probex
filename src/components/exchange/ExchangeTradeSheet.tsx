@@ -12,12 +12,14 @@ import Sheet from '@/components/ui/Sheet';
 import { usdcUnit } from '@/components/ui/format';
 import { useWallet } from '@/hooks/useWallet';
 import { fetchOrder, placeOrder, type PlaceStep } from '@/lib/exchange/orders';
+import { fullNote, limitNote, type LimitsNow } from '@/lib/exchange/limits';
 import { bestCents, LOT, mostItTakes, orderProblem, previewOrder, tokensFor, withoutOwn, type Token } from '@/lib/exchange/trade';
 import type { ExchangeMarket, ExchangeRules, OrderView, WalletView } from '@/lib/exchange/types';
 import { amountText, atMostText } from '@/lib/exchange/words';
 import { acceptTerms, termsAccepted } from '@/lib/terms-acceptance';
 import { friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
 import OrderResult from './OrderResult';
+import RealMoneyNote from './RealMoneyNote';
 
 const STEP_TEXT: Record<PlaceStep, string> = {
   checking: 'Checking your wallet…', approving: 'Allow this USDC amount in your wallet…', confirming: 'Waiting for Arc to confirm the permission…',
@@ -28,8 +30,8 @@ const field = 'flex min-h-[54px] items-center gap-2 rounded-lg border border-rul
 const input = 'min-w-0 flex-1 bg-transparent font-mono text-2xl font-semibold text-ink outline-none placeholder:text-ink-3 num';
 
 /** Buy or sell on the exchange: an order with a price, signed by the connected wallet and matched with somebody else's. */
-export default function ExchangeTradeSheet({ market, rules, wallet, walletError, initial, onChanged, onClose }: {
-  market: ExchangeMarket; rules: ExchangeRules | null; wallet: WalletView | null; walletError: boolean;
+export default function ExchangeTradeSheet({ market, rules, limits, wallet, walletError, initial, onChanged, onClose }: {
+  market: ExchangeMarket; rules: ExchangeRules | null; limits: LimitsNow | null; wallet: WalletView | null; walletError: boolean;
   initial: { buy: boolean; token: Token; amount?: number }; onChanged: () => void; onClose: () => void;
 }) {
   const trade = useTradeNetwork();
@@ -56,6 +58,7 @@ export default function ExchangeTradeSheet({ market, rules, wallet, walletError,
   const raw = parseUsdc(amount);
   const tokens = raw === null || cents === null || !rules ? 0n : buy ? tokensFor(raw, cents, rules.minBuy) : raw - raw % LOT;
   const deal = cents !== null && tokens > 0n ? previewOrder(side, tokens, cents, book, market.feeBps) : null;
+  const limit = deal ? limitNote({ buy, tokens, limits, locked: market.locked, unit }) : null;
   const small = buy && cents !== null && raw !== null && raw > 0n && rules !== null && raw < rules.minBuy;
   const problem = !rules ? null
     : raw === null ? 'Enter a valid amount with up to 6 decimals.'
@@ -112,7 +115,7 @@ export default function ExchangeTradeSheet({ market, rules, wallet, walletError,
         <p className="text-sm text-ink">{market.question}</p>
         {placed && result ? (
           <>
-            <OrderResult order={result} unit={unit} explorer={trade.local ? null : trade.explorer} />
+            <OrderResult order={result} unit={unit} explorer={trade.local ? null : trade.explorer} full={fullNote(limits, market.locked, unit)} />
             <button type="button" onClick={reset} className={`${buttonClasses('secondary', 'lg')} w-full`}>Place another order</button>
           </>
         ) : (
@@ -175,15 +178,16 @@ export default function ExchangeTradeSheet({ market, rules, wallet, walletError,
             ) : null}
             {deal && !problem ? (
               <p className="text-xs leading-relaxed text-ink-2">
-                {deal.now === 0n ? `Nobody waits at ${cents}¢ now. Your order waits until someone takes the other side, you cancel it, or trading ends.`
+                {limit ? <span className="font-medium text-warning">{limit}</span> : deal.now === 0n ? `Nobody waits at ${cents}¢ now. Your order waits until someone takes the other side, you cancel it, or trading ends.`
                   : deal.now === deal.tokens ? `All of it can be matched now, for about ${amountText(deal.nowUsdc, unit)}.`
                     : `About ${amountText(deal.now, token)} can be matched now, for about ${amountText(deal.nowUsdc, unit)}. The rest waits.`}
                 {asksPermission ? ` First your wallet asks for permission to use up to ${atMostText(permission, unit)}. That costs a small network fee. Then it asks for one free signature.` : wallet ? ' Your wallet asks for one free signature.' : ''}
               </p>
             ) : null}
+            <RealMoneyNote limits={limits} local={trade.local} />
             {asksTerms ? (
               <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs leading-relaxed text-ink">
-                <p>{trade.local ? 'This copy uses test USDC. On Arc mainnet it is real, and you can lose all of it.' : 'This is real USDC, and you can lose all of it.'} Probex is new software: its contract, its sources or this site can fail. A match cannot be undone. Probex is independent and is not made or endorsed by Circle, Arc or xAI.</p>
+                <p>The contract, its sources or this site can fail. A match cannot be undone. Probex is independent and is not made or endorsed by Circle, Arc or xAI.</p>
                 <label className="flex min-h-[44px] cursor-pointer items-center gap-2">
                   <input type="checkbox" checked={agreedBy === address} onChange={(e) => setAgreedBy(e.target.checked ? address : null)} className="h-5 w-5 shrink-0 accent-current" />
                   <span>I am of legal age, I may use prediction markets where I live, and I accept the <Link href="/terms" target="_blank" rel="noopener" className="underline">Terms</Link>.</span>

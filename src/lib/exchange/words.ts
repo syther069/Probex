@@ -27,12 +27,13 @@ export function matchedText(o: OrderView, unit: string): string | null {
 
 export type Result = { tone: 'done' | 'busy' | 'waiting' | 'closed'; title: string; text: string };
 
-/** The answer to "what happened to my order?". */
-export function orderResult(o: OrderView, unit: string): Result {
+/** The answer to "what happened to my order?". `full` says which limit is reached (limits.ts), for a buy that waits because of it. */
+export function orderResult(o: OrderView, unit: string, full: string | null = null): Result {
   const matched = matchedText(o, unit);
   if (o.state === 'done') return { tone: 'done', title: 'Matched', text: matched ?? '' };
   if (o.state === 'matched' || o.state === 'sent') return { tone: 'busy', title: 'Matched, not confirmed yet', text: 'Someone took the other side. The match is on its way to Arc, and this page shows when it is confirmed.' };
   if (o.state === 'closed') return { tone: 'closed', title: closedText(o.reason), text: matched ?? 'Nothing was matched, and nothing left your wallet.' };
+  if (full && o.buy) return { tone: 'waiting', title: matched ? 'Matched in part, then a limit was reached' : 'Waiting, because a limit is reached', text: `${matched ? `${matched} ` : ''}${full} ${matched ? 'The rest of your order' : 'Your order'} waits until somebody sells or there is room again. Your USDC stays in your wallet. You can cancel it on this page.` };
   const rest = amountText(o.amount - o.filled, o.yes ? 'YES' : 'NO');
   return matched
     ? { tone: 'waiting', title: 'Matched in part', text: `${matched} The other ${rest} wait for someone to take the other side.` }

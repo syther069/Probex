@@ -13,8 +13,8 @@ const LOOK: Record<Result['tone'], { box: string; icon: React.ReactNode }> = {
 };
 
 /** What became of an order, in words. A match counts as done only when Arc has confirmed it. */
-export default function OrderResult({ order, unit, explorer }: { order: OrderView; unit: string; explorer: string | null }) {
-  const { tone, title, text } = orderResult(order, unit);
+export default function OrderResult({ order, unit, explorer, full }: { order: OrderView; unit: string; explorer: string | null; full?: string | null }) {
+  const { tone, title, text } = orderResult(order, unit, full);
   const tx = order.fills.findLast((f) => f.tx)?.tx;
   return (
     <div role="status" className={`flex gap-2.5 rounded-lg border p-3 text-sm ${LOOK[tone].box}`}>
