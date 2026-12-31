@@ -367,6 +367,11 @@ async fn strict_node(chain: u16, refuse: std::ops::Range<u32>, http_error: bool)
             return (StatusCode::OK, json!({ "jsonrpc": "2.0", "id": question["id"], "result": "0x7530" }).to_string());
         }
         if question["method"] == "eth_getLogs" {
+            // Arc takes ten kinds of events in one question and no more.
+            if question["params"][0]["topics"][0].as_array().is_some_and(|kinds| kinds.len() > 10) {
+                let error = json!({ "code": -32012, "message": "requested range too large" });
+                return (StatusCode::OK, json!({ "jsonrpc": "2.0", "id": question["id"], "error": error }).to_string());
+            }
             let mut list = list.lock().expect("lock");
             list.push(question["params"][0].clone());
             if refuse.contains(&u32::try_from(list.len()).expect("few")) {
