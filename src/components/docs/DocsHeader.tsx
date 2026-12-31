@@ -9,7 +9,7 @@ import { DocsSearchButton } from './DocsSearch';
 /** The docs have their own header: nothing of the app, only the way to it. */
 export default function DocsHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-rule bg-page/90 backdrop-blur-xl supports-[backdrop-filter]:bg-page/75">
+    <header className="sticky top-[var(--net-bar)] z-40 border-b border-rule bg-page/90 backdrop-blur-xl supports-[backdrop-filter]:bg-page/75">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-10 focus:rounded-full focus:bg-cta focus:px-4 focus:py-2 focus:text-sm focus:text-on-cta">
         Skip to content
       </a>

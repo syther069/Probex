@@ -49,7 +49,7 @@ export function AppTopBarView({
 }) {
   const items = variant === 'marketing' ? NAV_MARKETING : NAV_PRIMARY;
   return (
-    <header className="sticky top-0 z-50 border-b border-rule bg-page/90 backdrop-blur supports-[backdrop-filter]:bg-page/75">
+    <header className="sticky top-[var(--net-bar)] z-50 border-b border-rule bg-page/90 backdrop-blur supports-[backdrop-filter]:bg-page/75">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-10 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:text-sm focus:text-ink">
         Skip to content
       </a>

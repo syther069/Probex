@@ -471,7 +471,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               </section>
           </div>
 
-          <aside className="space-y-3 xl:sticky xl:top-20 xl:self-start" aria-label={exchange ? 'Your positions' : 'Your positions, AI record and recent trades'}>
+          <aside className="space-y-3 xl:sticky xl:top-[calc(5rem+var(--net-bar))] xl:self-start" aria-label={exchange ? 'Your positions' : 'Your positions, AI record and recent trades'}>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
               {record && (
                 <RailCard title="AI track record">

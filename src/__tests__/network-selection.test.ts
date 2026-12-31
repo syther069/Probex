@@ -24,15 +24,15 @@ describe('network selection', () => {
     expect(parseNetwork(undefined)).toBeNull();
   });
 
-  it('defaults to testnet while mainnet is in prelaunch', () => {
-    expect(defaultNetwork()).toBe('testnet');
-    expect(selectNetwork({})).toBe('testnet');
+  it('shows mainnet on the first visit, now that it is open', () => {
+    expect(defaultNetwork()).toBe('mainnet');
+    expect(selectNetwork({})).toBe('mainnet');
   });
 
   it('prefers the URL param, then the cookie, then the default', () => {
     expect(selectNetwork({ param: 'mainnet', cookie: 'testnet' })).toBe('mainnet');
-    expect(selectNetwork({ param: 'junk', cookie: 'mainnet' })).toBe('mainnet');
-    expect(selectNetwork({ param: null, cookie: 'junk' })).toBe('testnet');
+    expect(selectNetwork({ param: 'junk', cookie: 'testnet' })).toBe('testnet');
+    expect(selectNetwork({ param: null, cookie: 'junk' })).toBe('mainnet');
   });
 
   it('adds or replaces the network param and keeps the link form', () => {

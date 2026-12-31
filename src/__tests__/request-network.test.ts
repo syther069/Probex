@@ -31,13 +31,13 @@ describe('getRequestNetwork', () => {
   });
 
   it('falls back to the cookie', async () => {
-    state.cookie = 'mainnet';
-    expect(await getRequestNetwork()).toBe('mainnet');
+    state.cookie = 'testnet';
+    expect(await getRequestNetwork()).toBe('testnet');
   });
 
-  it('defaults to testnet', async () => {
-    expect(await getRequestNetwork()).toBe('testnet');
+  it('defaults to mainnet', async () => {
+    expect(await getRequestNetwork()).toBe('mainnet');
     state.cookie = 'junk';
-    expect(await getRequestNetwork()).toBe('testnet');
+    expect(await getRequestNetwork()).toBe('mainnet');
   });
 });

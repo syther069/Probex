@@ -7,6 +7,7 @@ import Logo from '@/components/ui/Logo';
 import { cx } from '@/components/ui/cx';
 import { GITHUB_URL } from '@/lib/links';
 import NetworkPill from './NetworkPill';
+import { networkSwitchOn } from '@/lib/network-selection';
 
 export interface SidebarItem { label: string; href: string; icon: Icon; external?: boolean }
 
@@ -154,7 +155,7 @@ export function AppSidebar({ pathname, badges }: { pathname: string; badges?: Re
   return (
     <aside
       aria-label="Sidebar"
-      className="app-rail fixed inset-y-0 left-0 z-40 hidden w-[var(--rail-w)] flex-col overflow-hidden border-r border-rule bg-page transition-[width] duration-300 ease-out-expo lg:flex"
+      className="app-rail fixed bottom-0 left-0 top-[var(--net-bar)] z-40 hidden w-[var(--rail-w)] flex-col overflow-hidden border-r border-rule bg-page transition-[width] duration-300 ease-out-expo lg:flex"
     >
       <Link href="/" aria-label="Probex home" className="flex h-16 shrink-0 items-center gap-3 overflow-hidden border-b border-rule px-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cta">
         <Logo size={26} />
@@ -186,10 +187,12 @@ export function SidebarDrawer({ open, onClose, pathname, badges }: { open: boole
             <X aria-hidden className="h-5 w-5" />
           </button>
         </div>
-        <div className="flex items-center justify-between border-b border-rule px-5 py-3">
-          <span className="text-[13px] text-ink-3">Network</span>
-          <NetworkPill />
-        </div>
+        {!networkSwitchOn() && (
+          <div className="flex items-center justify-between border-b border-rule px-5 py-3">
+            <span className="text-[13px] text-ink-3">Network</span>
+            <NetworkPill />
+          </div>
+        )}
         <AppSidebarView pathname={pathname} badges={badges} onNavigate={onClose} />
       </div>
     </div>

@@ -227,7 +227,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
                 </div>
               </details>
             </div>
-            <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-[24px] scroll-quiet lg:block" aria-label="Trade">
+            <aside className="sticky top-[calc(5rem+var(--net-bar))] hidden max-h-[calc(100dvh-6rem-var(--net-bar))] overflow-y-auto overscroll-contain rounded-[24px] scroll-quiet lg:block" aria-label="Trade">
               <TradePanel title={title} subtitle={subtitle} needsSignIn={false} onSignIn={() => {}}>{controls}</TradePanel>
             </aside>
           </div>

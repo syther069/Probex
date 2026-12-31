@@ -18,7 +18,6 @@ vi.mock('@/hooks/useWallet', () => ({ useWallet: () => ({ isWrongNetwork: false 
 vi.mock('@/components/markets/LiveActivity', () => ({ default: () => null }));
 vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => s.trade, useWalletNetwork: () => ({ id: 'mainnet' }) }));
 const { default: MarketsClient } = await import('@/app/markets/MarketsClient');
-const { default: NetworkPill } = await import('@/components/layout/NetworkPill');
 const { NetworkProvider } = await import('@/components/network/NetworkProvider');
 
 const NOW = 1_800_000_000;
@@ -64,21 +63,6 @@ describe('the Markets list on mainnet', () => {
     const shown = page({ version: 'v2_1', testnet: true });
     for (const part of ['Where the AI, X and the price disagree. Trades use test USDC on Arc Testnet.', '|Market price|AI forecast|X lean|', 'sorted by biggest ai gap', '|Market|Market, AI and X|Trade|', 'what you can claim']) expect(shown).toContain(part);
     expect(sortsOf(false)).toEqual(Object.keys(MARKET_SORT_LABELS));
-  });
-});
-
-describe('the network button', () => {
-  beforeEach(() => { vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet'); vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'true'); });
-  afterEach(() => vi.unstubAllEnvs());
-  const html = (node: ReactNode) => renderToStaticMarkup(<NetworkProvider>{node}</NetworkProvider>);
-  it('is right in the first picture: the server sends both, and the page shows the one of its network', () => {
-    const first = html(<NetworkPill />);
-    expect(first).toMatch(/<span data-only-network="testnet"[^>]*>.*?Network: Arc Testnet\./);
-    expect(first).toMatch(/<span data-only-network="mainnet"[^>]*>.*?Network: Arc[^T]*\. Change network/);
-  });
-  it('is one plain label while the switch is off', () => {
-    vi.stubEnv('NEXT_PUBLIC_NETWORK_SWITCH', 'false');
-    expect(html(<NetworkPill />)).not.toContain('data-only-network');
   });
 });
 

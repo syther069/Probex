@@ -6,6 +6,7 @@ import { NETWORK_INIT_SCRIPT, networkSwitchOn } from '@/lib/network-selection';
 import { NetworkProvider } from '@/components/network/NetworkProvider';
 import { NetworkSwitchHost } from '@/components/network/NetworkSwitchHost';
 import AppFrame from '@/components/layout/AppFrame';
+import NetworkBar from '@/components/network/NetworkBar';
 import MobileBottomNav from '@/components/layout/MobileBottomNav';
 import { Web3Provider } from '@/components/layout/Web3Provider';
 import NetworkSwitcher from '@/components/wallet/NetworkSwitcher';
@@ -49,6 +50,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
+      data-net-bar={networkSwitchOn() ? '' : undefined}
       className={`${geist.variable} ${geistMono.variable}`}
     >
       <head>
@@ -60,6 +62,7 @@ export default function RootLayout({
           <Web3Provider>
             <NetworkSwitchHost>
               <NetworkSwitcher />
+              <NetworkBar />
               <AppFrame>{children}</AppFrame>
               <MobileBottomNav />
             </NetworkSwitchHost>

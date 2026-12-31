@@ -49,7 +49,7 @@ export function Breadcrumb({ crumbs }: { crumbs: string[] }) {
 function AppHeader({ pathname, onOpenDrawer, drawerOpen }: { pathname: string; onOpenDrawer: () => void; drawerOpen: boolean }) {
   const rail = useRail();
   return (
-    <header className="sticky top-0 z-30 border-b border-rule bg-page/85 backdrop-blur-xl supports-[backdrop-filter]:bg-page/75">
+    <header className="sticky top-[var(--net-bar)] z-30 border-b border-rule bg-page/85 backdrop-blur-xl supports-[backdrop-filter]:bg-page/75">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-10 focus:rounded-full focus:bg-cta focus:px-4 focus:py-2 focus:text-sm focus:text-on-cta">
         Skip to content
       </a>

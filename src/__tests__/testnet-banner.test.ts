@@ -5,9 +5,9 @@ import { TESTNET_BANNER_TEXT } from '@/lib/testnet-banner';
 import { TestnetBannerView } from '@/components/layout/TestnetBanner';
 
 describe('testnet banner', () => {
-  it('says what the owner approved, plainly', () => {
+  it('says what this network is, and nothing about mainnet that is not true any more', () => {
     expect(TESTNET_BANNER_TEXT).toBe(
-      'Probex runs on Arc Testnet with test USDC, which has no real value. Mainnet comes after the contracts are audited.',
+      'This is Arc Testnet with test USDC, which has no real value.',
     );
     expect(TESTNET_BANNER_TEXT).not.toMatch(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u);
   });

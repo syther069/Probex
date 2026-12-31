@@ -1,7 +1,7 @@
 /* A floating pill over the page, as on the landing reference: the page scrolls underneath it. */
 .header {
   position: sticky;
-  top: 0;
+  top: var(--net-bar);
   z-index: 50;
   height: 0;
   overflow: visible;

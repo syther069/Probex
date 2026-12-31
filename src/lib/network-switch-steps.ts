@@ -7,10 +7,12 @@ import { getNetwork, type NetworkId } from './networks';
 import { withNetwork } from './network-selection';
 
 /**
- * Where the switch navigates: the current page with `?network=<target>`. Reusing the current URL as is would resend a
+ * Where the switch navigates: the current page with `?network=<target>`, or the list from the page of one market, which the
+ * other network does not have. Reusing the current URL as is would resend a
  * stale `?network=`, and the proxy would set the cookie back to the old network.
  */
 export function switchUrl(loc: { pathname: string; search: string; hash: string }, target: NetworkId): string {
+  if (loc.pathname.startsWith('/market/')) return withNetwork('/markets', target);
   return withNetwork(`${loc.pathname}${loc.search}${loc.hash}`, target);
 }
 

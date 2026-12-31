@@ -157,6 +157,9 @@ body {
 /* App shell. The sidebar is 236px open and 72px closed; THEME_INIT_SCRIPT sets data-rail before paint, so the
    page never jumps. Below 1024px the sidebar is a drawer and takes no room. */
 :root { --rail-w: 236px; }
+/* The network bar on top (NetworkBar), only while the site has two networks. What sticks to the top starts below it. */
+:root { --net-bar: 0px; }
+html[data-net-bar] { --net-bar: 2.25rem; scroll-padding-top: 2.25rem; }
 html[data-rail='closed'] { --rail-w: 72px; }
 html[data-rail='closed'] .app-rail .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 html[data-rail='closed'] .app-rail .rail-open-only { display: none; }

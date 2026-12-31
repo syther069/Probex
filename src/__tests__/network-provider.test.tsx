@@ -26,9 +26,9 @@ describe('reading the network cookie', () => {
   it('finds the cookie among others and normalises it', () => {
     expect(readNetworkCookie('a=1; probex-network=Mainnet; b=2')).toBe('mainnet');
     expect(readNetworkCookie('probex-network=testnet')).toBe('testnet');
-    expect(readNetworkCookie('xprobex-network=mainnet')).toBe('testnet');
-    expect(readNetworkCookie('probex-network=junk')).toBe('testnet');
-    expect(readNetworkCookie('')).toBe('testnet');
+    expect(readNetworkCookie('xprobex-network=testnet')).toBe('mainnet');
+    expect(readNetworkCookie('probex-network=junk')).toBe('mainnet');
+    expect(readNetworkCookie('')).toBe('mainnet');
   });
 });
 
@@ -36,8 +36,8 @@ describe('NETWORK_INIT_SCRIPT', () => {
   it('marks <html> before paint', () => {
     expect(runInitScript('probex-network=mainnet')).toBe('mainnet');
     expect(runInitScript('theme=dark; probex-network=testnet')).toBe('testnet');
-    expect(runInitScript('probex-network=junk')).toBe('testnet');
-    expect(runInitScript('')).toBe('testnet');
+    expect(runInitScript('probex-network=junk')).toBe('mainnet');
+    expect(runInitScript('')).toBe('mainnet');
   });
 });
 
@@ -52,8 +52,8 @@ describe('applyNetwork', () => {
 });
 
 describe('NetworkProvider', () => {
-  it('renders testnet on the server and before mount', () => {
+  it('renders mainnet, the first visit, on the server and before mount', () => {
     const html = renderToStaticMarkup(<NetworkProvider><Probe /></NetworkProvider>);
-    expect(html).toContain('testnet|5042002|false');
+    expect(html).toContain('mainnet|5042|false');
   });
 });

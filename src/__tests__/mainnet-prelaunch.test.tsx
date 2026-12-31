@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { isPrelaunchGatedPath } from '@/lib/network-selection';
 import NetworkGate, { mainnetBuildClosed, NetworkGateView } from '@/components/network/NetworkGate';
+import MainnetPrelaunch from '@/components/network/MainnetPrelaunch';
 import { showTestnetBanner } from '@/components/layout/TestnetBanner';
 
 const page = <p>TESTNET MARKETS</p>;
 const gate = (network: 'testnet' | 'mainnet', ready: boolean, pathname: string) =>
-  renderToStaticMarkup(<NetworkGateView enabled network={network} ready={ready} pathname={pathname} onSwitch={() => {}}>{page}</NetworkGateView>);
+  renderToStaticMarkup(<NetworkGateView enabled network={network} ready={ready} pathname={pathname} status="prelaunch" onSwitch={() => {}}>{page}</NetworkGateView>);
 
 describe('prelaunch gating', () => {
   it('gates app pages, not docs or legal pages', () => {
@@ -24,7 +25,7 @@ describe('prelaunch gating', () => {
 
   it('shows only the prelaunch panel on a gated page once mainnet is known', () => {
     const html = gate('mainnet', true, '/markets');
-    expect(html).toContain('Probex on Arc mainnet is launching after audit');
+    expect(html).toContain('Probex on Arc mainnet is not open');
     expect(html).toContain('Go to testnet');
     expect(html).toMatch(/<div data-only-network="testnet" hidden="">/);
   });
@@ -34,7 +35,7 @@ describe('prelaunch gating', () => {
     for (const [network, ready] of [['testnet', false], ['testnet', true], ['mainnet', false], ['mainnet', true]] as const) {
       expect(gate(network, ready, '/markets'), `${network} ready=${ready}`).toMatch(wrapper);
     }
-    expect(gate('testnet', true, '/markets')).not.toContain('launching after audit');
+    expect(gate('testnet', true, '/markets')).not.toContain('is not open');
     expect(gate('testnet', false, '/markets')).toMatch(/data-only-network="mainnet"/);
   });
 
@@ -69,15 +70,16 @@ describe('prelaunch gating', () => {
 
   it('a mainnet build shows only the panel in prelaunch, with no way to a testnet it does not have', () => {
     vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'mainnet');
-    expect(mainnetBuildClosed('/markets')).toBe(true);
-    expect(mainnetBuildClosed('/terms')).toBe(false);
-    expect(mainnetBuildClosed('/markets', 'live')).toBe(false);
-    const html = renderToStaticMarkup(<NetworkGate pathname="/markets">{page}</NetworkGate>);
-    expect(html).toContain('launching after audit');
-    expect(html).not.toContain('TESTNET MARKETS');
-    expect(html).not.toContain('Go to testnet');
-    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
+    expect(mainnetBuildClosed('/markets', 'prelaunch')).toBe(true);
+    expect(mainnetBuildClosed('/terms', 'prelaunch')).toBe(false);
+    // The state of the code: open.
     expect(mainnetBuildClosed('/markets')).toBe(false);
+    expect(renderToStaticMarkup(<NetworkGate pathname="/markets">{page}</NetworkGate>)).toBe('<p>TESTNET MARKETS</p>');
+    const panel = renderToStaticMarkup(<MainnetPrelaunch />);
+    expect(panel).toContain('is not open');
+    expect(panel).not.toContain('Go to testnet');
+    vi.stubEnv('NEXT_PUBLIC_ARC_NETWORK', 'testnet');
+    expect(mainnetBuildClosed('/markets', 'prelaunch')).toBe(false);
     vi.unstubAllEnvs();
   });
 
