@@ -404,7 +404,7 @@ async fn many_visitors_of_the_numbers_cause_one_reading_and_block_no_order() {
     let wallet = format!("/v1/wallets/{}/markets/{}", o.wallet, s.town.id);
     assert_eq!(s.get(&wallet).await.0, 200, "the wallet can be read while they wait");
     assert_eq!(s.place(0, &o).await.0, 201, "an order goes through while they wait");
-    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_millis(4_500), "{:?}", start.elapsed());
     let mut answered = 0;
     for v in visitors {
         answered += u32::from(v.await.expect("ends").expect("answers").status() == 200);

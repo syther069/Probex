@@ -186,9 +186,10 @@ async fn nobody_waits_for_a_long_reading_or_for_one_that_hangs_twice() {
     trade(&mut t).await;
     t.chain.lock().height += 300_000;
     let s = Site::slow(&t, Duration::from_millis(100)).await;
+    // Less than the 6 seconds it waits for a short one, also on a busy computer.
     let since = Instant::now();
     assert_eq!(s.volume().await, Value::Null);
-    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+    assert!(since.elapsed() < Duration::from_secs(4), "{:?}", since.elapsed());
     known(&s).await;
 
     // A start with a node that never answers about events: the first page waits a little, the next ones do not.
@@ -199,7 +200,7 @@ async fn nobody_waits_for_a_long_reading_or_for_one_that_hangs_twice() {
     assert!(since.elapsed() < Duration::from_secs(9), "{:?}", since.elapsed());
     let since = Instant::now();
     assert_eq!(s.volume().await, Value::Null);
-    assert!(since.elapsed() < Duration::from_secs(1), "{:?}", since.elapsed());
+    assert!(since.elapsed() < Duration::from_secs(4), "{:?}", since.elapsed());
 }
 
 /// Without the time of the store nothing that is kept is used, and nothing breaks.

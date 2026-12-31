@@ -145,10 +145,11 @@ impl Place {
 #[ignore = "needs anvil, the compiled contract and Postgres"]
 async fn stopped_at_any_step_a_match_happens_exactly_once() {
     let _one = ONE.lock().await;
-    let mut p = Place::new().await;
+    // The calls are boxed: without optimization they are too large for the stack of a test.
+    let mut p = Box::pin(Place::new()).await;
     let (ann, ben) = (USER, USER + 1);
     let db = client(&p.url).await;
-    let healthy = p.server(2, Life::default()).await;
+    let healthy = Box::pin(p.server(2, Life::default())).await;
     let (mut dropped_notes, mut found_notes, mut runs) = (0, 0, 0u64);
     for happens in [false, true] {
         for step in 1.. {
@@ -156,16 +157,16 @@ async fn stopped_at_any_step_a_match_happens_exactly_once() {
             runs += 1;
             let (a, a_signed) = p.order(ann, true);
             let (b, b_signed) = p.order(ben, false);
-            assert!(matches!(healthy.place(a.clone(), a_signed).await, Ok(Placed::Accepted(_))));
+            assert!(matches!(Box::pin(healthy.place(a.clone(), a_signed)).await, Ok(Placed::Accepted(_))));
             let nonce = healthy.chain.0.next_nonce().await.expect("answers");
             let money = (p.usdc_of(who(ann)).await, p.usdc_of(who(ben)).await, p.usdc_of(p.exchange).await);
 
             let life = Life::until(step, happens);
-            let first = p.server(100 + step, life.clone()).await;
+            let first = Box::pin(p.server(100 + step, life.clone())).await;
             let ended = life
                 .live(async {
-                    first.place(b.clone(), b_signed.clone()).await.expect("accepted");
-                    first.work().await.expect("works");
+                    Box::pin(first.place(b.clone(), b_signed.clone())).await.expect("accepted");
+                    Box::pin(first.work()).await.expect("works");
                 })
                 .await;
             drop(first);
@@ -179,9 +180,9 @@ async fn stopped_at_any_step_a_match_happens_exactly_once() {
             db.batch_execute("update exchange_sender set turn_until = clock_timestamp() where turn_until is not null")
                 .await
                 .expect("ok");
-            let next = p.server(1_000 + step, Life::default()).await;
-            next.place(b.clone(), b_signed).await.expect("accepted, now or before");
-            next.work().await.expect("works");
+            let next = Box::pin(p.server(1_000 + step, Life::default())).await;
+            Box::pin(next.place(b.clone(), b_signed)).await.expect("accepted, now or before");
+            Box::pin(next.work()).await.expect("works");
 
             let at = format!("step {step}, {happens}");
             assert_eq!(next.store.0.pending().await, Ok(None), "{at}");
