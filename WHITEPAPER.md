@@ -2,6 +2,8 @@
 
 **Version 1.0**
 
+*This is the first whitepaper. It describes the first version of Probex, with Follow and Fade pools on Arc Testnet, which is closed. What Probex is today, on Arc mainnet and on Arc Testnet, is in the [docs](https://theprobex.xyz/docs).*
+
 ## Abstract
 Prediction markets are widely recognized as one of the most efficient mechanisms for aggregating dispersed information and forecasting future events. However, traditional prediction markets often suffer from low liquidity, complex order-book mechanics, and a lack of baseline analytical context for casual participants. 
 
@@ -81,7 +83,7 @@ The repository includes an experimental **Prediction Pass** ERC-721 contract, bu
 
 ## 5. Roadmap
 
-**Phase 1: Arc Testnet Launch (Current)**
+**Phase 1: Arc Testnet Launch**
 - Deployment of core Follow/Fade smart contracts.
 - Integration of Gemini AI for Crypto market predictions.
 - Integration of Football APIs for sports predictions.
@@ -104,4 +106,4 @@ Probex is not just another prediction market; it is an experiment in human-compu
 Probex is an experimental testnet arena for comparing human judgment with an AI baseline. Its current trust assumptions, external data dependencies, and contract risks are documented in the product and repository.
 
 ---
-*Disclaimer: Probex is currently in Testnet. The smart contracts are unaudited and this whitepaper is for informational purposes only. It does not constitute financial advice.*
+*Disclaimer: The version described here ran on Arc Testnet. The smart contracts are unaudited and this whitepaper is for informational purposes only. It does not constitute financial advice.*

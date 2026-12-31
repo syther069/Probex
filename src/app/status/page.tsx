@@ -1,4 +1,3 @@
-import Chip from '@/components/ui/Chip';
 import { Activity, AlertTriangle, Database, Shield } from 'lucide-react';
 import PageContainer from '@/components/layout/PageContainer';
 import { ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, CANCELLATION_REFUNDS_ENABLED, publicClient, arcChain } from '@/lib/contracts';
@@ -13,6 +12,8 @@ import {
 } from '@/lib/contracts-v2';
 import type { Metadata } from 'next';
 import SiteLink from '@/components/ui/SiteLink';
+import MainnetStatus, { readMainnetStatus } from './MainnetStatus';
+import StatusCard from './StatusCard';
 
 export const metadata: Metadata = {
   title: 'Status | Probex',
@@ -72,6 +73,7 @@ function resultValue<T>(result: PromiseSettledResult<T>): T | null {
 }
 
 export default async function StatusPage() {
+  const mainnetNow = readMainnetStatus();
   const [blockResult, ownerResult, pausedResult, healthResult, databaseResult] = await Promise.allSettled([
     publicClient.getBlockNumber(),
     publicClient.readContract({ address: ARCSIGNAL_ADDRESS, abi: ARCSIGNAL_ABI, functionName: 'owner' }),
@@ -79,6 +81,8 @@ export default async function StatusPage() {
     getMarketIndexHealth(),
     getDatabaseStatus(),
   ]);
+
+  const mainnet = await mainnetNow;
 
   const head = resultValue(blockResult);
   const owner = resultValue(ownerResult);
@@ -112,8 +116,11 @@ export default async function StatusPage() {
         <div className="space-y-8">
           <div>
             <h1 className="text-[28px] font-semibold tracking-tight text-ink sm:text-[32px]">System status</h1>
-            <p className="mt-2 text-sm text-ink-2">Live chain and index signals for the configured {networkLabel(activeArcNetwork)} deployment. This page does not prove oracle correctness or contract safety.</p>
+            <p className="mt-2 text-sm text-ink-2">Live chain and index signals for {mainnet ? `Arc mainnet and ${networkLabel(activeArcNetwork)}` : `the configured ${networkLabel(activeArcNetwork)} deployment`}. This page does not prove oracle correctness or contract safety.</p>
           </div>
+
+          {mainnet && <MainnetStatus status={mainnet} />}
+          {mainnet && <h2 className="text-xl font-semibold">{networkLabel(activeArcNetwork)}, with test USDC</h2>}
 
           <div className="grid gap-4 md:grid-cols-2">
             <StatusCard
@@ -181,18 +188,5 @@ export default async function StatusPage() {
           </section>
         </div>
       </PageContainer>
-  );
-}
-
-function StatusCard({ title, healthy, value, detail, icon }: { title: string; healthy: boolean; value: string; detail: string; icon: React.ReactNode }) {
-  return (
-    <section className="rounded-xl border border-rule bg-panel p-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-ink">{icon}<h2 className="text-sm font-medium">{title}</h2></div>
-        <Chip tone={healthy ? 'success' : 'warning'}>{healthy ? 'Healthy' : 'Check'}</Chip>
-      </div>
-      <p className="mt-4 font-mono text-xl font-semibold text-ink num">{value}</p>
-      <p className="mt-2 text-xs leading-5 text-ink-2 break-words">{detail}</p>
-    </section>
   );
 }

@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "mainnet-trial": false,
-      "trial-open": false
+      "trial-open": false,
+      "public-open": false
     }
   }
 }
