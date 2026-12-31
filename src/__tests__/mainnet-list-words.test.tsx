@@ -36,6 +36,8 @@ describe('the Markets list on mainnet', () => {
     for (const part of ['Where the AI, X and the price disagree. Trades use real USDC on Arc mainnet.', '|Market price|AI forecast|X lean|', 'sorted by biggest ai gap', '|Market|Market, AI and X|Trade|', `drawer:${Object.keys(MARKET_SORT_LABELS).join(',')}`]) expect(shown).toContain(part);
     expect(shown).toMatch(/AI \|62%/); expect(shown).toContain('2 of 3 agents agree'); expect(shown).toContain('AI output can be wrong. Not financial advice.');
     expect(shown).toContain('An order waits until someone takes the other side.');
+    // No tab for a kind of market that this network does not have.
+    expect(shown).not.toMatch(/X Intents \|0/); expect(shown).toContain('|Probex|');
     // Only what really differs stays different.
     expect(shown).toContain('your waiting orders'); expect(shown).not.toMatch(/claim/i);
   });

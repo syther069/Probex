@@ -238,7 +238,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
     for (const m of enrichedMarkets) if (inView(m, selectedView)) c[m.source]++;
     return c;
   }, [enrichedMarkets, inView, selectedView]);
-  const sources = (Object.keys(SOURCE_LABELS) as MarketSource[]).filter((s) => sourceCounts[s] > 0 || s === selectedSource);
+  const sources = (Object.keys(SOURCE_LABELS) as MarketSource[]).filter((s) => sourceCounts[s] > 0);
   // Fall back to the first source with markets when the chosen one is empty (e.g. no X Intents open right now).
   const activeSource: MarketSource = sourceCounts[selectedSource] > 0 ? selectedSource : (sources.find((s) => sourceCounts[s] > 0) ?? selectedSource);
 

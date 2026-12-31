@@ -164,7 +164,7 @@ export default function ExchangeMarketClient({ initial, renderedAt, forecast = n
   const fact = (name: string, value: string, mono = true) => (
     <div className="rounded-2xl border border-rule/80 bg-panel px-4 py-3 shadow-card dark:shadow-none">
       <dt className="text-xs text-ink-3">{name}</dt>
-      <dd className={`mt-0.5 text-ink ${mono ? 'font-mono num' : ''}`}>{value}</dd>
+      <dd className={`mt-0.5 truncate text-ink ${mono ? 'font-mono num' : ''}`} title={mono ? undefined : value}>{value}</dd>
     </div>
   );
   const usd = (raw: bigint) => formatUsd(Number(raw) / 1e6);
