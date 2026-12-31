@@ -31,6 +31,7 @@ import GapCard from '@/app/market/[id]/sections/GapCard';
 import MarketHeader from '@/app/market/[id]/sections/MarketHeader';
 import SettlementSection from '@/app/market/[id]/sections/SettlementSection';
 import WaitingOrders from './WaitingOrders';
+import MergePairs from './MergePairs';
 import { useOrderActions } from './useOrderActions';
 import YourOrders from './YourOrders';
 
@@ -134,6 +135,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
           </dl>
         </div>
       )}
+      {wallet && <MergePairs marketId={market.id} status={market.status} yes={wallet.yes} no={wallet.no} unit={unit} merge={actions.merge} />}
       {wallet && <YourOrders orders={wallet.orders} unit={unit} actions={actions} />}
       {(fresh.isError || (address && own.isError)) && (
         <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-[13px] text-warning">The exchange does not answer right now. The numbers here are from its last answer.</p>
@@ -184,7 +186,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
                   )}
                   actions={<ShareMenu marketId={market.id} question={market.question} aiPick={null} aiConfidence={null} marketYes={price} />}
                 />
-                <GapCard price={price} priceKind="price" ai={null} xLean={null} showX={false} marketOnly />
+                <GapCard price={price} priceKind="price" ai={null} xLean={null} showX={false} marketOnly ended={status !== 'OPEN'} />
                 <dl className="grid grid-cols-2 gap-3 text-sm">
                   {fact('USDC in this market', usd(market.locked))}
                   {fact('Traded so far', market.volume === null ? 'Not known' : usd(market.volume), market.volume !== null)}

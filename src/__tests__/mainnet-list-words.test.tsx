@@ -54,6 +54,9 @@ describe('the Markets list on mainnet', () => {
     expect(page({ status: 'new' })).toContain('This market ended without a trade. Nobody has anything in it, so it needs no result.');
     expect(page({ status: 'new' })).not.toMatch(/Awaiting the recorded result|Pending resolution|Waiting for the result/);
     expect(page({ status: 'open' })).toContain('Awaiting the recorded result');
+    // A market that is over has no price, and none will come.
+    for (const over of [{ status: 'open' }, { status: 'new' }, { status: 'final', outcome: 'yes' }]) { expect(page(over)).toContain('Trading has ended, so there is no price any more.'); expect(page(over)).not.toContain('No price yet. A price needs orders'); }
+    expect(text(<ExchangeMarketClient initial={readMarket({ ...json, status: 'open', trading: true, now: NOW })} renderedAt={NOW} />)).toContain('No price yet. A price needs orders');
     // The market page has no forecast to speak of, open or closed.
     for (const over of [{ status: 'new' }, { status: 'open' }, { status: 'open', trading: true, now: NOW }]) expect(page(over)).not.toMatch(/\bAI\b|forecast/i);
   });

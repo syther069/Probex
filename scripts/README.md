@@ -2,6 +2,13 @@
 
 Run them from the repository root. Anything that writes to a database or sends a transaction only tries it out unless you ask for more, and needs the owner's OK on a live system.
 
+## Trial of Arc mainnet
+
+| Command | What it does |
+|---|---|
+| `npm run trial` | Starts the site with both networks on this computer, with the owner's console and a passkey. Needs the opening (the commit on the branch `trial-open`) and `.env.trial` (see `.env.trial.example`). `npm run trial -- --check` only looks whether everything is there |
+| `scripts/trial/local-accounts.mjs` | Part of `npm run trial`: the small database on this computer for the owner's passkey |
+
 ## Checks
 
 | Command | What it does |
@@ -30,8 +37,12 @@ Run them from the repository root. Anything that writes to a database or sends a
 |---|---|
 | `npm run contracts:build`, `npm run contracts:test` | Builds and tests the contracts with Foundry |
 | `bash scripts/deploy/deploy-testnet-v2_1.sh` | Simulates the deployment that is live on Arc Testnet |
+| `powershell -ExecutionPolicy Bypass -File scripts/deploy/new-wallets.ps1` | Makes the four new wallets of the exchange as encrypted files on this computer. It asks for a password and shows only the addresses |
+| `bash scripts/deploy/make-safes.sh <deploying wallet> <signer> <signer> <signer>` | Shows the two Safes of the exchange. With `--send` it makes them on Arc mainnet |
 | `bash scripts/deploy/deploy-exchange.sh` | Simulates putting the exchange on Arc mainnet. Read [the runbook](../docs/mainnet/exchange-runbook.md) first |
+| `bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet>` | Shows how the exchange server is put on Vercel. With `--go` it asks for two things and does it |
 | `bash scripts/deploy/exchange-database.sh try` | Tries the tables of the exchange server on an empty database and takes them back |
+| `bash test/exchange-deploy/host.sh <empty folder>` | Tries that command against stand-ins for Vercel |
 | `bash test/exchange-deploy/practice.sh private <empty folder>` | Practises the whole deployment on a private chain. `fork` uses a private copy of Arc mainnet |
 | `bash scripts/deploy/deploy-v3.sh` | Simulates the version 3 deployment, which is not used. Read [the launch runbook](../docs/mainnet/launch-runbook.md) first |
 | `node scripts/export-v2_1-abis.mjs`, `node scripts/export-v3-abis.mjs` | Writes the contract interfaces to `src/lib` after a contract build |

@@ -14,7 +14,7 @@ everything the trial taught us: [step 9](#9-after-the-trial-the-exchange-of-the-
 | The review of the contract is finished and every change it asked for is in | The commit it names. That is `EXCHANGE_REVIEWED_COMMIT` |
 | The server keeps orders in Postgres, takes orders only from listed wallets and answers only our site | [private-trial.md](private-trial.md) |
 | The server finishes its work inside a request, the website asks for that, and the console has a form to add a market | All three are on the branch `mainnet-trial` |
-| The console of the trial site has passkeys and an accounts database of its own | Open, see step 7 |
+| The console of the trial site has passkeys and an accounts database of its own, on this computer | `npm run trial`, see step 7 |
 | There is a local branch `mainnet-trial`. Only there the server and the site may use Arc mainnet. It need not be on GitHub: the server is sent to Vercel from this computer | Reviewed lines, see step 3 |
 
 Rules for every step: no private key and no password in a chat, a file of this repository, a command or a screenshot. Never use
@@ -114,8 +114,9 @@ Afterwards send what is left in the deploying wallet to the operator. It is not 
 
 ## 3. The branch of the trial
 
-Not for the owner. After the deployment, on the branch `mainnet-trial` and not on `main`, one reviewed change, committed on this computer: `MAINNET_OPEN` in the server, and for the site the exchange address (`MAINNET_EXCHANGE`) and mainnet
-open for that copy. Step 5 says when one of them is missing.
+Not for the owner. The opening is one small change on the branch `trial-open`, never on `main`: `MAINNET_OPEN` in the server, and for the site the `status` of mainnet and
+`MAINNET_EXCHANGE`, the `exchange` of `deployments/arc-5042-exchange-trial.json`. The tests that say that mainnet is closed fail there, and that is meant so. The server and the
+trial site both start from that branch. Step 5 says when something is missing.
 
 The branch does not have to be pushed. Should it ever be, the `vercel.json` in the main folder keeps the project of the website from building it.
 
@@ -147,7 +148,7 @@ With `--go` you type the password of the operator wallet and paste the address o
 1. It opens the operator's file and compares the key with the operator of the contract. It looks at the database, and makes the tables when it is empty.
 2. It makes the project `probex-exchange` on Vercel, without a connection to GitHub, and sets all values. The key, the address of the database and the secret between site and server go in as Secrets: nobody can read them there afterwards.
 3. It sends the folder `mainnet` of the last commit and waits for the build.
-4. It writes the address of the server and the secret into `.env.local`, for the trial site on this computer. Git ignores that file.
+4. It writes the address of the server and the secret into `.env.trial`, for the trial site on this computer. Git ignores that file.
 5. It asks the server without the secret, which must be refused, and with it. It ends with "Done" only when chain, exchange, operator and the number of wallets are right.
 
 It never touches the project of the website. Running it again is safe, also after a new commit: that is how a new version of the server is sent.
@@ -172,16 +173,16 @@ cast send $EX "setPaused(bool)" false --account probex-pauser --rpc-url $RPC
 
 ## 7. The website and the first markets (Owner)
 
-`theprobex.xyz` stays as it is, with mainnet closed. The trial site runs on the owner's computer from the branch
-`mainnet-trial`, in the same folder in which step 5 was run, because the address of the server and the secret are in its `.env.local`. None of it goes to `main` before the public opening.
+`theprobex.xyz` stays as it is, with mainnet closed. On the branch `mainnet-trial`, step 5 has written the address of the server and the secret into `.env.trial`. Start it in the same folder:
 
-```powershell
-npm run build; npm start          # then open http://localhost:3000 and switch to mainnet. Ctrl+C ends it
+```bash
+npm run trial -- --check    # only looks whether everything is there and the server fits
+npm run trial               # builds the site after a change, then starts it at http://localhost:3105
 ```
 
-Besides what step 5 wrote, `.env.local` needs `NEXT_PUBLIC_ARC_NETWORK=testnet`, `NEXT_PUBLIC_NETWORK_SWITCH=true`, `SITE_URL=http://localhost:3000`, and for the console the settings that `.env.example` explains: `ADMIN_CONSOLE_PATH`,
-`ADMIN_RP_ID=localhost`, `ADMIN_SETUP_CODE` and `DATABASE_URL_ACCOUNTS`. **The accounts database must be another one than that of theprobex.xyz:** a passkey made for this computer must not open the public console. Who makes it, and when, is not settled yet.
-This way of starting the site was not tried in full.
+It says what is missing, where the console is, and in which file the code for registering the passkey stands. The passkeys are kept in `.probex-trial` in the user folder.
+
+None of that branch goes to `main` before the public opening.
 
 Then put four markets on the list, in the console under Markets. The owner signs each one with the **proposer** wallet in the browser; the server asks Arc whether it has the role. All four: 24 hours to dispute, a bond of
 25 USDC, a cancel time 4 days after the close (the shortest there is), and a question whose answer is known at the close.
@@ -247,7 +248,7 @@ the last payout, or the payouts must be made by hand from the console.
 | 2 | Keep the settings of the trial as `.env.exchange.trial`. In `.env.exchange` change the name to `opening`, the deploying wallet, the reviewed commit and the limits | The record of the trial stays as it is. The new one is `deployments/arc-5042-exchange-opening.json` |
 | 3 | Step 2 again, from the dry run on | The script stops as long as the trial is not paused |
 | 4 | Step 4 again: **a new, empty project** in Neon, now on the paid plan | One database belongs to one exchange. The old one is refused |
-| 5 | Delete the line `EXCHANGE_SITE_SECRET` in `.env.local`, so that a new one is made. `vercel project resume probex-exchange`. Then in PowerShell `$env:EXCHANGE_NAME = "opening"` and step 5 again, with the owner's wallets | It takes the new address and first block from the record of the opening, and sets everything anew |
+| 5 | Delete the line `EXCHANGE_SITE_SECRET` in `.env.trial`, so that a new one is made. `vercel project resume probex-exchange`. Then in PowerShell `$env:EXCHANGE_NAME = "opening"` and step 5 again, with the owner's wallets | It takes the new address and first block from the record of the opening, and sets everything anew |
 | 6 | The new address (`MAINNET_EXCHANGE`) and the new secret in the site | Orders are signed for one contract. One that was signed for the trial is worth nothing on the new one |
 | 7 | Step 6 again, then one small bet between two of the owner's wallets | Everything works before a stranger comes |
 | 8 | Vercel Pro, a private Arc address, the texts of the site, the reviewed lines of step 3 on `main`. At last `EXCHANGE_WALLETS` becomes `everyone` | Start with 3 to 5 markets |

@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 PROJECT="${EXCHANGE_PROJECT:-probex-exchange}"
-SITE="${SITE_SETTINGS:-.env.local}"
+SITE="${SITE_SETTINGS:-.env.trial}"
 RPC="${ARC_MAINNET_RPC_URL:-https://rpc.mainnet.arc.io}"
 KEYSTORE="${OPERATOR_KEYSTORE:-probex-operator}" # after a change of the operator: its new file, and EXCHANGE_OPERATOR its address
 RECORD="deployments/arc-5042-exchange-${EXCHANGE_NAME:-trial}.json"
