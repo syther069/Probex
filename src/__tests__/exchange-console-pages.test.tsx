@@ -132,6 +132,14 @@ describe('the settlement list', () => {
     const unused = queue(market({ status: 'none', closeTime: 0, cancelTime: 0, locked: 0n }), [], { money: { held: 0n, owed: 0n, locked: 0n, bonds: 0n, kept: 0n, fees: 0n } });
     expect(unused.text).toContain('Nothing to do: ended without a trade (1)'); expect(unused.buttons.filter((b) => !/Show it/.test(b))).toEqual([]);
   });
+  it('never says that there is no market when it does not know', () => {
+    const empty = arc(market(), { markets: new Map() });
+    const list = look(<Markets base="/c" sent={null} health={null} />, empty, ['PROPOSER'], []).text; expect(list).not.toMatch(/No market is on the list|\(0\)/); expect(list).toContain('Which markets are on the list is not known');
+    const controls = look(<Controls sent={null} health={null} />, empty, ['PAUSER'], []).text; expect(controls).not.toContain('No market is open for matches now'); expect(controls).toContain('Which markets there are is not known');
+    expect(look(<Settlement sent={null} advice={{}} />, empty, [], []).text).not.toContain('A market appears here as soon as');
+    // With an answer it does know.
+    expect(look(<Controls sent={{ markets: [] }} health={null} />, empty, ['PAUSER'], []).text).toContain('No market is open for matches now');
+  });
   it('still lists the state when the server is off, and says that the question is not known', () => {
     const { text } = look(<Settlement sent={null} advice={{}} />, arc(market(), { markets: new Map() }), [], []);
     expect(text).toContain('The exchange server does not answer, and this browser never got its markets.'); expect(text).toContain('by its id');

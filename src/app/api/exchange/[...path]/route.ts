@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { clientIp } from '@/lib/ask-grok';
-import { askExchange, exchangeUrl, ExchangeUnavailable, finishPayouts, finishWork } from '@/lib/exchange/server';
+import { askExchange, ExchangeUnavailable, finishPayouts, finishWork } from '@/lib/exchange/server';
+import { getNetwork, pagesOpen } from '@/lib/networks';
 import { networkEnv } from '@/lib/networks-server';
 import { rateLimiter } from '@/lib/rate-limit';
 import { tradeBlocked } from '@/lib/trade-country';
@@ -24,6 +25,9 @@ const GETS = new RegExp(`^(?:rules|markets/${HASH}|markets/${HASH}/traders|order
 const POSTS = new RegExp(`^(?:orders|orders/${HASH}/cancel)$`);
 
 type Context = { params: Promise<{ path: string[] }> };
+
+/** A closed mainnet has no exchange, so its paths do not exist. An open one without a server is only not answering. */
+const closed = () => !pagesOpen(getNetwork('mainnet'));
 
 type Seen = Parameters<typeof finishPayouts>[0][number];
 /** The markets in an answer: one market, or the ones of a portfolio. The browser checks the answer itself. */
@@ -49,7 +53,7 @@ async function pass(path: string, body?: string) {
 /** Reads of the exchange for the mainnet pages: rules, one market and who traded in it, one wallet, its portfolio, one order. */
 export async function GET(req: Request, { params }: Context) {
   const path = (await params).path.join('/');
-  if (!exchangeUrl() || !GETS.test(path)) return refuse('not_found', 404);
+  if (closed() || !GETS.test(path)) return refuse('not_found', 404);
   if (!reads(clientIp(req))) return refuse('too_many_requests', 429);
   return pass(path);
 }
@@ -57,7 +61,7 @@ export async function GET(req: Request, { params }: Context) {
 /** Places a signed order or cancels one. The signature is checked by the Rust server; nothing is signed or stored here. */
 export async function POST(req: Request, { params }: Context) {
   const path = (await params).path.join('/');
-  if (!exchangeUrl() || !POSTS.test(path)) return refuse('not_found', 404);
+  if (closed() || !POSTS.test(path)) return refuse('not_found', 404);
   if (!writes(clientIp(req))) return refuse('too_many_requests', 429);
   const body = await req.text().catch(() => '');
   if (body.length > MOST_BODY) return refuse('too_long', 413);

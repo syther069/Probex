@@ -152,9 +152,9 @@ function Listing({ base, ids, words, health, post, onAdded, onHidden }: {
   const rows = arc ? rowsOf(arc, ids, words) : [];
   return <>
     <Section title="Add a market">{blocked ? <p className="text-sm text-ink-2">{blocked}</p> : <AddMarket listed={listed} post={post} onAdded={onAdded} />}</Section>
-    <Section title={`On the list (${ids.length})`}>
+    <Section title={ids.length > 0 || health ? `On the list (${ids.length})` : 'On the list'}>
       {cannotHide && health ? <p className={note}>{cannotHide}</p> : null}
-      {ids.length === 0 && health !== undefined ? <p className="text-sm text-ink-2">No market is on the list.</p> : null}
+      {ids.length === 0 && health !== undefined ? <p className="text-sm text-ink-2">{health ? 'No market is on the list.' : 'Which markets are on the list is not known, because the exchange server does not answer.'}</p> : null}
       {rows.map((row) => <article key={row.id} className="space-y-2 border-t border-rule pt-3 text-sm first-of-type:border-t-0 first-of-type:pt-0">
         <h3 className="font-semibold">{row.words?.question ?? 'The question is not known here'}</h3>
         <p className={note}>{STAGE_TITLE[row.stage]} · closes {unixTime(row.words?.closeTime ?? row.market.closeTime)} UTC<span className="mt-0.5 block font-mono [overflow-wrap:anywhere]">{row.id}</span></p>
