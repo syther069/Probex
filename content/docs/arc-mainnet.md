@@ -109,4 +109,4 @@ It cannot be upgraded. Your order is signed for this address and no other. If yo
 
 ## What is not here yet
 
-AI forecasts, X Intents and passkey accounts are on Arc Testnet only.
+X Intents and passkey accounts are on Arc Testnet only. An [AI forecast](/docs/ai-forecast) is made for a mainnet market the same way as on testnet, and our team starts each one by hand. Where there is none, the page says so.

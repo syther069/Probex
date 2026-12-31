@@ -50,7 +50,7 @@ No. Only the official source named in the market decides.
 
 ### Why does a market have no forecast?
 
-Forecasts are started by hand today, so some markets do not have one yet. Markets on mainnet have none.
+Forecasts are started by hand today, so some markets do not have one yet.
 
 ### Does Probex post on X for me, or read my account?
 
