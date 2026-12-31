@@ -20,6 +20,21 @@ impl std::error::Error for ChainError {}
 
 type Answer<T> = Result<T, ChainError>;
 
+/// Why there are no events.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EventsError {
+    /// The node got too many questions in a short time. The same one is fine a moment later.
+    TooOften,
+    /// Anything else, for example too many blocks at once.
+    Other(ChainError),
+}
+
+impl From<ChainError> for EventsError {
+    fn from(e: ChainError) -> Self {
+        Self::Other(e)
+    }
+}
+
 /// An order as the contract sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OnChain {
@@ -102,6 +117,9 @@ pub enum Trial {
 }
 
 pub trait Chain: Send + Sync {
+    /// This program stood still. What is kept open to the node may be dead without a sign.
+    fn after_pause(&self) {}
+
     /// The wallet that sends the matches and the payouts, and pays Arc's fees for them.
     fn operator(&self) -> Address;
     /// The time of the newest block, which is what the contract goes by.
@@ -118,6 +136,9 @@ pub trait Chain: Send + Sync {
     /// Asks a smart wallet whether it signed. False for a wallet without code.
     fn smart_wallet_signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> impl Future<Output = Answer<bool>> + Send;
 
+    /// Whether this wallet may propose results. It is also the one that adds and hides markets.
+    fn is_proposer(&self, wallet: Address) -> impl Future<Output = Answer<bool>> + Send;
+
     /// Tries a call to the exchange as the operator, without sending it.
     fn try_call(&self, call: &Bytes) -> impl Future<Output = Answer<Trial>> + Send;
     /// How many transactions of the operator are done. The next one has this number.
@@ -133,5 +154,5 @@ pub trait Chain: Send + Sync {
     /// The number of the newest block.
     fn head(&self) -> impl Future<Output = Answer<u64>> + Send;
     /// The events of the exchange in these blocks, both ends included, in their order. An error when that is too much at once.
-    fn events(&self, from: u64, to: u64) -> impl Future<Output = Answer<Vec<Event>>> + Send;
+    fn events(&self, from: u64, to: u64) -> impl Future<Output = Result<Vec<Event>, EventsError>> + Send;
 }

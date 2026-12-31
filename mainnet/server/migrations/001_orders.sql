@@ -1,10 +1,28 @@
--- The order list of the Rust server (mainnet/server/src/store.rs), for the mainnet database only. Written, never applied: the
--- owner decides when. Everything here except the signed orders can be read from Arc again.
+-- The tables of the Rust server (mainnet/server/src/postgres.rs), for the mainnet database only. The server never runs this
+-- file and never makes or changes a table: the owner decides when it is applied. All of it is applied, or nothing.
 --
--- Every statement below a table is one method of the store. Each is a single statement, so it happens completely or not at all.
+-- Everything here except the signed orders and the words of the markets can be read from Arc again.
+--
+-- Every method of the store is one statement, so it happens completely or not at all, and no lock ever waits for the network.
+-- The functions are those that need more than one step.
+
+begin;
+
+-- One row. The server checks it on every new connection.
+create table exchange_about (
+  only_row boolean primary key default true check (only_row),
+  -- Goes up with every change of these tables. A server works only with its own number, `VERSION` in postgres.rs.
+  version integer not null,
+  -- Written by the first server that uses this database. Orders of another exchange must never end up here.
+  chain_id numeric(20) check (chain_id between 1 and 18446744073709551615),
+  exchange bytea check (octet_length(exchange) = 20),
+  check ((chain_id is null) = (exchange is null))
+);
+insert into exchange_about (version) values (1);
 
 create table exchange_markets (
   id bytea primary key check (octet_length(id) = 32),
+  added bigint generated always as identity unique,
   terms_hash bytea not null check (octet_length(terms_hash) = 32),
   trading_ends numeric(20) not null check (trading_ends between 0 and 18446744073709551615),
   close_time numeric(20) not null check (close_time between 0 and 18446744073709551615),
@@ -12,7 +30,7 @@ create table exchange_markets (
   dispute_window numeric(20) not null check (dispute_window between 0 and 18446744073709551615),
   bond numeric(39) not null check (bond >= 0),
   fee_bps integer not null check (fee_bps between 0 and 200),
-  -- The words. Together they are the text behind terms_hash; empty until they are stored.
+  -- The words. Together they are the text behind terms_hash. All of them or none.
   category text,
   question text,
   rule text,
@@ -20,23 +38,74 @@ create table exchange_markets (
   source_name text,
   source_url text,
   -- Everybody is paid.
-  finished boolean not null default false
+  finished boolean not null default false,
+  -- Taken off the list by the owner before its first match. For good.
+  hidden boolean not null default false,
+  check (num_nulls(category, question, rule, if_unclear, source_name, source_url) in (0, 6))
 );
--- add_market:    insert into exchange_markets (...) values (...) on conflict (id) do nothing
--- set_terms:     update exchange_markets set category = $2, ... where id = $1 and question is null
--- all_markets:   select ... from exchange_markets
--- finish_market: update exchange_markets set finished = true where id = $1
+
+-- What a market is about never changes: its id is the hash of it, and people signed orders for that id.
+create function exchange_markets_frozen() returns trigger language plpgsql as $$
+begin
+  if to_jsonb(new) - array['finished', 'hidden', 'category', 'question', 'rule', 'if_unclear', 'source_name', 'source_url']
+     <> to_jsonb(old) - array['finished', 'hidden', 'category', 'question', 'rule', 'if_unclear', 'source_name', 'source_url']
+     or (old.question is not null and (new.category, new.question, new.rule, new.if_unclear, new.source_name, new.source_url)
+       is distinct from (old.category, old.question, old.rule, old.if_unclear, old.source_name, old.source_url))
+     or (old.finished and not new.finished) or (old.hidden and not new.hidden) then
+    raise exception 'a market cannot change';
+  end if;
+  return new;
+end;
+$$;
+create trigger exchange_markets_forward before update on exchange_markets
+  for each row execute function exchange_markets_frozen();
+
+-- 'new', 'there' (a market without words gets them, otherwise nothing changes) or 'hidden' (nothing changes).
+create function exchange_add_market(
+  p_id bytea, p_terms_hash bytea, p_trading_ends numeric, p_close_time numeric, p_cancel_time numeric, p_dispute_window numeric,
+  p_bond numeric, p_fee_bps integer, p_category text, p_question text, p_rule text, p_if_unclear text, p_source_name text,
+  p_source_url text
+) returns text language plpgsql as $$
+declare
+  is_hidden boolean;
+begin
+  insert into exchange_markets (id, terms_hash, trading_ends, close_time, cancel_time, dispute_window, bond, fee_bps,
+      category, question, rule, if_unclear, source_name, source_url)
+    values (p_id, p_terms_hash, p_trading_ends, p_close_time, p_cancel_time, p_dispute_window, p_bond, p_fee_bps,
+      p_category, p_question, p_rule, p_if_unclear, p_source_name, p_source_url)
+    on conflict (id) do nothing;
+  if found then
+    return 'new';
+  end if;
+  select hidden into strict is_hidden from exchange_markets where id = p_id for update;
+  if is_hidden then
+    return 'hidden';
+  end if;
+  update exchange_markets set category = p_category, question = p_question, rule = p_rule, if_unclear = p_if_unclear,
+      source_name = p_source_name, source_url = p_source_url
+    where id = p_id and question is null and p_question is not null;
+  return 'there';
+end;
+$$;
 
 create table exchange_wallets (
   wallet bytea primary key check (octet_length(wallet) = 20),
   -- Goes up with every order the wallet stores, so two orders at the same moment cannot both count on the same USDC.
-  version bigint not null default 0
+  version bigint not null check (version > 0)
 );
+
+-- One row: the last place in the line. An order takes it and keeps the row locked until it is stored for good, so nobody ever
+-- sees a place before all earlier ones. An identity number could show up late: it is given before the order is stored.
+create table exchange_line (
+  only_row boolean primary key default true check (only_row),
+  last_seq bigint not null check (last_seq >= 0)
+);
+insert into exchange_line (last_seq) values (0);
 
 create table exchange_orders (
   hash bytea primary key check (octet_length(hash) = 32),
   -- The place in the line.
-  seq bigint generated always as identity unique,
+  seq bigint not null unique check (seq > 0),
   wallet bytea not null references exchange_wallets (wallet),
   market_id bytea not null references exchange_markets (id),
   buy boolean not null,
@@ -49,24 +118,13 @@ create table exchange_orders (
   salt numeric(78) not null check (salt >= 0),
   signature bytea not null check (octet_length(signature) between 1 and 8192),
   -- Arc's time in seconds.
-  placed_at bigint not null,
+  placed_at bigint not null check (placed_at >= 0),
   filled numeric(39) not null default 0 check (filled between 0 and amount),
   closed text check (closed in ('filled', 'cancelled', 'expired', 'skipped') or closed ~ '^refused:([1-9]|1[0-4])$')
 );
 create index exchange_orders_open on exchange_orders (market_id, seq) where closed is null;
 create index exchange_orders_wallet on exchange_orders (wallet, placed_at);
 create index exchange_orders_traders on exchange_orders (market_id, wallet) where filled > 0;
--- wallet_version: select version from exchange_wallets where wallet = $1                       (no row: 0)
--- insert (two statements in one transaction; the first makes the row that the second locks):
---   insert into exchange_wallets (wallet) values ($1) on conflict do nothing;
---   with there as (select 1 from exchange_orders where hash = $2),
---     moved as (update exchange_wallets set version = version + 1
---               where wallet = $1 and version = $3 and not exists (select 1 from there) returning wallet),
---     stored as (insert into exchange_orders (hash, wallet, ...) select $2, wallet, ... from moved returning 1)
---   select exists (select 1 from there) as already_there, exists (select 1 from stored) as stored;
---   A unique violation on the hash means the same order arrived twice at once: AlreadyThere.
--- update:
---   update exchange_orders set filled = greatest(filled, $2), closed = coalesce(closed, $3) where hash = $1
 
 -- What a wallet signed never changes, what is filled never goes down, and a closed order stays closed.
 create function exchange_orders_frozen() returns trigger language plpgsql as $$
@@ -82,6 +140,37 @@ end;
 $$;
 create trigger exchange_orders_forward before update on exchange_orders
   for each row execute function exchange_orders_frozen();
+
+-- 'stored', or, with nothing changed: 'there' (this very order), 'changed' (the wallet is not at p_version any more) or
+-- 'no_market'. Each step sees everything that was stored before it got the line.
+create function exchange_place(
+  p_version bigint, p_hash bytea, p_wallet bytea, p_market_id bytea, p_buy boolean, p_yes boolean, p_price_cents smallint,
+  p_amount numeric, p_max_fee_bps integer, p_expiry numeric, p_epoch numeric, p_salt numeric, p_signature bytea,
+  p_placed_at bigint, p_filled numeric, p_closed text
+) returns text language plpgsql as $$
+declare
+  last bigint;
+begin
+  select last_seq into strict last from exchange_line for update;
+  if exists (select 1 from exchange_orders where hash = p_hash) then
+    return 'there';
+  end if;
+  if coalesce((select version from exchange_wallets where wallet = p_wallet), 0) <> p_version then
+    return 'changed';
+  end if;
+  if not exists (select 1 from exchange_markets where id = p_market_id and not hidden) then
+    return 'no_market';
+  end if;
+  update exchange_line set last_seq = last + 1;
+  insert into exchange_wallets as w (wallet, version) values (p_wallet, 1)
+    on conflict (wallet) do update set version = w.version + 1;
+  insert into exchange_orders (hash, seq, wallet, market_id, buy, yes, price_cents, amount, max_fee_bps, expiry, epoch, salt,
+      signature, placed_at, filled, closed)
+    values (p_hash, last + 1, p_wallet, p_market_id, p_buy, p_yes, p_price_cents, p_amount, p_max_fee_bps, p_expiry, p_epoch,
+      p_salt, p_signature, p_placed_at, p_filled, p_closed);
+  return 'stored';
+end;
+$$;
 
 -- What happened on the exchange (server/src/history.rs). All of it can be read from Arc again.
 create table exchange_events (
@@ -129,20 +218,6 @@ create table exchange_history (
   only_row boolean primary key default true check (only_row),
   next_block bigint not null check (next_block > 0)
 );
--- history_next:  select next_block from exchange_history                                     (no row: 0)
--- add_events (one statement; without a row in `moved` nothing is stored and the answer is false):
---   with moved as (insert into exchange_history (next_block) values ($2 + 1)
---     on conflict (only_row) do update set next_block = greatest(exchange_history.next_block, excluded.next_block)
---       where exchange_history.next_block >= $1 returning 1),
---   stored as (insert into exchange_events (...) select ... from unnest(...) where exists (select 1 from moved)
---     on conflict (block, log_index) do nothing)
---   select exists (select 1 from moved);
--- events:        select ... from exchange_events order by block, log_index
--- market_events: select ... from exchange_events where market_id = $1 order by block, log_index
--- wallet_events: select ... from exchange_events where wallet = $1 or taker = $1 order by block, log_index
--- traders:       select wallet from exchange_orders where market_id = $1 and filled > 0
---                union select wallet from exchange_events where market_id = $1 and kind = 'matched'
---                union select taker from exchange_events where market_id = $1 and kind = 'matched'
 
 -- One row: who may send now, and the transaction under way. A turn runs out by itself, by the clock of the database.
 create table exchange_sender (
@@ -151,10 +226,24 @@ create table exchange_sender (
   turn_until timestamptz,
   -- The job, what its orders had filled before, the call, the number (nonce), every signed copy, and whether it may have been
   -- sent. Null when nothing is under way.
-  pending jsonb
+  pending jsonb,
+  check ((turn_of is null) = (turn_until is null))
 );
 insert into exchange_sender default values;
--- take_turn:   update exchange_sender set turn_of = $1, turn_until = now() + $2 where turn_until is null or turn_until <= now() returning 1
--- end_turn:    update exchange_sender set turn_of = null, turn_until = null where turn_of = $1
--- pending:     select pending from exchange_sender
--- set_pending: update exchange_sender set pending = $2 where turn_of = $1 and turn_until > now() returning 1
+
+-- Takes a market off the list for good and closes its orders. False, and nothing changes, without the turn.
+create function exchange_hide_market(p_who bigint, p_id bytea) returns boolean language plpgsql as $$
+begin
+  perform 1 from exchange_sender where turn_of = p_who and turn_until > clock_timestamp() for update;
+  if not found then
+    return false;
+  end if;
+  -- An order that is being stored now is closed too, and none can come after it.
+  perform 1 from exchange_line for update;
+  update exchange_markets set hidden = true where id = p_id and not hidden;
+  update exchange_orders set closed = 'expired' where market_id = p_id and closed is null;
+  return true;
+end;
+$$;
+
+commit;

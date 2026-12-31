@@ -5,17 +5,21 @@
 //! now. A node that is behind answers with fewer events and no error, and the second check finds that.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use alloy::primitives::{Address, B256};
 use probex_core::cost;
+use tokio::sync::watch;
 
-use crate::chain::{Chain, ChainError, Outcome};
+use crate::chain::{Chain, ChainError, EventsError, Outcome};
 use crate::service::{Service, WorkError};
 use crate::store::Store;
 
 /// Blocks in one question. Arc's public nodes take 10,000; one that refuses gets smaller questions.
-const MOST_BLOCKS: u64 = 10_000;
+pub(crate) const MOST_BLOCKS: u64 = 10_000;
+/// How often in a row the same question is asked again when the node says that they come too often. Then it gets a smaller one,
+/// because some nodes say the same about too many blocks.
+const TOO_OFTEN: u32 = 4;
 /// Blocks that are read again each time, for a node that was behind and did not say so. An event still counts once.
 const AGAIN: u64 = 100;
 
@@ -236,39 +240,59 @@ pub fn trade_of(m: &Match, wallet: Address) -> Option<TradeOf> {
 pub(crate) struct Reading {
     /// Blocks in the next question. Held while reading, so one task reads at a time.
     blocks: tokio::sync::Mutex<u64>,
-    /// When the newest block was asked for that everything is read up to.
-    reached: Mutex<Option<Instant>>,
+    /// When the newest block was asked for that everything is read up to, by the clock of the store.
+    reached: Mutex<Option<Duration>>,
+    /// Blocks the reading that runs now still has in front of it. `None` before it asked Arc, and when none runs.
+    pub(crate) left: watch::Sender<Option<u64>>,
 }
 
 impl Default for Reading {
     fn default() -> Self {
-        Self { blocks: tokio::sync::Mutex::new(MOST_BLOCKS), reached: Mutex::new(None) }
+        Self { blocks: tokio::sync::Mutex::new(MOST_BLOCKS), reached: Mutex::new(None), left: watch::Sender::new(None) }
     }
 }
 
 impl<S: Store, C: Chain> Service<S, C> {
     /// Reads on from the last block that was read to the newest one. What is read stays, also when it stops halfway.
     /// Matching never waits for this.
+    ///
+    /// Only the first question comes at once. The others wait a moment, because Arc's node refuses many in a row.
     pub async fn read_history(&self) -> Result<(), WorkError> {
         let mut blocks = self.reading.blocks.lock().await;
         let first = self.settings().first_block;
         let mut from = first.max(self.store.history_next().await?.saturating_sub(AGAIN));
+        // The time before this may be from before a pause.
+        self.look_at_clock().await;
+        let pause = self.settings().between_ranges;
+        let (mut wait, mut too_often) = (Duration::ZERO, 0);
         loop {
-            let asked = Instant::now();
+            tokio::time::sleep(wait).await;
+            wait = pause;
+            // Before the question: the program can stand still between it and the end of this.
+            let asked = self.clock.now();
             // Asked again after a refusal: a node that does not answer at all ends it here.
             let head = self.chain.head().await?;
             if head < from {
                 return Err(ChainError("a node that is behind".to_owned()).into());
             }
+            self.reading.left.send_replace(Some(head - from));
             let to = head.min(from + *blocks - 1);
             let events = match self.chain.events(from, to).await {
                 Ok(events) => events,
-                Err(_) if *blocks > 1 => {
-                    *blocks = (*blocks / 4).max(1);
+                Err(EventsError::TooOften) if too_often < TOO_OFTEN => {
+                    too_often += 1;
+                    wait = pause * 2u32.pow(too_often);
                     continue;
                 }
-                Err(e) => return Err(e.into()),
+                Err(_) if *blocks > 1 => {
+                    *blocks = (*blocks / 4).max(1);
+                    too_often = 0;
+                    continue;
+                }
+                Err(EventsError::TooOften) => return Err(ChainError("asked too often".to_owned()).into()),
+                Err(EventsError::Other(e)) => return Err(e.into()),
             };
+            too_often = 0;
             self.look_at_cancelled(&events).await?;
             let kept = events.into_iter().filter(|e| !matches!(e.what, What::Cancelled { .. } | What::AllCancelled { .. }));
             if !self.store.add_events(from, to, kept.collect()).await? {
@@ -276,16 +300,16 @@ impl<S: Store, C: Chain> Service<S, C> {
             }
             *blocks = (*blocks * 2).min(MOST_BLOCKS);
             if to == head {
-                *self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner) = Some(asked);
+                *self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner) = asked;
                 return Ok(());
             }
             from = to + 1;
         }
     }
 
-    /// How long ago everything was read. `None`: never since this server started.
+    /// How long ago everything was read. `None`: never since this server started, or the time is not known.
     pub fn history_age(&self) -> Option<Duration> {
-        self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner).map(|at| at.elapsed())
+        self.reading.reached.lock().unwrap_or_else(PoisonError::into_inner).and_then(|at| self.clock.age(at))
     }
 
     pub fn history_known(&self) -> bool {

@@ -1,9 +1,12 @@
 //! A chain in memory with the rules of the contract, which can lose transactions, keep them back and answer with errors.
 #![allow(dead_code)]
 
+pub mod stores;
+
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
 use alloy::signers::SignerSync;
@@ -13,10 +16,11 @@ use probex_core::{
     Eip712Domain, Exchange, LAUNCH_FEE_BPS, LOT, Market, Order, Refusal, Terms, cancel_digest, check_order, cost, crosses,
     domain, fee_of, market_id, order_digest, order_hash, signer_of,
 };
-use probex_server::chain::{Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
+use probex_server::chain::{EventsError, Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
 use probex_server::history::{Event, Match, What};
-use probex_server::store::{Inserted, Pending, Record, Signed, StoreError};
-use probex_server::{Chain, ChainError, Closed, MemoryStore, Service, Settings, Store};
+use probex_server::store::{Record, Signed};
+use probex_server::{Chain, ChainError, Closed, Service, Settings, Store};
+use stores::{AnyStore, new_store};
 
 pub const START: u64 = 1_800_000_000;
 pub const CHAIN: u64 = 31_337;
@@ -87,6 +91,10 @@ pub struct World {
     pub logs_behind: u64,
     /// The ranges that were asked for.
     pub ranges: Vec<(u64, u64)>,
+    /// The node takes this many questions about events, then refuses that many because they come too often.
+    pub log_limit: Option<(u32, u32)>,
+    /// Every question about events, also the refused ones, and when it came.
+    pub asked: Vec<(u64, u64, Instant)>,
     /// USDC of disputes that are not decided.
     pub bonds: u128,
     /// USDC that is missing in the contract. It can never happen; a page has to show it if it does.
@@ -105,6 +113,8 @@ pub struct World {
     pub order_reads: Option<u32>,
     /// The operator role is with another wallet.
     pub role_gone: bool,
+    /// The wallet with the proposer role.
+    pub proposer: Option<Address>,
     /// What the next trials answer, whatever is true.
     pub refusals: Vec<Bytes>,
     /// Questions about this market fail.
@@ -406,14 +416,16 @@ impl World {
 #[derive(Clone)]
 pub struct Fake {
     /// An order of the same wallet that another server stores while its USDC is looked at.
-    pub stored_meanwhile: Arc<Mutex<Option<(MemoryStore, Record)>>>,
+    pub stored_meanwhile: Arc<Mutex<Option<(AnyStore, Record)>>>,
     /// An order that its wallet cancels in the moment a transaction is signed.
-    pub cancelled_at_signing: Arc<Mutex<Option<(MemoryStore, B256)>>>,
+    pub cancelled_at_signing: Arc<Mutex<Option<(AnyStore, B256)>>>,
     /// A wallet whose USDC leaves in the moment a match is tried.
     pub spent_at_trial: Arc<Mutex<Option<Address>>>,
     /// The order list. Whatever is sent must be written there first, as released.
-    pub list: MemoryStore,
+    pub list: AnyStore,
     pub world: Arc<Mutex<World>>,
+    /// How often the server said that it stood still.
+    pub pauses: Arc<AtomicU32>,
     pub domain: Eip712Domain,
 }
 
@@ -433,6 +445,9 @@ impl Fake {
 }
 
 impl Chain for Fake {
+    fn after_pause(&self) {
+        self.pauses.fetch_add(1, Ordering::Relaxed);
+    }
     fn operator(&self) -> Address {
         OPERATOR
     }
@@ -503,6 +518,9 @@ impl Chain for Fake {
             None => false,
         })
     }
+    async fn is_proposer(&self, wallet: Address) -> Result<bool, ChainError> {
+        self.read(|w| w.proposer == Some(wallet))
+    }
     async fn try_call(&self, call: &Bytes) -> Result<Trial, ChainError> {
         {
             let spent = self.spent_at_trial.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -556,21 +574,31 @@ impl Chain for Fake {
     async fn head(&self) -> Result<u64, ChainError> {
         self.read(|w| w.height)
     }
-    async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, ChainError> {
+    async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, EventsError> {
         tokio::task::yield_now().await;
+        self.lock().asked.push((from, to, Instant::now()));
         if self.lock().logs_hang {
             tokio::time::sleep(Duration::from_secs(600)).await;
         }
         {
             let mut w = self.lock();
+            match w.log_limit {
+                Some((0, 0)) => w.log_limit = None,
+                Some((0, n)) => {
+                    w.log_limit = Some((0, n - 1));
+                    return Err(EventsError::TooOften);
+                }
+                Some((n, then)) => w.log_limit = Some((n - 1, then)),
+                None => {}
+            }
             match w.log_reads {
-                Some(0) => return Err(ChainError("no logs".into())),
+                Some(0) => return Err(ChainError("no logs".into()).into()),
                 Some(n) => w.log_reads = Some(n - 1),
                 None => {}
             }
             assert!(from <= to && to <= w.height, "{from} to {to}, but the newest is {}", w.height);
             if w.most_range > 0 && to - from >= w.most_range {
-                return Err(ChainError("too many blocks".into()));
+                return Err(ChainError("too many blocks".into()).into());
             }
             w.ranges.push((from, to));
         }
@@ -578,6 +606,7 @@ impl Chain for Fake {
             let to = to.min(w.height.saturating_sub(w.logs_behind));
             w.logs.iter().filter(|e| (from..=to).contains(&e.block)).cloned().collect()
         })
+        .map_err(EventsError::from)
     }
     async fn send(&self, raw: &Bytes) -> Result<(), ChainError> {
         tokio::task::yield_now().await;
@@ -604,7 +633,7 @@ impl Chain for Fake {
 /// Four wallets with 1,000 USDC, one market, and as many servers as a test wants.
 pub struct Town {
     pub chain: Fake,
-    pub store: MemoryStore,
+    pub store: AnyStore,
     pub market: Market,
     pub id: B256,
     pub users: Vec<PrivateKeySigner>,
@@ -643,13 +672,14 @@ impl Town {
             world.approved.insert(u.address(), u128::MAX / 2);
         }
         let market = terms();
-        let store = MemoryStore::default();
+        let store = new_store().await;
         let chain = Fake {
             stored_meanwhile: Arc::default(),
             cancelled_at_signing: Arc::default(),
             spent_at_trial: Arc::default(),
             list: store.clone(),
             world: Arc::new(Mutex::new(world)),
+            pauses: Arc::default(),
             domain: domain(CHAIN, EXCHANGE),
         };
         let town = Self { chain, store, id: market_id(&market), market, users, salt: 0 };
@@ -657,28 +687,39 @@ impl Town {
         town
     }
 
-    pub fn server(&self, me: u32) -> Service<MemoryStore, Fake> {
+    pub fn server(&self, me: u32) -> Service<AnyStore, Fake> {
         self.server_with(me, Duration::from_secs(60))
     }
 
-    pub fn server_with(&self, me: u32, turn: Duration) -> Service<MemoryStore, Fake> {
+    pub fn server_with(&self, me: u32, turn: Duration) -> Service<AnyStore, Fake> {
         let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
-        (s.looks, s.pause, s.turn) = (2, Duration::from_millis(1), turn);
+        (s.looks, s.pause, s.turn, s.between_ranges) = (2, Duration::from_millis(1), turn, Duration::ZERO);
         Service::new(self.store.clone(), self.chain.clone(), s, me)
     }
 
+    /// One that waits this long between two questions about events.
+    pub fn server_with_pause(&self, between_ranges: Duration) -> Service<AnyStore, Fake> {
+        let s = Settings { between_ranges, ..Settings::new(CHAIN, EXCHANGE, FIRST) };
+        Service::new(self.store.clone(), self.chain.clone(), s, 1)
+    }
+
     /// Like a real one: it waits for its turn.
-    pub fn server_that_waits(&self, me: u32) -> Service<MemoryStore, Fake> {
+    pub fn server_that_waits(&self, me: u32) -> Service<AnyStore, Fake> {
         let mut s = Settings::new(CHAIN, EXCHANGE, FIRST);
-        (s.looks, s.pause) = (2_000, Duration::from_millis(1));
+        (s.looks, s.pause, s.between_ranges) = (2_000, Duration::from_millis(1), Duration::ZERO);
         Service::new(self.store.clone(), self.chain.clone(), s, me)
     }
 
     /// The program starts again: the order list is empty, Arc is as it was.
     pub async fn restart(&mut self) {
-        self.store = MemoryStore::default();
+        self.store = new_store().await;
         self.chain.list = self.store.clone();
         self.server(0).add_market(self.market.clone()).await.expect("stored");
+    }
+
+    /// Gives the market its words.
+    pub async fn words(&self, words: Terms) {
+        self.store.add_market(self.id, self.market.clone(), Some(words)).await.expect("stored");
     }
 
     pub fn order(&mut self, who: usize, buy: bool, yes: bool, cents: u8, hundredths: u128) -> Order {
@@ -713,87 +754,4 @@ impl Town {
 
 pub fn sign(key: &PrivateKeySigner, digest: B256) -> Bytes {
     key.sign_hash_sync(&digest).expect("signs").as_bytes().to_vec().into()
-}
-
-/// The list as a slow server sees it: right after it stored a match that is not released, another server has the turn.
-pub struct LosesTurn(pub MemoryStore);
-
-type Answer<T> = Result<T, StoreError>;
-
-impl Store for LosesTurn {
-    async fn add_market(&self, id: B256, market: Market) -> Answer<()> {
-        self.0.add_market(id, market).await
-    }
-    async fn market(&self, id: B256) -> Answer<Option<Market>> {
-        self.0.market(id).await
-    }
-    async fn set_terms(&self, id: B256, terms: Terms) -> Answer<()> {
-        self.0.set_terms(id, terms).await
-    }
-    async fn terms(&self, id: B256) -> Answer<Option<Terms>> {
-        self.0.terms(id).await
-    }
-    async fn all_markets(&self) -> Answer<Vec<(B256, Market)>> {
-        self.0.all_markets().await
-    }
-    async fn history_next(&self) -> Answer<u64> {
-        self.0.history_next().await
-    }
-    async fn add_events(&self, from: u64, to: u64, events: Vec<Event>) -> Answer<bool> {
-        self.0.add_events(from, to, events).await
-    }
-    async fn market_events(&self, market: B256) -> Answer<Vec<Event>> {
-        self.0.market_events(market).await
-    }
-    async fn events(&self) -> Answer<Vec<Event>> {
-        self.0.events().await
-    }
-    async fn wallet_events(&self, wallet: Address) -> Answer<Vec<Event>> {
-        self.0.wallet_events(wallet).await
-    }
-    async fn markets(&self) -> Answer<Vec<(B256, Market)>> {
-        self.0.markets().await
-    }
-    async fn finish_market(&self, id: B256) -> Answer<()> {
-        self.0.finish_market(id).await
-    }
-    async fn wallet_version(&self, wallet: Address) -> Answer<u64> {
-        self.0.wallet_version(wallet).await
-    }
-    async fn insert(&self, record: Record, version: u64) -> Answer<Inserted> {
-        self.0.insert(record, version).await
-    }
-    async fn order(&self, hash: B256) -> Answer<Option<Record>> {
-        self.0.order(hash).await
-    }
-    async fn open_orders(&self, market: B256) -> Answer<Vec<Record>> {
-        self.0.open_orders(market).await
-    }
-    async fn wallet_orders(&self, wallet: Address, since: u64) -> Answer<Vec<Record>> {
-        self.0.wallet_orders(wallet, since).await
-    }
-    async fn traders(&self, market: B256) -> Answer<Vec<Address>> {
-        self.0.traders(market).await
-    }
-    async fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> Answer<()> {
-        self.0.update(hash, filled, closed).await
-    }
-    async fn take_turn(&self, who: u64, time: Duration) -> Answer<bool> {
-        self.0.take_turn(who, time).await
-    }
-    async fn end_turn(&self, who: u64) -> Answer<()> {
-        self.0.end_turn(who).await
-    }
-    async fn pending(&self) -> Answer<Option<Pending>> {
-        self.0.pending().await
-    }
-    async fn set_pending(&self, who: u64, pending: Option<Pending>) -> Answer<bool> {
-        let lost = pending.as_ref().is_some_and(|p| !p.released);
-        let stored = self.0.set_pending(who, pending).await?;
-        if lost {
-            self.0.end_turn(who).await?;
-            assert!(self.0.take_turn(9, Duration::from_secs(5)).await?);
-        }
-        Ok(stored)
-    }
 }

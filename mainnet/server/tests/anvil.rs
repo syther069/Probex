@@ -4,12 +4,14 @@
 //!   FOUNDRY_PROFILE=arc forge build && EXCHANGE_OUT=<absolute path of out/> cargo test -p probex-server --test anvil -- --ignored
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use alloy::primitives::{Address, U256, keccak256};
 use alloy::sol_types::SolCall;
+use alloy::transports::http::reqwest::Client;
 use net::{ADMIN, ARBITER, Calls, ChainOrder, Net, OPERATOR, PROPOSER, USER, sign, who};
-use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, Terms, cancel_digest, domain, order_digest, order_hash};
+use probex_core::{LAUNCH_FEE_BPS, LOT, Market, Order, Terms, cancel_digest, domain, market_id, order_digest, order_hash};
 use probex_server::analytics::{AnalyticsView, SettlementView};
 use probex_server::chain::{Chain, MarketStatus, Outcome};
 use probex_server::history::{Event, What, market_sums, wallet_sums};
@@ -17,10 +19,15 @@ use probex_server::service::WorkError;
 use probex_server::{
     CancelAnswer, Closed, ConfigError, EvmChain, Job, MemoryStore, Placed, Reject, Service, Settings, Step, Store,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[path = "common/net.rs"]
 mod net;
+#[path = "common/wire.rs"]
+mod wire;
+
+/// Two tests share the port of this session's private chain. One at a time has it.
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
 #[ignore = "needs anvil and the compiled contract"]
@@ -270,8 +277,8 @@ async fn the_analytics_agree_with_the_real_contract() {
             bond: 50_000_000,
             feeBps: LAUNCH_FEE_BPS,
         };
-        let id = s.add_market(market).await.expect("stored");
-        s.store.set_terms(id, words(n)).await.expect("stored");
+        let id = market_id(&market);
+        s.store.add_market(id, market, Some(words(n))).await.expect("stored");
         ids.push(id);
         for (salt, (user, yes)) in [(USER, true), (USER + 1, false)].into_iter().enumerate() {
             let o = Order {
@@ -328,8 +335,8 @@ async fn the_analytics_agree_with_the_real_contract() {
     net.send(ADMIN, Some(exchange), Calls::sendFeesCall {}.abi_encode()).await;
     let fresh = server(2).await;
     for (n, id) in (0..2).zip(&ids) {
-        fresh.store.add_market(*id, s.store.market(*id).await.expect("answers").expect("there")).await.expect("stored");
-        fresh.store.set_terms(*id, words(n)).await.expect("stored");
+        let market = s.store.market(*id).await.expect("answers").expect("there");
+        fresh.store.add_market(*id, market, Some(words(n))).await.expect("stored");
     }
     let (b, c) = (numbers(&fresh).await, numbers(&s).await);
     let text = |v: &AnalyticsView| serde_json::to_string(v).expect("JSON");
@@ -346,4 +353,83 @@ async fn money_of(net: &Net, usdc: Address, who: Address) -> U256 {
 async fn it_does_not_start_on_the_chain_id_of_arc_mainnet() {
     let net = Net::start(8_552, 5_042).await;
     assert_eq!(EvmChain::start(net.config(Address::repeat_byte(9), OPERATOR)).await.err(), Some(ConfigError::MainnetClosed));
+}
+
+/// Between the server and the chain: a node that refuses the questions about events it gets too often, as Arc's does.
+/// It says that there are 30,000 blocks, because anvil needs many minutes to make them.
+async fn strict_node(chain: u16, refuse: std::ops::Range<u32>, http_error: bool) -> (String, Arc<Mutex<Vec<Value>>>) {
+    use axum::http::StatusCode;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (list, http) = (Arc::clone(&asked), Client::new());
+    let answer = async move |body: String| {
+        let question: Value = serde_json::from_str(&body).expect("JSON");
+        if question["method"] == "eth_blockNumber" {
+            return (StatusCode::OK, json!({ "jsonrpc": "2.0", "id": question["id"], "result": "0x7530" }).to_string());
+        }
+        if question["method"] == "eth_getLogs" {
+            let mut list = list.lock().expect("lock");
+            list.push(question["params"][0].clone());
+            if refuse.contains(&u32::try_from(list.len()).expect("few")) {
+                let error = json!({ "code": -32005, "message": "rate limit exceeded" });
+                let body = json!({ "jsonrpc": "2.0", "id": question["id"], "error": error }).to_string();
+                return (if http_error { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::OK }, body);
+            }
+            // After the check at the start: nothing happened in blocks that do not exist, and anvil refuses to look.
+            if list.len() > 1 {
+                return (StatusCode::OK, json!({ "jsonrpc": "2.0", "id": question["id"], "result": [] }).to_string());
+            }
+        }
+        let sent = http.post(format!("http://127.0.0.1:{chain}")).header("content-type", "application/json").body(body);
+        (StatusCode::OK, sent.send().await.expect("answers").text().await.expect("text"))
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let url = format!("http://{}", listener.local_addr().expect("has one"));
+    let app = axum::Router::new().fallback(answer);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, asked)
+}
+
+#[tokio::test]
+#[ignore = "needs anvil and the compiled contract"]
+async fn a_node_with_a_limit_is_asked_again_for_the_same_blocks() {
+    const CHAIN: u64 = 31_337;
+    let _one = ONE.lock().await;
+    let net = Net::start(8_546, CHAIN).await;
+    let (_, exchange) = net.deploy().await;
+    for http_error in [false, true] {
+        // The first one is the check at the start. Then the third range is refused twice.
+        let (url, asked) = strict_node(net.port, 4..6, http_error).await;
+        let mut config = net.config(exchange, OPERATOR);
+        let first = config.first_block;
+        config.rpc_url = url;
+        let mut settings = Settings::new(CHAIN, exchange, first);
+        settings.between_ranges = Duration::from_millis(20);
+        let s = Service::new(MemoryStore::default(), EvmChain::start(config).await.expect("starts"), settings, 1);
+        s.read_history().await.expect("reads");
+        assert!(s.store.history_next().await.expect("answers") == 30_001);
+        let asked = asked.lock().expect("lock").clone();
+        let asked: Vec<_> = asked.iter().map(|q| (q["fromBlock"].clone(), q["toBlock"].clone())).collect();
+        assert_eq!(asked.len(), 1 + 3 + 2, "{asked:?}");
+        assert!(asked[3] == asked[4] && asked[4] == asked[5], "{asked:?}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs anvil and the compiled contract"]
+async fn after_a_pause_arc_is_asked_over_a_new_connection() {
+    let _one = ONE.lock().await;
+    let net = Net::start(8_546, 31_337).await;
+    let (_, exchange) = net.deploy().await;
+    let wire = wire::Wire::new(net.port).await;
+    let mut config = net.config(exchange, OPERATOR);
+    config.rpc_url = format!("http://127.0.0.1:{}", wire.port);
+    let chain = EvmChain::start(config).await.expect("starts");
+    let before = wire.made();
+    chain.now().await.expect("answers");
+    assert_eq!(wire.made(), before, "the connection is kept open");
+    wire.cut();
+    chain.after_pause();
+    let since = std::time::Instant::now();
+    chain.now().await.expect("answers");
+    assert!(since.elapsed() < Duration::from_secs(2) && wire.made() == before + 1);
 }

@@ -44,6 +44,10 @@ pub struct HealthView {
     pub operator: Address,
     /// Seconds since every event was read. Null when that never happened since the start.
     pub history_age: Option<u64>,
+    /// Whether this server takes requests that add or hide a market.
+    pub market_requests: bool,
+    /// How many wallets may trade. Null: everyone.
+    pub trading_wallets: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -440,6 +444,8 @@ impl<S: Store, C: Chain> Service<S, C> {
             exchange: self.settings().exchange,
             operator: self.chain.operator(),
             history_age: self.history_age().map(|age| age.as_secs()),
+            market_requests: self.settings().market_requests,
+            trading_wallets: self.wallets().count(),
         }
     }
 
@@ -497,11 +503,18 @@ impl<S: Store, C: Chain> Service<S, C> {
             paused: there.paused,
             trading,
             locked: there.locked.to_string(),
-            book: if trading { book(&self.store.open_orders(id).await?, now) } else { book(&[], now) },
+            book: if trading { book(&self.orders_that_can_match(id).await?, now) } else { book(&[], now) },
             last_match: sums.and_then(|s| s.last).map(|(yes_cents, at)| LastMatch { yes_cents, at }),
             volume: sums.map(|s| s.volume.to_string()),
             now,
         }))
+    }
+
+    /// A price nobody can trade at is not shown.
+    async fn orders_that_can_match(&self, id: B256) -> Answer<Vec<Record>> {
+        let mut open = self.store.open_orders(id).await?;
+        open.retain(|r| self.wallets().may_trade(&r.order.wallet));
+        Ok(open)
     }
 
     pub async fn order_view(&self, hash: B256) -> Answer<Option<OrderView>> {

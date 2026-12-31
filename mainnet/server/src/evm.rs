@@ -1,6 +1,7 @@
 //! Arc itself, over JSON-RPC.
 
 use std::collections::HashMap;
+use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 use alloy::consensus::SignableTransaction;
@@ -14,11 +15,13 @@ use alloy::rpc::types::{Filter, Log, TransactionRequest};
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol;
 use alloy::sol_types::{SolCall, SolEvent, SolEventInterface};
-use alloy::transports::http::reqwest::Client;
+use alloy::transports::http::reqwest::{Client, Url};
 use alloy::transports::{RpcError, TransportErrorKind};
 use probex_core::{Exchange, Order, domain, order_digest};
 
-use crate::chain::{Chain, ChainError, Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial};
+use crate::chain::{
+    Chain, ChainError, EventsError, Funds, LimitsNow, MarketNow, MarketStatus, MoneyNow, OnChain, Outcome, Tokens, Trial,
+};
 use crate::config::{Config, ConfigError, MAINNET_OPEN, check_network};
 use crate::history::{Event, Match, What};
 use crate::store::Signed;
@@ -45,7 +48,9 @@ const MOST_GAS: u64 = 16_777_216;
 const MOST_FEE_PER_GAS: u128 = 500_000_000_000;
 
 pub struct EvmChain {
-    provider: RootProvider,
+    /// Has open connections in it, so it is made again after a pause.
+    provider: RwLock<RootProvider>,
+    node: Url,
     operator: PrivateKeySigner,
     exchange: Address,
     usdc: Address,
@@ -53,6 +58,21 @@ pub struct EvmChain {
 }
 
 type Answer<T> = Result<T, ChainError>;
+
+fn connect(node: &Url) -> Answer<RootProvider> {
+    let client = Client::builder().timeout(ANSWER_WITHIN).build().map_err(|_| odd("the connection"))?;
+    Ok(ProviderBuilder::default().connect_reqwest(client, node.clone()))
+}
+
+/// Whether the node only wants to be asked less often. The driver knows the codes that nodes use for it, Arc's -32005 too.
+fn refused(e: &RpcError<TransportErrorKind>) -> EventsError {
+    let too_often = match e {
+        RpcError::ErrorResp(answer) => answer.is_retry_err(),
+        RpcError::Transport(kind) => kind.is_retry_err(),
+        _ => false,
+    };
+    if too_often { EventsError::TooOften } else { unclear(e).into() }
+}
 
 /// Says what kind of thing went wrong. Never the message of the connection, which holds the address of the node.
 fn unclear(e: &RpcError<TransportErrorKind>) -> ChainError {
@@ -119,16 +139,17 @@ impl EvmChain {
     /// Connects, and refuses to start on a closed network, at a contract with other rules, or with a wallet that may not
     /// send matches.
     pub async fn start(config: Config) -> Result<Self, ConfigError> {
-        let url = config.rpc_url.parse().map_err(|_| ConfigError::Invalid("EXCHANGE_RPC_URL"))?;
-        let client = Client::builder().timeout(ANSWER_WITHIN).build().map_err(|_| ConfigError::Arc(odd("the connection")))?;
-        let provider = ProviderBuilder::default().connect_reqwest(client, url);
+        let node: Url = config.rpc_url.parse().map_err(|_| ConfigError::Invalid("EXCHANGE_RPC_URL"))?;
+        let provider = connect(&node).map_err(ConfigError::Arc)?;
         let arc = |e: RpcError<TransportErrorKind>| ConfigError::Arc(unclear(&e));
         let chain_id = provider.get_chain_id().await.map_err(arc)?;
-        check_network(chain_id, MAINNET_OPEN)?;
+        check_network(chain_id, MAINNET_OPEN, &config)?;
         if provider.get_code_at(config.exchange).await.map_err(arc)?.is_empty() {
             return Err(ConfigError::NoExchange);
         }
-        let mut chain = Self { provider, operator: config.operator, exchange: config.exchange, usdc: Address::ZERO, chain_id };
+        let provider = RwLock::new(provider);
+        let mut chain =
+            Self { provider, node, operator: config.operator, exchange: config.exchange, usdc: Address::ZERO, chain_id };
         // The contract and this server must agree on what users sign.
         let sample = Order {
             wallet: chain.operator.address(),
@@ -154,12 +175,19 @@ impl EvmChain {
         }
         // The constructor writes down the first treasury. A later start would leave out matches and nobody would see it.
         let made = chain.logs(config.first_block, config.first_block, vec![Exchange::TreasuryChanged::SIGNATURE_HASH]);
-        let first = made.await.map_err(ConfigError::Arc)?;
+        let first = made.await.map_err(|e| match e {
+            EventsError::TooOften => ConfigError::Arc(ChainError("asked too often".to_owned())),
+            EventsError::Other(e) => ConfigError::Arc(e),
+        })?;
         if !first.iter().any(|l| l.log_decode::<Exchange::TreasuryChanged>().is_ok_and(|e| e.data().previous == Address::ZERO)) {
             return Err(ConfigError::OtherFirstBlock);
         }
         chain.usdc = chain.ask(&Exchange::usdcCall {}).await.map_err(ConfigError::Arc)?;
         Ok(chain)
+    }
+
+    fn provider(&self) -> RootProvider {
+        self.provider.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     pub fn usdc(&self) -> Address {
@@ -170,9 +198,9 @@ impl EvmChain {
         self.chain_id
     }
 
-    async fn logs(&self, from: u64, to: u64, kinds: Vec<B256>) -> Answer<Vec<Log>> {
+    async fn logs(&self, from: u64, to: u64, kinds: Vec<B256>) -> Result<Vec<Log>, EventsError> {
         let filter = Filter::new().address(self.exchange).event_signature(kinds).from_block(from).to_block(to);
-        self.provider.get_logs(&filter).await.map_err(|e| unclear(&e))
+        self.provider().get_logs(&filter).await.map_err(|e| refused(&e))
     }
 
     /// Reads from the exchange.
@@ -186,13 +214,13 @@ impl EvmChain {
 
     async fn ask_in<T: SolCall + Sync>(&self, block: BlockId, to: Address, call: &T) -> Answer<T::Return> {
         let request = TransactionRequest::default().to(to).input(call.abi_encode().into());
-        let out = self.provider.call(request).block(block).await.map_err(|e| unclear(&e))?;
+        let out = self.provider().call(request).block(block).await.map_err(|e| unclear(&e))?;
         T::abi_decode_returns(&out).map_err(|_| odd(T::SIGNATURE))
     }
 
     /// Tries a call. A refusal of the contract is an answer, a connection problem is an error.
     async fn attempt(&self, request: TransactionRequest) -> Answer<Result<Bytes, Bytes>> {
-        match self.provider.call(request).await {
+        match self.provider().call(request).await {
             Ok(out) => Ok(Ok(out)),
             Err(RpcError::ErrorResp(e)) => match e.as_revert_data() {
                 Some(data) => Ok(Err(data)),
@@ -206,12 +234,18 @@ impl EvmChain {
 }
 
 impl Chain for EvmChain {
+    fn after_pause(&self) {
+        if let Ok(new) = connect(&self.node) {
+            *self.provider.write().unwrap_or_else(PoisonError::into_inner) = new;
+        }
+    }
+
     fn operator(&self) -> Address {
         self.operator.address()
     }
 
     async fn now(&self) -> Answer<u64> {
-        let block = self.provider.get_block_by_number(BlockNumberOrTag::Latest).await.map_err(|e| unclear(&e))?;
+        let block = self.provider().get_block_by_number(BlockNumberOrTag::Latest).await.map_err(|e| unclear(&e))?;
         Ok(block.ok_or_else(|| odd("the newest block"))?.header.timestamp)
     }
 
@@ -270,7 +304,7 @@ impl Chain for EvmChain {
     }
 
     async fn smart_wallet_signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> Answer<bool> {
-        if self.provider.get_code_at(wallet).await.map_err(|e| unclear(&e))?.is_empty() {
+        if self.provider().get_code_at(wallet).await.map_err(|e| unclear(&e))?.is_empty() {
             return Ok(false);
         }
         let call = SmartWallet::isValidSignatureCall { hash: digest, signature: signature.clone() };
@@ -280,7 +314,7 @@ impl Chain for EvmChain {
             .gas_limit(SIGNATURE_GAS + 100_000)
             .input(call.abi_encode().into());
         // Any failure, running out of gas included, is a no: the contract would say the same.
-        let answer = match self.provider.call(request).await {
+        let answer = match self.provider().call(request).await {
             Ok(out) => out,
             Err(RpcError::ErrorResp(_)) => return Ok(false),
             Err(e) => return Err(unclear(&e)),
@@ -288,6 +322,10 @@ impl Chain for EvmChain {
         let mut yes = [0u8; 32];
         yes[..4].copy_from_slice(&SmartWallet::isValidSignatureCall::SELECTOR);
         Ok(answer.get(..32) == Some(&yes[..]))
+    }
+
+    async fn is_proposer(&self, wallet: Address) -> Answer<bool> {
+        self.ask(&Exchange::hasRoleCall { role: keccak256("PROPOSER_ROLE"), account: wallet }).await
     }
 
     async fn try_call(&self, call: &Bytes) -> Answer<Trial> {
@@ -303,19 +341,19 @@ impl Chain for EvmChain {
     }
 
     async fn next_nonce(&self) -> Answer<u64> {
-        let done = self.provider.get_transaction_count(self.operator.address()).block_id(BlockId::latest());
+        let done = self.provider().get_transaction_count(self.operator.address()).block_id(BlockId::latest());
         done.await.map_err(|e| unclear(&e))
     }
 
     async fn sign(&self, call: &Bytes, nonce: u64, above: Option<u128>) -> Answer<Signed> {
         let request = TransactionRequest::default().from(self.operator.address()).to(self.exchange).input(call.clone().into());
         // A copy may not estimate any more, for example when the first one was just mined. It then gets the most Arc allows.
-        let gas = match self.provider.estimate_gas(request).await {
+        let gas = match self.provider().estimate_gas(request).await {
             Ok(gas) => (gas + gas / 4).min(MOST_GAS),
             Err(_) if above.is_some() => MOST_GAS,
             Err(e) => return Err(unclear(&e)),
         };
-        let fees = self.provider.estimate_eip1559_fees().await.map_err(|e| unclear(&e))?;
+        let fees = self.provider().estimate_eip1559_fees().await.map_err(|e| unclear(&e))?;
         let raise = |fee: u128| fee + fee / 4 + 1;
         let fee_per_gas = above.map_or(0, raise).max(fees.max_fee_per_gas).min(MOST_FEE_PER_GAS);
         let tip = above.map_or(0, |old| raise(old).min(fee_per_gas)).max(fees.max_priority_fee_per_gas).min(fee_per_gas);
@@ -352,10 +390,10 @@ impl Chain for EvmChain {
     }
 
     async fn head(&self) -> Answer<u64> {
-        self.provider.get_block_number().await.map_err(|e| unclear(&e))
+        self.provider().get_block_number().await.map_err(|e| unclear(&e))
     }
 
-    async fn events(&self, from: u64, to: u64) -> Answer<Vec<Event>> {
+    async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, EventsError> {
         let kinds = vec![
             Exchange::Matched::SIGNATURE_HASH,
             Exchange::Merged::SIGNATURE_HASH,
@@ -374,16 +412,16 @@ impl Chain for EvmChain {
         let mut times = HashMap::new();
         for log in self.logs(from, to, kinds).await? {
             let (Some(block), Some(index), Some(tx)) = (log.block_number, log.log_index, log.transaction_hash) else {
-                return Err(odd("an event"));
+                return Err(odd("an event").into());
             };
             if !(from..=to).contains(&block) || log.address() != self.exchange || log.removed {
-                return Err(odd("an event"));
+                return Err(odd("an event").into());
             }
             let at = match (log.block_timestamp, times.get(&block)) {
                 (Some(at), _) | (None, Some(&at)) => at,
                 (None, None) => {
                     // Not every node puts the time into the event.
-                    let found = self.provider.get_block_by_number(block.into()).await.map_err(|e| unclear(&e))?;
+                    let found = self.provider().get_block_by_number(block.into()).await.map_err(|e| refused(&e))?;
                     let at = found.ok_or_else(|| odd("the block of an event"))?.header.timestamp;
                     times.insert(block, at);
                     at
@@ -396,6 +434,6 @@ impl Chain for EvmChain {
     }
 
     async fn send(&self, raw: &Bytes) -> Answer<()> {
-        self.provider.send_raw_transaction(raw).await.map(|_| ()).map_err(|e| unclear(&e))
+        self.provider().send_raw_transaction(raw).await.map(|_| ()).map_err(|e| unclear(&e))
     }
 }

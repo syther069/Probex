@@ -3,12 +3,13 @@
 mod common;
 
 use alloy::primitives::{Address, B256};
+use common::stores::{AnyStore, new_store};
 use common::{EXCHANGE, FIRST, Fake, START, TOKEN, Town};
 use probex_core::{Order, Terms, order_hash};
 use probex_server::chain::{MarketStatus, Outcome};
 use probex_server::history::{What, market_sums, wallet_sums};
 use probex_server::views::{MarketView, PortfolioView};
-use probex_server::{Closed, Job, MemoryStore, Placed, Service, Settings, Step, Store};
+use probex_server::{Closed, Job, Placed, Service, Settings, Step, Store};
 use std::time::Duration;
 
 const BUY: bool = true;
@@ -37,13 +38,13 @@ async fn words(t: &Town) {
         source_name: "The office".into(),
         source_url: "https://weather.example".into(),
     };
-    t.store.set_terms(t.id, words).await.expect("stored");
+    t.words(words).await;
 }
 
-async fn market(s: &Service<MemoryStore, Fake>, id: B256) -> MarketView {
+async fn market(s: &Service<AnyStore, Fake>, id: B256) -> MarketView {
     s.market_view(id).await.expect("answers").expect("is there")
 }
-async fn portfolio(s: &Service<MemoryStore, Fake>, wallet: Address) -> PortfolioView {
+async fn portfolio(s: &Service<AnyStore, Fake>, wallet: Address) -> PortfolioView {
     let markets = s.markets_view().await.expect("answers");
     s.portfolio_view(wallet, &markets).await.expect("answers")
 }
@@ -116,6 +117,67 @@ async fn it_reads_in_ranges_a_node_accepts_and_a_restart_changes_nothing() {
     // No block is left out.
     assert_eq!(ranges[0].0, FIRST);
     assert!(ranges.windows(2).all(|w| w[1].0 == w[0].1 + 1));
+}
+
+/// A town whose history is 25 questions long, read by nobody.
+async fn long_history() -> Town {
+    let t = town().await;
+    t.chain.lock().height = FIRST + 245_000;
+    t
+}
+
+#[tokio::test]
+async fn a_node_that_is_asked_too_often_gets_the_same_question_again() {
+    let t = long_history().await;
+    t.chain.lock().log_limit = Some((12, 3));
+    t.server(1).read_history().await.expect("reads");
+    let asked: Vec<_> = t.chain.lock().asked.iter().map(|a| (a.0, a.1)).collect();
+    assert_eq!(asked.len(), 25 + 3);
+    assert!(asked[12..16].iter().all(|a| *a == asked[12]), "the refused range stays as large as it was: {asked:?}");
+    let ranges = t.chain.lock().ranges.clone();
+    assert!(ranges.len() == 25 && ranges[..24].iter().all(|r| r.1 - r.0 == 9_999), "{ranges:?}");
+    assert_eq!(t.store.history_next().await, Ok(FIRST + 245_001));
+}
+
+/// Some nodes use the same words for a question that is too large.
+#[tokio::test]
+async fn a_node_that_never_stops_saying_too_often_gets_smaller_questions_and_then_an_error() {
+    let t = long_history().await;
+    t.chain.lock().log_limit = Some((2, 1_000));
+    assert!(t.server(1).read_history().await.is_err());
+    let asked = t.chain.lock().asked.clone();
+    assert!(asked.len() < 60 && asked.last().is_some_and(|a| a.0 == a.1), "{} questions", asked.len());
+    assert_eq!(t.store.history_next().await, Ok(FIRST + 20_000), "what was read stays");
+}
+
+#[tokio::test]
+async fn it_waits_between_two_questions_and_longer_after_a_refusal_but_never_before_the_first() {
+    const PAUSE: Duration = Duration::from_millis(60);
+    let t = town().await;
+    t.chain.lock().height = FIRST + 35_000;
+    let gaps = |t: &Town| -> Vec<Duration> {
+        let asked = std::mem::take(&mut t.chain.lock().asked);
+        asked.windows(2).map(|w| w[1].2 - w[0].2).collect()
+    };
+    t.server_with_pause(PAUSE).read_history().await.expect("reads");
+    let g = gaps(&t);
+    assert!(g.len() == 3 && g.iter().all(|gap| *gap >= PAUSE), "{g:?}");
+    // The usual reading is one question, at once: this one would otherwise take an hour.
+    let slow = t.server_with_pause(Duration::from_secs(3_600));
+    tokio::time::timeout(Duration::from_secs(5), slow.read_history()).await.expect("at once").expect("reads");
+    assert!(gaps(&t).is_empty());
+
+    t.chain.lock().height += 35_000;
+    t.chain.lock().log_limit = Some((1, 2));
+    t.server_with_pause(PAUSE).read_history().await.expect("reads");
+    let g = gaps(&t);
+    assert!(g[0] >= PAUSE && g[1] >= PAUSE * 2 && g[2] >= PAUSE * 4, "{g:?}");
+    // After any other refusal too.
+    t.chain.lock().height += 5_000;
+    t.chain.lock().most_range = 2_000;
+    t.server_with_pause(PAUSE).read_history().await.expect("reads");
+    let g = gaps(&t);
+    assert!(g.len() > 3 && g.iter().all(|gap| *gap >= PAUSE), "{g:?}");
 }
 
 /// A part is never shown as the whole, and matching does not wait for the history.
@@ -329,7 +391,7 @@ async fn an_event_is_stored_once_and_no_block_is_jumped_over() {
     put(&mut t, 0, BUY, YES, 50, 200).await;
     put(&mut t, 1, BUY, NO, 50, 200).await;
     let all = t.chain.lock().logs.clone();
-    let store = MemoryStore::default();
+    let store = new_store().await;
     assert_eq!(store.history_next().await, Ok(0));
     assert_eq!(store.add_events(0, 100, all.clone()).await, Ok(true));
     assert_eq!(store.add_events(90, 120, all.clone()).await, Ok(true));

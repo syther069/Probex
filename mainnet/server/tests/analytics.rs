@@ -2,11 +2,12 @@
 
 mod common;
 
+use common::stores::AnyStore;
 use common::{Fake, START, TOKEN, Town};
-use probex_core::{LAUNCH_FEE_BPS, Market, Order, Terms, order_hash};
+use probex_core::{LAUNCH_FEE_BPS, Market, Order, Terms, market_id, order_hash};
 use probex_server::analytics::AnalyticsView;
 use probex_server::chain::{MarketStatus, Outcome};
-use probex_server::{MemoryStore, Placed, Service, Store};
+use probex_server::{Placed, Service, Store};
 
 const BUY: bool = true;
 const YES: bool = true;
@@ -28,7 +29,7 @@ async fn put(t: &mut Town, who: usize, buy: bool, yes: bool, cents: u8, hundredt
     t.server(0).work().await.expect("works");
     o
 }
-async fn numbers(s: &Service<MemoryStore, Fake>) -> AnalyticsView {
+async fn numbers(s: &Service<AnyStore, Fake>) -> AnalyticsView {
     s.read_history().await.expect("reads");
     let markets = s.markets_view().await.expect("answers");
     s.analytics_view(&markets).await.expect("answers")
@@ -49,7 +50,7 @@ async fn an_exchange_without_markets_or_matches_has_known_zeros() {
 #[tokio::test]
 async fn every_match_counts_once_on_its_day_and_the_money_is_the_contracts() {
     let mut t = Town::new().await;
-    t.store.set_terms(t.id, words("Will it rain?")).await.expect("stored");
+    t.words(words("Will it rain?")).await;
     put(&mut t, 0, BUY, YES, 55, 200).await;
     put(&mut t, 2, BUY, YES, 50, 200).await;
     // The last second of the UTC day.
@@ -127,7 +128,7 @@ async fn a_missing_merge_is_noticed_too() {
 #[tokio::test]
 async fn a_result_says_when_it_was_proposed_disputed_and_final() {
     let mut t = Town::new().await;
-    t.store.set_terms(t.id, words("Will it rain?")).await.expect("stored");
+    t.words(words("Will it rain?")).await;
     put(&mut t, 0, BUY, YES, 50, 200).await;
     put(&mut t, 1, BUY, !YES, 50, 200).await;
     let (close, ben) = (t.market.closeTime, t.users[1].address());
@@ -178,7 +179,7 @@ async fn a_lost_bond_is_no_trading_fee() {
 #[tokio::test]
 async fn a_result_the_events_do_not_have_yet_makes_the_settlements_unknown() {
     let t = Town::new().await;
-    t.store.set_terms(t.id, words("Will it rain?")).await.expect("stored");
+    t.words(words("Will it rain?")).await;
     t.chain.lock().status.insert(t.id, MarketStatus::Final(Outcome::Yes));
     let a = numbers(&t.server(1)).await;
     assert!(a.trading.is_some() && a.settlements.is_none());
@@ -191,8 +192,8 @@ async fn a_market_that_is_not_on_the_list_counts_in_the_total_only() {
     put(&mut t, 0, BUY, YES, 50, 200).await;
     put(&mut t, 1, BUY, !YES, 50, 200).await;
     let other = Market { termsHash: words("Another?").hash(), feeBps: LAUNCH_FEE_BPS, ..t.market.clone() };
-    let id = t.server(0).add_market(other).await.expect("stored");
-    t.store.set_terms(id, words("Another?")).await.expect("stored");
+    let id = market_id(&other);
+    t.store.add_market(id, other, Some(words("Another?"))).await.expect("stored");
     let trading = numbers(&t.server(1)).await.trading.expect("known");
     assert_eq!((trading.volume.as_str(), trading.markets.len(), trading.other_markets), ("2000000", 0, 1));
 }

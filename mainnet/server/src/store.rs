@@ -1,13 +1,14 @@
-//! What the server remembers. The list of orders and one note about the transaction under way; everything else is on Arc.
-//! `migrations/001_orders.sql` has the same as tables.
+//! What the server remembers: the markets, the list of orders, the history and one note about the transaction under way. What
+//! is true about money is always on Arc. `postgres.rs` keeps it in a database; the one here forgets everything at the end.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use alloy::primitives::{Address, B256, Bytes};
 use probex_core::{Market, Order, Refusal, Terms};
+use serde::{Deserialize, Serialize};
 
 use crate::history::{Event, What};
 
@@ -47,14 +48,14 @@ impl Record {
 }
 
 /// What a transaction does.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Job {
     Match { market: B256, taker: B256, makers: Vec<B256> },
     PayOut { market: B256, wallets: Vec<Address> },
 }
 
 /// One signed transaction, complete with its number, so sending it again can never do it twice.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signed {
     pub hash: B256,
     pub raw: Bytes,
@@ -62,7 +63,7 @@ pub struct Signed {
 }
 
 /// The transaction under way. All copies in `sent` have the same number (nonce), so only one of them can be mined.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pending {
     pub job: Job,
     /// The orders of a match, the newer one first, with what each had filled when the match was planned.
@@ -83,6 +84,17 @@ pub enum Inserted {
     AlreadyThere,
     /// Another order of this wallet was stored since `version` was read. Nothing changed.
     WalletChanged,
+    /// The market is not on the list, or not any more. Nothing changed.
+    NoMarket,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Added {
+    New,
+    /// It was on the list before.
+    AlreadyThere,
+    /// It was taken off the list, and that is for good. Nothing changed.
+    Hidden,
 }
 
 /// The store did not answer. Nothing is known about the change that was asked for; every one can be repeated.
@@ -100,11 +112,15 @@ type Answer<T> = Result<T, StoreError>;
 
 /// Each method is one step that happens completely or not at all, also when several servers call it at once.
 pub trait Store: Send + Sync {
-    /// Adds a market. Adding it again changes nothing.
-    fn add_market(&self, id: B256, market: Market) -> impl Future<Output = Answer<()>> + Send;
+    /// The time since 1970, by a clock that goes on while this program stands still.
+    fn now(&self) -> impl Future<Output = Answer<Duration>> + Send;
+
+    /// Adds a market with its words. Adding it again changes nothing, except that a market without words gets them.
+    fn add_market(&self, id: B256, market: Market, terms: Option<Terms>) -> impl Future<Output = Answer<Added>> + Send;
+    /// Takes a market off the list for good and closes its open orders. A hidden market is for no other method there any more.
+    /// False, and nothing changes, when `who` does not have the turn: without it a match could be on its way.
+    fn hide_market(&self, who: u64, id: B256) -> impl Future<Output = Answer<bool>> + Send;
     fn market(&self, id: B256) -> impl Future<Output = Answer<Option<Market>>> + Send;
-    /// The words of a market. The first ones stay.
-    fn set_terms(&self, id: B256, terms: Terms) -> impl Future<Output = Answer<()>> + Send;
     fn terms(&self, id: B256) -> impl Future<Output = Answer<Option<Terms>>> + Send;
     /// Every market, also the finished ones.
     fn all_markets(&self) -> impl Future<Output = Answer<Vec<(B256, Market)>>> + Send;
@@ -115,7 +131,8 @@ pub trait Store: Send + Sync {
 
     /// Goes up with every order this wallet stores.
     fn wallet_version(&self, wallet: Address) -> impl Future<Output = Answer<u64>> + Send;
-    /// Stores an order at the end of the line, only if the wallet is still at `version`.
+    /// Stores an order at the end of the line, only if the wallet is still at `version`. An order that is stored later, by any
+    /// server, never gets a place before one that could be read already.
     fn insert(&self, record: Record, version: u64) -> impl Future<Output = Answer<Inserted>> + Send;
     fn order(&self, hash: B256) -> impl Future<Output = Answer<Option<Record>>> + Send;
     /// Oldest first.
@@ -123,10 +140,13 @@ pub trait Store: Send + Sync {
     /// Open orders of a wallet, and those placed at or after `since`.
     fn wallet_orders(&self, wallet: Address, since: u64) -> impl Future<Output = Answer<Vec<Record>>> + Send;
     /// Wallets that traded in this market, by the events and by their orders here: the events can be a moment behind, and
-    /// the orders are gone after a restart.
+    /// the orders are gone when the store was lost.
     fn traders(&self, market: B256) -> impl Future<Output = Answer<Vec<Address>>> + Send;
     /// Writes down what Arc says. `filled` never goes down, and a closed order stays closed for its first reason.
     fn update(&self, hash: B256, filled: u128, closed: Option<Closed>) -> impl Future<Output = Answer<()>> + Send;
+    /// Closes an open order because this server found that it cannot be filled. False, and nothing changes, when `who` does not
+    /// have the turn: a server that stood still would judge by what was true before.
+    fn close_order(&self, who: u64, hash: B256, why: Closed) -> impl Future<Output = Answer<bool>> + Send;
 
     /// The first block whose events are not here. 0 when nothing was read.
     fn history_next(&self) -> impl Future<Output = Answer<u64>> + Send;
@@ -148,13 +168,15 @@ pub trait Store: Send + Sync {
     fn set_pending(&self, who: u64, pending: Option<Pending>) -> impl Future<Output = Answer<bool>> + Send;
 }
 
-/// Everything in memory, for tests. Copies share it, as several servers share one database.
+/// Everything in memory, for tests and for trying things out. Copies share it, as several servers share one database. Not for a
+/// host that pauses programs: it is gone when the program ends, and the turn goes by the clock of this computer.
 #[derive(Clone, Default)]
 pub struct MemoryStore(Arc<Mutex<Memory>>);
 
 #[derive(Default)]
 struct Memory {
     markets: Vec<(B256, Market, bool)>,
+    hidden: HashSet<B256>,
     orders: Vec<Record>,
     place: HashMap<B256, usize>,
     terms: HashMap<B256, Terms>,
@@ -179,21 +201,43 @@ impl Memory {
 }
 
 impl Store for MemoryStore {
-    async fn add_market(&self, id: B256, market: Market) -> Answer<()> {
+    async fn now(&self) -> Answer<Duration> {
+        UNIX_EPOCH.elapsed().map_err(|_| StoreError("the clock of this computer is wrong".to_owned()))
+    }
+
+    async fn add_market(&self, id: B256, market: Market, terms: Option<Terms>) -> Answer<Added> {
         let mut m = self.lock();
-        if !m.markets.iter().any(|(i, ..)| *i == id) {
-            m.markets.push((id, market, false));
+        if m.hidden.contains(&id) {
+            return Ok(Added::Hidden);
         }
-        Ok(())
+        if let Some(terms) = terms {
+            m.terms.entry(id).or_insert(terms);
+        }
+        if m.markets.iter().any(|(i, ..)| *i == id) {
+            return Ok(Added::AlreadyThere);
+        }
+        m.markets.push((id, market, false));
+        Ok(Added::New)
+    }
+
+    async fn hide_market(&self, who: u64, id: B256) -> Answer<bool> {
+        let mut m = self.lock();
+        if !m.has_turn(who) {
+            return Ok(false);
+        }
+        if m.markets.iter().any(|(i, ..)| *i == id) {
+            m.markets.retain(|(i, ..)| *i != id);
+            m.terms.remove(&id);
+            m.hidden.insert(id);
+        }
+        for r in m.orders.iter_mut().filter(|r| r.order.marketId == id && r.closed.is_none()) {
+            r.closed = Some(Closed::Expired);
+        }
+        Ok(true)
     }
 
     async fn market(&self, id: B256) -> Answer<Option<Market>> {
         Ok(self.lock().markets.iter().find(|(i, ..)| *i == id).map(|(_, m, _)| m.clone()))
-    }
-
-    async fn set_terms(&self, id: B256, terms: Terms) -> Answer<()> {
-        self.lock().terms.entry(id).or_insert(terms);
-        Ok(())
     }
 
     async fn terms(&self, id: B256) -> Answer<Option<Terms>> {
@@ -265,11 +309,13 @@ impl Store for MemoryStore {
         if m.place.contains_key(&record.hash) {
             return Ok(Inserted::AlreadyThere);
         }
-        let now = m.versions.entry(record.order.wallet).or_insert(0);
-        if *now != version {
+        if m.versions.get(&record.order.wallet).copied().unwrap_or(0) != version {
             return Ok(Inserted::WalletChanged);
         }
-        *now += 1;
+        if !m.markets.iter().any(|(i, ..)| *i == record.order.marketId) {
+            return Ok(Inserted::NoMarket);
+        }
+        *m.versions.entry(record.order.wallet).or_insert(0) += 1;
         let at = m.orders.len();
         record.seq = at as u64;
         m.place.insert(record.hash, at);
@@ -315,6 +361,18 @@ impl Store for MemoryStore {
             r.closed = r.closed.or(closed);
         }
         Ok(())
+    }
+
+    async fn close_order(&self, who: u64, hash: B256, why: Closed) -> Answer<bool> {
+        let mut m = self.lock();
+        if !m.has_turn(who) {
+            return Ok(false);
+        }
+        if let Some(i) = m.place.get(&hash).copied() {
+            let r = &mut m.orders[i];
+            r.closed = r.closed.or(Some(why));
+        }
+        Ok(true)
     }
 
     async fn take_turn(&self, who: u64, time: Duration) -> Answer<bool> {

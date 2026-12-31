@@ -8,7 +8,8 @@
 //! `-- empty` at the end of the command starts an exchange without markets and orders.
 //!
 //! To try a restart of the server alone, start the chain yourself first, in another window: `anvil --chain-id 31337`. It is
-//! then left running, and the next start finds the same exchange and markets there. The orders are gone, as after any restart.
+//! then left running, and the next start finds the same exchange and markets there. The orders are gone, and so are markets that
+//! were added by a request: this example keeps them in memory. The real server keeps them in Postgres.
 
 #[path = "../tests/common/net.rs"]
 mod net;
@@ -136,8 +137,10 @@ async fn main() {
     let chain = EvmChain::start(net.config(exchange, OPERATOR)).await.expect("starts");
     let now = chain.now().await.expect("answers");
     let store = MemoryStore::default();
+    // The proposer of this chain can add and hide markets, see `mainnet/README.md`.
+    let settings = Settings { market_requests: true, ..Settings::new(CHAIN, exchange, made.first_block) };
     load(&store, MarketFile { markets: made.entries.clone() }, now).await.expect("the sample markets are right");
-    let app = App::start(Service::new(store, chain, Settings::new(CHAIN, exchange, made.first_block), 1), USDC);
+    let app = App::start(Service::new(store, chain, settings, 1), USDC);
 
     let mut salt = 0u64;
     for (entry, sample) in made.entries.into_iter().zip(&sample.markets).filter(|_| !again) {
