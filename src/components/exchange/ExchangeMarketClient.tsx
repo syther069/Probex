@@ -103,7 +103,7 @@ export default function ExchangeMarketClient({ initial, renderedAt }: { initial:
       )}
       {isOpen ? (
         <>
-          <WaitingOrders book={book} />
+          <WaitingOrders book={book} full={full !== null} />
           {full && <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-[13px] text-ink">{full} You can sell, and you can buy from somebody who sells. Other buys wait.</p>}
           <div className="space-y-2.5">
             {(['YES', 'NO'] as const).map((token) => (

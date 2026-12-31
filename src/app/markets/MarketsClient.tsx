@@ -325,7 +325,7 @@ export default function MarketsClient({ markets, signalCoverage, aiRecord = null
               <div>
                 <h1 className="text-[28px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">Markets</h1>
                 <p className="mt-1 max-w-reading text-sm text-ink-2">
-                  {exchange ? '' : 'Where the AI, X and the price disagree. '}{trade.testnet ? 'Trades use test USDC on Arc Testnet.' : trade.local ? 'Local copy of Arc mainnet with test USDC.' : 'Trades use real USDC on Arc mainnet.'}
+                  {exchange ? '' : 'Where the AI, X and the price disagree. '}{trade.testnet ? 'Trades use test USDC on Arc Testnet.' : trade.local ? 'Local copy of Arc mainnet with test USDC.' : 'Trades use real USDC on Arc mainnet. The contract is new, and no outside firm has audited it.'}
                 </p>
               </div>
               {!exchange && <Legend />}

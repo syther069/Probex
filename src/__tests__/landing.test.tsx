@@ -131,6 +131,13 @@ describe('Landing page on mainnet', () => {
     expect(words).toContain(`YES ${Math.round(listed.exchange!.yesPrice! * 100)}\u00a2`);
   });
 
+  it('draws no price where there is none: half and half would look like 50%', () => {
+    const none = render([{ ...listed, exchange: { ...listed.exchange!, yesPrice: null } }], 'mainnet');
+    expect(none).toContain('No price yet');
+    expect(none).not.toContain('width:50%');
+    expect(html).toContain('width:42%');
+  });
+
   it('does not count markets it could not read', () => {
     expect(render([], 'mainnet')).toMatch(/<dt>0<\/dt><dd>markets open/);
     const unread = render(null, 'mainnet');

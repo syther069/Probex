@@ -53,6 +53,8 @@ function Example({ net }: { net: LandingNetwork }) {
 function LiveTicket({ markets, net }: { markets: LandingMarket[]; net: LandingNetwork }) {
   const [index, setIndex] = useState(0);
   const market = markets[index % markets.length];
+  // An order book without a price is not at 50%. A pool is only being read.
+  const none = net.exchange ? '0%' : '50%';
   const move = (step: number) => setIndex(i => (i + step + markets.length) % markets.length);
   return (
     <>
@@ -72,8 +74,8 @@ function LiveTicket({ markets, net }: { markets: LandingMarket[]; net: LandingNe
             <>
               <Sides yes={yes} />
               <div aria-hidden className={s.track}>
-                <div style={{ width: yes === null ? '50%' : yes * 100 + '%' }} />
-                <div style={{ width: yes === null ? '50%' : (1 - yes) * 100 + '%' }} />
+                <div style={{ width: yes === null ? none : yes * 100 + '%' }} />
+                <div style={{ width: yes === null ? none : (1 - yes) * 100 + '%' }} />
               </div>
               <div className={s.forecast}>
                 {market.aiYes === null

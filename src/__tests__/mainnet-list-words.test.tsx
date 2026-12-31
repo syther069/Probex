@@ -59,6 +59,10 @@ describe('the Markets list on mainnet', () => {
     // The market page has no forecast to speak of, open or closed.
     for (const over of [{ status: 'new' }, { status: 'open' }, { status: 'open', trading: true, now: NOW }]) expect(page(over)).not.toMatch(/\bAI\b|forecast/i);
   });
+  it('says before any market is opened that it is real USDC, new and not audited', () => {
+    expect(page({})).toContain('Trades use real USDC on Arc mainnet. The contract is new, and no outside firm has audited it.');
+    expect(page({ version: 'v2_1', testnet: true })).not.toMatch(/audited|real USDC/);
+  });
   it('stays as it is on testnet', () => {
     const shown = page({ version: 'v2_1', testnet: true });
     for (const part of ['Where the AI, X and the price disagree. Trades use test USDC on Arc Testnet.', '|Market price|AI forecast|X lean|', 'sorted by biggest ai gap', '|Market|Market, AI and X|Trade|', 'what you can claim']) expect(shown).toContain(part);

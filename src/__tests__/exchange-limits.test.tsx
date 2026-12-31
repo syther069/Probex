@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import RealMoneyNote from '@/components/exchange/RealMoneyNote';
+import WaitingOrders from '@/components/exchange/WaitingOrders';
 import { limitNote, readLimits, roomLeft, type LimitsNow } from '@/lib/exchange/limits';
 import { exchangeMessage } from '@/lib/exchange/messages';
 import { readOrder } from '@/lib/exchange/types';
@@ -66,6 +67,16 @@ describe('an order that waits because of a limit', () => {
     expect(full.text).toContain('This market is full');
     expect(full.text).toContain('You can cancel it on this page.');
     expect(orderResult(order, 'USDC').title).toBe('Waiting for someone to take the other side');
+  });
+});
+
+describe('the list of waiting orders in a full market', () => {
+  const book = { bids: [{ cents: 50, amount: 3n * U }], asks: [{ cents: 50, amount: 3n * U }] };
+  const shown = (full: boolean) => renderToStaticMarkup(<WaitingOrders book={book} full={full} />).replace(/<[^>]+>/g, ' ');
+  it('does not promise that they can be bought', () => {
+    expect(shown(false)).toContain('You can buy now');
+    expect(shown(true)).not.toContain('You can buy now');
+    expect(shown(true)).toContain('Waiting orders');
   });
 });
 
