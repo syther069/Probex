@@ -31,8 +31,8 @@ const resultText = (r: Report) => `${RESULT[r.status]}: ${r.message}${r.txHash ?
  * One console action: the button asks the server for the exact action, the panel shows what will be signed, and the
  * passkey confirms that and nothing else. The second click also gives the browser the user gesture WebAuthn needs.
  */
-export function ActionButton({ base, network, kind, input, label, tone = 'plain', disabled = false }: {
-  base: string; network: NetworkId; kind: string; input: Record<string, unknown>; label: string; tone?: Tone; disabled?: boolean;
+export function ActionButton({ base, network, kind, input, label, tone = 'plain', disabled = false, busyText = 'Sending and waiting for the chain. This can take up to a minute; keep the page open.' }: {
+  base: string; network: NetworkId; kind: string; input: Record<string, unknown>; label: string; tone?: Tone; disabled?: boolean; busyText?: string;
 }) {
   const router = useRouter();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
@@ -68,7 +68,7 @@ export function ActionButton({ base, network, kind, input, label, tone = 'plain'
         <button type="button" className={button('primary')} disabled={busy} onClick={() => void confirm(prepared)}>{busy ? 'Working' : 'Confirm with passkey'}</button>
         <button type="button" className={button('plain')} disabled={busy} onClick={() => setPrepared(null)}>Back</button>
       </div>
-      {busy ? <p role="status" className="text-ink-2">Sending and waiting for the chain. This can take up to a minute; keep the page open.</p> : null}
+      {busy ? <p role="status" className="text-ink-2">{busyText}</p> : null}
     </div> : <button type="button" className={button(tone)} disabled={busy || disabled} onClick={() => void prepare()}>{busy ? 'Checking' : label}</button>}
     {message ? <p role="status" className="text-xs text-ink [overflow-wrap:anywhere]">{message}</p> : null}
   </div>;

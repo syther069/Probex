@@ -142,8 +142,8 @@ function useBlocked(health: Answer['health'], what: string): string | null {
   return roles && !roles.includes('PROPOSER') ? `${what} needs the PROPOSER role, which your connected wallet does not have.` : null;
 }
 
-function Listing({ base, ids, words, health, post, onAdded, onHidden }: {
-  base: string; ids: Hex[]; words: Map<Hex, ExchangeMarket>; health: Answer['health']; post: Post; onAdded: (listed: Listed) => void; onHidden: (id: Hex) => void;
+function Listing({ base, ids, words, health, lines, post, onAdded, onHidden }: {
+  base: string; ids: Hex[]; words: Map<Hex, ExchangeMarket>; health: Answer['health']; /** The AI forecast of each market (Forecasts.tsx). */ lines: Record<string, ReactNode>; post: Post; onAdded: (listed: Listed) => void; onHidden: (id: Hex) => void;
 }) {
   const { arc, old } = useConsole();
   const blocked = useBlocked(health, 'Adding a market');
@@ -158,6 +158,7 @@ function Listing({ base, ids, words, health, post, onAdded, onHidden }: {
       {rows.map((row) => <article key={row.id} className="space-y-2 border-t border-rule pt-3 text-sm first-of-type:border-t-0 first-of-type:pt-0">
         <h3 className="font-semibold">{row.words?.question ?? 'The question is not known here'}</h3>
         <p className={note}>{STAGE_TITLE[row.stage]} · closes {unixTime(row.words?.closeTime ?? row.market.closeTime)} UTC<span className="mt-0.5 block font-mono [overflow-wrap:anywhere]">{row.id}</span></p>
+        {lines[row.id] ?? null}
         {row.market.status !== 'none' ? <p className={note}>It had a match, so it stays on the list. It can be paused under <NavLink className="underline" href={`${base}/controls?net=mainnet`}>Controls</NavLink>.</p>
           : !cannotHide && !old ? <HideMarket row={row} post={post} onHidden={onHidden} /> : null}
       </article>)}
@@ -167,7 +168,7 @@ function Listing({ base, ids, words, health, post, onAdded, onHidden }: {
 
 /** Adding a market and hiding one. Both are signed by the PROPOSER wallet, and the exchange server checks that with Arc. */
 export default function Markets({ base, children, ...first }: Answer & { base: string; children?: ReactNode }) {
-  const { sent, health, later } = useAnswer(first);
+  const { sent, health, advice, later } = useAnswer(first);
   const [added, setAdded] = useState<ExchangeMarket[]>([]);
   const [hidden, setHidden] = useState<Hex[]>([]);
   const list = useMarketList(sent);
@@ -181,7 +182,7 @@ export default function Markets({ base, children, ...first }: Answer & { base: s
     <Section title="Who signs"><SigningWallet /></Section>
     <WordsNote since={list.since} asking={sent === undefined} />
     <ArcNote />
-    <Listing base={base} ids={ids} words={words} health={health} post={post} onAdded={({ market }) => { if (market) setAdded((all) => [market, ...all]); }} onHidden={(id) => setHidden((all) => [...all, id])} />
+    <Listing base={base} ids={ids} words={words} health={health} lines={advice ?? {}} post={post} onAdded={({ market }) => { if (market) setAdded((all) => [market, ...all]); }} onHidden={(id) => setHidden((all) => [...all, id])} />
     {later(children)}
   </ConsoleState>;
 }

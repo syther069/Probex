@@ -9,6 +9,7 @@ import { ConsoleShell, Notice, Section } from '../ConsoleShell';
 import NavLink from '../NavLink';
 import Advice from './Advice';
 import Controls from './Controls';
+import { forecastLines } from './Forecasts';
 import Markets from './Markets';
 import Settlement, { Summary } from './Settlement';
 import { Arrived } from './useConsole';
@@ -32,8 +33,8 @@ const NOT_HERE: Partial<Record<View, string>> = {
   '/trades': 'There is no list of single matches here. The totals and each market’s volume are on the Analytics page, and every match is an event of the exchange on Arc.',
   '/users': 'There is no list of wallets here. What a wallet holds is on its own Portfolio page.',
   '/report': 'There are no X Intent markets on this network, so there is nothing to report.',
-  '/costs': 'The costs of services such as AI forecasts are on the testnet side of this console. The exchange uses none of them.',
-  '/audit': 'Nothing on this network is decided by our server, so there is no log of ours. Every proposal, pause and change of a limit is a transaction on Arc that names the wallet that signed it.',
+  '/costs': 'What AI forecasts cost is in one list for both networks, on the testnet side of this console. Trading here costs us nothing but Arc’s network fee.',
+  '/audit': 'Our server decides nothing on this network, so there is no list here. Making an AI forecast is its only action, and each one is kept with your passkey’s confirmation in the database of mainnet. Every proposal, pause and change of a limit is a transaction on Arc that names the wallet that signed it.',
 };
 
 async function Source({ market }: { market: ExchangeMarket }) {
@@ -42,9 +43,10 @@ async function Source({ market }: { market: ExchangeMarket }) {
 }
 
 /** What the exchange server says. It comes after the page, which already works without it. */
-async function FromServer({ withAdvice }: { withAdvice: boolean }) {
+async function FromServer({ base, view }: { base: string; view: View }) {
   const { markets, health } = await exchangeForConsole();
-  const ended = markets && withAdvice ? readMarkets(markets).filter((m) => m.status !== 'new' && m.status !== 'final' && m.now >= m.closeTime) : [];
+  if (view === '/markets') return <Arrived sent={markets} health={health} advice={markets ? await forecastLines(base, readMarkets(markets)) : {}} />;
+  const ended = markets && view === '/settlement' ? readMarkets(markets).filter((m) => m.status !== 'new' && m.status !== 'final' && m.now >= m.closeTime) : [];
   const advice = Object.fromEntries(ended.map((m) => [m.id, <Suspense key={m.id} fallback={<p role="status" className="text-xs text-ink-2">Reading the source</p>}><Source market={m} /></Suspense>]));
   return <Arrived sent={markets} health={health} advice={advice} />;
 }
@@ -53,7 +55,7 @@ function Body({ base, view }: { base: string; view: View }): ReactNode {
   const elsewhere = NOT_HERE[view];
   if (elsewhere) return <Section title="Not here"><p className="text-sm text-ink-2">{elsewhere}</p>
     {view === '/creation' ? <NavLink className="text-sm underline" href={`${base}/markets?net=mainnet`}>Open Markets</NavLink> : null}</Section>;
-  const later = <Suspense fallback={null}><FromServer withAdvice={view === '/settlement'} /></Suspense>;
+  const later = <Suspense fallback={null}><FromServer base={base} view={view} /></Suspense>;
   return <MarketNetwork id="mainnet">
     {view === '/settlement' ? <Settlement>{later}</Settlement> : view === '/controls' ? <Controls>{later}</Controls>
       : view === '/markets' ? <Markets base={base}>{later}</Markets> : <Summary base={base}>{later}</Summary>}

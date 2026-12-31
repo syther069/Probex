@@ -57,6 +57,19 @@ describe('the numbers', () => {
     expect(build(settled('cancelled')).analytics.record).toMatchObject({ market: { right: 0, total: 0 }, results: 0 });
     expect(build(settled('yes', {}, { volume: null, lastMatch: null })).analytics.record.market).toBeNull();
   });
+  it('judge the AI by the rule of testnet: the median of each agent’s last forecast before trading ended', () => {
+    const id = MARKET; const iso = (s: number) => new Date(s * 1000).toISOString(); const ends = START + 86_400;
+    const row = (agentId: string, probability: number, when: number, marketId = id) => ({ marketId, agentId, probability, confidence: 0.6, modelProvider: 'xAI', at: iso(when) });
+    const three = [row('a', 0.3, START), row('a', 0.7, START + 9), row('b', 0.8, START), row('c', 0.2, START), row('c', 0.9, ends), row('d', 0.9, START, `0x${'9'.repeat(64)}`)];
+    const of = (outcome: string, forecasts: Parameters<typeof buildExchangeAnalytics>[1]) => buildExchangeAnalytics(readAnalytics(settled(outcome)), forecasts).analytics;
+    expect(of('yes', three).results[0].ai).toEqual({ yes: 0.7, agents: 3, right: true });
+    expect(of('no', three).record.ai).toEqual({ right: 0, total: 1 });
+    expect(of('cancelled', three).record.ai).toEqual({ right: 0, total: 0 });
+    // One agent is no forecast, none is none, and what could not be read is not known.
+    expect(of('yes', [row('a', 0.7, START)]).results[0].ai).toBeNull();
+    expect(of('yes', []).record.ai).toEqual({ right: 0, total: 0 });
+    expect(of('yes', null).record.ai).toBeNull();
+  });
   it('see one missing unit', () => {
     const money = { held: '4023999', owed: '4024000', locked: '4000000', bonds: '0', kept: '0', fees: '24000' };
     expect(build(analyticsJson({ money })).held).toMatchObject({ missing: 1n });

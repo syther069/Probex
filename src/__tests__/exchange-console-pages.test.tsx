@@ -25,6 +25,7 @@ vi.mock('@/lib/networks', async (original) => {
 });
 
 import Advice from '@/app/probex-console-internal/exchange/Advice';
+import { ForecastLine } from '@/app/probex-console-internal/exchange/Forecasts';
 import Controls from '@/app/probex-console-internal/exchange/Controls';
 import { Ruling } from '@/app/probex-console-internal/exchange/MarketItem';
 import Markets, { ExactMarket } from '@/app/probex-console-internal/exchange/Markets';
@@ -203,6 +204,18 @@ describe('the markets page', () => {
     expect(page(market(), ['PROPOSER'], { marketRequests: false }).text).toContain('EXCHANGE_MARKET_REQUESTS');
     expect(page(market(), ['PROPOSER'], { marketRequests: false }).buttons).not.toContain('Check this market');
     expect(look(<Markets base="/c" sent={null} health={null} />, arc(market()), ['PROPOSER']).buttons).not.toContain('Check this market');
+  });
+  it('shows the AI forecast of each market, or the button that makes it, only where the server says so', () => {
+    const line = (props: object) => look(<ForecastLine base="/console" id={MARKET} summary={null} agents={3} problem={null} {...props} />);
+    expect(line({})).toMatchObject({ text: expect.stringMatching(/no AI forecast yet/), buttons: ['Make the AI forecast'] });
+    expect(line({ problem: 'Mainnet has no database of its own' })).toMatchObject({ text: expect.stringMatching(/no AI forecast.*database/), buttons: [] });
+    const summary = { probability: 62, confidence: 60, prediction: 'YES', agreement: { agree: 2, total: 3, family: 'Grok' } };
+    expect(line({ summary })).toMatchObject({ text: expect.stringMatching(/62% YES.*2 of 3 agents agree/), buttons: [] });
+    expect(line({ summary: { ...summary, agreement: { ...summary.agreement, total: 2 } } }).buttons).toEqual(['Ask the missing agents']);
+    // Not read is not the same as none.
+    expect(line({ summary: undefined })).toMatchObject({ text: expect.stringMatching(/could not be read/), buttons: [] });
+    const page = look(<Markets base="/console" sent={sent} health={{ marketRequests: true } as never} advice={{ [MARKET]: <i>FORECAST</i> }} />, arc(market({ status: 'none' })), ['PROPOSER']);
+    expect(page.text).toContain('FORECAST');
   });
   it('offers to hide a market only before its first match', () => {
     expect(page(market({ status: 'none', closeTime: 0, cancelTime: 0, locked: 0n }), ['PROPOSER']).buttons).toContain('Hide this market');

@@ -13,7 +13,7 @@ import { getNetwork, pagesOpen, type MarketContracts, type NetworkId } from './n
 export type MarketScope = {
   network: NetworkId;
   chainId: number;
-  /** `exchange`: markets and orders come from the Rust server (exchange/server.ts), and no database is read. */
+  /** `exchange`: markets and orders come from the Rust server (exchange/server.ts). Only AI forecasts come from the database. */
   version: MarketContracts['version'] | 'exchange';
   /** False while the network has no market contracts configured: lists are empty and nothing is read. */
   enabled: boolean;
@@ -27,8 +27,8 @@ export function marketScope(network: NetworkId): MarketScope {
   const config = getNetwork(network);
   const { chainId, markets, status, source } = config;
   if (source === 'exchange') {
-    const sql = () => { throw new Error('Mainnet markets are not in a database of this site'); };
-    return { network, chainId, version: 'exchange', enabled: true, live: pagesOpen(config), sql };
+    // Its markets and orders are on the exchange server. This database holds only what our site adds to them: AI forecasts.
+    return { network, chainId, version: 'exchange', enabled: true, live: pagesOpen(config), sql: () => getSql(network) };
   }
   if (markets.version === 'v3') {
     return { network, chainId, version: 'v3', enabled: markets.factory !== null, live: status === 'live', sql: () => getSql(network) };

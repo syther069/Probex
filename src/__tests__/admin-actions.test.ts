@@ -223,7 +223,8 @@ describe('which network may act', () => {
   it('the other network never acts: not on our site, which is a testnet build', () => {
     set({ NEXT_PUBLIC_ARC_NETWORK: 'testnet', DATABASE_URL: 'postgres://a/db', DATABASE_URL_MAINNET: 'postgres://a/db' });
     expect(queueMismatch('mainnet')).toMatch(/not available here/);
-    expect(actionsRefusal('mainnet')).toMatch(/not available here/);
+    // The exchange has actions of its own, and only with a database that is not the one of testnet.
+    expect(actionsRefusal('mainnet')).toMatch(/DATABASE_URL_MAINNET/);
     set({ NEXT_PUBLIC_ARC_NETWORK: 'mainnet', DATABASE_URL: 'postgres://a/db', DATABASE_URL_MAINNET: 'postgres://a/db' });
     expect(queueMismatch('mainnet')).toBeNull();
     expect(actionsRefusal('mainnet')).toBeNull();
