@@ -74,7 +74,7 @@ jobs:
         run: forge fmt --check src/contracts/v2 test/ArcSignalV2.t.sol test/ArcSignalV2.invariant.t.sol script/DeployArcSignalV2.s.sol
 
       - name: Run Forge build
-        run: forge build --sizes
+        run: forge build --sizes --skip test
 
       - name: Run Forge tests
         run: forge test -vvv

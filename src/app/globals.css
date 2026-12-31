@@ -204,17 +204,9 @@ html[data-rail='closed'] .app-rail .rail-open-only { display: none; }
 
 /*
  * Mainnet mode (mainnet plan 5.2). <html data-network> is set before paint by NETWORK_INIT_SCRIPT.
- * Mainnet gets a blue accent so it never looks like testnet. Network-gated content (app pages while mainnet is in
+ * Both networks have the same colours; the bar on top says which money it is. Network-gated content (app pages while mainnet is in
  * prelaunch) is hidden from the first frame; AppFrame then renders the prelaunch panel in its place.
  */
-html[data-network='mainnet'] {
-  --c-cta: 20 52 92;
-  --c-mark: 30 64 110;
-}
-html.dark[data-network='mainnet'] {
-  --c-cta: 150 190 230;
-  --c-mark: 150 190 230;
-}
 html[data-network='mainnet'] [data-only-network='testnet'],
 html:not([data-network='mainnet']) [data-only-network='mainnet'] {
   display: none;
