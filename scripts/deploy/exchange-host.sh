@@ -2,6 +2,7 @@
 # Puts the exchange server on Vercel, in a project of its own, together with its database. docs/mainnet/exchange-runbook.md
 #   bash scripts/deploy/exchange-host.sh <trading wallet,trading wallet,...>          shows what it would do and changes nothing
 #   bash scripts/deploy/exchange-host.sh <trading wallet,trading wallet,...> --go     asks for two things and does it
+# The one word `everyone` instead of the wallets lets every wallet trade. That is a decision of the owner, never a default.
 # With --go you type the password of the operator wallet and paste the address of the new, empty Neon database. Both stay hidden.
 # The operator's key goes from its encrypted file straight into Vercel as a Secret. It is not shown, not stored here and never an
 # argument of a program. Running it again is safe: it finds what is there and sets everything anew.
@@ -30,7 +31,7 @@ const fs = require("fs"); const [record, wallets, main] = process.argv.slice(1);
 const r = JSON.parse(fs.readFileSync(record, "utf8")); const a = /^0x[0-9a-fA-F]{40}$/;
 const bad = (why) => { console.log("bad " + why); process.exit(); };
 if (r.chainId !== 5042 || !a.test(r.exchange) || !(r.firstBlock > 0) || !a.test(r.wallets?.operator)) bad("the record of the exchange is not complete");
-const list = wallets.split(",");
+const list = wallets === "everyone" ? [] : wallets.split(",");
 if (!list.every((w) => a.test(w))) bad("the trading wallets must be addresses with commas between them");
 const low = list.map((w) => w.toLowerCase());
 if (new Set(low).size !== low.length) bad("a trading wallet is there twice");
@@ -72,7 +73,7 @@ echo "THE EXCHANGE SERVER ON VERCEL"
 echo "  Project            $PROJECT. The website's stays untouched: $(sed -E 's/prj_[A-Za-z0-9]+ ?//g' <<<"$WEBSITE")"
 echo "  Code               the folder mainnet of commit ${COMMIT:0:12}, sent from this computer"
 echo "  Exchange           $EXCHANGE, made in block $BLOCK"
-echo "  May trade          ${WALLETS//,/, }"
+echo "  May trade          $([ "$WALLETS" = everyone ] && echo "EVERYONE, every wallet on Arc" || echo "${WALLETS//,/, }")"
 echo "  Operator           $OPERATOR, key from the encrypted file $KEYSTORE"
 echo "  Database           you paste its address. Empty: the tables are made. Used by this exchange: it stays"
 echo "  Site secret        made here, for the server and for $SITE"
@@ -173,11 +174,11 @@ if [ "$(tail -1 <<<"$open")" != 200 ] && grep -qi "<html" <<<"$open"; then
 fi
 [ "$(tail -1 <<<"$open")" = 200 ] || stop "the server does not answer (status $(tail -1 <<<"$open")). Its log says why: vercel logs --project $PROJECT. The settings are done, so repair the cause and run this again"
 [ "$(tail -1 <<<"$shut")" = 401 ] && grep -q unauthorized <<<"$shut" || stop "the server answers somebody without the secret. Stop it now: vercel project pause $PROJECT"
-count="$(tr ',' '\n' <<<"$WALLETS" | wc -l | tr -d ' ')"
+count="$(tr ',' '\n' <<<"$WALLETS" | wc -l | tr -d ' ')"; [ "$WALLETS" != everyone ] || count=null
 wrong="$(sed '$d' <<<"$open" | json "o.chainId !== 5042 ? 'chain' : o.exchange.toLowerCase() !== '$EXCHANGE'.toLowerCase() ? 'exchange' : o.operator.toLowerCase() !== '$OPERATOR'.toLowerCase() ? 'operator' : o.tradingWallets !== $count ? 'list of wallets' : ''")" || wrong="answer"
 [ -z "$wrong" ] || stop "the server runs with another $wrong than expected. Stop it: vercel project pause $PROJECT"
 echo
 echo "Done. The server runs at $URL"
-echo "  It is on Arc mainnet, serves this exchange, sends with the operator wallet, and $count wallets may trade."
+echo "  It is on Arc mainnet, serves this exchange, sends with the operator wallet, and $([ "$count" = null ] && echo "every wallet" || echo "$count wallets") may trade."
 echo "  Without the secret it answers nobody."
 echo "  To stop it: vercel project pause $PROJECT        to go on: vercel project resume $PROJECT"

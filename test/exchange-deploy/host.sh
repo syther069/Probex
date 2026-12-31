@@ -51,7 +51,7 @@ S="$STATE"; printf 'curl %s\n' "$*" >> "$S/calls"; said="$(cat)"
 [ ! -f "$S/broken" ] || { printf 'oops\n500'; exit; }
 [ ! -f "$S/login" ] || { printf '<!doctype html><html>Log in to Vercel</html>\n401'; exit; }
 if [ -f "$S/open-door" ] || [ "$said" = "header = \"Authorization: Bearer $(cat "$S/env-EXCHANGE_SITE_SECRET")\"" ]; then
-  n="$(tr ',' '\n' < "$S/env-EXCHANGE_WALLETS" | grep -c 0x)"
+  n="$(tr ',' '\n' < "$S/env-EXCHANGE_WALLETS" | grep -c 0x)"; [ "$(cat "$S/env-EXCHANGE_WALLETS")" != everyone ] || n=null
   printf '{"chainId":5042,"exchange":"%s","operator":"%s","tradingWallets":%s}\n200' "$(cat "$S/env-EXCHANGE_ADDRESS")" "$(cat "$S/operator")" "$n"
 else printf '{"error":"unauthorized"}\n401'; fi
 C
@@ -92,7 +92,8 @@ echo 'pub const MAINNET_OPEN: bool = true;' > "$R/mainnet/server/src/config.rs"
 expect no "not committed" "$P" "$E" "$L" --go
 commit
 expect no "has a role in the exchange" "$P" "$E" "$T1,$OPERATOR" --go
-expect no "must be addresses" "$P" "$E" everyone --go
+expect no "must be addresses" "$P" "$E" anybody --go
+expect no "must be addresses" "$P" "$E" "everyone,$T1" --go
 (export EXCHANGE_PROJECT=website; expect no "is the project of the website" "$P" "$E" "$L" --go)
 (export EXCHANGE_NAME=opening; expect no "The contract comes first" "$P" "$E" "$L" --go)
 touch "$STATE/signed-out"; expect no "vercel login" "$P" "$E" "$L" --go; rm "$STATE/signed-out"
@@ -126,6 +127,9 @@ FIRST="$(value EXCHANGE_SITE_SECRET)"; [[ "$FIRST" =~ ^[0-9a-f]{64}$ ]] || fail 
 echo "    sent: $(tr '\n' ' ' < "$STATE/sent")"
 [ "$(sed 's|^\./||' "$STATE/sent" | cut -d/ -f1 | sort -u | tr '\n' ' ')" = ".dockerignore Cargo.lock Cargo.toml Dockerfile core server vercel.json " ] || fail "other files were sent"
 expect yes "Project: there already" "$P" "$E" "$L" --go
+expect yes "and every wallet may trade" "$P" "$E" everyone --go; [ "$(value EXCHANGE_WALLETS)" = everyone ] || fail "everyone"
+grep -q "May trade          EVERYONE" <<<"$LAST" || fail "it does not say that everyone may trade"
+expect yes "and 2 wallets may trade" "$P" "$E" "$L" --go
 [ "$(value EXCHANGE_SITE_SECRET)" = "$FIRST" ] || fail "the secret changed"
 [ "$("${Q[@]}" -d exchange -c "select count(*) from exchange_about" | tr -d '\r')" = 1 ] || fail "the tables"
 touch "$STATE/open-door"; expect no "without the secret. Stop it now" "$P" "$E" "$L" --go; rm "$STATE/open-door"
