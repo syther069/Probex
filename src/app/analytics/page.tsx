@@ -4,6 +4,7 @@ import DataUnavailable from '@/components/DataUnavailable';
 import ExchangeAnalyticsView from '@/components/exchange/ExchangeAnalyticsView';
 import { getAnalytics } from '@/lib/analytics-store';
 import { buildExchangeAnalytics } from '@/lib/exchange/analytics';
+import { mainnetForecasts } from '@/lib/exchange/database';
 import { exchangeNumbers } from '@/lib/exchange/server';
 import { marketScope } from '@/lib/market-scope';
 import { getNetwork } from '@/lib/networks';
@@ -31,7 +32,7 @@ export default async function AnalyticsPage() {
   if (!scope.live) return null;
   const { name, explorer, testnet, local } = getNetwork(scope.network);
   if (scope.version === 'exchange') {
-    const data = await exchangeNumbers().then(buildExchangeAnalytics).catch(unavailable);
+    const data = await exchangeNumbers().then(async (numbers) => buildExchangeAnalytics(numbers, await mainnetForecasts(numbers.markets.map((m) => m.id)))).catch(unavailable);
     return data ? <ExchangeAnalyticsView data={data} networkName={name} explorer={local ? null : explorer} test={local} /> : <DataUnavailable />;
   }
   const read = scope.enabled ? await getAnalytics(scope.network).catch(unavailable) : null;

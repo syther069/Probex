@@ -2,7 +2,7 @@
  * The numbers of the Analytics page on mainnet, in the shape its parts read (lib/analytics.ts). The Rust server counts them from
  * the events on Arc and checks them against the contract. Unknown is null, never zero. Pure.
  */
-import { everyDay, isRight, scoreOf, type Analytics, type MarketResult } from '@/lib/analytics';
+import { aiReading, everyDay, isRight, scoreOf, type Analytics, type AnalyticsInput, type MarketResult } from '@/lib/analytics';
 import { MARKET_CATEGORIES, marketTopic } from '@/lib/market-categories';
 import { median } from '@/lib/signal-intelligence/forecast-summary';
 import { unusedMarket } from './listed';
@@ -30,7 +30,8 @@ function statusOf(m: ExchangeMarket, now: number): Status {
   return m.status !== 'settling' && now < m.tradingEnds ? 'open' : 'waiting';
 }
 
-export function buildExchangeAnalytics(numbers: ExchangeNumbers): ExchangeAnalytics {
+/** `forecasts`: every stored forecast of these markets, null when they could not be read. */
+export function buildExchangeAnalytics(numbers: ExchangeNumbers, forecasts: AnalyticsInput['forecasts'] = null): ExchangeAnalytics {
   const { trading, money, settlements, now } = numbers;
   const known = new Map(numbers.markets.map((m) => [m.id, m]));
   const only = (wanted: Status) => numbers.markets.filter((m) => statusOf(m, now) === wanted);
@@ -42,12 +43,13 @@ export function buildExchangeAnalytics(numbers: ExchangeNumbers): ExchangeAnalyt
     const finalAt = own?.result?.at ?? null;
     // The contract takes no match after trading ended, so the last one is the last price before it.
     const yes = m.lastMatch && result !== 'CANCELLED' ? m.lastMatch.yesCents / 100 : null;
+    const ai = result === 'CANCELLED' ? null : aiReading((forecasts ?? []).filter((f) => f.marketId === m.id), m.tradingEnds);
     return {
       marketId: m.id, question: m.question, result, sourceName: m.sourceName, sourceUrl: m.sourceUrl, rule: m.rule, observed: null,
       closedAt: m.closeTime, finalAt, secondsToFinal: finalAt === null ? null : finalAt - m.closeTime, disputeSeconds: m.disputeWindow,
       disputed: own ? own.disputed !== null : null, proposal: own && (own.proposed && { result: RESULT[own.proposed.outcome], at: own.proposed.at }),
       proposedTx: own?.proposed?.tx ?? null, finalTx: own?.result?.tx ?? null,
-      x: null, ai: null, market: yes === null || result === 'CANCELLED' ? null : { yes, right: isRight(yes, result), trades: traded.get(m.id)?.matches ?? 0 },
+      x: null, ai: ai && result !== 'CANCELLED' ? { ...ai, right: isRight(ai.yes, result) } : null, market: yes === null || result === 'CANCELLED' ? null : { yes, right: isRight(yes, result), trades: traded.get(m.id)?.matches ?? 0 },
     };
   }).sort((a, b) => (b.finalAt ?? b.closedAt) - (a.finalAt ?? a.closedAt));
   const ended = results.filter((r) => r.result !== 'CANCELLED');
@@ -72,7 +74,7 @@ export function buildExchangeAnalytics(numbers: ExchangeNumbers): ExchangeAnalyt
       },
       startingLiquidity: null, money: null, results, medianSecondsToFinal: waits.length ? median(waits) : null,
       record: {
-        x: scoreOf([]), ai: null, allThree: 0, results: ended.length,
+        x: scoreOf([]), ai: forecasts && scoreOf(ended.map((r) => r.ai)), allThree: 0, results: ended.length,
         market: trading && ended.every((r) => r.market) ? scoreOf(ended.map((r) => r.market)) : null,
       },
       live: { topics, next: list(open).slice(0, NEXT_MARKETS), waiting: list(only('waiting')) },
