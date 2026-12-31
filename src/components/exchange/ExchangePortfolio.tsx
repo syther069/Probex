@@ -49,7 +49,7 @@ export default function ExchangePortfolio() {
         actions={address ? <Button variant="secondary" href="/markets">Browse markets</Button> : undefined}
       />
       {address ? <WalletOnExchange key={address} address={address} /> : (
-        <EmptyState icon={<Wallet size={22} />} title="Sign in to see your portfolio" body="Your positions, waiting orders and history appear here." action={<ConnectWalletButton />} />
+        <EmptyState icon={<Wallet size={22} />} title="Connect your wallet to see your portfolio" body="Your positions, waiting orders and history appear here." action={<ConnectWalletButton />} />
       )}
     </PageContainer>
   );

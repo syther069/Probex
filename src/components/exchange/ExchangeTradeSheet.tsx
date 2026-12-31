@@ -18,6 +18,7 @@ import type { ExchangeMarket, ExchangeRules, OrderView, WalletView } from '@/lib
 import { amountText, atMostText } from '@/lib/exchange/words';
 import { acceptTerms, termsAccepted } from '@/lib/terms-acceptance';
 import { friendlyError, parseUsdc } from '@/lib/v2-trade-ui';
+import NoUsdcHint from './NoUsdcHint';
 import OrderResult from './OrderResult';
 import RealMoneyNote from './RealMoneyNote';
 
@@ -157,6 +158,7 @@ export default function ExchangeTradeSheet({ market, rules, limits, wallet, wall
                 : buy ? `You have ${amountText(wallet.usdc, unit)}${wallet.needed > 0n ? `, and your waiting orders need up to ${atMostText(wallet.needed, unit)} of it` : ''}. ` : `You can sell ${amountText(held, token)}. `}
               {best === null ? `Nobody waits on the other side${buy ? '' : ' to buy it'} yet, so choose the price you want.` : `${best}¢ is the best price that waits now.`}
             </p>
+            {buy && wallet && rules ? <NoUsdcHint usdc={wallet.usdc} least={rules.minBuy} local={trade.local} /> : null}
             {deal ? (
               <dl className="space-y-2 rounded-lg border border-rule bg-sunken p-3 text-sm" aria-live="polite">
                 {buy ? (

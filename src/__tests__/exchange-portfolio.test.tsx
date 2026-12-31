@@ -97,7 +97,7 @@ describe('the page', () => {
       expect(words(data)).not.toMatch(/claim/i);
     }
     s.wallet = undefined;
-    expect(words()).toContain('Sign in to see your portfolio');
+    expect(words()).toContain('Connect your wallet to see your portfolio');
     expect(words()).not.toMatch(/claim|Probex account/i);
   });
   it('says what is not known instead of a zero or a part', () => {

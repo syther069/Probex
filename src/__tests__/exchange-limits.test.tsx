@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import NoUsdcHint from '@/components/exchange/NoUsdcHint';
 import RealMoneyNote from '@/components/exchange/RealMoneyNote';
 import WaitingOrders from '@/components/exchange/WaitingOrders';
 import { limitNote, readLimits, roomLeft, type LimitsNow } from '@/lib/exchange/limits';
@@ -77,6 +78,21 @@ describe('the list of waiting orders in a full market', () => {
     expect(shown(false)).toContain('You can buy now');
     expect(shown(true)).not.toContain('You can buy now');
     expect(shown(true)).toContain('Waiting orders');
+  });
+  it('and not in a market where nobody waits', () => {
+    const empty = renderToStaticMarkup(<WaitingOrders book={{ bids: [], asks: [] }} />);
+    expect(empty).toContain('Nobody waits');
+    expect(empty).not.toContain('You can buy now');
+  });
+});
+
+describe('a wallet without USDC', () => {
+  const hint = (usdc: bigint, local = false) => renderToStaticMarkup(<NoUsdcHint usdc={usdc} least={1n * U} local={local} />);
+  it('is told where USDC on Arc comes from, and one that can buy is not', () => {
+    expect(hint(0n)).toContain('href="/docs/usdc#real-usdc-on-arc-mainnet"');
+    expect(hint(999_999n)).toContain('How to get it');
+    expect(hint(1n * U)).toBe('');
+    expect(hint(0n, true)).toBe('');
   });
 });
 

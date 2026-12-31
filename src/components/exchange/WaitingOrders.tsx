@@ -14,7 +14,7 @@ export default function WaitingOrders({ book, full = false }: { book: Book; full
   ];
   return (
     <section aria-label="Waiting orders" className="space-y-2">
-      <h3 className="text-[13px] font-medium text-ink-2">{full ? 'Waiting orders' : 'You can buy now'}</h3>
+      <h3 className="text-[13px] font-medium text-ink-2">{full || sides.every(({ rows }) => rows.length === 0) ? 'Waiting orders' : 'You can buy now'}</h3>
       <div className="grid grid-cols-2 gap-2.5">
         {sides.map(({ token, color, rows }) => (
           <div key={token} className="rounded-2xl border border-rule bg-sunken/50 px-3.5 py-3">
