@@ -23,6 +23,7 @@ import { useGlobalTime } from '@/hooks/useGlobalTime';
 import { fetchPortfolio } from '@/lib/exchange/orders';
 import { toHistory, toPosition } from '@/lib/exchange/portfolio';
 import { friendlyError } from '@/lib/v2-trade-ui';
+import MergePairs from './MergePairs';
 import { useOrderActions } from './useOrderActions';
 import YourOrders from './YourOrders';
 
@@ -129,6 +130,9 @@ function WalletOnExchange({ address }: { address: `0x${string}` }) {
       {isPending && !error && <div className="space-y-2" role="status" aria-label="Loading your positions"><Skeleton className="h-14" /><Skeleton className="h-14" /><Skeleton className="h-14" /></div>}
 
       {data && view === 'positions' && positions.length > 0 && <PositionsTable positions={positions} now={now} {...NO_CLAIM} />}
+      {data && view === 'positions' && data.markets.map(({ market, yes, no }) => (
+        <MergePairs key={market.id} marketId={market.id} status={market.status} yes={yes} no={no} unit={usdcUnit(test)} question={market.question} merge={actions.merge} />
+      ))}
       {data && view === 'orders' && orders.length > 0 && (
         <YourOrders orders={orders} unit={usdcUnit(test)} actions={actions} most={orders.length} questionOf={(id) => data.markets.find((m) => m.market.id === id)?.market.question} />
       )}

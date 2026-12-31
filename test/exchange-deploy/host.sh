@@ -83,7 +83,7 @@ expect() {
   done
   echo "ok: $words"; LAST="$out"
 }
-untouched() { ! grep -qE "project create|env add|deploy|PATCH" "$STATE/calls" 2>/dev/null && [ ! -f "$R/.env.local" ] || fail "something was changed"; }
+untouched() { ! grep -qE "project create|env add|deploy|PATCH" "$STATE/calls" 2>/dev/null && [ ! -f "$R/.env.trial" ] || fail "something was changed"; }
 P="a hidden password" E="$(at exchange)" L="$T1,$T2"
 expect yes "Nothing was changed and nobody was asked" "" "" "$L"; [ ! -f "$STATE/calls" ] || fail "the dry run called somebody"
 echo "$LAST" | sed 's/^/    /'
@@ -109,16 +109,16 @@ echo '{"id":"prj_website","name":"probex-exchange"}' > "$STATE/project-probex-ex
 expect no "that is the project of the website" "$P" "$E" "$L" --go; untouched
 rm "$STATE/project-probex-exchange"
 
-printf 'DATABASE_URL="postgres://site"\nEXCHANGE_URL=https://old.example\nLAST=1' > "$R/.env.local"
+printf 'DATABASE_URL="postgres://site"\nEXCHANGE_URL=https://old.example\nLAST=1' > "$R/.env.trial"
 touch "$STATE/no-build"; expect no "Vercel did not finish" "$P" "$E" "$L" --go; rm "$STATE/no-build"
-grep -q old.example "$R/.env.local" || fail "the site was changed before the server ran"
+grep -q old.example "$R/.env.trial" || fail "the site was changed before the server ran"
 expect yes "Done. The server runs at https://probex-exchange-two.vercel.app" "$P" "$E" "$L" --go
 value() { cat "$STATE/env-$1"; }
 [ "$(value EXCHANGE_OPERATOR_KEY)" = "$KEY" ] && [ "$(value EXCHANGE_DATABASE_URL)" = "$E" ] && [ "$(value EXCHANGE_ADDRESS)" = "$EXCHANGE" ] && [ "$(value EXCHANGE_FIRST_BLOCK)" = 39067859 ] \
   && [ "$(value EXCHANGE_WALLETS)" = "$L" ] && [ "$(value PORT)" = 10000 ] && [ "$(value EXCHANGE_MARKET_REQUESTS)" = on ] && [ "$(value EXCHANGE_RPC_URL)" = https://rpc.mainnet.arc.io ] || fail "a value is wrong"
 for s in OPERATOR_KEY DATABASE_URL SITE_SECRET; do [ "$(cat "$STATE/type-EXCHANGE_$s")" = secret ] || fail "$s is readable on Vercel"; done
 FIRST="$(value EXCHANGE_SITE_SECRET)"; [[ "$FIRST" =~ ^[0-9a-f]{64}$ ]] || fail "the site secret"
-[ "$(cat "$R/.env.local")" = "$(printf 'DATABASE_URL="postgres://site"\nLAST=1\nEXCHANGE_URL=https://probex-exchange-two.vercel.app\nEXCHANGE_SITE_SECRET=%s' "$FIRST")" ] || fail "the settings of the site"
+[ "$(cat "$R/.env.trial")" = "$(printf 'DATABASE_URL="postgres://site"\nLAST=1\nEXCHANGE_URL=https://probex-exchange-two.vercel.app\nEXCHANGE_SITE_SECRET=%s' "$FIRST")" ] || fail "the settings of the site"
 [ -z "$(git -C "$R" status --porcelain)" ] || fail "git sees the settings of the site"
 echo "    sent: $(tr '\n' ' ' < "$STATE/sent")"
 [ "$(sed 's|^\./||' "$STATE/sent" | cut -d/ -f1 | sort -u | tr '\n' ' ')" = ".dockerignore Cargo.lock Cargo.toml Dockerfile core server vercel.json " ] || fail "other files were sent"

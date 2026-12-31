@@ -2,6 +2,12 @@
 
 Run them from the repository root. Anything that writes to a database or sends a transaction only tries it out unless you ask for more, and needs the owner's OK on a live system.
 
+## Trial of Arc mainnet
+
+| Command | What it does |
+|---|---|
+| `npm run trial` | Starts the site with both networks on this computer, with the owner's console and a passkey. Needs the opening (the commit on the branch `trial-open`) and `.env.trial` (see `.env.trial.example`). `npm run trial -- --check` only looks whether everything is there |
+
 ## Checks
 
 | Command | What it does |

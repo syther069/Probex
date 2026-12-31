@@ -10,6 +10,7 @@ vi.mock('wagmi', () => ({ useAccount: () => ({ address: s.wallet }), usePublicCl
 vi.mock('@/hooks/useWallet', () => ({ useWallet: () => ({ isWrongNetwork: s.wrong, switchChain: () => undefined }) }));
 vi.mock('@/components/network/TradeNetwork', () => ({ useTradeNetwork: () => ({ id: 'mainnet', version: 'exchange', local: true, testnet: false, live: true, explorer: 'https://explorer.test', exchange: `0x${'e5'.repeat(20)}`, usdc: `0x36${'0'.repeat(38)}`, chain: { id: 31337, name: 'Arc' } }), useWalletNetwork: () => ({ id: 'mainnet' }) }));
 vi.mock('@/components/wallet/ConnectWalletButton', () => ({ default: () => <button>Sign in</button> }));
+const { default: MergePairs } = await import('@/components/exchange/MergePairs');
 const { default: ExchangePortfolio } = await import('@/components/exchange/ExchangePortfolio');
 
 const holding = (over: object = {}, market: object = {}) => readPortfolio(portfolioJson({ markets: [holdingJson(over, market)] })).markets[0];
@@ -140,5 +141,15 @@ describe('on a mainnet that is closed', () => {
     const { default: Page } = await import('@/app/portfolio/page');
     expect(await Page()).toBeNull();
     expect(marketJson().status).toBe('new');
+  });
+});
+
+describe('pairs of YES and NO', () => {
+  const T = 1_000_000n; const merge = async () => '';
+  const shown = (yes: bigint, no: bigint, status = 'open', question?: string) => renderToStaticMarkup(<MergePairs marketId={MARKET as `0x${string}`} status={status as 'open'} yes={yes} no={no} unit="USDC" question={question} merge={merge} />).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+  it('can be turned back until the result is final, as many as there are of both', () => {
+    expect(shown(6n * T, 4n * T)).toContain('4.00 pairs of YES and NO'); expect(shown(6n * T, 4n * T)).toContain('Turn them into 4.00 USDC');
+    expect(shown(6n * T, 4n * T, 'settling')).toContain('Turn them into 4.00 USDC'); expect(shown(6n * T, 4n * T, 'open', 'Will it rain?')).toContain('Will it rain?');
+    for (const [yes, no, status] of [[6n * T, 0n, 'open'], [0n, 4n * T, 'open'], [6n * T, 4n * T, 'final']] as const) expect(shown(yes, no, status)).toBe('');
   });
 });

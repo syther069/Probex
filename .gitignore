@@ -9,6 +9,7 @@ cache/
 .env*
 !.env.example
 !.env.mainnet.example
+!.env.trial.example
 
 .agents/
 skills-lock.json

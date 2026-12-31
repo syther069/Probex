@@ -44,7 +44,7 @@ function Figure({ label, value, tone, hint }: { label: string; value: number | n
  * AI-to-market gap shaded in gold. Markers slide in from 0; every number is also text.
  */
 export default function GapCard({
-  price, priceKind, ai, xLean, showX, marketOnly = false,
+  price, priceKind, ai, xLean, showX, marketOnly = false, ended = false,
 }: {
   price: number | null;
   priceKind: ScalePriceKind;
@@ -54,6 +54,8 @@ export default function GapCard({
   showX: boolean;
   /** Mainnet: there is no forecast to compare with, so only the price is shown. */
   marketOnly?: boolean;
+  /** Trading is over, so a missing price is not one that still comes. */
+  ended?: boolean;
 }) {
   const p = valid(price) ? price : null;
   const a = valid(ai) ? ai : null;
@@ -84,7 +86,7 @@ export default function GapCard({
       <p className="mt-4 max-w-reading text-[15px] leading-relaxed">
         {sentence
           ? <><strong className="font-semibold text-ai">{sentence.lead}</strong><span className="text-ink-2">{sentence.rest}</span></>
-          : <span className="text-ink-2">{marketOnly ? (p === null ? 'No price yet. A price needs orders that wait on both sides.' : 'The middle of the best waiting orders for YES and NO.') : a === null ? 'No Probex forecast for this market yet.' : 'The market price is loading.'}</span>}
+          : <span className="text-ink-2">{marketOnly ? (p === null ? ended ? 'Trading has ended, so there is no price any more.' : 'No price yet. A price needs orders that wait on both sides.' : 'The middle of the best waiting orders for YES and NO.') : a === null ? 'No Probex forecast for this market yet.' : 'The market price is loading.'}</span>}
       </p>
       <p className="mt-2 text-xs text-ink-3">
         {marketOnly ? 'A price is the chance of YES that people pay for.' : 'Each number is the chance of YES.'}{showX ? ' X is the share of relevant posts expecting YES, not a forecast.' : ''}
