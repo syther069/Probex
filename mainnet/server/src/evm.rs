@@ -199,8 +199,12 @@ impl EvmChain {
     }
 
     async fn logs(&self, from: u64, to: u64, kinds: Vec<B256>) -> Result<Vec<Log>, EventsError> {
-        let filter = Filter::new().address(self.exchange).event_signature(kinds).from_block(from).to_block(to);
-        self.provider().get_logs(&filter).await.map_err(|e| refused(&e))
+        // Arc's node refuses a question with more than ten kinds of events (measured 31 December 2026). So it is asked for all of
+        // the exchange's, which are few, and the others are left out here.
+        let filter = Filter::new().address(self.exchange).from_block(from).to_block(to);
+        let mut logs = self.provider().get_logs(&filter).await.map_err(|e| refused(&e))?;
+        logs.retain(|log| log.topic0().is_some_and(|kind| kinds.contains(kind)));
+        Ok(logs)
     }
 
     /// Reads from the exchange.
