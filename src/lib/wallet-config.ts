@@ -72,4 +72,9 @@ export const wagmiConfig = createConfig({
   },
 });
 
-export const queryClient = new QueryClient();
+const browserQueryClient = new QueryClient();
+/**
+ * The query cache of a page. In the browser there is one. On the server each page gets its own: the process renders pages for
+ * everybody, and a shared cache would show the numbers of the first page it ever rendered.
+ */
+export const pageQueryClient = (): QueryClient => (typeof window === 'undefined' ? new QueryClient() : browserQueryClient);
