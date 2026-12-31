@@ -63,6 +63,8 @@ COMMIT="$(git rev-parse HEAD)"
 git show HEAD:mainnet/server/src/config.rs | grep "^pub const MAINNET_OPEN: bool = true;" >/dev/null || closed="the server of this commit is closed for Arc mainnet (MAINNET_OPEN in mainnet/server/src/config.rs)"
 git show HEAD:src/lib/networks.ts | grep -i "^export const MAINNET_EXCHANGE.*$EXCHANGE" >/dev/null || other="the site of this commit does not name this exchange (MAINNET_EXCHANGE in src/lib/networks.ts)"
 
+# Git Bash on Windows would turn the path /v9/... of a question to Vercel into a folder of this computer.
+export MSYS2_ARG_CONV_EXCL=/v9/
 v() { vercel "$@" --scope "$TEAM" --cwd "$COPY" --non-interactive </dev/null; }
 COPY="$(mktemp -d)"; SAID="$(mktemp)" # what Vercel said last; no secret is ever in these calls
 trap 'rm -rf "$COPY" "$SAID"' EXIT
