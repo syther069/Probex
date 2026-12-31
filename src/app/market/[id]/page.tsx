@@ -7,12 +7,13 @@ import { exchangeMarket } from '@/lib/exchange/server';
 import { getSingleMarketFromChain, serializeMarket } from '@/lib/markets';
 import { getIndexedMarketById } from '@/lib/indexed-markets';
 import { toUiMarket } from '@/lib/ui-market';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getResolutionEvidence } from '@/lib/oracle-evidence';
 import { getSignalCoverage, getSignals } from '@/lib/signal-intelligence/repository';
 import { validMarketId } from '@/lib/v2-api';
-import { marketScope } from '@/lib/market-scope';
-import { networkPath } from '@/lib/network-selection';
+import { marketScope, type MarketScope } from '@/lib/market-scope';
+import { networkPath, networkSwitchOn, withNetwork } from '@/lib/network-selection';
+import type { NetworkId } from '@/lib/networks';
 import { getRequestNetwork } from '@/lib/request-network';
 import { MarketNetwork } from '@/components/network/TradeNetwork';
 import { getV2Market } from '@/lib/v2-repository';
@@ -25,6 +26,42 @@ import { archivedMarketNote } from '@/lib/public-markets';
 import { absoluteUrl } from '@/lib/site-url';
 
 export const dynamic = 'force-dynamic';
+
+/** A market of the contracts on Arc Testnet: from the index, or from the first contract. */
+async function findOnContracts(id: string, scope: MarketScope) {
+  const v2Record = scope.enabled && validMarketId(id)
+    ? await getV2Market(scope, id).catch((error) => {
+      console.warn('V2 market index unavailable; falling back to V1 lookup:', error);
+      return null;
+    })
+    : null;
+
+  let rawMarket = await getIndexedMarketById(id).catch((error) => {
+    console.warn('Market index unavailable; reading market from ARC chain:', error);
+    return null;
+  });
+
+  if (!rawMarket) {
+    rawMarket = await getSingleMarketFromChain(id);
+  }
+  return { v2Record, rawMarket };
+}
+
+/**
+ * The other network, when it has this market. A market is on one network only, and the links that were shared before mainnet
+ * opened do not name one. Null when it does not have it either, or cannot be asked.
+ */
+async function networkThatHas(id: string, here: NetworkId): Promise<NetworkId | null> {
+  if (!networkSwitchOn()) return null;
+  const other = here === 'mainnet' ? 'testnet' : 'mainnet';
+  const scope = marketScope(other);
+  if (!scope.live) return null;
+  try {
+    if (scope.version === 'exchange') return (await exchangeMarket(id.toLowerCase())) ? other : null;
+    const { v2Record, rawMarket } = await findOnContracts(id, scope);
+    return v2Record || rawMarket ? other : null;
+  } catch { return null; }
+}
 
 /**
  * One lookup per request, shared by generateMetadata and the page. Null when the market does not exist, 'prelaunch' when
@@ -52,22 +89,7 @@ const loadMarket = cache(async (id: string) => {
     const serialized = (await toSerializableV2Markets([record], scope))[0];
     return { scope, serialized, market: toUiMarket(serialized) };
   }
-  const v2Record = scope.enabled && validMarketId(id)
-    ? await getV2Market(scope, id).catch((error) => {
-      console.warn('V2 market index unavailable; falling back to V1 lookup:', error);
-      return null;
-    })
-    : null;
-
-  let rawMarket = await getIndexedMarketById(id).catch((error) => {
-    console.warn('Market index unavailable; reading market from ARC chain:', error);
-    return null;
-  });
-
-  if (!rawMarket) {
-    rawMarket = await getSingleMarketFromChain(id);
-  }
-
+  const { v2Record, rawMarket } = await findOnContracts(id, scope);
   if (!rawMarket && !v2Record) return null;
 
   const serialized = v2Record
@@ -105,9 +127,13 @@ export default async function MarketDetailPage({
 }) {
   const { id } = await params;
   const loaded = await loadMarket(id);
-  if (!loaded) notFound();
+  if (!loaded || loaded === 'unavailable') {
+    const there = await networkThatHas(id, await getRequestNetwork());
+    if (there) redirect(withNetwork(`/market/${encodeURIComponent(id)}`, there));
+    if (!loaded) notFound();
+    return <DataUnavailable />;
+  }
   if (loaded === 'prelaunch') return null;
-  if (loaded === 'unavailable') return <DataUnavailable />;
   if (loaded.exchange) {
     return (
       <MarketNetwork id={loaded.scope.network}>
