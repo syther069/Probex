@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { actionTablesReady } from '@/lib/admin/action-store';
-import { actionsRefusal, queueMismatch } from '@/lib/admin/action-gate';
+import { actionsRefusal, queueMismatch, wrongNetwork } from '@/lib/admin/action-gate';
 import { ActionRefused, type Payload } from '@/lib/admin/action-types';
 import { cancelAction, handlerFor, runAction, runNow, scheduleAction, waitSeconds } from '@/lib/admin/actions';
 import { consoleRequestContext, notFoundResponse, refusalResponse } from '@/lib/admin/guard';
@@ -24,7 +24,8 @@ import { isNetworkId, type NetworkId } from '@/lib/networks';
  *            For both a session is enough: they read the chain and move nothing.
  */
 export const dynamic = 'force-dynamic';
-export const maxDuration = 120;
+/** An AI forecast makes one search and asks each agent after the other. Everything else is done in 120 seconds. */
+export const maxDuration = 300;
 
 /** Leaves room within maxDuration for the step that starts last. */
 const SYNC_BUDGET_MS = 40_000;
@@ -73,6 +74,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (step !== 'prepare' && step !== 'confirm') return notFoundResponse();
     const kind = typeof body.kind === 'string' ? body.kind : '';
     const handler = handlerFor(kind);
+    const wrong = wrongNetwork(network, handler);
+    if (wrong) throw new ActionRefused(wrong, 400);
     await requireReady(network);
     if (step === 'prepare') {
       const { payload, summary } = await handler.prepare(network, record(body.input));

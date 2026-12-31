@@ -16,7 +16,7 @@ import { canonicalJson } from './webauthn';
 export const MAINNET_WAIT_SECONDS = 600;
 /** A confirmation is not acted on hours later, when what it was based on may have changed. */
 export const MAX_LATE_MS = 6 * 3_600_000;
-/** Longer than any run can take (the routes stop at 120 seconds). */
+/** Longer than any run can take (the routes stop at 300 seconds). */
 export const STALE_RUN_MINUTES = 15;
 
 /** Who acts when a run ends or is swept: the owner confirmed it, the console carried it out. */

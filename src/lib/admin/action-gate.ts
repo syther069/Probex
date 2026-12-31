@@ -1,6 +1,8 @@
+import { forecastDatabase, NO_DATABASE } from '@/lib/exchange/database';
 import { buildNetwork } from '@/lib/network-selection';
 import { getNetwork, type NetworkId } from '@/lib/networks';
 import { networkEnv } from '@/lib/networks-server';
+import type { ActionHandler } from './action-types';
 
 /**
  * The draft queues, the market jobs and the settlement code still read the build network's chain and its single
@@ -19,8 +21,15 @@ export function queueMismatch(network: NetworkId): string | null {
 
 /** Why no action may be confirmed or run on this network right now, or null. Nothing signs before launch. */
 export function actionsRefusal(network: NetworkId): string | null {
-  const mismatch = queueMismatch(network);
-  if (mismatch) return mismatch;
   const config = getNetwork(network);
+  // The exchange has no queue and no market job. Its few actions need only the database they write to.
+  const mismatch = config.source === 'exchange' ? forecastDatabase() ? null : NO_DATABASE : queueMismatch(network);
+  if (mismatch) return mismatch;
   return config.status === 'prelaunch' ? `${config.name} is in prelaunch; console actions are off` : null;
+}
+
+/** Why this action is not one for the markets of this network, or null. */
+export function wrongNetwork(network: NetworkId, handler: Pick<ActionHandler, 'exchange'>): string | null {
+  const { source, name } = getNetwork(network);
+  return (source === 'exchange') === Boolean(handler.exchange) ? null : `This action is not for the markets of ${name}`;
 }

@@ -19,7 +19,7 @@ vi.mock('@/lib/market-indexer', () => ({ catchUpIndex: m.catchUp, refreshMarkets
 vi.mock('@/lib/market-index-targets', () => ({ indexTarget: () => m.target }));
 vi.mock('@/lib/admin/action-handlers', () => {
   const base = { prepare: m.prepare, run: m.run, target: (p: { id: string }) => `t:${p.id}` };
-  return { ACTION_HANDLERS: { publish: { ...base, waits: true }, close: { ...base, waits: false } } };
+  return { ACTION_HANDLERS: { publish: { ...base, waits: true }, close: { ...base, waits: false }, forecast: { ...base, waits: false, exchange: true } } };
 });
 
 import { memoryActionStore } from './helpers/action-store';
@@ -74,6 +74,27 @@ beforeEach(async () => {
   cookie = `__Host-probex-admin=${(await createSession(admin.store, key.id, new Date())).token}`;
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe('an action for markets of the exchange', () => {
+  const asks = (network: string, kind: string) => post('prepare', { network, kind, input: { id: 'a' } });
+  it('runs for mainnet after the same passkey, and only once mainnet has a database of its own', async () => {
+    expect(await asks('mainnet', 'forecast')).toMatchObject({ status: 503, body: { error: expect.stringMatching(/DATABASE_URL_MAINNET/) } });
+    vi.stubEnv('DATABASE_URL_MAINNET', DB);
+    expect((await asks('mainnet', 'forecast')).status).toBe(503);
+    vi.stubEnv('DATABASE_URL_MAINNET', 'postgres://mainnet.example/db');
+    const { status, body } = await asks('mainnet', 'forecast');
+    expect(status).toBe(200); expect(body.waitSeconds).toBe(0); expect(m.run).not.toHaveBeenCalled();
+    const done = await post('confirm', { network: 'mainnet', kind: 'forecast', payload: body.payload, response: key.assert(body.options.challenge) });
+    expect(done).toMatchObject({ status: 200, body: { report: { status: 'done' } } });
+    expect(m.run).toHaveBeenCalledTimes(1);
+  });
+  it('is refused for testnet, and every other action is refused for mainnet', async () => {
+    vi.stubEnv('DATABASE_URL_MAINNET', 'postgres://mainnet.example/db');
+    expect((await asks('testnet', 'forecast')).status).toBe(400);
+    for (const kind of ['publish', 'close']) expect((await asks('mainnet', kind)).status, kind).toBe(400);
+    expect(m.prepare).not.toHaveBeenCalled();
+  });
+});
 
 describe('who gets an answer', () => {
   it('is a 404 without a session, from another origin, for GET and for an unknown step', async () => {
@@ -163,7 +184,7 @@ describe('prepare and confirm', () => {
   it('refuses an unknown action or network, the other network, and a network without the tables', async () => {
     expect((await post('prepare', { ...ask, kind: 'constructor' })).status).toBe(400);
     expect((await post('prepare', { ...ask, network: 'devnet' })).status).toBe(400);
-    expect((await post('prepare', { ...ask, network: 'mainnet' })).status).toBe(503);
+    expect((await post('prepare', { ...ask, network: 'mainnet' })).status).toBe(400);
     m.ready = false;
     expect(await post('prepare', ask)).toMatchObject({ status: 503, body: { error: expect.stringMatching(/018 and 019/) } });
   });
