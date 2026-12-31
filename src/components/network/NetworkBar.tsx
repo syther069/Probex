@@ -35,7 +35,7 @@ export function NetworkBarView({ network, pathname, onSwitch }: { network: Netwo
         <p className="flex min-w-0 items-center gap-2 whitespace-nowrap">
           <span aria-hidden className={cx('h-2 w-2 shrink-0 rounded-full', real ? 'bg-current' : 'bg-warning')} />
           <strong className="font-semibold">{money}</strong>
-          <span className={real ? 'opacity-80' : 'text-ink-2'}>{name}</span>
+          <span className={cx('max-[374px]:hidden', real ? 'opacity-80' : 'text-ink-2')}>{name}</span>
         </p>
         <a
           href={switchUrl({ pathname, search: '', hash: '' }, target)}
