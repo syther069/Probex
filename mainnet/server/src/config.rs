@@ -5,7 +5,7 @@ use alloy::primitives::{Address, B256, keccak256};
 use alloy::signers::local::PrivateKeySigner;
 
 /// Whether this server may run on Arc mainnet. Opening it is a reviewed change of this line, never a setting.
-pub const MAINNET_OPEN: bool = false;
+pub const MAINNET_OPEN: bool = true;
 pub const ARC_MAINNET: u64 = 5042;
 
 const RPC: &str = "EXCHANGE_RPC_URL";

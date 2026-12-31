@@ -52,6 +52,7 @@ const REFUSED_MAINNET_MARKET_ADDRESSES = new Set([
  * The exchange contract on Arc mainnet. Empty until it is deployed, and then nothing can be signed or sent on the mainnet pages.
  * It is set by a reviewed change of this line: never by a setting, and never by an answer of the exchange server.
  */
+// TRIAL: replace null by the "exchange" of deployments/arc-5042-exchange-trial.json, in quotes: '0x...'.
 export const MAINNET_EXCHANGE: `0x${string}` | null = null;
 
 export type MarketContracts = {
@@ -206,7 +207,7 @@ export function buildNetworkRegistry(env: PublicNetworkEnv): Record<NetworkId, N
       // Circle lists Modular Wallets for Arc mainnet, but the client path is not verified yet (plan 5.5).
       circleClientPath: null,
       chainlinkFeeds: CHAINLINK_ARC_MAINNET_FEEDS,
-      status: 'prelaunch',
+      status: 'live',
       source: 'exchange',
       exchange: local ? LOCAL_CHAIN.exchange : MAINNET_EXCHANGE,
       local,
