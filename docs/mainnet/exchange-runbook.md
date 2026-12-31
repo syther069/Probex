@@ -15,13 +15,25 @@ everything the trial taught us: [step 9](#9-after-the-trial-the-exchange-of-the-
 | The server keeps orders in Postgres, takes orders only from listed wallets and answers only our site | [private-trial.md](private-trial.md) |
 | The server finishes its work inside a request, and the website asks for that (`POST /v1/work`, see [hosting.md](hosting.md)) | A reviewed change |
 | The website can use a server that is not on the same computer, and the console has a form to add a market | Reviewed changes |
-| There is a branch `mainnet-trial` on GitHub (**Owner:** yes to the push). Only there the server and the site may use Arc mainnet | Four reviewed lines, see step 3 |
+| There is a local branch `mainnet-trial`. Only there the server and the site may use Arc mainnet. It need not be on GitHub: the server is sent to Vercel from this computer | Reviewed lines, see step 3 |
 
 Rules for every step: no private key and no password in a chat, a file of this repository, a command or a screenshot. Never use
 `0x93c55fDC841835fB61b944C6970f334AD4A2A5d6` or `0xA53Ad24909d9E5f4eE015b90EAA0fbA5C0B9A9a5`: they are compromised.
 
-On Windows open PowerShell in the project folder and type `& "C:\Program Files\Git\bin\bash.exe"` first. The word `bash` alone
-starts another program there.
+**All commands of the owner in their order**, in PowerShell in the project folder. Lines without `--send` or `--go` only show what would happen. Each one is explained in its step.
+
+```powershell
+$bash = "C:\Program Files\Git\bin\bash.exe"                                        # the word bash alone starts another program on Windows
+powershell -ExecutionPolicy Bypass -File scripts/deploy/new-wallets.ps1             # 1  four wallets, one password
+& $bash scripts/deploy/make-safes.sh <deployer> <signer> <signer> <signer>          # 1  shows both Safes
+& $bash scripts/deploy/make-safes.sh <deployer> <signer> <signer> <signer> --send   # 1  makes them
+& $bash scripts/deploy/deploy-exchange.sh                                           # 2  shows the contract
+& $bash scripts/deploy/deploy-exchange.sh --send                                    # 2  makes it
+& $bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet>           # 5  shows the server
+& $bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet> --go      # 5  database, project, settings, server
+```
+
+Between them: send USDC to the new wallets, fill in `.env.exchange`, and make one database on the website of Neon. The blocks below that begin with `bash` or `cast` are for the window that `& $bash` alone opens.
 
 ## 1. Wallets (Owner)
 
@@ -31,33 +43,49 @@ The contract needs five different ones; the treasury may be the admin Safe. That
 |---|---|---|---|
 | Admin, also treasury | **Safe**, 2 of 3 signatures | Changes who has a role, gets the fees | 0 |
 | Arbiter | **A second Safe**, 2 of 3, the same signers are fine | Decides disputed results | 0 |
-| Proposer | A normal wallet in the browser | Proposes results | 1 |
-| Pauser | Another normal wallet in the browser | Stops new matches, lowers limits | 1 |
+| Proposer | A normal wallet, new | Proposes results | 1 |
+| Pauser | Another normal wallet, new | Stops new matches, lowers limits | 1 |
 | Operator | A normal wallet, new, only for the server | Sends matches, pays their network fee | 2 |
 | Deploying wallet | New, used once | Nothing after the deployment | 1 |
 | Two or three wallets to trade with | Any of the owner's own, none from above | Buy, sell, dispute | 45 in all |
 | One signer of the Safes | | Sends what two have signed, and pays the network fee | 0.20 |
 
-- **Safe is on Arc mainnet.** Safe's own list of networks has Arc (chain 5042) with its service for signatures, and its contracts 1.4.1 and 1.5.0 are there. A Safe
-  made with them was used on a private copy of Arc; the web app at `app.safe.global` itself was not tried. Making one costs under 0.01 USDC. On Arc the app has switched off
-  WalletConnect, its phone app and the direct connection to Ledger and Trezor. So plan with three accounts in browser wallets.
-- Keep the three signers in three places, for example this computer, a second device and a written copy in a safe place. Three accounts of one
-  wallet with one recovery phrase are one signer, not three. A signer is used for nothing else.
-- The pauser must work when everything else is down. Make it in the browser wallet, then import it once here as well:
-  `cast wallet import probex-pauser --interactive`. The key is typed in the terminal, shows nowhere, and is stored encrypted.
-- The deploying wallet the same way: `cast wallet import probex-deployer --interactive`. Then
-  `cast wallet address --account probex-deployer` asks for the password and must show the right address.
+**The four new wallets** (deploying wallet, proposer, pauser, operator):
 
-**Check:** open both Safes in the app. Each says "2 out of 3" and has no module. Send a tiny amount from the proposer and the pauser
-to themselves, so it is certain that their keys work.
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy/new-wallets.ps1
+```
+
+You choose one password of at least 12 characters and type it twice. The keys go straight into encrypted files in `.foundry\keystores` in your user folder and are never shown. The command prints the four addresses. **Copy the four files and the password to two
+different places:** without both the wallets are lost for good.
+
+Then send USDC on Arc mainnet to them, as in the table. The deploying wallet comes first: it also pays for the Safes.
+
+**The two Safes.** The three signers are addresses you already have. Keep them in three places: three accounts of one wallet with one recovery phrase are one signer, not three. A signer is used for nothing else.
+
+```powershell
+& $bash scripts/deploy/make-safes.sh <deployer> <signer> <signer> <signer>           # shows the two addresses, sends nothing
+& $bash scripts/deploy/make-safes.sh <deployer> <signer> <signer> <signer> --send    # asks for the password twice, once for each Safe
+```
+
+It uses Safe's own contracts on Arc and costs about 0.02 USDC. The signers sign nothing here. It ends with `ADMIN_SAFE=` and `ARBITER_SAFE=`, read back from Arc. When it breaks off, start it again: it finds what is there.
+
+**In the browser** the console needs the proposer, and sometimes the pauser. A browser wallet such as MetaMask can take a wallet from its encrypted file: "Import account", "JSON file", the file `probex-proposer` and the password. This was not tried. The pauser also works
+without a browser, see step 6.
+
+**Check:** `cast balance <address> --ether --rpc-url https://rpc.mainnet.arc.io` shows the USDC of each wallet.
+
+- To sign with a Safe later, there is the web app at `app.safe.global`, which was not tried, and a way without it: [exchange-emergency.md](exchange-emergency.md#send-something-from-a-safe). Safe's list of networks has Arc, but there it has switched off WalletConnect, its phone app
+  and the direct connection to Ledger and Trezor.
 
 ## 2. The contract (Owner)
 
-Copy `mainnet/deploy/exchange.env.example` to `.env.exchange` in the main folder, and fill in the addresses. The name `trial` and the limits are there already. No key goes in.
+Fill in the addresses in `.env.exchange`: the four of step 1 and the two Safes. `TREASURY` is the admin Safe again. The name `trial` and the limits are there already. No key goes in.
 
-```bash
-bash scripts/deploy/deploy-exchange.sh            # shows everything in words and sends nothing
-bash scripts/deploy/deploy-exchange.sh --send     # the same, asks for the word DEPLOY, then for the password
+```powershell
+Copy-Item mainnet/deploy/exchange.env.example .env.exchange; notepad .env.exchange
+& $bash scripts/deploy/deploy-exchange.sh            # shows everything in words and sends nothing
+& $bash scripts/deploy/deploy-exchange.sh --send     # the same, asks for the word DEPLOY, then for the password
 ```
 
 **Check before typing DEPLOY:** every address, and the limits: 10 / 25 / 50 in **both** lines, from the start and permanent. Nobody can ever raise
@@ -86,62 +114,53 @@ Afterwards send what is left in the deploying wallet to the operator. It is not 
 
 ## 3. The branch of the trial
 
-The opening is one commit, ready on the branch `trial-open`: `MAINNET_OPEN` in the server and `status` of mainnet for the site. After the deployment it is joined into
-`mainnet-trial`, from which Vercel builds the server. It never goes to `main`: the tests that say that mainnet is closed fail with it, and that is meant so. Then one line is
-filled in and committed: `MAINNET_EXCHANGE` in `src/lib/networks.ts`, with
-the `exchange` of `deployments/arc-5042-exchange-trial.json`. The `firstBlock` of that file goes only into the server's setting `EXCHANGE_FIRST_BLOCK` (step 5).
+Not for the owner. The opening is one small change on the branch `trial-open`, never on `main`: `MAINNET_OPEN` in the server, and for the site the `status` of mainnet and
+`MAINNET_EXCHANGE`, the `exchange` of `deployments/arc-5042-exchange-trial.json`. The tests that say that mainnet is closed fail there, and that is meant so. The server and the
+trial site both start from that branch. Step 5 says when something is missing.
 
-The same commit switches `mainnet-trial` off under `"git": { "deploymentEnabled": … }` in the `vercel.json` of the main folder. Without it the project of the website would build a preview
-of the site with mainnet open. **Owner:** yes to pushing the branch.
-
-**Check** after the push: the website's project on Vercel shows no new deployment.
+The branch does not have to be pushed. Should it ever be, the `vercel.json` in the main folder keeps the project of the website from building it.
 
 ## 4. The database (Owner)
 
-A new project in Neon, only for the exchange: Postgres 17, region AWS US East (Virginia). Not a branch of the testnet project. Copy its
-**direct** address, the one without `-pooler`.
+One new, empty project on the website of Neon. Not a branch of the testnet project, and not through Vercel ([why](hosting.md#the-database)).
 
-```bash
-export PG_BIN=<the folder with psql and pg_dump, version 17>
-bash scripts/deploy/exchange-database.sh try      # makes every table and takes it back
-bash scripts/deploy/exchange-database.sh apply    # for good, after the word YES
-bash scripts/deploy/exchange-database.sh check
-```
+1. Open `https://console.neon.tech`, with the account you have. "New project".
+2. Name `probex-exchange`, Postgres version **17**, cloud AWS, region **US East 1 (N. Virginia)**. Leave everything else as it is. Create.
+3. "Connect". Switch **"Connection pooling" off**. Copy the address that begins with `postgresql://`. Do not send it to anybody: it holds the password.
 
-**Check:** the last command names the tables and says "not used by any exchange yet".
+Nothing else is typed there. The tables are made in step 5, which asks for this address and shows nothing while you paste it.
 
-Three things keep it apart from testnet: the script refuses a database that has any table and every database named in the website's settings files; the server reads
-only `EXCHANGE_DATABASE_URL`, a name the website does not have; and the server writes its chain and contract into the empty database and
-refuses one that belongs to another. The website never gets this address.
+Three things keep it apart from testnet: the script refuses a database with other tables, every database in the website's settings files, and the pooled address; the server reads only `EXCHANGE_DATABASE_URL`, a name the
+website does not have; and the server writes its chain and contract into the empty database and refuses one that belongs to another. The website never gets this address.
 
-**A copy** before each new version of the server and once a week: `bash scripts/deploy/exchange-database.sh backup <a folder outside the project>`.
-The orders in it are signed and still valid, so keep it private.
+**A copy** before each new version of the server and once a week: `& $bash scripts/deploy/exchange-database.sh backup <a folder outside the project>`. The orders in it are signed and still valid, so keep it private. `check` instead of `backup` shows
+whose database it is.
 
 ## 5. The server (Owner)
 
-Why Vercel, and the page behind every setting: [hosting.md](hosting.md).
+```powershell
+& $bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet>          # shows what it would do, asks nobody, changes nothing
+& $bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet> --go
+```
 
-1. In Vercel: Add New, Project, this repository. Give it a name of its own, and `mainnet` as root folder. **Do not touch the project of the website.**
-2. In its settings: Environments, Production, branch `mainnet-trial`. Build and Deployment, Ignored Build Step, "Only build production". Deployment Protection, Standard Protection.
-3. Under Environment Variables, only for Production. Type the secret ones there and nowhere else, as type **Secret**: afterwards nobody can read them, not even you.
+With `--go` you type the password of the operator wallet and paste the address of the database. Both stay hidden. Then it works alone, some minutes for the first build:
 
-| Name | Type | Value |
-|---|---|---|
-| `PORT` | Config | `10000` |
-| `EXCHANGE_RPC_URL` | Secret | `https://rpc.mainnet.arc.io` for the trial. A private Arc address before the opening |
-| `EXCHANGE_ADDRESS`, `EXCHANGE_FIRST_BLOCK` | Config | From the record |
-| `EXCHANGE_WALLETS` | Config | The trading wallets of the trial, with commas between them |
-| `EXCHANGE_MARKET_REQUESTS` | Config | `on`, so the owner can add markets with a signature of the proposer wallet |
-| `EXCHANGE_OPERATOR_KEY` | Secret | The key of the operator wallet. The only secret that can sign. It cannot take USDC from anybody or decide a result |
-| `EXCHANGE_DATABASE_URL` | Secret | The address from step 4 |
-| `EXCHANGE_SITE_SECRET` | Secret | A new random one: `openssl rand -hex 32`. The same goes into the settings of the trial site |
+1. It opens the operator's file and compares the key with the operator of the contract. It looks at the database, and makes the tables when it is empty.
+2. It makes the project `probex-exchange` on Vercel, without a connection to GitHub, and sets all values. The key, the address of the database and the secret between site and server go in as Secrets: nobody can read them there afterwards.
+3. It sends the folder `mainnet` of the last commit and waits for the build.
+4. It writes the address of the server and the secret into `.env.trial`, for the trial site on this computer. Git ignores that file.
+5. It asks the server without the secret, which must be refused, and with it. It ends with "Done" only when chain, exchange, operator and the number of wallets are right.
 
-4. Deployments, Redeploy. A changed setting counts only after a new deployment.
+It never touches the project of the website. Running it again is safe, also after a new commit: that is how a new version of the server is sent.
 
-**Check:** the build is green and from the branch `mainnet-trial`. The address of the project answers `unauthorized` in a browser, because a browser has no secret. In the console of the trial
-site the server answers, says how many wallets may trade, and names the operator wallet. Run step 4's `check` again: it now names our exchange. The website's project is unchanged.
+| If it stops | Then |
+|---|---|
+| Before "Project" | Nothing was changed on Vercel. Repair what the line says, start again |
+| "Vercel did not finish" | The first build of this container is a test. `vercel logs --project probex-exchange`, or the project on vercel.com, says what is wrong |
+| "the server does not answer" | The same log. A wrong first block, a wallet without the role or another exchange in the database are named there. The free plan keeps it for one hour |
+| "without the secret", "another ... than expected" | `vercel project pause probex-exchange`, at once |
 
-A server with a wrong first block, a wallet without the role, a database of another exchange, no list or no secret does not start. Its log on Vercel says why. The free plan keeps the log for one hour.
+**Check:** theprobex.xyz looks as before, and its project on Vercel has no new deployment.
 
 ## 6. Try to stop it, before any money is in (Owner)
 
@@ -191,7 +210,7 @@ hidden until its first match.
 | 3 | When the 24 hours of market B are over, not before: rule it right with the arbiter Safe | The right side is paid and the bond is back |
 | 3 | Finalize market A | The winner is paid without doing anything |
 | 3 | Sell tokens in market C. Merge a YES and a NO | USDC in the wallet, equal to the portfolio page |
-| 4 | Switch the server off (Vercel, the project, "Pause Project"). Market C closes. Pause the exchange and propose the right result without the server. Then switch both on again | Both work. The result can be disputed for 24 hours |
+| 4 | Switch the server off (`vercel project pause probex-exchange`; `resume` instead of `pause` switches it on). Market C closes. Pause the exchange and propose the right result without the server. Then switch both on again | Both work. The result can be disputed for 24 hours |
 | 5 | Finalize market C. Market D got no result, and its cancel time has come: cancel it | C pays its winner. In D every token pays 0.50 |
 
 Every evening look at Usage on Vercel: the free plan is shared with theprobex.xyz, and when it is used up both stop. Then compare two numbers. The first may never be smaller than the second:
@@ -216,7 +235,7 @@ everything the trial changed.
 | 2 | Each trading wallet: `cancelAllOrders()`, and its permission back to 0 ([how](claim-from-the-contract.md#leave-completely)) | Nothing can be taken from it any more |
 | 3 | Pause the exchange, for good | `paused()` is true. Results and payouts would still work |
 | 4 | Send the fees: `cast send $EX "sendFees()" --account <any wallet> --rpc-url $RPC` | The admin Safe has them, and `owed()` is 0 |
-| 5 | Save a copy of the database (step 4). Vercel, the project of the server: "Pause Project" | The old server is off |
+| 5 | Save a copy of the database (step 4). `vercel project pause probex-exchange` | The old server is off |
 
 If a market of the trial is still open, pause the exchange anyway and let that market end: a pause stops new matches only. The new contract may already be made then, but the server cannot be switched before
 the last payout, or the payouts must be made by hand from the console.
@@ -228,8 +247,8 @@ the last payout, or the payouts must be made by hand from the console.
 | 1 | Make a **new deploying wallet**, with about 1 USDC | The script refuses one that has made a contract |
 | 2 | Keep the settings of the trial as `.env.exchange.trial`. In `.env.exchange` change the name to `opening`, the deploying wallet, the reviewed commit and the limits | The record of the trial stays as it is. The new one is `deployments/arc-5042-exchange-opening.json` |
 | 3 | Step 2 again, from the dry run on | The script stops as long as the trial is not paused |
-| 4 | Step 4 again: **a new, empty database**, now on the paid plan | One database belongs to one exchange. The server refuses the old one |
-| 5 | On Vercel, in the project of the server: the new `EXCHANGE_ADDRESS`, `EXCHANGE_FIRST_BLOCK`, `EXCHANGE_DATABASE_URL` and a new `EXCHANGE_SITE_SECRET`. Redeploy, then resume the project | Check it as in step 5. `EXCHANGE_WALLETS` keeps the owner's wallets for now |
+| 4 | Step 4 again: **a new, empty project** in Neon, now on the paid plan | One database belongs to one exchange. The old one is refused |
+| 5 | Delete the line `EXCHANGE_SITE_SECRET` in `.env.trial`, so that a new one is made. `vercel project resume probex-exchange`. Then in PowerShell `$env:EXCHANGE_NAME = "opening"` and step 5 again, with the owner's wallets | It takes the new address and first block from the record of the opening, and sets everything anew |
 | 6 | The new address (`MAINNET_EXCHANGE`) and the new secret in the site | Orders are signed for one contract. One that was signed for the trial is worth nothing on the new one |
 | 7 | Step 6 again, then one small bet between two of the owner's wallets | Everything works before a stranger comes |
 | 8 | Vercel Pro, a private Arc address, the texts of the site, the reviewed lines of step 3 on `main`. At last `EXCHANGE_WALLETS` becomes `everyone` | Start with 3 to 5 markets |

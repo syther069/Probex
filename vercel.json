@@ -1,4 +1,9 @@
 {
   "installCommand": "npm ci",
-  "git": { "deploymentEnabled": { "mainnet-trial": false, "trial-open": false } }
+  "git": {
+    "deploymentEnabled": {
+      "mainnet-trial": false,
+      "trial-open": false
+    }
+  }
 }

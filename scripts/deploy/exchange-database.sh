@@ -12,6 +12,8 @@ stop() { echo "STOP: $*" >&2; exit 1; }
 WHAT="${1:-}"
 case "$WHAT" in try|apply|check|backup) ;; *) echo "usage: bash scripts/deploy/exchange-database.sh try | apply | check | backup <folder>" >&2; exit 2 ;; esac
 [ "$WHAT" != backup ] || [ -d "${2:-}" ] || stop "name a folder that exists, outside this repository"
+# Postgres programs that are only unpacked in the folder tools of this user are found too.
+if [ -z "${PG_BIN:-}" ] && ! command -v psql >/dev/null; then for d in "$HOME"/tools/postgres-*/bin; do [ -d "$d" ] && PG_BIN="$d"; done; fi
 [ -z "${PG_BIN:-}" ] || export PATH="$PG_BIN:$PATH"
 for tool in psql pg_dump pg_restore node; do command -v "$tool" >/dev/null || stop "$tool is not installed, or PG_BIN does not name its folder"; done
 FILE=mainnet/server/migrations/001_orders.sql
@@ -23,6 +25,7 @@ const fs = require("fs");
 const read = (text) => { try { const u = new URL(text.trim()); return /^postgres(ql)?:$/.test(u.protocol) && u.hostname && u.pathname.length > 1 ? u : null; } catch { return null; } };
 const u = read(process.env.ADDRESS);
 if (!u) { console.log("bad"); process.exit(); }
+if (u.hostname.includes("-pooler.")) { console.log("pooler"); process.exit(); }
 const same = (x) => `${x.hostname.replace("-pooler.", ".")}${x.pathname}`.toLowerCase();
 for (const file of [".env.local", ".env"]) {
   if (!fs.existsSync(file)) continue;
@@ -38,6 +41,7 @@ console.log(["ok", u.hostname, u.port || 5432, decodeURIComponent(u.username), d
 unset ADDRESS
 case "$facts" in
   bad*) stop "that is not the address of a Postgres database" ;;
+  pooler*) stop "this is the pooled address. In Neon switch \"Connection pooling\" off and copy the address again" ;;
   website*) stop "this is a database of the website (${facts#website }). The exchange needs one of its own" ;;
 esac
 { read -r _; read -r PGHOST; read -r PGPORT; read -r PGUSER; read -r PGPASSWORD; read -r PGDATABASE; read -r PGSSLMODE; } <<<"$facts"
