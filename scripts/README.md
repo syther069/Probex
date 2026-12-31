@@ -30,6 +30,8 @@ Run them from the repository root. Anything that writes to a database or sends a
 |---|---|
 | `npm run contracts:build`, `npm run contracts:test` | Builds and tests the contracts with Foundry |
 | `bash scripts/deploy/deploy-testnet-v2_1.sh` | Simulates the deployment that is live on Arc Testnet |
+| `powershell -ExecutionPolicy Bypass -File scripts/deploy/new-wallets.ps1` | Makes the four new wallets of the exchange as encrypted files on this computer. It asks for a password and shows only the addresses |
+| `bash scripts/deploy/make-safes.sh <deploying wallet> <signer> <signer> <signer>` | Shows the two Safes of the exchange. With `--send` it makes them on Arc mainnet |
 | `bash scripts/deploy/deploy-exchange.sh` | Simulates putting the exchange on Arc mainnet. Read [the runbook](../docs/mainnet/exchange-runbook.md) first |
 | `bash scripts/deploy/exchange-database.sh try` | Tries the tables of the exchange server on an empty database and takes them back |
 | `bash test/exchange-deploy/practice.sh private <empty folder>` | Practises the whole deployment on a private chain. `fork` uses a private copy of Arc mainnet |
