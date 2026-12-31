@@ -10,7 +10,7 @@ Closed and not deployed. The contract is in [`src/contracts/exchange`](../src/co
 The pages are the ones of the website (`src/`), which asks this server over JSON.
 
 Markets, orders, the history and the note about the transaction under way are kept in Postgres when `EXCHANGE_DATABASE_URL` is
-set, so a restart loses nothing: the next server goes on where the last one stopped, at the latest a minute later. Without the
+set, so a restart loses nothing: the next server goes on where the last one stopped, at the latest 30 seconds later. Without the
 setting they are in memory only and gone at the end, and the server says so. On Arc mainnet it does not run like that.
 
 Trades, volume, payouts and what a wallet paid come from the events of the contract, so a restart loses none of it. The server
@@ -163,6 +163,7 @@ const types = {
 | `EXCHANGE_CLOSE_ORDERS_BEFORE` | Only after the database was put back, see below. A moment in seconds (`date +%s`) |
 | `EXCHANGE_MARKETS` | A file with markets to put on the list at the start, see `server/src/seed.rs`. Not needed |
 | `EXCHANGE_LISTEN` | Where it listens, `127.0.0.1:8797` if not set |
+| `PORT` | Set by a host such as Vercel. Then the server listens on this port on every address, whatever `EXCHANGE_LISTEN` says, and does not start without `EXCHANGE_SITE_SECRET`. The last answer before a pause also waits up to 3 seconds for a match that is being sent |
 
 It does not start on Arc mainnet while `MAINNET_OPEN` in `server/src/config.rs` is `false`, and never without
 `EXCHANGE_DATABASE_URL`, `EXCHANGE_WALLETS` and `EXCHANGE_SITE_SECRET`. On a private chain a missing list means everyone, and
@@ -208,7 +209,7 @@ looked up on Arc and never sent twice.
 ## On a host that pauses programs
 
 Vercel pauses the server when no request is open, starts more than one when it likes, and ends one that is quiet for some minutes.
-The server also runs as a program that is always on; nothing here needs a switch for that.
+The server also runs as a program that is always on. The only difference is whether `PORT` is set.
 
 - **Nothing is left to a task in the background.** `POST /v1/work` stays open until everything is done. What is still open then
   goes on with the next request, on any server: the note about the transaction is in the database.
@@ -229,8 +230,8 @@ The server also runs as a program that is always on; nothing here needs a switch
 SIGTERM or Ctrl+C (on Windows Ctrl+C or Ctrl+Break) ends it in order. It takes no new connection, answers the requests that are
 there, begins no new match or payout, and finishes the transaction under way. When Arc does not answer in time, the note about it
 stays in the database and the next server goes on with it. It gives the turn to send back, so the next server need not wait for
-that. This takes a moment, 40 seconds at most, and the last line of the log says how it ended. Killing the server loses nothing
-either; the next one then waits up to a minute before it sends.
+that. This takes a moment, 25 seconds at most, and the last line of the log says how it ended. Killing the server loses nothing
+either; the next one then waits up to 30 seconds before it sends.
 
 ## Checks
 

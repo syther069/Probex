@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::net::{Ipv4Addr, SocketAddr};
 
 use alloy::primitives::{Address, B256, keccak256};
 use alloy::signers::local::PrivateKeySigner;
@@ -16,6 +17,8 @@ const REQUESTS: &str = "EXCHANGE_MARKET_REQUESTS";
 const WALLETS: &str = "EXCHANGE_WALLETS";
 const SECRET: &str = "EXCHANGE_SITE_SECRET";
 const CLOSE: &str = "EXCHANGE_CLOSE_ORDERS_BEFORE";
+const LISTEN: &str = "EXCHANGE_LISTEN";
+const PORT: &str = "PORT";
 
 /// Whose orders are taken and matched. Everything else is open to every wallet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +98,9 @@ pub struct Config {
     pub site_secret: Option<Secret>,
     /// After the database was put back: every waiting order from before this moment is closed at the start.
     pub close_orders_before: Option<u64>,
+    pub listen: SocketAddr,
+    /// A host gave it a port. Such a host may pause it while no request is open.
+    pub hosted: bool,
 }
 
 /// Names the setting and never its value.
@@ -140,6 +146,19 @@ impl Config {
     pub fn read(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let given = |name| get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let text = |name: &'static str| given(name).ok_or(ConfigError::Missing(name));
+        let port = given(PORT);
+        let listen = match &port {
+            // The host decides, so this wins over the address below. Reached from everywhere, so the secret must be there.
+            Some(port) => {
+                text(SECRET)?;
+                let port = port.parse().ok().filter(|port| *port != 0).ok_or(ConfigError::Invalid(PORT))?;
+                SocketAddr::from((Ipv4Addr::UNSPECIFIED, port))
+            }
+            None => match given(LISTEN) {
+                Some(address) => address.parse().map_err(|_| ConfigError::Invalid(LISTEN))?,
+                None => SocketAddr::from((Ipv4Addr::LOCALHOST, 8_797)),
+            },
+        };
         Ok(Self {
             rpc_url: text(RPC)?,
             exchange: text(EXCHANGE)?.parse().map_err(|_| ConfigError::Invalid(EXCHANGE))?,
@@ -154,6 +173,8 @@ impl Config {
             wallets: given(WALLETS).map(|text| Wallets::read(&text).ok_or(ConfigError::Invalid(WALLETS))).transpose()?,
             site_secret: given(SECRET).map(|text| Secret::read(&text).ok_or(ConfigError::Invalid(SECRET))).transpose()?,
             close_orders_before: given(CLOSE).map(|text| text.parse().map_err(|_| ConfigError::Invalid(CLOSE))).transpose()?,
+            listen,
+            hosted: port.is_some(),
         })
     }
 }

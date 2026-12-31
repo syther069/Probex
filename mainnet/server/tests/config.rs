@@ -148,3 +148,18 @@ fn the_moment_for_closing_orders_is_a_whole_number_of_seconds() {
         assert_eq!(with(wrong), Err(ConfigError::Invalid("EXCHANGE_CLOSE_ORDERS_BEFORE")), "{wrong}");
     }
 }
+
+#[test]
+fn the_port_of_a_host_counts_first_and_is_never_open_without_the_secret() {
+    let with = |changes: &[(&str, &str)]| mainnet(changes).map(|c| (c.listen.to_string(), c.hosted));
+    let at = |address: &str, hosted: bool| Ok((address.to_owned(), hosted));
+    assert_eq!(with(&[]), at("127.0.0.1:8797", false));
+    assert_eq!(with(&[("EXCHANGE_LISTEN", "127.0.0.1:8798")]), at("127.0.0.1:8798", false));
+    assert_eq!(with(&[("PORT", "80")]), at("0.0.0.0:80", true));
+    assert_eq!(with(&[("PORT", " 3000 "), ("EXCHANGE_LISTEN", "0.0.0.0:10000")]), at("0.0.0.0:3000", true));
+    for wrong in ["0", "65536", "-1", "http", "127.0.0.1:80"] {
+        assert_eq!(with(&[("PORT", wrong)]), Err(ConfigError::Invalid("PORT")), "{wrong}");
+    }
+    assert_eq!(with(&[("EXCHANGE_LISTEN", "8798")]), Err(ConfigError::Invalid("EXCHANGE_LISTEN")));
+    assert_eq!(with(&[("PORT", "80"), ("EXCHANGE_SITE_SECRET", "")]), Err(ConfigError::Missing("EXCHANGE_SITE_SECRET")));
+}

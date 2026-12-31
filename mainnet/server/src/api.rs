@@ -62,10 +62,11 @@ const FRESH_INCOMPLETE: Duration = Duration::from_secs(2);
 const LET_IT_END: Duration = Duration::from_secs(3);
 /// A transaction without an answer is looked at again by the worker, this often and with this pause.
 const LOOK_AGAIN: (u32, Duration) = (60, Duration::from_secs(2));
-/// When the program is told to end: how long requests may still take, and how long everything together. Hosts wait 60 seconds
-/// at most before they kill it, and even that loses nothing.
-const LAST_ANSWERS: Duration = Duration::from_secs(10);
-const LAST_WORK: Duration = Duration::from_secs(40);
+/// When the program is told to end: how long requests may still take, how long they and the worker together, and how long the
+/// last question to the store. Vercel waits 30 seconds before it kills it, and even that loses nothing.
+const LAST_ANSWERS: Duration = Duration::from_secs(8);
+const LAST_WORK: Duration = Duration::from_secs(20);
+const LAST_QUESTION: Duration = Duration::from_secs(3);
 
 pub struct App<S, C> {
     pub service: Service<S, C>,
@@ -240,9 +241,9 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
         }
         let mut state = self.stop.subscribe();
         let worked = tokio::time::timeout(LAST_WORK - LAST_ANSWERS, state.wait_for(|s| s.1)).await.is_ok();
-        Ok(match self.service.store.pending().await {
-            Ok(None) if worked => Ended::Clean,
-            Ok(Some(_)) if worked => Ended::UnderWay,
+        Ok(match tokio::time::timeout(LAST_QUESTION, self.service.store.pending()).await {
+            Ok(Ok(None)) if worked => Ended::Clean,
+            Ok(Ok(Some(_))) if worked => Ended::UnderWay,
             _ => Ended::Unknown,
         })
     }

@@ -11,7 +11,7 @@ use common::stores::AnyStore;
 use common::{Fake, Post, TOKEN, Town};
 use probex_core::{Order, order_hash};
 use probex_server::api::{App, Ended};
-use probex_server::{Step, Store};
+use probex_server::{Service, Step, Store};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::oneshot;
@@ -25,7 +25,11 @@ struct Running {
 
 impl Running {
     async fn new(t: &Town) -> Self {
-        let app: Arc<App<AnyStore, Fake>> = App::start(t.server(1), Address::ZERO);
+        Self::with(t.server(1)).await
+    }
+
+    async fn with(service: Service<AnyStore, Fake>) -> Self {
+        let app: Arc<App<AnyStore, Fake>> = App::start(service, Address::ZERO);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
         let address = listener.local_addr().expect("has one").to_string();
         let (tell, told) = oneshot::channel::<()>();
@@ -162,4 +166,23 @@ async fn a_visitor_who_never_ends_a_request_does_not_hold_it_up() {
     assert_eq!(s.ended().await, Ended::Clean);
     assert!(since.elapsed() < Duration::from_secs(13), "{:?}", since.elapsed());
     drop(visitor);
+}
+
+/// A round that takes a minute, because Arc does not answer. The host would kill the program after 30 seconds.
+#[tokio::test]
+async fn it_ends_within_25_seconds_whatever_happens() {
+    let mut t = Town::new().await;
+    pair(&mut t).await;
+    t.chain.lock().post = Post::Silent;
+    let mut settings = *t.server(1).settings();
+    (settings.looks, settings.pause) = (600, Duration::from_millis(100));
+    let mut s = Running::with(Service::new(t.store.clone(), t.chain.clone(), settings, 1)).await;
+    while t.chain.lock().sends == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let since = Instant::now();
+    s.tell();
+    assert_eq!(s.ended().await, Ended::Unknown);
+    assert!(since.elapsed() < Duration::from_secs(25), "{:?}", since.elapsed());
+    assert!(t.store.pending().await.expect("answers").expect("is there").released);
 }

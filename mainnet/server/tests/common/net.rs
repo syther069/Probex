@@ -144,6 +144,8 @@ impl Net {
             wallets: None,
             site_secret: None,
             close_orders_before: None,
+            listen: std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+            hosted: false,
         }
     }
 

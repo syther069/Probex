@@ -1,7 +1,5 @@
 //! The server as a program. Settings come from the environment, see `mainnet/README.md`.
 
-use std::net::SocketAddr;
-
 use probex_server::api::{App, Ended};
 use probex_server::chain::Chain;
 use probex_server::signal::stop_signal;
@@ -45,7 +43,6 @@ async fn serve<S: Store + 'static>(
     // Only a private chain gets here without the setting, see `check_network`.
     let wallets = config.wallets.clone().unwrap_or(Wallets::Everyone);
     println!("{wallets}.\n{kept}");
-    let listen: SocketAddr = std::env::var("EXCHANGE_LISTEN").unwrap_or_else(|_| "127.0.0.1:8797".to_owned()).parse()?;
     if let Ok(file) = std::env::var("EXCHANGE_MARKETS") {
         let markets = std::fs::read_to_string(file).map_err(|_| "the file of EXCHANGE_MARKETS cannot be read")?;
         let count = seed::load(&store, seed::read(&markets)?, chain.now().await?).await?;
@@ -55,6 +52,7 @@ async fn serve<S: Store + 'static>(
     let usdc = chain.usdc();
     let settings = Settings {
         market_requests: config.market_requests,
+        paused_when_idle: config.hosted,
         ..Settings::new(chain.chain_id(), config.exchange, config.first_block)
     };
     let service = Service::new(store, chain, settings, rand_id()).only_for(wallets);
@@ -64,8 +62,8 @@ async fn serve<S: Store + 'static>(
         println!("EXCHANGE_CLOSE_ORDERS_BEFORE: {closed} waiting orders from before {moment} were closed.");
     }
     let app = App::start_for(service, usdc, config.site_secret.clone());
-    let listener = tokio::net::TcpListener::bind(listen).await?;
-    println!("{count} markets on http://{listen}, chain {}.", settings.chain_id);
+    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    println!("{count} markets on http://{}, chain {}.", config.listen, settings.chain_id);
     println!(
         "{}",
         match app.serve(listener, stop).await? {
