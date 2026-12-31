@@ -13,8 +13,8 @@ everything the trial taught us: [step 9](#9-after-the-trial-the-exchange-of-the-
 |---|---|
 | The review of the contract is finished and every change it asked for is in | The commit it names. That is `EXCHANGE_REVIEWED_COMMIT` |
 | The server keeps orders in Postgres, takes orders only from listed wallets and answers only our site | [private-trial.md](private-trial.md) |
-| The server finishes its work inside a request, and the website asks for that (`POST /v1/work`, see [hosting.md](hosting.md)) | A reviewed change |
-| The website can use a server that is not on the same computer, and the console has a form to add a market | Reviewed changes |
+| The server finishes its work inside a request, the website asks for that, and the console has a form to add a market | All three are on the branch `mainnet-trial` |
+| The console of the trial site has passkeys and an accounts database of its own, on this computer | `npm run trial`, see step 7 |
 | There is a local branch `mainnet-trial`. Only there the server and the site may use Arc mainnet. It need not be on GitHub: the server is sent to Vercel from this computer | Reviewed lines, see step 3 |
 
 Rules for every step: no private key and no password in a chat, a file of this repository, a command or a screenshot. Never use
@@ -173,7 +173,7 @@ cast send $EX "setPaused(bool)" false --account probex-pauser --rpc-url $RPC
 
 ## 7. The website and the first markets (Owner)
 
-`theprobex.xyz` stays as it is, with mainnet closed. On the branch `mainnet-trial`, copy `.env.trial.example` to `.env.trial`, fill in the address of the server and the secret, and start:
+`theprobex.xyz` stays as it is, with mainnet closed. On the branch `mainnet-trial`, step 5 has written the address of the server and the secret into `.env.trial`. Start it in the same folder:
 
 ```bash
 npm run trial -- --check    # only looks whether everything is there and the server fits
@@ -184,7 +184,7 @@ It says what is missing, where the console is, and in which file the code for re
 
 None of that branch goes to `main` before the public opening.
 
-Then put four markets on the list. The owner signs each one with the **proposer** wallet; the server asks Arc whether it has the role. All four: 24 hours to dispute, a bond of
+Then put four markets on the list, in the console under Markets. The owner signs each one with the **proposer** wallet in the browser; the server asks Arc whether it has the role. All four: 24 hours to dispute, a bond of
 25 USDC, a cancel time 4 days after the close (the shortest there is), and a question whose answer is known at the close.
 
 | Market | Closes on | For |
@@ -263,13 +263,13 @@ After the switch never use "Rollback" to a version from the trial: it would come
 
 ## What it costs
 
-Measured on a private copy of Arc mainnet and on Arc's own node (estimates only, nothing sent) on 30 December 2026. Arc's fee was 25 gwei; its lowest is 20.
+Measured on a private copy of Arc mainnet and on Arc's own node (estimates only, nothing sent) on 30 and 31 December 2026. Arc's fee was 25 gwei; its lowest is 20.
 
 | Once | Gas | USDC |
 |---|---|---|
-| The contract | 5,363,060 | **0.13**. The wallet must hold 0.33, because the command allows twice the price of the moment |
+| The contract | 5,410,049 | **0.14**. The wallet must hold 0.33, because the command allows twice the price of the moment |
 | Two Safes, used for both contracts | 295,898 each | 0.015 |
-| The contract of the opening | about the same | **0.13**, from a new deploying wallet with about 1 USDC |
+| The contract of the opening | about the same | **0.14**, from a new deploying wallet with about 1 USDC |
 
 | Each time | USDC | Paid by |
 |---|---|---|
