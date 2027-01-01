@@ -41,19 +41,24 @@ Every YES and NO in existence is backed by 1 USDC in the contract. The invariant
 **Settlement**
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Open: first match
-    Open --> Proposed: proposer, after the close
-    Proposed --> Final: nobody disputes in time
-    Proposed --> Disputed: anyone, with a bond
-    Disputed --> Final: arbiter decides
-    Open --> Final: cancel time passed, no result
-    Disputed --> Final: cancel time passed, no decision
+flowchart TB
+    O["Open"] -->|"proposer"| P["Proposed"]
+    P -->|"no dispute"| F["Final"]
+    P -->|"bond"| D["Disputed"]
+    D -->|"arbiter"| F
 ```
+
+| Step | Who | When |
+|---|---|---|
+| Open to proposed | The proposer | After the close |
+| Proposed to final | Anyone | When nobody disputed in time |
+| Proposed to disputed | Anyone, with a bond | During the dispute window |
+| Disputed to final | The arbiter | After the dispute window |
+| Open or disputed to cancelled | Anyone | After the cancel time, when there is no decision |
 
 A dispute window is 1 to 7 days and a bond 25 to 500 USDC, both fixed in the market's ID. The arbiter cannot decide before the dispute window ends. When a market passes its cancel time without a result, anyone can cancel it, and every token pays 0.50 USDC.
 
-**What the roles can and cannot do.** No role can withdraw the USDC of a match, change a market's terms or trade for somebody. The weak point is the result: a dishonest proposer and arbiter together could settle a market wrongly, which is why they are separate wallets, the arbiter needs two signatures, and a newly named arbiter has to wait 2 days. A pause stops new matches and nothing else: results, payouts, merging pairs and cancelling orders go on.
+**What the roles can and cannot do.** No role can withdraw the USDC of a match, change a market's terms or trade for somebody. The weak point is the result: a dishonest arbiter could decide a disputed market wrongly, and a wrong proposal that nobody disputes becomes final. That is why the two are separate wallets, the arbiter needs 2 of 3 signatures and cannot act before the dispute window ends, and a newly named arbiter has to wait 2 days. A pause stops new matches and nothing else: results, payouts, merging pairs and cancelling orders go on.
 
 ## The matching engine
 
