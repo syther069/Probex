@@ -223,7 +223,7 @@ async fn what_is_refused_has_a_code_and_never_a_text_from_inside() {
         ("amount", json!("10000001"), 422, "bad_amount"),
         ("priceCents", json!(0), 422, "bad_price"),
         ("amount", json!("1000000000"), 422, "too_large"),
-        ("amount", json!("1000000"), 422, "too_small"),
+        ("amount", json!("100000"), 422, "too_small"),
         ("maxFeeBps", json!(99), 422, "fee_too_high"),
         ("epoch", json!("1"), 422, "cancelled"),
         ("salt", json!("5"), 422, "bad_signature"),
