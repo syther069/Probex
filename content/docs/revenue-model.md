@@ -46,7 +46,7 @@ None of these is decided:
 
 :::table
 Idea | Status
-Paid data or API access for builders | {Exploring}
+Paid data access for builders | {Exploring}
 Deeper research tools | {Exploring}
 Markets run together with a partner, under the same rules | {Exploring}
 :::

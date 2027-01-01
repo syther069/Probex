@@ -79,51 +79,35 @@ export const SETTLEMENT_TIMES = {
 };
 
 export type RoadmapItem = { title: string; text: string };
-export type RoadmapStage = { label: 'Live now' | 'In progress' | 'Next' | 'Later' | 'Exploring'; note: string; items: RoadmapItem[] };
+export type RoadmapStage = { label: 'Live now' | 'Next' | 'Later'; note: string; items: RoadmapItem[] };
 
 export const roadmapId = (label: string) => label.toLowerCase().replace(' ', '-');
 
-/** No dates, except on the Updates page for what has shipped. "Exploring" is not a promise. */
+/** Chosen by the owner on 1 January 2027. No dates, except on the Updates page for what has shipped. */
 export const ROADMAP: RoadmapStage[] = [
   {
-    label: 'Live now', note: 'Mainnet with real USDC, and everything else on Arc Testnet with test USDC.',
+    label: 'Live now', note: 'On Arc mainnet, with real USDC.',
     items: [
-      { title: 'Arc mainnet, with low limits', text: 'Orders matched between people, in real USDC. New, and not audited by an outside firm.' },
-      { title: 'YES and NO markets', text: 'Buy, sell and claim in USDC on Arc.' },
-      { title: 'X Intents', text: 'Questions drafted from debates on X, approved by a person.' },
+      { title: 'YES and NO markets', text: 'Orders matched between people, from 0.10 USDC, with low limits. Not audited by an outside firm.' },
       { title: 'AI forecasts', text: 'A second opinion with its sources, next to the market price.' },
-      { title: 'Open settlement', text: 'Results from official sources, with time for anyone to dispute.' },
-      { title: 'Analytics', text: 'X, the market and the AI compared with the real result.' },
-      { title: 'Passkey accounts', text: 'Sign in with a fingerprint, face or PIN. No seed phrase.' },
+      { title: 'Open settlement', text: 'Results from a named source, with at least 24 hours for anyone to dispute.' },
+      { title: 'Automatic payouts', text: 'Winners get their USDC without claiming it.' },
     ],
   },
   {
-    label: 'In progress', note: 'Being built or tested now.',
+    label: 'Next', note: 'Planned first, side by side.',
     items: [
-      { title: 'Saved profiles', text: 'A name, a bio and your choice of what is public.' },
-      { title: 'Full product check', text: 'Every page and every flow, tested from start to end.' },
+      { title: 'A quoting engine', text: 'Keeps YES and NO orders open in the markets, so that there is a price to trade at. Run by our team from a wallet of its own, with a fixed limit for losses.' },
+      { title: 'An API for apps and AI agents', text: 'Read markets and place signed orders from your own software. Every order is still signed by your own wallet.' },
     ],
   },
   {
-    label: 'Next', note: 'Planned, in this order.',
+    label: 'Later', note: 'Planned after that.',
     items: [
-      { title: 'A forecast for every new market', text: 'Started automatically instead of by hand.' },
-      { title: 'X Intents V3', text: 'Better questions, and one verdict that compares X, the AI and the market.' },
-      { title: 'A second AI model family', text: 'So the forecasters are less alike.' },
-      { title: 'External audit', text: 'An independent review of the mainnet contract.' },
-    ],
-  },
-  {
-    label: 'Later', note: 'Only after the audit.',
-    items: [
-      { title: 'Higher limits', text: 'Raised step by step, when the markets have proved themselves. The limits of the contract of today are permanent.' },
-    ],
-  },
-  {
-    label: 'Exploring', note: 'Ideas we are studying. Not promised.',
-    items: [
-      { title: 'A public API', text: 'Supported, versioned access for builders.' },
-      { title: 'Shared settlement', text: 'More than one party proposing results and deciding disputes.' },
+      { title: 'Price markets that settle by themselves', text: 'The contract reads the result from a price feed on Arc. All other markets keep a person who proposes and time to dispute.' },
+      { title: 'Markets with many answers', text: 'For example, which team wins the league, and not only YES or NO.' },
+      { title: 'External audit', text: 'An independent review of the contract, before any limit goes above 1,000 USDC.' },
+      { title: 'Higher limits', text: 'Raised step by step, and only after the audit.' },
     ],
   },
 ];

@@ -5,7 +5,7 @@ import Chip, { type ChipTone } from '@/components/ui/Chip';
 import { ROADMAP, roadmapId } from '@/lib/docs-visuals';
 import s from './docs.module.css';
 
-const TONES: Record<(typeof ROADMAP)[number]['label'], ChipTone> = { 'Live now': 'success', 'In progress': 'ai', Next: 'info', Later: 'neutral', Exploring: 'neutral' };
+const TONES: Record<(typeof ROADMAP)[number]['label'], ChipTone> = { 'Live now': 'success', Next: 'info', Later: 'neutral' };
 
 export function DocsRoadmap() {
   return (

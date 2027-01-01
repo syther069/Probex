@@ -13,8 +13,6 @@ Honest before loud | We call something live only when you can use it today.
 
 ## More detail
 
-- [What comes next for X Intents](/docs/x-intents-next)
-- [What comes next for the AI forecast](/docs/ai-forecast-next)
 - [Trading on Arc mainnet](/docs/arc-mainnet)
 - [Revenue model](/docs/revenue-model)
 

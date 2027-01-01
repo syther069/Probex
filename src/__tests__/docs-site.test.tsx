@@ -194,7 +194,9 @@ describe('what the docs say is true', () => {
     expect(text('who-controls-what')).toMatch(/same wallet/);
     expect(text('security-and-risks')).toMatch(/not had an external audit/);
     expect(bodies.get('revenue-model')!.trim().split('\n## ').at(-1)).toMatch(/^This plan will change/);
-    expect(ROADMAP.map((s) => s.label)).toEqual(['Live now', 'In progress', 'Next', 'Later', 'Exploring']);
+    expect(ROADMAP.map((s) => s.label)).toEqual(['Live now', 'Next', 'Later']);
+    // The README and the whitepaper name the same steps.
+    for (const file of ['README.md', 'WHITEPAPER.md']) for (const step of [/quoting engine/i, /\bAPI\b/, /price feed/i, /many answers/i, /external audit/i]) expect(read(file), `${file} ${step}`).toMatch(step);
   });
 });
 

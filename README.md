@@ -164,12 +164,19 @@ If this website ever disappears, you can still [take out your funds from the con
 
 ## Roadmap
 
-- [ ] External audit of the exchange contract
-- [ ] Higher limits, step by step after the audit
-- [ ] X Intents on mainnet: questions drafted from live debates on X and approved by a person
-- [ ] A forecast for every new market
+**Next**
 
-There are no dates, because we do not promise what we cannot keep. The [full roadmap](https://theprobex.xyz/docs/roadmap) is in the documentation.
+- [ ] **Quoting engine:** keeps YES and NO orders open in the markets, run by the team with a fixed limit for losses
+- [ ] **API for apps and AI agents:** read markets and place orders signed by your own wallet
+
+**Later**
+
+- [ ] **Price markets that settle by themselves,** from a price feed on Arc. Other markets keep a proposer and time to dispute
+- [ ] **Markets with many answers,** not only YES or NO
+- [ ] **External audit,** before any limit goes above 1,000 USDC
+- [ ] **Higher limits,** step by step, after the audit
+
+There are no dates, because we do not promise what we cannot keep. The [roadmap](https://theprobex.xyz/docs/roadmap) in the documentation is always the current one.
 
 ## Documentation
 

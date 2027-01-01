@@ -54,4 +54,4 @@ curl "https://theprobex.xyz/api/v2/markets?limit=5"
 
 ## A proper public API
 
-It is one of the ideas on our [Roadmap](/docs/roadmap), under Exploring. If you want to build something, tell us what you need on the [Support](/support) page. That helps us decide.
+It is one of the next steps on our [Roadmap](/docs/roadmap). If you want to build something, tell us what you need on the [Support](/support) page. That helps us decide.

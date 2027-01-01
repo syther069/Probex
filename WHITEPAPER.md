@@ -80,7 +80,11 @@ No outside firm has audited the contract yet. That is why all markets together c
 
 ## 7. What comes next
 
-An external audit comes first. Higher limits follow it, step by step. After that come questions drafted from live debates on X, and a forecast for every new market.
+Two things come first. A quoting engine, run by the team with a fixed limit for losses, will keep YES and NO orders open in the markets. An API will let apps and AI agents read markets and place orders that their owner's wallet signs.
+
+After that, price markets can settle by themselves from a price feed on Arc, while all other markets keep a proposer and time to dispute. Markets with many answers follow the same principle as YES and NO.
+
+No limit goes above 1,000 USDC before an external audit of the contract.
 
 ## References
 
