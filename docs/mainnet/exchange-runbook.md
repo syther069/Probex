@@ -255,7 +255,7 @@ the last payout, or the payouts must be made by hand from the console.
 
 **The same wallets can be used again:** both Safes, the proposer, the pauser and the operator. Their roles in one contract have nothing to do with the other. Two exceptions:
 
-- The deploying wallet, see above.
+- The deploying wallet only after the trial is paused, see above.
 - **The operator must never work for two running servers.** Each would count the transactions of this wallet alone, and they would replace each other's. So the old server is off before the new one starts. If the old one
   has to go on for a while, the new one needs an operator wallet of its own. The same if there is the smallest doubt about its key.
 

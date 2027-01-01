@@ -46,7 +46,7 @@ describe('the mainnet guide and runbooks', () => {
     for (const file of ['content/docs/faq.md', 'content/docs/fees-and-limits.md', 'README.md']) expect(read(file), file).toMatch(new RegExp(`\\b${order}\\b[^\\n]*\\b${market}\\b[^\\n]*\\b${total}\\b`));
     // The website's own rules, as the exchange server has them.
     const service = read('mainnet/server/src/service.rs');
-    expect(service).toContain('MIN_BUY: u128 = 1_000_000;'); expect(page).toContain('Smallest buy | 1 USDC');
+    expect(service).toContain('MIN_BUY: u128 = 100_000;'); expect(page).toContain('Smallest buy | 0.10 USDC');
     expect(service).toContain('MAX_OPEN_ORDERS: usize = 20;'); expect(page).toContain('Waiting orders of one wallet | 20');
     expect(read('mainnet/core/src/lib.rs')).toContain('LAUNCH_FEE_BPS: u16 = 100;'); expect(page).toContain('**1%**');
     expect(read('src/contracts/exchange/ProbexExchange.sol')).toContain('MIN_DISPUTE_WINDOW = 24 hours;'); expect(page).toContain('at least 24 hours');

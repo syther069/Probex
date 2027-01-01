@@ -111,7 +111,7 @@ describe('an order', () => {
     expect(say({})).toBeNull();
     expect(say({ wallet: null })).toBeNull();
     expect(say({ cents: null })).toContain('1 to 99');
-    expect(say({ tokens: T })).toContain('smallest buy is 1 USDC');
+    expect(say({ tokens: T })).toContain('smallest buy is 1.00 USDC');
     expect(say({ tokens: 300n * T })).toContain('up to 100 USDC');
     expect(say({ wallet: { ...wallet, boughtToday: 497n * T } })).toContain('still buy for 3 USDC');
     expect(say({ wallet: { ...wallet, usdc: 5n * T } })).toMatch(/You have 5 USDC\. This order can take up to 5\.06 USDC/);
