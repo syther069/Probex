@@ -1,5 +1,14 @@
 The newest first. Everything here is on Arc Testnet, unless it says something else.
 
+## January 2027
+
+:::table
+Date | What changed
+1 Jan | Trading with real USDC on Arc mainnet: one contract for all markets, buys from 0.10 USDC, and low limits
+1 Jan | AI forecasts on mainnet markets
+1 Jan | You can write to us on the Support page
+:::
+
 ## December 2026
 
 :::table

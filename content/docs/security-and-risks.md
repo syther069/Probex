@@ -6,7 +6,7 @@ The contracts have **not had an external audit**, on testnet and on mainnet. On 
 
 :::table
 Risk | What it means | What we do about it
-A bug in a contract | Funds could be lost or locked | Automatic tests, an internal review and limits. On mainnet one contract holds all bets, 50 USDC at most. On testnet each market has its own
+A bug in a contract | Funds could be lost or locked | Automatic tests, an internal review and limits. On mainnet one contract holds all bets, 250 USDC at most for now. On testnet each market has its own
 A wrong result | If nobody disputes it in time, it becomes final | Named sources, exact rules, a fixed time to dispute
 Too much trust in our team | We propose results and decide disputes | We say so, and every step is public on Arc
 A small market | You may sell at a bad price. On mainnet there may be no buyer at all | The preview shows the price before you confirm

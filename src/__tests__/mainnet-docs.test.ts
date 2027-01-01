@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { docsArticles } from '@/lib/docs-config';
 import { V2_1_EVENT_LIVENESS_SECONDS } from '@/lib/contracts-v2_1';
 import { MAINNET_LIMITS, V3_DISPUTE_SECONDS } from '@/lib/mainnet-launch';
-import { MAINNET_LIMITS_USDC, NETWORKS } from '@/lib/networks';
+import { MAINNET_LIMITS_USDC, MAINNET_MOST_USDC, NETWORKS } from '@/lib/networks';
 import { splitStatements } from '../../scripts/migration-target.mjs';
 
 const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
@@ -42,6 +42,10 @@ describe('the mainnet guide and runbooks', () => {
     const { order, market, total } = MAINNET_LIMITS_USDC;
     const page = read(PUBLIC_PAGE);
     for (const row of [`One order | ${order} USDC`, `One market | ${market} USDC`, `All markets together | ${total} USDC`]) expect(page).toContain(row);
+    expect(page).toContain(`it ends at ${MAINNET_MOST_USDC.order} USDC for one order, ${MAINNET_MOST_USDC.market} USDC in one market and ${MAINNET_MOST_USDC.total.toLocaleString('en-US')} USDC in all markets together`);
+    // The first exchange is paused and empty. Nobody may be sent there.
+    const first = JSON.parse(read('deployments/arc-5042-exchange-trial.json')).exchange;
+    for (const file of [PUBLIC_PAGE, 'content/docs/contracts.md', 'README.md', 'SECURITY.md', 'src/lib/networks.ts']) expect(read(file), file).not.toMatch(new RegExp(`${first}|exchange-trial`, 'i'));
     expect(page).toContain(NETWORKS.mainnet.exchange!);
     for (const file of ['content/docs/faq.md', 'content/docs/fees-and-limits.md', 'README.md']) expect(read(file), file).toMatch(new RegExp(`\\b${order}\\b[^\\n]*\\b${market}\\b[^\\n]*\\b${total}\\b`));
     // The website's own rules, as the exchange server has them.

@@ -5,7 +5,7 @@ import {
   buildNetworkRegistry,
   firstPresent,
   isNetworkId,
-  MAINNET_LIMITS_USDC,
+  MAINNET_LIMITS_USDC, MAINNET_MOST_USDC,
   NETWORK_IDS,
   OLD_MAINNET_V2_FACTORY,
   type PublicNetworkEnv,
@@ -43,14 +43,15 @@ describe('network registry', () => {
     expect(r.mainnet.chain.blockExplorers?.default.url).toBe('https://explorer.arc.io');
   });
 
-  it('has the open exchange with the permanent limits of its record, and testnet live', () => {
+  it('has the open exchange with the limits of its record, and testnet live', () => {
     const r = buildNetworkRegistry(env({ activeNetwork: 'mainnet' }));
     expect(r.testnet.status).toBe('live');
     expect(r.mainnet).toMatchObject({ status: 'live', source: 'exchange', local: false });
-    const record = JSON.parse(readFileSync('deployments/arc-5042-exchange-trial.json', 'utf8'));
+    const record = JSON.parse(readFileSync('deployments/arc-5042-exchange-opening.json', 'utf8'));
     expect([record.chainId, record.exchange]).toEqual([r.mainnet.chainId, r.mainnet.exchange]);
     const { order, market, total } = MAINNET_LIMITS_USDC;
-    expect(record.permanentLimitsUsdc).toBe(`${order} / ${market} / ${total}`);
+    expect(record.firstLimitsUsdc).toBe(`${order} / ${market} / ${total}`);
+    expect(record.permanentLimitsUsdc).toBe(`${MAINNET_MOST_USDC.order} / ${MAINNET_MOST_USDC.market} / ${MAINNET_MOST_USDC.total}`);
   });
 
   it('uses the Circle client path only where it is verified', () => {

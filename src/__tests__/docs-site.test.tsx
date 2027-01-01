@@ -86,7 +86,7 @@ describe('the docs site', () => {
 
 describe('what the docs say is true', () => {
   it('names only addresses that are in the deployment records', () => {
-    const mainnet = JSON.parse(read('deployments/arc-5042-exchange-trial.json'));
+    const mainnet = JSON.parse(read('deployments/arc-5042-exchange-opening.json'));
     const known = new Set([...`${JSON.stringify(deployment)} ${JSON.stringify(mainnet)}`.matchAll(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g)].map((m) => m[0].toLowerCase()));
     // The first contract and the settled example market.
     for (const a of ['0x4f33115a18fe6a181be98610ddde3fab71efabed', '0xd100145e397016da38aa615acfec9a08f05b797d']) known.add(a);

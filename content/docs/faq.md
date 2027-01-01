@@ -6,7 +6,7 @@ That depends on the network. On **Arc mainnet** it is real USDC, and you can los
 
 ### Is mainnet safe?
 
-It is new, and no outside firm has audited its contract. So it can hold very little: 10 USDC for one order, 25 USDC in one market and 50 USDC in all markets together. Read [Trading on Arc mainnet](/docs/arc-mainnet) before you use real money.
+It is new, and no outside firm has audited its contract. So it can hold very little: 50 USDC for one order, 100 USDC in one market and 250 USDC in all markets together. Read [Trading on Arc mainnet](/docs/arc-mainnet) before you use real money.
 
 ### What happens when a limit is reached?
 

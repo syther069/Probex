@@ -50,16 +50,18 @@ const REFUSED_MAINNET_MARKET_ADDRESSES = new Set([
 ]);
 
 /**
- * The exchange contract on Arc mainnet: "exchange" in deployments/arc-5042-exchange-trial.json. It is set by a reviewed change of
+ * The exchange contract on Arc mainnet: "exchange" in deployments/arc-5042-exchange-opening.json. It is set by a reviewed change of
  * this line: never by a setting, and never by an answer of the exchange server. Null means closed: nothing can be signed or sent.
  */
-export const MAINNET_EXCHANGE: `0x${string}` | null = '0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d';
+export const MAINNET_EXCHANGE: `0x${string}` | null = '0x455C493621c1e1F787Ff966cC77b13bB052067a4';
 
 /**
- * The most USDC the exchange above can ever take: the permanent limits of the contract, in whole USDC (the same record). They can
- * be lowered for a time and never raised, so "up to" is always true. How much room is left is read from Arc (exchange/limits.ts).
+ * The limits the exchange above started with, in whole USDC. They stand in where the ones of now are not read from Arc
+ * (exchange/limits.ts). After a raise, which takes 2 days, change this line too.
  */
-export const MAINNET_LIMITS_USDC = { order: 10, market: 25, total: 50 } as const;
+export const MAINNET_LIMITS_USDC = { order: 50, market: 100, total: 250 } as const;
+/** The permanent limits of the same contract (the same record). Nobody can ever raise the ones above beyond these. */
+export const MAINNET_MOST_USDC = { order: 100, market: 250, total: 1_000 } as const;
 
 export type MarketContracts = {
   /** Contract generation: testnet runs V2.1 today; mainnet gets a fresh V3 set (plan 6.5). */

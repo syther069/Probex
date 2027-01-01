@@ -7,9 +7,9 @@ This contract is new and has not had an external audit. Its limits are low for t
 One contract for every market. It holds the USDC of every match, pays the winners and keeps the results:
 
 :::table
-Exchange | [0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d](https://explorer.arc.io/address/0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d)
+Exchange | [0x455C493621c1e1F787Ff966cC77b13bB052067a4](https://explorer.arc.io/address/0x455C493621c1e1F787Ff966cC77b13bB052067a4)
 Source code | [src/contracts/exchange](https://github.com/syther069/Probex/blob/main/src/contracts/exchange/ProbexExchange.sol)
-Record, with limits and wallets | [arc-5042-exchange-trial.json](https://github.com/syther069/Probex/blob/main/deployments/arc-5042-exchange-trial.json)
+Record, with limits and wallets | [arc-5042-exchange-opening.json](https://github.com/syther069/Probex/blob/main/deployments/arc-5042-exchange-opening.json)
 :::
 
 How it works is on [Trading on Arc mainnet](/docs/arc-mainnet). Everything below is about testnet.

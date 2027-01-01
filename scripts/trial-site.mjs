@@ -46,7 +46,7 @@ const onlyHost = (value) => {
 export function problems(settings, code) {
   const out = [];
   if (code.status !== 'live') out.push('Mainnet is closed in this copy of the code. The opening is the commit on the branch trial-open.');
-  else if (!code.exchange) out.push('The address of the exchange is not in the code yet: MAINNET_EXCHANGE in src/lib/networks.ts. It comes from deployments/arc-5042-exchange-trial.json.');
+  else if (!code.exchange) out.push('The address of the exchange is not in the code yet: MAINNET_EXCHANGE in src/lib/networks.ts. It comes from deployments/arc-5042-exchange-opening.json.');
   for (const name of Object.keys(settings)) {
     if (/KEY|MNEMONIC|SEED|PHRASE|PASSWORD|EXCHANGE_DATABASE/i.test(name)) out.push(`${name} does not belong in ${SETTINGS}. Take it out: this site needs no key and no address of the exchange server's database.`);
   }

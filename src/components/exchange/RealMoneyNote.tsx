@@ -2,7 +2,7 @@ import type { LimitsNow } from '@/lib/exchange/limits';
 import { MAINNET_LIMITS_USDC } from '@/lib/networks';
 import SiteLink from '@/components/ui/SiteLink';
 
-/** Beside every place where somebody can trade on mainnet. The permanent limits stand in while the ones of now are not read. */
+/** Beside every place where somebody can trade on mainnet. The limits from the start stand in while the ones of now are not read. */
 export default function RealMoneyNote({ limits, local }: { limits: LimitsNow | null; local: boolean }) {
   const whole = (raw: bigint) => Number(raw / 10_000n) / 100;
   const { order, market, total } = limits ? { order: whole(limits.order), market: whole(limits.market), total: whole(limits.total) } : MAINNET_LIMITS_USDC;

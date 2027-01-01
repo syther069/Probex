@@ -22,7 +22,7 @@ describe('what the contract still has room for', () => {
 
   it('is read from the contract, both numbers', async () => {
     const readContract = vi.fn(async ({ functionName }: { functionName: string }) => (functionName === 'limits' ? [10n * U, 25n * U, 50n * U] : 7n * U));
-    expect(await readLimits({ readContract } as never, '0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d')).toEqual(limits({ totalLocked: 7n * U }));
+    expect(await readLimits({ readContract } as never, '0x455C493621c1e1F787Ff966cC77b13bB052067a4')).toEqual(limits({ totalLocked: 7n * U }));
   });
 });
 
@@ -107,9 +107,9 @@ describe('the words beside every trade with real USDC', () => {
     expect(said).toContain('10 USDC for one order, 25 USDC in this market and 50 USDC in all markets');
   });
 
-  it('gives lowered limits as they are now, and the permanent ones when they cannot be read', () => {
+  it('gives lowered limits as they are now, and the ones from the start when they cannot be read', () => {
     expect(words(limits({ order: 5n * U, market: 5n * U }))).toContain('5 USDC for one order, 5 USDC in this market and 50 USDC in all markets');
-    expect(words(null)).toContain('10 USDC for one order, 25 USDC in this market and 50 USDC in all markets');
+    expect(words(null)).toContain('50 USDC for one order, 100 USDC in this market and 250 USDC in all markets');
   });
 
   it('a local copy never claims real money', () => {

@@ -1,5 +1,5 @@
 import { GAS_RESERVE_USDC } from '@/lib/account/reserve';
-import { MAINNET_LIMITS_USDC } from '@/lib/networks';
+import { MAINNET_LIMITS_USDC, MAINNET_MOST_USDC } from '@/lib/networks';
 import { SLIPPAGE_LABEL } from '@/lib/v2-trade-ui';
 import type { LandingNetwork } from './landingNetwork';
 import s from './landing.module.css';
@@ -12,7 +12,7 @@ export default function Costs({ net }: { net: LandingNetwork }) {
     { name: 'Arc network fee', detail: `Signing an order is free. Letting the exchange use your ${currency} is one small transaction, before your first buy or a larger one.`, value: `In ${currency}` },
     { name: 'One order', detail: 'The smallest buy is 0.10 USDC. The contract refuses a larger order.', value: `Up to ${order} ${currency}` },
     { name: 'One market', detail: 'All bets in it together. When it is full, you can still trade with somebody who sells.', value: `Up to ${market} ${currency}` },
-    { name: 'All markets together', detail: 'The most this contract can ever hold in bets. Nobody can raise it.', value: `Up to ${total} ${currency}` },
+    { name: 'All markets together', detail: `The most this contract can hold in bets for now. Raising it takes 2 days, and it can never go above ${MAINNET_MOST_USDC.total.toLocaleString('en-US')} ${currency}.`, value: `Up to ${total} ${currency}` },
     { name: 'Cancelled market', detail: 'If a market cannot be settled, every YES and NO token pays half. That can be less than you paid.', value: `0.50 ${currency}` },
   ] : [
     { name: 'Trading fee', detail: 'Set per market and shown in the trade preview before you confirm.', value: 'In the preview' },

@@ -64,7 +64,7 @@ After the time to dispute nothing can be changed any more. Tell the people who l
 | One signer of a Safe | Nothing. Two are left | Nothing alone | Replace this signer in both Safes the same day |
 | Deploying wallet | Nothing | Nothing | Nothing. It has no power |
 
-The permanent limits of the contract bound all of this, and no key can raise them: 50 USDC in bets for the trial. The contract of the opening gets its own, planned 1,000. Bonds of disputes come on top. USDC in people's own wallets can only be taken by a match they signed.
+The permanent limits of the contract bound all of this, and no key can raise them: 250 USDC in bets from the start, and never more than 1,000. Bonds of disputes come on top. USDC in people's own wallets can only be taken by a match they signed.
 
 Changing a role takes two transactions of the admin Safe. The new wallet must not have one of the other roles. **A new arbiter
 can decide only 2 days after it was named**, so name it the same day: a market is cancelled at 0.50 when nobody decided by its cancel time.
@@ -97,11 +97,11 @@ In the Safe app: New transaction, Transaction Builder, the address of the exchan
 
 ```bash
 cast calldata "rule(bytes32,uint8)" $MARKET 2
-cast calldata "scheduleLimitRaise((uint128,uint128,uint128))" "(10000000,25000000,50000000)"   # back to 10 / 25 / 50 USDC
+cast calldata "scheduleLimitRaise((uint128,uint128,uint128))" "(50000000,100000000,250000000)"   # back to 50 / 100 / 250 USDC
 cast calldata "applyLimitRaise()"                                                                # 2 days later
 ```
 
-The last two are only for limits that were lowered. More than the permanent limits is refused, for everybody. The contract of the trial starts at its permanent limits, so there is nothing to raise.
+More than the permanent limits, 100 / 250 / 1,000, is refused, for everybody. After a raise above 50 / 100 / 250 also change `MAINNET_LIMITS_USDC` in `src/lib/networks.ts` and the docs.
 
 **If the Safe app is down**, the Safe itself still works. Both signers must then be in a keystore on this computer (`cast wallet import`).
 

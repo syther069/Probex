@@ -24,7 +24,7 @@ with an evidence-based AI forecast next to the market price.
 </div>
 
 > [!IMPORTANT]
-> Probex runs on Arc mainnet with real USDC and on Arc Testnet with test USDC, which has no real value. The contracts have not had an external audit. On mainnet you can lose what you put in, so its contract has low permanent limits: 10 USDC for one order, 25 in one market, 50 in all markets.
+> Probex runs on Arc mainnet with real USDC and on Arc Testnet with test USDC, which has no real value. The contracts have not had an external audit. On mainnet you can lose what you put in, so its contract has low limits: 50 USDC for one order, 100 in one market, 250 in all markets.
 
 ## Why Probex
 
@@ -101,8 +101,8 @@ Fees are 0.5% when USDC enters a market and 1% on each swap, which goes to the l
 | | Arc Testnet (`5042002`) | Arc mainnet (`5042`) |
 |---|---|---|
 | Status | **Live** with test USDC | **Live** with real USDC, new and not audited by an outside firm |
-| Contracts | V2.1 YES/NO markets, each with its own pool | One [exchange](src/contracts/exchange) that matches the orders of two people ([record](deployments/arc-5042-exchange-trial.json)) |
-| Buy size | From 1 USDC | 0.10 to 10 USDC an order, 25 USDC in one market, 50 USDC in all markets |
+| Contracts | V2.1 YES/NO markets, each with its own pool | One [exchange](src/contracts/exchange) that matches the orders of two people ([record](deployments/arc-5042-exchange-opening.json)) |
+| Buy size | From 1 USDC | 0.10 to 50 USDC an order, 100 USDC in one market, 250 USDC in all markets |
 
 **What to know today**
 

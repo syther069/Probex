@@ -1,7 +1,7 @@
 **Probex earns a small fee when people trade.** It does not earn more when you lose, and it does not matter to us whether the answer is YES or NO.
 
 :::important Almost no revenue today
-On Arc Testnet the fees have no value. On Arc mainnet they are real USDC, but the contract can hold only 50 USDC in bets, so they are very small.
+On Arc Testnet the fees have no value. On Arc mainnet they are real USDC, but the contract can hold only 250 USDC in bets for now, so they are very small.
 :::
 
 ## On Arc mainnet

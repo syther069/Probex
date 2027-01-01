@@ -31,4 +31,4 @@ Selling and claiming have no limit.
 
 ## Limits on mainnet
 
-Much smaller, because the contract is new: 10 USDC for one order, 25 USDC in one market and 50 USDC in all markets together. The fee is 1%, paid by the newer order of a match, and there is no pool fee. More is on [Trading on Arc mainnet](/docs/arc-mainnet#the-limits).
+Much smaller, because the contract is new: 50 USDC for one order, 100 USDC in one market and 250 USDC in all markets together. The fee is 1%, paid by the newer order of a match, and there is no pool fee. More is on [Trading on Arc mainnet](/docs/arc-mainnet#the-limits).

@@ -12,12 +12,12 @@ The contract has low limits on purpose, because it is new:
 
 :::table
 Limit | The most
-One order | 10 USDC
-One market | 25 USDC, all bets in it together
-All markets together | 50 USDC
+One order | 50 USDC
+One market | 100 USDC, all bets in it together
+All markets together | 250 USDC
 :::
 
-These are the permanent limits of this contract. We can lower them for a time. Nobody can raise them, also not our team.
+These are the limits from the start. Our team can lower them at once. Raising them needs two signatures and 2 days, which everybody can see on Arc, and it ends at 100 USDC for one order, 250 USDC in one market and 1,000 USDC in all markets together. Nobody can go above that, also not our team.
 
 **When a limit is reached**, the trade box says so before you sign. A larger order is refused. When a market is full, no new pairs of YES and NO can be made in it. You can still sell, and you can still buy from somebody who sells. A buy order that finds no seller waits, and your USDC stays in your wallet. There is room again when people turn pairs back into USDC, or when a market is paid out.
 
@@ -92,9 +92,9 @@ You do not have to claim. When a result is final, the exchange sends the USDC to
 One contract holds the USDC of every match:
 
 :::table
-Exchange | [0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d](https://explorer.arc.io/address/0xb4509348B4e9B5b22682Bda19C46120E3D78Ab9d)
+Exchange | [0x455C493621c1e1F787Ff966cC77b13bB052067a4](https://explorer.arc.io/address/0x455C493621c1e1F787Ff966cC77b13bB052067a4)
 Source code | [ProbexExchange.sol](https://github.com/syther069/Probex/blob/main/src/contracts/exchange/ProbexExchange.sol)
-Record | [arc-5042-exchange-trial.json](https://github.com/syther069/Probex/blob/main/deployments/arc-5042-exchange-trial.json)
+Record | [arc-5042-exchange-opening.json](https://github.com/syther069/Probex/blob/main/deployments/arc-5042-exchange-opening.json)
 :::
 
 It cannot be upgraded. Your order is signed for this address and no other. If your wallet shows a different one, do not sign.

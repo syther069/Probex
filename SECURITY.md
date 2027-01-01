@@ -1,6 +1,6 @@
 # Security
 
-Probex is experimental software. The contracts have not had an external audit. The live ones on Arc Testnet are in `src/contracts/v2_1`, with their addresses in `deployments/arc-5042002-v2_1.json`. The one on Arc mainnet, which holds real USDC, is in `src/contracts/exchange`, with its address in `deployments/arc-5042-exchange-trial.json`.
+Probex is experimental software. The contracts have not had an external audit. The live ones on Arc Testnet are in `src/contracts/v2_1`, with their addresses in `deployments/arc-5042002-v2_1.json`. The one on Arc mainnet, which holds real USDC, is in `src/contracts/exchange`, with its address in `deployments/arc-5042-exchange-opening.json`.
 
 ## Reporting a vulnerability
 
