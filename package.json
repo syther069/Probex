@@ -1,7 +1,7 @@
 {
   "name": "probex",
   "version": "0.1.0",
-  "description": "A prediction market on Arc with an AI forecast next to every price.",
+  "description": "Prediction markets on Arc in USDC, with an AI forecast next to the price.",
   "private": true,
   "homepage": "https://theprobex.xyz",
   "repository": {
@@ -25,8 +25,8 @@
     "contracts:build": "forge build --sizes",
     "contracts:test": "forge test",
     "db:setup": "node scripts/setup-empty-database.mjs",
-    "example:markets": "node examples/list-markets.mjs",
-    "example:payout": "node examples/payout.mjs"
+    "example:exchange": "node examples/exchange.mjs",
+    "example:market": "node examples/market.mjs"
   },
   "dependencies": {
     "@circle-fin/adapter-viem-v2": "^1.19.1",

@@ -14,7 +14,7 @@ interface ISafeFacts {
 }
 
 /// Puts the one ProbexExchange on Arc mainnet. Use scripts/deploy/deploy-exchange.sh, which runs this from a clean copy of
-/// the commit; docs/mainnet/exchange-runbook.md has the steps. No private key is read here: forge signs with an encrypted
+/// the commit; docs/mainnet/deployment.md has the steps. No private key is read here: forge signs with an encrypted
 /// keystore.
 ///
 /// run()     checks the settings, says in words what they mean and makes the contract. Without --broadcast nothing is sent.

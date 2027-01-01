@@ -1,4 +1,4 @@
-# The exchange server as a container. Vercel builds it for the project whose root folder is `mainnet` (docs/mainnet/hosting.md).
+# The exchange server as a container. Vercel builds it for the project whose root folder is `mainnet` (docs/mainnet/deployment.md).
 # By hand, in this folder:  docker build -t probex-exchange .
 # Written on a computer without a running Docker, so the first build is a test. No key and no address of a database is in here.
 FROM rust:1.95-bookworm AS build

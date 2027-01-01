@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The database of the exchange server: make the tables once, look at them, save a copy. docs/mainnet/exchange-runbook.md
+# The database of the exchange server: make the tables once, look at them, save a copy. docs/mainnet/deployment.md
 #   bash scripts/deploy/exchange-database.sh try              runs the file and takes everything back. Changes nothing
 #   bash scripts/deploy/exchange-database.sh apply            the same, and keeps it. Asks once. Only on an empty database
 #   bash scripts/deploy/exchange-database.sh check            are the tables there, and whose are they

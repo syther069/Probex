@@ -1,6 +1,6 @@
 /**
  * Starts the trial of Arc mainnet on this computer: `npm run trial`. Both networks with the switch, and the owner's console with a
- * passkey on localhost. Steps: docs/mainnet/exchange-runbook.md.
+ * passkey on localhost. Steps: docs/mainnet/deployment.md.
  *
  * It needs a copy of the code where mainnet is open (the commit on the branch trial-open) and the settings file .env.trial (.env.trial.example). It names what is missing
  * and never prints a value. The passkeys are kept in a small Postgres of their own under .probex-trial in the user folder; the accounts

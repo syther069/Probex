@@ -1,20 +1,23 @@
-/** Shared by the examples: Arc Testnet and the live Probex contracts. Reading needs no key and no account. */
+/** Shared by the examples: Arc mainnet and the live Probex exchange. Reading needs no key and no account. */
 import { readFileSync } from 'node:fs';
-import { createPublicClient, defineChain, http, parseAbi } from 'viem';
+import { createPublicClient, defineChain, formatUnits, http, parseAbi } from 'viem';
 
-const deployment = JSON.parse(readFileSync(new URL('../deployments/arc-5042002-v2_1.json', import.meta.url), 'utf8'));
-export const { factory, router } = deployment.contracts;
+export const record = JSON.parse(readFileSync(new URL('../deployments/arc-5042-exchange-opening.json', import.meta.url), 'utf8'));
 
-const RPC = process.env.ARC_RPC_URL || 'https://rpc.testnet.arc.io';
-export const client = createPublicClient({
-  chain: defineChain({ id: 5042002, name: 'Arc Testnet', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } }),
+const RPC = process.env.ARC_RPC_URL || 'https://rpc.mainnet.arc.io';
+const client = createPublicClient({
+  chain: defineChain({ id: 5042, name: 'Arc', nativeCurrency: { name: 'USDC', symbol: 'USDC', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } }),
   transport: http(RPC, { retryCount: 5 }),
 });
 
-export const factoryAbi = parseAbi(['function allMarkets() view returns (address[])']);
-export const marketAbi = parseAbi([
-  'function ancillaryData() view returns (bytes)', 'function closeTime() view returns (uint64)', 'function tradingOpen() view returns (bool)',
-  'function marketState() view returns (uint8)', 'function outcome() view returns (uint8)', 'function amm() view returns (address)',
+const abi = parseAbi([
+  'function paused() view returns (bool)', 'function limits() view returns (uint128 order, uint128 market, uint128 total)',
+  'function hardOrderLimit() view returns (uint128)', 'function hardMarketLimit() view returns (uint128)', 'function hardTotalLimit() view returns (uint128)',
+  'function totalLocked() view returns (uint256)', 'function owed() view returns (uint256)', 'function marketPaused(bytes32 marketId) view returns (bool)',
+  'struct MarketState { uint40 closeTime; uint40 cancelTime; uint32 disputeWindow; uint40 proposedAt; uint40 bondHeldAt; uint8 status; uint8 outcome; uint128 locked; uint128 bond; address disputer; }',
+  'function market(bytes32 marketId) view returns (MarketState)',
 ]);
-export const ammAbi = parseAbi(['function reserves() view returns (uint256 yes, uint256 no)']);
-export const routerAbi = parseAbi(['function quoteBuy(address market, bool buyYes, uint256 usdcIn) view returns (uint256 pairs, uint256 tokensOut)']);
+
+/** Calls a reading function of the exchange. */
+export const read = (functionName, ...args) => client.readContract({ address: record.exchange, abi, functionName, args });
+export const usdc = (raw) => `${Number(formatUnits(raw, 6)).toLocaleString('en-US', { maximumFractionDigits: 6 })} USDC`;

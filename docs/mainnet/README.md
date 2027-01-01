@@ -1,49 +1,36 @@
-# Probex on Arc mainnet: guide
+# Mainnet overview
 
-**Status: closed.** Mainnet is being built and tested on private chains. No contract of it is on Arc mainnet, and there has been no external audit. While `status` for mainnet is `prelaunch` in
-[`src/lib/networks.ts`](../../src/lib/networks.ts), the site offers no mainnet trade. Opening is a reviewed code change, not a setting.
+Probex is live on Arc mainnet (chain ID `5042`) since January 2027.
 
-| Read this | For |
+| | |
 |---|---|
-| [exchange-runbook.md](exchange-runbook.md) | The owner: from new wallets to a private trial, step by step, with the costs |
-| [exchange-emergency.md](exchange-emergency.md) | The owner: stop everything, a stolen key, something is down, going back |
-| [hosting.md](hosting.md) | Where the server and its database run, and why |
-| [private-trial.md](private-trial.md) | How the trial stays closed to others |
-| [claim-from-the-contract.md](claim-from-the-contract.md) | Anyone: get your money out when the website is down |
+| Exchange | [`0x455C493621c1e1F787Ff966cC77b13bB052067a4`](https://explorer.arc.io/address/0x455C493621c1e1F787Ff966cC77b13bB052067a4) |
+| First block | `39425319` |
+| Record | [`arc-5042-exchange-opening.json`](../../deployments/arc-5042-exchange-opening.json) |
+| Application | [theprobex.xyz](https://theprobex.xyz) |
+| Limits | 50 USDC an order, 100 in one market, 250 in all markets |
+| Permanent limits | 100, 250 and 1,000 USDC |
+| Audit | Internal review only. No outside firm has audited the contract |
 
-## Two networks, one site
+## How it is run
 
-| | Arc Testnet (5042002) | Arc mainnet (5042) |
-|---|---|---|
-| Open today | Yes | No |
-| Money | Test USDC, no value | Real USDC |
-| Markets | A contract for each, version 2.1 | Records of the server. One contract, [`ProbexExchange`](../../src/contracts/exchange), holds the USDC of every bet |
-| Who trades with whom | Everybody with a pool | Two people whose orders match |
-| Users' USDC | In the pool after a trade | In their own wallet until an order matches |
-| Fee | See the site | 1%, paid by the newer order of a match |
-| Who proposes a result | The owner | The owner |
-| Who can dispute it | Anyone, with a bond | Anyone, with a bond, for at least 24 hours |
-| Who decides a dispute | The arbiter wallet | The arbiter Safe, at least 2 signatures |
-| Payout | People claim it | It is sent to every holder |
-
-Nothing runs on a schedule on either network. The owner settles markets by hand in the console.
+- Markets are added by the team with a signature of the proposer wallet.
+- Matches and payouts are sent by the matching engine.
+- Results are proposed by a person, from the source that the market names.
+- Disputes are decided by a Safe that needs 2 of 3 signatures.
+- Nothing runs on a schedule.
 
 ## Known limits
 
-- Probex proposes results, and a Safe of Probex decides disputes. Whoever holds the arbiter or the admin Safe could decide wrongly. This is not a decentralized oracle.
+- The team proposes results and decides disputes. This is not a decentralized oracle.
 - An order can wait for ever when nobody takes the other side.
-- Passkey accounts are not built for mainnet.
+- The team may offer trades itself, from the proposer wallet, so that a new market is not empty.
 
 ## Where to look in the code
 
 | Part | Files |
 |---|---|
-| The contract and its tests | `src/contracts/exchange`, `test/exchange` |
-| Putting it on Arc, with a practice run | `scripts/deploy/deploy-exchange.sh`, `script/DeployProbexExchange.s.sol`, `test/exchange-deploy` |
-| The server, its tables and its container | `mainnet/`, `mainnet/server/migrations`, `mainnet/deploy` |
-| The pages | `src/lib/exchange`, `src/lib/networks.ts` |
-
-## The earlier plan: version 3
-
-Version 3 had one contract with a pool for each market, with 0 or 10 to 100 USDC of seed. It was never deployed and is not used. Its papers stay for as long as its code does:
-[launch-runbook.md](launch-runbook.md), [incident-runbook.md](incident-runbook.md) and [the page for users](../../content/docs/arc-mainnet.md), which must be rewritten before the opening.
+| Contract | `src/contracts/exchange`, tests in `test/exchange` |
+| Deployment, with a rehearsal | `scripts/deploy/deploy-exchange.sh`, `script/DeployProbexExchange.s.sol`, `test/exchange-deploy` |
+| Matching engine | [`mainnet`](../../mainnet/README.md) |
+| Pages and chain access | `src/lib/exchange`, `src/lib/networks.ts` |

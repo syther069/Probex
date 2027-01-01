@@ -18,7 +18,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000).
 
-**What works without any key or database:** the home page, the documentation, all tests, and the two [examples](examples/README.md) that read live markets from Arc.
+**What works without any key or database:** the home page, the documentation, all tests, and the two [examples](examples/README.md) that read the live contract on Arc mainnet.
 
 **What needs more:** the Markets page reads from a database and says that market data is unavailable until you connect one. [db/README.md](db/README.md) explains how. Forecasts, X Intents and passkey accounts each need their own key; [`.env.example`](.env.example) says which.
 
@@ -35,7 +35,8 @@ npm run lint             # code style
 npm run build            # production build
 npm run check:bundles    # page size limits, after a build
 npm run audit:baseline   # known problems in dependencies
-forge test               # contract tests, only if you touched src/contracts
+FOUNDRY_PROFILE=arc forge test    # contract tests, if you touched src/contracts
+cargo test                        # the matching engine, in mainnet/, if you touched it
 ```
 
 ## What we look for

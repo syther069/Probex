@@ -15,8 +15,9 @@ For people and coding agents. [README.md](README.md) says what Probex is, [CONTR
 ## Where things are
 
 - `src/app` pages and API routes, `src/components` interface, `src/lib` everything else: markets, trading, forecasts, settlement.
-- `src/contracts/v2_1` is live on Arc Testnet. `src/contracts/v3` is for a future mainnet and is not deployed. `v2` and `ArcSignal.sol` are the first versions; people can still claim from them.
-- `deployments/arc-5042002-v2_1.json` has the live addresses. `content/docs` is the public documentation, and `src/__tests__/docs-site.test.tsx` compares it with the code.
+- `src/contracts/exchange` is the live contract on Arc mainnet and `mainnet/` its matching engine, in Rust. `docs/architecture.md` explains both.
+- `deployments/arc-5042-exchange-opening.json` has the live address, roles and limits. The other contracts in `src/contracts` are earlier versions or run on the development network.
+- `content/docs` is the public documentation, and `src/__tests__/docs-site.test.tsx` compares it with the code.
 - Probex was called ArcSignal. Contract names, some variables and some environment names keep the old name on purpose.
 
 ## Rules

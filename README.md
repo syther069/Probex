@@ -4,145 +4,145 @@
 
 # Probex
 
-**The crowd's price. The AI's forecast. One clear answer.**
+**Prediction markets with a second opinion.**
 
-A prediction market on Arc where people trade YES or NO on real-world events in USDC,<br>
-with an evidence-based AI forecast next to the market price.
+Trade YES or NO on real-world events in USDC on Arc,<br>
+with an evidence-based AI forecast next to every price that has one.
 
 [![CI](https://github.com/syther069/Probex/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/syther069/Probex/actions/workflows/test.yml)
-![Network: Arc Testnet](https://img.shields.io/badge/network-Arc_Testnet-2A4A3A)
+![Network: Arc mainnet](https://img.shields.io/badge/network-Arc_mainnet-2A4A3A)
 ![Settled in USDC](https://img.shields.io/badge/settled_in-USDC-2775CA)
-![Next.js 16](https://img.shields.io/badge/Next.js-16-black)
 ![Solidity 0.8.35](https://img.shields.io/badge/Solidity-0.8.35-363636)
+![Rust](https://img.shields.io/badge/matching_engine-Rust-B7410E)
 
-[**Open the app**](https://theprobex.xyz/markets) · [Documentation](https://theprobex.xyz/docs) · [Analytics](https://theprobex.xyz/analytics) · [Settlement rules](public/oracle-rules-event-v2.json) · [Security](SECURITY.md)
+[**Launch app**](https://theprobex.xyz/markets) · [Documentation](https://theprobex.xyz/docs) · [Architecture](docs/architecture.md) · [Contract](https://explorer.arc.io/address/0x455C493621c1e1F787Ff966cC77b13bB052067a4) · [Security](SECURITY.md)
 
 <br>
 
-<img src="public/screenshots/probex-home.webp" alt="Probex home page with a live market, its YES and NO prices and the AI forecast" width="100%">
+<img src="public/screenshots/probex-home.webp" alt="The Probex home page on Arc mainnet with a live market and its AI forecast" width="100%">
 
 </div>
 
 > [!IMPORTANT]
-> Probex runs on Arc mainnet with real USDC and on Arc Testnet with test USDC, which has no real value. The contracts have not had an external audit. On mainnet you can lose what you put in, so its contract has low limits: 50 USDC for one order, 100 in one market, 250 in all markets.
+> Probex is live on Arc mainnet with real USDC. The contract is new and has not had an external audit, so its limits are low: 50 USDC for one order, 100 in one market, 250 in all markets. Trade only what you can afford to lose.
 
-## Why Probex
+## Overview
 
-Most prediction markets show one number: what traders think. Probex adds a second opinion and keeps score.
+A prediction market usually shows one number: what traders think. Probex puts a second one beside it, an AI forecast with its sources, and keeps a public record of which was closer.
 
-| | What it means |
+| | |
 |---|---|
-| **Crowd and AI, side by side** | Each market shows its price and, where one has been made, an AI forecast with its sources. You see the gap before you trade. |
-| **X Intents** | Probex scans live debates on X and drafts clear YES or NO questions from them. A person approves every market before it opens. |
-| **Rules first, trading second** | Every event market names one official source, one exact rule and a deadline. A hash of those terms is stored on-chain when the market is created and cannot change. |
-| **Built to resist insiders** | Probex avoids questions that one company or a few insiders can decide or already know. AI markets settle from public benchmarks, regulators or courts. |
-| **A public track record** | The Analytics page compares X, the market and the AI with the final result, including the forecasts that were wrong. |
-| **USDC throughout** | Trades, network fees and payouts all use USDC. There is no second token to buy. |
-
-## See it
-
-**Markets, sorted by where the AI and the crowd disagree most**
-
-<img src="public/screenshots/probex-markets.webp" alt="Probex markets list showing the market price, the AI forecast and the gap between them" width="100%">
+| **Your USDC stays with you** | An order is a signature. Funds leave your wallet only when somebody takes the other side, and then the contract holds them, not us. |
+| **One contract for every market** | A market is the hash of its question, rule, source and times. Nobody can change those terms after the first signature, including us. |
+| **Independent forecasts** | Several AI agents read the same evidence and never see the market price, so a forecast cannot copy the crowd. |
+| **Open settlement** | Every result comes from the source named in the market. Anyone can dispute it for at least 24 hours. |
+| **Automatic payouts** | Winners are paid straight to their wallets. If our servers are down, anyone can start the payout on Arc. |
+| **USDC for everything** | Trades, fees and network costs are all in USDC. There is no other token. |
 
 <table>
   <tr>
-    <td width="50%"><strong>One market: price, forecast and trade</strong></td>
-    <td width="50%"><strong>Analytics: who was right?</strong></td>
+    <td width="50%"><img src="public/screenshots/probex-market.webp" alt="A Probex market page with the AI forecast, the reasons of each agent and the trade panel"></td>
+    <td width="50%"><img src="public/screenshots/probex-markets.webp" alt="The Probex markets list on Arc mainnet"></td>
   </tr>
   <tr>
-    <td><img src="public/screenshots/probex-market.webp" alt="A Probex market page with the market price, AI forecast and trade panel"></td>
-    <td><img src="public/screenshots/probex-analytics.webp" alt="The Probex analytics page comparing X, the market and the AI with final results"></td>
+    <td align="center"><sub>One market: price, forecast and trade</sub></td>
+    <td align="center"><sub>Open markets, sorted by the gap between the AI and the crowd</sub></td>
   </tr>
 </table>
 
 ## How it works
 
 ```mermaid
-flowchart LR
-    A["Debate on X<br>or a Probex pick"] --> B["Draft with one rule<br>and one official source"]
-    B --> C["A person<br>approves it"]
-    C --> D["Market opens<br>on Arc"]
-    D --> E["Traders buy<br>YES or NO"]
-    F["AI forecast<br>from evidence"] -.-> E
-    E --> G["Result proposed<br>from the source"]
-    G --> H["Dispute window"]
-    H --> I["Winners claim<br>1 USDC per share"]
+sequenceDiagram
+    actor A as Trader A
+    actor B as Trader B
+    participant S as Matching engine (Rust)
+    participant C as ProbexExchange (Arc)
+    A->>S: Signed order: buy YES at 60¢
+    B->>S: Signed order: buy NO at 40¢
+    S->>C: matchOrders
+    C->>C: Check both signatures, prices, limits
+    A-->>C: 0.60 USDC
+    B-->>C: 0.40 USDC
+    Note over C: One YES for A, one NO for B, 1 USDC locked
+    S->>C: After the result is final: payOut
+    C-->>A: 1 USDC if YES wins
 ```
 
-1. **Create.** A question starts from a debate on X or as a Probex pick. Automatic checks reject vague wording, weak sources and unsafe topics, then a person reviews it.
-2. **Trade.** Buy YES or NO from 1 USDC. An on-chain market maker sets the price, and you can sell before trading closes.
-3. **Settle.** The operator proposes the result from the source named in the market. Anyone can dispute it by posting a bond.
-4. **Claim.** Each winning share pays 1 USDC from the market contract. If a market is voided, every YES and NO share pays 0.50 USDC.
+1. **Sign.** You choose YES or NO, a price and an amount, and sign an EIP-712 order. Signing is free.
+2. **Match.** The engine finds the other side and sends both orders to the contract, which checks everything again. A buy of YES and a buy of NO that add up to 1 USDC create a new pair.
+3. **Settle.** After the close, a result is proposed from the market's source. Anyone can dispute it with a bond, and an arbiter then decides.
+4. **Get paid.** Each winning token pays 1 USDC. If a market is cancelled, every token pays 0.50 USDC.
 
-### The AI forecast
+The engine can delay or refuse an order. It cannot change one, trade without a signature or move funds. [Architecture](docs/architecture.md) explains each part and what it is trusted with.
 
-One research step gathers dated evidence from the web and X. Three forecasting styles then read the same evidence:
+## Mainnet deployment
 
-- **Base rate:** how often do events like this happen?
-- **Inside view:** what do the latest facts and the schedule say?
-- **Red team:** what is the strongest case against it?
-
-The market price is never given to the AI, so a forecast cannot copy the crowd. The three styles run on one model family, Grok, so they are not three independent opinions. A forecast informs traders and never decides a result.
-
-### Settlement on testnet
-
-| | Price markets | Event markets |
-|---|---|---|
-| Source | CoinGecko price at close | The one official page named in the market |
-| Trading stops | 15 minutes before close | 60 minutes before the deadline |
-| Time to dispute | 2 hours | 6 hours (24 hours for markets made before 25 December 2026) |
-| If the answer is unclear | Manual review, or the market is voided | The market is voided |
-
-Fees are 0.5% when USDC enters a market and 1% on each swap, which goes to the liquidity pool.
-
-## Status
-
-| | Arc Testnet (`5042002`) | Arc mainnet (`5042`) |
-|---|---|---|
-| Status | **Live** with test USDC | **Live** with real USDC, new and not audited by an outside firm |
-| Contracts | V2.1 YES/NO markets, each with its own pool | One [exchange](src/contracts/exchange) that matches the orders of two people ([record](deployments/arc-5042-exchange-opening.json)) |
-| Buy size | From 1 USDC | 0.10 to 50 USDC an order, 100 USDC in one market, 250 USDC in all markets |
-
-**What to know today**
-
-- One operator creates markets and proposes results, and one arbiter decides disputes. This is not a decentralized oracle.
-- The team runs X scans and forecasts by hand, so some markets do not have a forecast yet.
-- Too few markets have settled to say whether the AI or the crowd forecasts better.
-
-**What comes next**
-
-- [ ] Automatic forecasts for every new market
-- [ ] X Intents V3: X, the AI and the market compared in one verdict
-- [ ] External audit of the mainnet contract
-
-## Contracts on Arc Testnet
-
-| Contract | Address |
+| | |
 |---|---|
-| Market factory | [`0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2`](https://explorer.testnet.arc.io/address/0x46f34037823fF79a7dcA49E0C219eb95a4d9A6B2) |
-| Trade router | [`0xBb8422502bE9160C77AfD72a865C4790A0C1EB44`](https://explorer.testnet.arc.io/address/0xBb8422502bE9160C77AfD72a865C4790A0C1EB44) |
-| Settlement oracle | [`0xF3c02435b3d643CcEeBE29AF45A8E4679E92CE10`](https://explorer.testnet.arc.io/address/0xF3c02435b3d643CcEeBE29AF45A8E4679E92CE10) |
-| USDC | [`0x3600000000000000000000000000000000000000`](https://explorer.testnet.arc.io/address/0x3600000000000000000000000000000000000000) |
+| Network | Arc mainnet, chain ID `5042` |
+| Exchange | [`0x455C493621c1e1F787Ff966cC77b13bB052067a4`](https://explorer.arc.io/address/0x455C493621c1e1F787Ff966cC77b13bB052067a4) |
+| Created in | Block `39425319`, [transaction](https://explorer.arc.io/tx/0x9dfb628c4bced346588fb07eb9fcc94b14bea0c2bdfe66903c09fb1284c58859) |
+| Collateral | USDC, [`0x3600000000000000000000000000000000000000`](https://explorer.arc.io/address/0x3600000000000000000000000000000000000000) |
+| Source | [`src/contracts/exchange`](src/contracts/exchange) |
+| Record | [`deployments/arc-5042-exchange-opening.json`](deployments/arc-5042-exchange-opening.json) |
 
-The full record, with roles, limits and bytecode hashes, is in [`deployments/arc-5042002-v2_1.json`](deployments/arc-5042002-v2_1.json). The older Follow/Fade contract stays on testnet for its past markets.
+The contract is not upgradeable. These are its rules:
+
+| Rule | Now | Permanent maximum |
+|---|---|---|
+| One order | 50 USDC | 100 USDC |
+| One market | 100 USDC | 250 USDC |
+| All markets together | 250 USDC | 1,000 USDC |
+| Trading fee, paid by the newer order of a match | 1% | 2% |
+| Time to dispute a result | 24 hours or more | 7 days |
+
+Raising a limit takes two signatures and a public delay of 2 days. The smallest buy is 0.10 USDC.
+
+**Who holds which role**
+
+| Role | Address | Can do |
+|---|---|---|
+| Admin and treasury | [Safe, 2 of 3](https://explorer.arc.io/address/0x112199Fd2F2Ec07539F2A30103e989176ec149a5) | Assign roles, raise limits after 2 days, receive fees |
+| Arbiter | [Safe, 2 of 3](https://explorer.arc.io/address/0x53d093D7fB78B1642CB2D46Aaee040572c0D1F9E) | Decide a disputed result |
+| Proposer | [`0xd0db…2957`](https://explorer.arc.io/address/0xd0db4880e4F01A1D6064B475c7D6cc64D4992957) | Propose a result after the close |
+| Pauser | [`0x8786…2687`](https://explorer.arc.io/address/0x878655d9Aebaf655272ae9081A8B5cC742812687) | Stop new matches, lower limits |
+| Operator | [`0x6c3D…C2F4`](https://explorer.arc.io/address/0x6c3DbD20407B6e777Baa3A6C31Eb7030B74eC2F4) | Submit matches of signed orders |
+
+All of them belong to the Probex team. Probex is not a decentralized oracle, and [Who controls what](https://theprobex.xyz/docs/who-controls-what) says plainly what that means for you.
+
+**Read the contract yourself**, with no key and no account:
+
+```bash
+npm ci
+npm run example:exchange
+```
 
 ## Technology
 
 | Layer | Built with |
 |---|---|
-| Chain and money | Arc, USDC, Circle Modular Wallets |
-| Contracts | Solidity 0.8.35, Foundry, OpenZeppelin |
-| App | Next.js 16, React 18, TypeScript, Tailwind CSS |
-| Wallets and chain data | wagmi, viem, WalletConnect |
-| Data | Neon Postgres as a fast copy; Arc is the source of truth |
-| AI and research | xAI Grok with web and X search |
+| Contract | Solidity 0.8.35, Foundry, OpenZeppelin |
+| Matching engine | Rust, Axum, Alloy, Postgres |
+| Application | Next.js 16, React 18, TypeScript, Tailwind CSS, wagmi, viem |
+| Chain and money | Arc, native USDC |
+| Forecasts | xAI Grok for research, and two model families for the agents |
 
-## Run it locally
+```text
+src/contracts/exchange/   The mainnet contract
+mainnet/                  The matching engine and its rules, in Rust
+src/app, src/components   The web application
+src/lib/                  Markets, trading, forecasts and chain access
+test/exchange/            Contract tests: unit, fuzz, invariant and fork
+deployments/              Deployment records
+docs/                     Architecture and operations
+content/docs/             The public documentation
+examples/                 Small scripts that read Probex from Arc
+```
 
-Want to look at the data first? After `npm ci`, `npm run example:markets` lists every live market straight from Arc, with no key and no setup. See [examples](examples/README.md).
+## Development
 
-You need Node.js 24 and npm. [Foundry](https://getfoundry.sh) is only needed for the contracts.
+You need Node.js 24. The contract needs [Foundry](https://getfoundry.sh), and the engine needs [Rust](https://rustup.rs).
 
 ```bash
 git clone --recurse-submodules https://github.com/syther069/Probex.git
@@ -152,64 +152,49 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The home page and the docs work right away. The Markets page says that market data is unavailable until you connect a database, which [db/README.md](db/README.md) explains. [`.env.example`](.env.example) explains each setting; fill in only what you need. Never commit private keys, tokens or a filled-in environment file.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, and [mainnet/README.md](mainnet/README.md) runs the contract, the engine and the app together on a private chain.
 
-### Checks
+### Testing
 
-CI runs these on every push. The repository has more than 3,000 application tests and 280 contract tests.
+| What | Command | Covers |
+|---|---|---|
+| Contract | `FOUNDRY_PROFILE=arc forge test` | Matching, settlement, roles and limits, with fuzz and invariant tests |
+| Engine | `cargo test`, in `mainnet/` | Orders, matching, restarts, payouts, a database that fails and a node that refuses |
+| Application | `npm test` | More than 3,400 tests of pages, trading, forecasts and documentation |
 
-```bash
-npm test                 # application tests
-npm run typecheck        # types
-npm run lint             # code style
-npm run build            # production build
-npm run check:bundles    # page size limits
-npm run audit:baseline   # dependency advisories
-forge test               # contract tests
-```
-
-### Repository
-
-```text
-examples/           Small scripts that read Probex from Arc
-content/docs/       The public documentation
-src/app/            Pages and API routes
-src/components/     Interface components
-src/lib/            Markets, trading, forecasts, settlement and chain access
-src/contracts/      Solidity: v2_1 (testnet) and v3 (mainnet)
-src/__tests__/      Application tests
-test/               Contract tests, including fuzz and invariant tests
-script/             Contract deployment
-scripts/            Operations and diagnostics
-db/                 Database schema and migrations
-deployments/        Deployment records
-docs/mainnet/       Mainnet guide and runbooks
-```
-
-## Documentation
-
-- **Using Probex:** [Documentation](https://theprobex.xyz/docs), [first trade](https://theprobex.xyz/docs/first-trade), [rules](https://theprobex.xyz/docs/rules), [roadmap](https://theprobex.xyz/docs/roadmap), [Privacy](PRIVACY.md), [Terms](TERMS.md)
-- **Settlement:** [Event market rules](public/oracle-rules-event-v2.json)
-- **Mainnet:** [Guide](docs/mainnet/README.md), [launch runbook](docs/mainnet/launch-runbook.md), [incident runbook](docs/mainnet/incident-runbook.md), [claim without the website](docs/mainnet/claim-from-the-contract.md)
-- **Development:** [Contributing](CONTRIBUTING.md), [examples](examples/README.md), [database](db/README.md), [scripts](scripts/README.md)
-- **Background:** [Whitepaper](WHITEPAPER.md), which describes the original Follow/Fade design
-
-## Contributing
-
-Ideas, bug reports and small fixes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks, and the [issue forms](https://github.com/syther069/Probex/issues/new/choose) ask for what we need.
+The documentation is tested too: a page that names a wrong address, fee or limit fails the build.
 
 ## Security
 
-Please report vulnerabilities privately. [SECURITY.md](SECURITY.md) explains how and what to include.
+The contract has been reviewed internally and has **not had an external audit**. Please report a vulnerability in private: [SECURITY.md](SECURITY.md) says how.
+
+If this website ever disappears, you can still [take out your funds from the contract](docs/mainnet/claim-from-the-contract.md).
+
+## Roadmap
+
+- [ ] External audit of the exchange contract
+- [ ] Higher limits, step by step after the audit
+- [ ] X Intents on mainnet: questions drafted from live debates on X and approved by a person
+- [ ] A forecast for every new market
+
+There are no dates, because we do not promise what we cannot keep. The [full roadmap](https://theprobex.xyz/docs/roadmap) is in the documentation.
+
+## Documentation
+
+| For | Read |
+|---|---|
+| Traders | [First trade](https://theprobex.xyz/docs/first-trade), [Trading on Arc mainnet](https://theprobex.xyz/docs/arc-mainnet), [Rules](https://theprobex.xyz/docs/rules), [Questions](https://theprobex.xyz/docs/faq) |
+| Builders | [Architecture](docs/architecture.md), [Matching engine](mainnet/README.md), [Examples](examples/README.md), [Contributing](CONTRIBUTING.md) |
+| Operators | [Operations](docs/README.md) |
+| Everyone | [Whitepaper](WHITEPAPER.md), [Terms](TERMS.md), [Privacy](PRIVACY.md) |
 
 ## License
 
-Copyright belongs to the Probex project contributors. No open-source license is granted unless a license file is added.
+Copyright © 2026–2027 the Probex contributors. All rights reserved. No open-source license is granted unless a license file is added.
 
 ---
 
 <div align="center">
-<sub>Probex was previously called ArcSignal, and some internal names keep the old name.<br>
-Probex is an independent project. It is not affiliated with or endorsed by Circle, Arc, xAI or X.<br>
+<sub>Probex is an independent project. It is not affiliated with or endorsed by Circle, Arc, xAI or X.<br>
 AI forecasts can be wrong. Nothing here is financial advice.</sub>
 </div>

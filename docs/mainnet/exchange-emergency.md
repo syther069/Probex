@@ -1,13 +1,13 @@
-# The exchange in an emergency
+# Emergency procedures
 
-For the owner of Probex. First stop the harm, then look for the cause. Write down the time and every transaction.
+For the team that runs Probex. First stop the harm, then look for the cause. Write down the time and every transaction.
 
 ## Stop everything now
 
 This needs only the pauser wallet and a connection to Arc. The website, the server and the database may all be down.
 
 ```bash
-export RPC=https://rpc.mainnet.arc.io EX=<the exchange, from its record deployments/arc-5042-exchange-....json>
+export RPC=https://rpc.mainnet.arc.io EX=0x455C493621c1e1F787Ff966cC77b13bB052067a4
 cast send $EX "setPaused(bool)" true --account probex-pauser --rpc-url $RPC
 cast call $EX "paused()(bool)" --rpc-url $RPC      # must print true
 ```
@@ -32,7 +32,7 @@ Without this computer: open the pauser wallet in any browser, go to the contract
 | The database | The same as when the server is down | Neon, "Restore". Read "Going back" below first |
 | Arc or its public address | Nothing moves, for nobody | Wait and look at `https://status.arc.io`. When it is back, look at open disputes first: their time went on |
 | The operator wallet is empty | Everything except matches and payouts by the server | Send it 1 USDC |
-| This computer | The public site and the server. During the trial the site runs here, so then only Arc | Pause from another device if in doubt. The keystore files can be made again from the wallets |
+| This computer | The public site and the server. | Pause from another device if in doubt. The keystore files can be made again from the wallets |
 
 ## A wrong result was proposed
 
@@ -86,7 +86,7 @@ After the admin Safe gave the role to the new wallet:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/deploy/new-wallets.ps1 -Names probex-operator-2      # this first: it prints the address for the Safe
 $env:OPERATOR_KEYSTORE = "probex-operator-2"; $env:EXCHANGE_OPERATOR = "<its address>"
-& $bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet> --go                         # as in step 5 of the runbook
+& $bash scripts/deploy/exchange-host.sh <trading wallet>,<trading wallet> --go                         
 ```
 
 The new wallet needs about 2 USDC for the network fees.
@@ -129,8 +129,8 @@ This way was practised with a real Safe 1.5.0 on a private copy of Arc. The orde
   4. The log says how many waiting orders were closed. While there is something to close, the server starts only when the exchange is paused.
   5. Look at the list of markets: hide again what was hidden since, add again what was added since, with the same words and times.
   6. Resume the exchange. What happened on Arc has read itself back in.
-- **The contract** cannot be changed or taken back. To leave it: pause it, let the open markets end and pay out, send the fees (`sendFees()`), and put up a new one with a new deploying
-  wallet, for about 0.14 USDC: [step 9 of the runbook](exchange-runbook.md#9-after-the-trial-the-exchange-of-the-opening-owner).
+- **The contract** cannot be changed or taken back. To leave it: pause it, let the open markets end and pay out, send the fees (`sendFees()`), and put up a new
+  one: [Deployment](deployment.md).
 
 ## Afterwards
 

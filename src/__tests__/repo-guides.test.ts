@@ -3,7 +3,7 @@ import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /** The guides in the repository name only things that exist, so a newcomer never follows a dead end. */
-const GUIDES = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md', 'db/README.md', 'docs/README.md', 'examples/README.md', 'scripts/README.md'];
+const GUIDES = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md', 'db/README.md', 'docs/README.md', 'docs/architecture.md', 'docs/mainnet/README.md', 'docs/mainnet/deployment.md', 'deployments/README.md', 'mainnet/README.md', 'examples/README.md', 'scripts/README.md'];
 const read = (f: string) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
 const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
 

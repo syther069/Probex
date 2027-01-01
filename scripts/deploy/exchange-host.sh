@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the exchange server on Vercel, in a project of its own, together with its database. docs/mainnet/exchange-runbook.md
+# Puts the exchange server on Vercel, in a project of its own, together with its database. docs/mainnet/deployment.md
 #   bash scripts/deploy/exchange-host.sh <trading wallet,trading wallet,...>          shows what it would do and changes nothing
 #   bash scripts/deploy/exchange-host.sh <trading wallet,trading wallet,...> --go     asks for two things and does it
 # The one word `everyone` instead of the wallets lets every wallet trade. That is a decision of the owner, never a default.

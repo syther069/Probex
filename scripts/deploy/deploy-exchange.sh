@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the Probex exchange on Arc mainnet. Steps and explanations: docs/mainnet/exchange-runbook.md
+# Puts the Probex exchange on Arc mainnet. Steps and explanations: docs/mainnet/deployment.md
 #   bash scripts/deploy/deploy-exchange.sh                 dry run: checks everything, shows it in words, sends nothing
 #   bash scripts/deploy/deploy-exchange.sh --send          the same, then asks once, then sends one transaction
 #   bash scripts/deploy/deploy-exchange.sh --check [tx]    reads the exchange back from Arc and compares it with the settings

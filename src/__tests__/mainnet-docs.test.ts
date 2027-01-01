@@ -15,20 +15,14 @@ const names = (path: string) => new Set([...read(path).matchAll(/^([A-Z][A-Z0-9_
 const FOLDER = 'docs/mainnet';
 const runbooks = readdirSync(FOLDER).map((f) => join(FOLDER, f));
 const PUBLIC_PAGE = 'content/docs/arc-mainnet.md';
+/** What somebody reads first. Each has to fit the exchange that is live, and only that one. */
+const FRONT = ['README.md', 'SECURITY.md', 'WHITEPAPER.md', 'docs/README.md', 'docs/architecture.md', 'docs/mainnet/README.md', 'docs/mainnet/claim-from-the-contract.md', 'examples/README.md'];
 
 describe('the mainnet guide and runbooks', () => {
   it('the settings template has every value the V3 deploy script asks for', () => {
     const asked = [...read('script/DeployProbexV3.s.sol').matchAll(/vm\.env(?:Uint|Address|String|Bytes32)\("([A-Z0-9_]+)"\)/g)].map((m) => m[1]);
     expect(asked.length).toBeGreaterThan(20);
     expect(asked.filter((name) => !names('.env.mainnet.example').has(name))).toEqual([]);
-  });
-
-  it('every setting named in the launch runbook is in a settings template', () => {
-    const known = new Set([...names('.env.example'), ...names('.env.mainnet.example')]);
-    const table = read(join(FOLDER, 'launch-runbook.md')).split('## 6.')[1].split('## 7.')[0];
-    const named = [...table.matchAll(/`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?:=[^`]*)?`/g)].map((m) => m[1]);
-    expect(named.length).toBeGreaterThan(15);
-    expect(named.filter((name) => !known.has(name) && name !== 'ORACLE_MIN_BOND')).toEqual([]);
   });
 
   it('has no secret in a template, and links only to files that exist', () => {
@@ -56,20 +50,30 @@ describe('the mainnet guide and runbooks', () => {
     expect(read('src/contracts/exchange/ProbexExchange.sol')).toContain('MIN_DISPUTE_WINDOW = 24 hours;'); expect(page).toContain('at least 24 hours');
   });
 
+  it('the front of the repository is about mainnet only, with its real address, roles, block and limits', () => {
+    const record = JSON.parse(read('deployments/arc-5042-exchange-opening.json'));
+    for (const file of FRONT) expect(read(file), file).not.toMatch(/testnet|test USDC|5042002|faucet/i);
+    const page = read('README.md');
+    for (const fact of [record.exchange, String(record.firstBlock), record.transaction, record.usdc, record.wallets.admin, record.wallets.arbiter, record.wallets.proposer, record.wallets.pauser, record.wallets.operator]) expect(page).toContain(fact);
+    const most = MAINNET_MOST_USDC; const now = MAINNET_LIMITS_USDC;
+    for (const row of [`One order | ${now.order} USDC | ${most.order} USDC`, `One market | ${now.market} USDC | ${most.market} USDC`, `All markets together | ${now.total} USDC | ${most.total.toLocaleString('en-US')} USDC`]) expect(page).toContain(row);
+    for (const file of ['SECURITY.md', 'docs/mainnet/README.md', 'docs/mainnet/claim-from-the-contract.md', 'docs/mainnet/exchange-emergency.md']) expect(read(file), file).toContain(record.exchange);
+    // The example reads the contract's own fields, in their order.
+    const fields = /struct MarketState \{([\s\S]*?)\n    \}/.exec(read('src/contracts/exchange/ExchangeSettlement.sol'))![1].replace(/\/\/\/.*/g, '').match(/(\w+);/g);
+    expect(/struct MarketState \{([^}]*)\}/.exec(read('examples/arc.mjs'))![1].match(/(\w+);/g)).toEqual(fields);
+  });
+
   it('gives one dispute time and one seed range everywhere: the ones the code uses', () => {
     const hours = `${V3_DISPUTE_SECONDS / 3600n} hours`;
     expect(hours).toBe('24 hours');
     const template = read('.env.mainnet.example');
     // The oracle policy stores this as the shortest dispute time a price market may ever have.
     expect(template).toMatch(new RegExp(`^ORACLE_MIN_LIVENESS=${V3_DISPUTE_SECONDS}$`, 'm'));
-    expect(read(join(FOLDER, 'incident-runbook.md'))).toContain(`You have ${hours}, counted from the proposal.`);
-    expect(read(join(FOLDER, 'launch-runbook.md'))).toContain(`Request, propose, wait ${hours}, finalize`);
     for (const file of [...runbooks, PUBLIC_PAGE, 'src/app/probex-console-internal/settlement/Queue.tsx']) {
       expect(read(file), file).not.toMatch(/(?:disput|propose)[^.\n]*\b2 hours|\b2 hours \(price\)|\b2 hours for/i);
     }
     const range = `${MAINNET_LIMITS.minSeed / 1_000_000n} to ${MAINNET_LIMITS.maxSeed / 1_000_000n}`;
     expect(range).toBe('10 to 100');
-    expect(read(join(FOLDER, 'README.md'))).toContain(`0 or ${range} USDC`);
     for (const file of ['.env.example', '.env.mainnet.example']) expect(read(file), file).toContain(`USDC seeded into each mainnet market: ${range}, or 0`);
     for (const file of [...runbooks, '.env.example', '.env.mainnet.example']) expect(read(file), file).not.toMatch(/\b25`? to `?100\b/);
   });

@@ -10,7 +10,7 @@ Operator [0x6c3D…C2F4](https://explorer.arc.io/address/0x6c3DbD20407B6e777Baa3
 Proposer [0xd0db…2957](https://explorer.arc.io/address/0xd0db4880e4F01A1D6064B475c7D6cc64D4992957) | Propose a result after the close | Skip the time to dispute
 Pauser [0x8786…2687](https://explorer.arc.io/address/0x878655d9Aebaf655272ae9081A8B5cC742812687) | Stop new matches, lower the limits | Stop results and payouts, or take funds
 Arbiter [0x53d0…1F9E](https://explorer.arc.io/address/0x53d093D7fB78B1642CB2D46Aaee040572c0D1F9E) | Decide a disputed result, within 48 hours | Act when nobody has disputed
-Admin and treasury [0x1121…49a5](https://explorer.arc.io/address/0x112199Fd2F2Ec07539F2A30103e989176ec149a5) | Give roles to other wallets (a new arbiter waits 2 days), collect fees and lost bonds | Take the USDC of a bet, or raise the limits above 10, 25 and 50 USDC
+Admin and treasury [0x1121…49a5](https://explorer.arc.io/address/0x112199Fd2F2Ec07539F2A30103e989176ec149a5) | Give roles to other wallets (a new arbiter waits 2 days), raise limits after 2 days, collect fees and lost bonds | Take the USDC of a bet, or raise the limits above 100, 250 and 1,000 USDC
 :::
 
 The arbiter and the admin are Safe wallets that need 2 of 3 signatures. All wallets belong to the Probex team. Our server also keeps the list of waiting orders and adds the markets.

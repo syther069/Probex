@@ -1,6 +1,6 @@
-# Probex on Arc mainnet, in Rust
+# Probex matching engine
 
-Closed and not deployed. The contract is in [`src/contracts/exchange`](../src/contracts/exchange), in Solidity.
+The Rust server behind the live markets on Arc mainnet. It works with one contract, [`ProbexExchange`](../src/contracts/exchange), and [Architecture](../docs/architecture.md) shows how the two fit together.
 
 | Crate | What it does |
 |---|---|
