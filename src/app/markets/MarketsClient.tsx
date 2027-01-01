@@ -12,6 +12,7 @@ import LiveActivity from '@/components/markets/LiveActivity';
 import Select from '@/components/ui/Select';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
+import Tooltip from '@/components/ui/Tooltip';
 import { cx } from '@/components/ui/cx';
 import type { MarketView, MarketSort } from '@/components/markets/MarketFiltersDrawer';
 import { compareMarkets, marketYesShare, MARKET_SORT_LABELS, MARKET_SORTS, type SortableMarket } from '@/lib/market-sort';
@@ -110,17 +111,19 @@ function useMarketBoundaryTime(markets: SerializableMarket[], renderedAt: number
 }
 
 function Legend() {
-  const item = (swatch: string, label: string) => (
-    <span className="inline-flex items-center gap-1.5 text-xs text-ink-2">
-      <span aria-hidden className={cx('h-2.5 w-1 rounded-full', swatch)} />{label}
-    </span>
+  const item = (swatch: string, label: string, about: string) => (
+    <Tooltip label={about} side="bottom">
+      <span className="inline-flex cursor-help items-center gap-1.5 text-xs text-ink-2">
+        <span aria-hidden className={cx('h-2.5 w-1 rounded-full', swatch)} />{label}
+      </span>
+    </Tooltip>
   );
   return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      {item('bg-ink', 'Market price')}
-      {item('bg-ai', 'AI forecast')}
-      {item('bg-info', 'X lean')}
-    </p>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {item('bg-ink', 'Market price', 'The chance of YES that the trades show. A YES price of 62 cents means people pay for a 62% chance.')}
+      {item('bg-ai', 'AI forecast', 'The chance of YES our AI agents give. It is the middle of their answers, and it can be wrong.')}
+      {item('bg-info', 'X lean', 'The share of the posts we read on X that expect YES. It is not a forecast, and not every market has one.')}
+    </div>
   );
 }
 

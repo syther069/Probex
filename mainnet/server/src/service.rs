@@ -33,7 +33,7 @@ const DAY: u64 = 86_400;
 /// How long a request waits for the time of the store. Without it, everything that is kept counts as old.
 const TIME_WITHIN: Duration = Duration::from_secs(4);
 /// Waiting orders and wallets in one transaction. Far below Arc's limit of 16.7 million gas.
-const MAX_MAKERS: usize = 20;
+pub(crate) const MAX_MAKERS: usize = 20;
 const MAX_WALLETS: usize = 50;
 /// How often one round plans again after closing an order that turned out to be no good.
 const MAX_PLANS: usize = 100;

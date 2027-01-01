@@ -78,8 +78,8 @@ export function checkRules(rules: ExchangeRules, clients: Clients): void {
   }
 }
 
-export async function placeOrder(clients: Clients, { market, rules, side, tokens, cents, onStep }: {
-  market: Pick<ExchangeMarket, 'id' | 'feeBps' | 'tradingEnds'>; rules: ExchangeRules; side: Side; tokens: bigint; cents: number; onStep: (step: PlaceStep) => void;
+export async function placeOrder(clients: Clients, { market, rules, side, tokens, cents, allowFor, onStep }: {
+  market: Pick<ExchangeMarket, 'id' | 'feeBps' | 'tradingEnds'>; rules: ExchangeRules; side: Side; tokens: bigint; cents: number; /** What this order and the next ones take, so several need one permission. */ allowFor?: bigint; onStep: (step: PlaceStep) => void;
 }): Promise<{ hash: Hex; order: OrderView | null }> {
   const { chain, usdc, publicClient, walletClient, account } = clients;
   const exchange = siteExchange(clients);
@@ -89,7 +89,8 @@ export async function placeOrder(clients: Clients, { market, rules, side, tokens
   let approvedNow = false;
   if (side.buy) {
     // Exactly what the waiting orders and this one can take, never an unlimited permission.
-    const need = wallet.needed + mostItTakes(tokens, cents, market.feeBps);
+    const own = mostItTakes(tokens, cents, market.feeBps);
+    const need = wallet.needed + (allowFor !== undefined && allowFor > own ? allowFor : own);
     if (need > wallet.usdc) throw new ExchangeError('not_enough_usdc');
     if (need > wallet.approved) {
       onStep('approving');

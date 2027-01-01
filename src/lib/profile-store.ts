@@ -51,6 +51,21 @@ export async function readPublicFields(address: string): Promise<PublicFields | 
   return row && publicFieldsOf(row);
 }
 
+/** For the owner's console only: every field and when the account was made, the newest first. */
+export type ConsoleProfile = OwnProfile & { address: string; createdAt: string; updatedAt: string };
+export async function listProfiles(most = 500): Promise<ConsoleProfile[]> {
+  try {
+    const rows = await getAccountsSql()`
+      select address, username, bio, avatar_url, x_handle, discord_name, email, public_profile, public_positions, public_history, public_links, created_at, updated_at
+      from profiles order by created_at desc limit ${most}` as Row[];
+    return rows.map((row) => ({ ...ownProfileOf(row), address: String(row.address), createdAt: new Date(row.created_at as string).toISOString(), updatedAt: new Date(row.updated_at as string).toISOString() }));
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    // Only the code, as above.
+    throw new Error(typeof code === 'string' ? `error ${code}` : 'no answer');
+  }
+}
+
 /** Creates or replaces the profile. Without `visibility` a new profile is private and an existing one keeps its switches. */
 export async function saveProfile(address: string, v: ProfileValues, visibility: Visibility | null): Promise<OwnProfile> {
   const show = visibility ?? { profile: null, positions: null, history: null, links: null };

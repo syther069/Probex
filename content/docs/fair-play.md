@@ -32,6 +32,7 @@ So these rules do not promise that every market is fair. The best protection com
 
 - Our team chooses the markets, proposes the results and decides disputes. [Who controls what](/docs/who-controls-what) lists the wallets.
 - Team members make test trades on testnet.
+- On mainnet we can offer trades ourselves, so that there is somebody to trade with. These orders come from the wallet that also proposes the results. [Who controls what](/docs/who-controls-what) names it.
 - There is **no rule yet** that stops team members from trading in a market whose result we propose. That is a conflict of interest, and on mainnet it is about real money. Dispute a result that looks wrong.
 
 ## Report a problem

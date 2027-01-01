@@ -23,6 +23,7 @@ use crate::chain::Outcome;
 use crate::clock::Clock;
 use crate::history::{Event, Match, What};
 use crate::store::{Added, Closed, Inserted, Pending, Record, Store, StoreError};
+use crate::support::{MOST_AN_HOUR, Message, NewMessage};
 
 /// The number in `exchange_about` this server works with.
 pub const VERSION: i32 = 1;
@@ -703,6 +704,14 @@ impl Store for PgStore {
         self.records("wallet = $1 and (closed is null or placed_at >= $2)", params).await
     }
 
+    async fn newest_orders(&self, most: usize) -> Answer<Vec<Record>> {
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
+        let which = "seq in (select seq from exchange_orders order by seq desc limit $1)";
+        let mut found = self.records(which, &[(&most, Type::INT8)]).await?;
+        found.reverse();
+        Ok(found)
+    }
+
     async fn traders(&self, market: B256) -> Answer<Vec<Address>> {
         let sql = "select wallet from exchange_orders where market_id = $1 and filled > 0
             union select wallet from exchange_events where market_id = $1 and kind = 'matched'
@@ -764,6 +773,47 @@ impl Store for PgStore {
 
     async fn wallet_events(&self, wallet: Address) -> Answer<Vec<Event>> {
         self.some_events("wallet = $1 or taker = $1", &[(&wallet.as_slice(), Type::BYTEA)]).await
+    }
+
+    async fn add_message(&self, m: NewMessage) -> Answer<bool> {
+        let sql = "insert into support_messages (kind, network, message, contact, wallet, link)
+            select $1, $2, $3, $4, $5, $6
+            where (select count(*) from support_messages where at > now() - interval '1 hour') < $7 returning 1";
+        let params: Params = &[
+            (&m.kind, Type::TEXT),
+            (&m.network, Type::TEXT),
+            (&m.message, Type::TEXT),
+            (&m.contact, Type::TEXT),
+            (&m.wallet, Type::TEXT),
+            (&m.link, Type::TEXT),
+            (&MOST_AN_HOUR, Type::INT8),
+        ];
+        Ok(!self.ask(sql, params).await?.is_empty())
+    }
+
+    async fn messages(&self, most: usize) -> Answer<Vec<Message>> {
+        let sql = "select id, extract(epoch from at)::bigint, kind, network, message, contact, wallet, link, done
+            from support_messages order by id desc limit $1";
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
+        let message = |row: &Row| {
+            Ok(Message {
+                id: get(row, 0)?,
+                at: get(row, 1)?,
+                kind: get(row, 2)?,
+                network: get(row, 3)?,
+                message: get(row, 4)?,
+                contact: get(row, 5)?,
+                wallet: get(row, 6)?,
+                link: get(row, 7)?,
+                done: get(row, 8)?,
+            })
+        };
+        self.ask(sql, &[(&most, Type::INT8)]).await?.iter().map(message).collect()
+    }
+
+    async fn mark_message(&self, id: i64, done: bool) -> Answer<bool> {
+        let sql = "update support_messages set done = $2 where id = $1 returning 1";
+        Ok(!self.ask(sql, &[(&id, Type::INT8), (&done, Type::BOOL)]).await?.is_empty())
     }
 
     async fn take_turn(&self, who: u64, time: Duration) -> Answer<bool> {

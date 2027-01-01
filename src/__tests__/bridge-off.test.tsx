@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('@/app/support/SupportForm', () => ({ default: () => null }));
 import SupportPage from '@/app/support/page';
 import Footer from '@/components/layout/Footer';
 import { WalletMenuPanel } from '@/components/wallet/WalletMenuPanel';

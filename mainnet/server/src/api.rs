@@ -22,11 +22,13 @@ use tokio::sync::{Notify, Semaphore, watch};
 use crate::analytics::AnalyticsView;
 use crate::chain::Chain;
 use crate::config::Secret;
+use crate::desk::CopyFrom;
 use crate::history::MOST_BLOCKS;
 use crate::listing::{ListError, Signature};
 use crate::seed::Entry;
 use crate::service::{CancelAnswer, Placed, Reject, Service, Step, WorkError};
 use crate::store::Store;
+use crate::support::{MOST_SHOWN, Message, NewMessage};
 use crate::views::{MarketView, OrderView, refusal_code};
 
 /// A signature of 8,192 bytes is 16,384 characters.
@@ -206,6 +208,11 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             .route("/v1/orders/{hash}", get(order::<S, C>))
             .route("/v1/orders/{hash}/cancel", post(cancel::<S, C>))
             .route(WORK, post(work::<S, C>))
+            .route("/v1/desk/fund", post(fund::<S, C>))
+            .route("/v1/desk/copy", post(copy::<S, C>).layer(DefaultBodyLimit::max(MOST_MARKET_BODY)))
+            .route("/v1/desk/activity", get(activity::<S, C>))
+            .route("/v1/support", get(messages::<S, C>).post(add_message::<S, C>).layer(DefaultBodyLimit::max(MOST_MARKET_BODY)))
+            .route("/v1/support/{id}", post(mark_message::<S, C>))
             .fallback(async || Code::new(StatusCode::NOT_FOUND, "not_found"))
             .method_not_allowed_fallback(async || Code::new(StatusCode::METHOD_NOT_ALLOWED, "not_found"))
             .layer(DefaultBodyLimit::max(MOST_BODY))
@@ -912,6 +919,83 @@ async fn hide_market<S: Store + 'static, C: Chain + 'static>(
         result: &'static str,
     }
     Ok(json(StatusCode::OK, &Body { result: if hidden { "hidden" } else { "not_listed" } }))
+}
+
+// ------------------------------------------------------------------------------- for the owner's console, and the Support page
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FundBody {
+    wallet: Address,
+    market: B256,
+    #[serde(deserialize_with = "whole")]
+    usdc: u128,
+    yes_cents: u8,
+    gap: u8,
+}
+
+async fn fund<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    body: axum::body::Bytes,
+) -> Result<Response, Code> {
+    let b: FundBody = read(&body)?;
+    Ok(json(StatusCode::OK, &app.service.fund_plan(b.wallet, b.market, b.usdc, b.yes_cents, b.gap).await?))
+}
+
+async fn copy<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    body: axum::body::Bytes,
+) -> Result<Response, Code> {
+    let from: CopyFrom = read(&body)?;
+    Ok(json(StatusCode::OK, &app.service.copy_market(from).await?))
+}
+
+async fn activity<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Result<Response, Code> {
+    let _in_time = app.read_on(false).await;
+    Ok(json(StatusCode::OK, &app.service.activity().await?))
+}
+
+async fn messages<S: Store + 'static, C: Chain + 'static>(State(app): Shared<S, C>) -> Result<Response, Code> {
+    #[derive(Serialize)]
+    struct Body {
+        messages: Vec<Message>,
+    }
+    let messages = app.service.store.messages(MOST_SHOWN).await.map_err(WorkError::Store)?;
+    Ok(json(StatusCode::OK, &Body { messages }))
+}
+
+#[derive(Serialize)]
+struct KeptBody {
+    kept: bool,
+}
+
+async fn add_message<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    body: axum::body::Bytes,
+) -> Result<Response, Code> {
+    let message: NewMessage = read(&body)?;
+    let message = message.checked().map_err(|code| Code::new(StatusCode::UNPROCESSABLE_ENTITY, code))?;
+    if app.service.store.add_message(message).await.map_err(WorkError::Store)? {
+        return Ok(json(StatusCode::CREATED, &KeptBody { kept: true }));
+    }
+    Err(Code::new(StatusCode::TOO_MANY_REQUESTS, "too_many_requests"))
+}
+
+async fn mark_message<S: Store + 'static, C: Chain + 'static>(
+    State(app): Shared<S, C>,
+    Path(message): Path<String>,
+    body: axum::body::Bytes,
+) -> Result<Response, Code> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Body {
+        done: bool,
+    }
+    let Body { done } = read(&body)?;
+    if app.service.store.mark_message(id(&message)?, done).await.map_err(WorkError::Store)? {
+        return Ok(json(StatusCode::OK, &KeptBody { kept: true }));
+    }
+    Err(NOT_FOUND)
 }
 
 /// For our site, after it has answered its visitor. While this is open, a host that pauses programs without requests lets this

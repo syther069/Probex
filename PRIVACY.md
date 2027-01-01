@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 26, 2026
+**Last Updated:** January 1, 2027
 
 This Privacy Policy explains the data processed when you use the Probex interface, its operated services, and the selected smart contract.
 
@@ -10,6 +10,8 @@ Probex minimizes application data where practical, but using the interface and i
 *   **Profiles and uploads:** If you create a profile, its username, bio, and avatar URL are public on-chain. Avatar files are sent to the configured image host after the wallet signs a short-lived upload authorization. The service stores the authorization signature and wallet address to prevent replay and enforce upload limits.
 *   **Your country:** If we have closed new buys on Arc mainnet for some countries, we compare the country that our hosting provider derives from your IP address with that list when you open the trade window and when you buy. We do not store it. This check is off unless we turn it on.
 *   **Terms acceptance:** Before your first buy on Arc mainnet, your browser remembers that you accepted the Terms with that wallet. This stays in your browser and is not sent to us.
+*   **Messages to us:** When you write on the Support page, we store the message, its time, the network you were on, and the contact, link and wallet address that you choose to add. Only our team reads it, to answer you and to fix problems. Ask us on the Support page to delete it.
+*   **What our team sees:** Our team can look up a wallet's profile, including its email and the fields you keep private, and its orders and trades on Arc mainnet, to help people and to find misuse. Each look at a profile is logged.
 *   **Operational data:** Hosting, RPC, database, wallet-connection, AI, sports-data, and image-hosting providers may receive ordinary request metadata such as IP address, browser information, timestamps, and requested resources under their own policies.
 
 ## 2. Blockchain Transparency

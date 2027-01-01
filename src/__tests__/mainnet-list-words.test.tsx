@@ -33,7 +33,7 @@ const page = (over: object, ai?: ForecastSummary) => {
 describe('the Markets list on mainnet', () => {
   it('is the list of testnet: the same columns, legend, order and sorts, with the forecast that was made', () => {
     const shown = page({}, FORECAST);
-    for (const part of ['Where the AI, X and the price disagree. Trades use real USDC on Arc mainnet.', '|Market price|AI forecast|X lean|', 'sorted by biggest ai gap', '|Market|Market, AI and X|Trade|', `drawer:${Object.keys(MARKET_SORT_LABELS).join(',')}`]) expect(shown).toContain(part);
+    for (const part of ['Where the AI, X and the price disagree. Trades use real USDC on Arc mainnet.', '|Market price|', '|AI forecast|', '|X lean|', 'The chance of YES that the trades show.', 'The chance of YES our AI agents give.', 'The share of the posts we read on X that expect YES.', 'sorted by biggest ai gap', '|Market|Market, AI and X|Trade|', `drawer:${Object.keys(MARKET_SORT_LABELS).join(',')}`]) expect(shown).toContain(part);
     expect(shown).toMatch(/AI \|62%/); expect(shown).toContain('2 of 3 agents agree'); expect(shown).toContain('AI output can be wrong. Not financial advice.');
     expect(shown).toContain('An order waits until someone takes the other side.');
     // No tab for a kind of market that this network does not have.
@@ -76,7 +76,7 @@ describe('the Markets list on mainnet', () => {
   });
   it('stays as it is on testnet', () => {
     const shown = page({ version: 'v2_1', testnet: true });
-    for (const part of ['Where the AI, X and the price disagree. Trades use test USDC on Arc Testnet.', '|Market price|AI forecast|X lean|', 'sorted by biggest ai gap', '|Market|Market, AI and X|Trade|', 'what you can claim']) expect(shown).toContain(part);
+    for (const part of ['Where the AI, X and the price disagree. Trades use test USDC on Arc Testnet.', '|Market price|', '|AI forecast|', '|X lean|', 'The chance of YES that the trades show.', 'The chance of YES our AI agents give.', 'The share of the posts we read on X that expect YES.', 'sorted by biggest ai gap', '|Market|Market, AI and X|Trade|', 'what you can claim']) expect(shown).toContain(part);
   });
 });
 

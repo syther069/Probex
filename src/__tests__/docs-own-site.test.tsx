@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 /** Owner, 26 December 2026: the docs are apart from the app, and every link to them opens a new tab. */
 const at = vi.hoisted(() => ({ path: '/docs/settlement' }));
+vi.mock('@/app/support/SupportForm', () => ({ default: () => null }));
 vi.mock('next/navigation', () => ({ usePathname: () => at.path, useRouter: () => ({ push: () => {} }) }));
 vi.mock('@/hooks/useUnclaimedWinnings', () => ({ useUnclaimedWinnings: () => 0 }));
 vi.mock('@/components/layout/AppTopBar', () => ({ default: () => <i>APP BAR</i>, TopBarActions: () => null }));

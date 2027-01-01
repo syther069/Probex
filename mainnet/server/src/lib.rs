@@ -6,6 +6,7 @@ pub mod api;
 pub mod chain;
 pub mod clock;
 pub mod config;
+pub mod desk;
 pub mod evm;
 pub mod history;
 pub mod listing;
@@ -15,6 +16,7 @@ pub mod seed;
 pub mod service;
 pub mod signal;
 pub mod store;
+pub mod support;
 pub mod views;
 
 pub use chain::{Chain, ChainError};

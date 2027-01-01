@@ -4,7 +4,7 @@
 Trading on Arc mainnet uses **real USDC, and you can lose all of it**. The contract is new. **No outside firm has audited it**, and a bug in it can lose your money. Only use what you can afford to lose. If you want to try Probex without money, choose testnet with the button at the top of every page.
 :::
 
-Mainnet does not work like our testnet markets. There is no pool. You trade with another person: your order is matched with somebody else's.
+Mainnet does not work like our testnet markets. There is no pool. You trade with another person: your order is matched with somebody else's. Sometimes that is us: our team can offer trades from [its own wallet](/docs/fair-play#our-own-team), so that a new market is not empty.
 
 ## The limits
 

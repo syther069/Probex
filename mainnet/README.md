@@ -182,7 +182,9 @@ per address: behind a host, a stranger and our site come from the same one.
 
 ## The database
 
-Somebody applies `server/migrations/001_orders.sql` to an empty database once. The server never makes or changes a table. At its
+Somebody applies `server/migrations/001_orders.sql` to an empty database once. `002_support.sql` adds the table for
+the messages of the Support page; until it is there, only `/v1/support` answers with 503. The console's own paths (`/v1/desk/fund`,
+`/v1/desk/copy`, `/v1/desk/activity`) are in `server/src/desk.rs`: they sign, send and store nothing. The server never makes or changes a table. At its
 start and with every new connection it checks that the tables are there and have its version, that the database can be written,
 and that it belongs to this exchange on this chain, which the first start writes down. So every exchange needs a database of its
 own, and so does a private chain that was started afresh. Its user needs to read, insert and change rows and to run the functions,

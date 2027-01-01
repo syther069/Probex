@@ -46,7 +46,7 @@ import {
 import { getNetwork } from '@/lib/networks';
 
 const CONSOLE_DIR = 'src/app/probex-console-internal';
-const VIEW_PAGES = ['page', 'users/page', 'users/[address]/page', 'markets/page', 'trades/page', 'costs/page',
+const VIEW_PAGES = ['support/page', 'page', 'users/page', 'users/[address]/page', 'markets/page', 'trades/page', 'costs/page',
   'creation/page', 'settlement/page', 'controls/page', 'report/page', 'audit/page'] as const;
 
 type PageModule = { default: (props: unknown) => Promise<unknown> };
@@ -66,6 +66,7 @@ const LOADERS: Record<(typeof VIEW_PAGES)[number], () => Promise<unknown>> = {
   'controls/page': () => import('@/app/probex-console-internal/controls/page'),
   'report/page': () => import('@/app/probex-console-internal/report/page'),
   'audit/page': () => import('@/app/probex-console-internal/audit/page'),
+  'support/page': () => import('@/app/probex-console-internal/support/page'),
 };
 const load = (page: (typeof VIEW_PAGES)[number]) => LOADERS[page]() as Promise<PageModule>;
 

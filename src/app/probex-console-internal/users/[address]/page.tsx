@@ -21,7 +21,11 @@ export default async function ConsoleUser({ params, searchParams }: Props) {
   const { session, config } = await requireAdminSession(`/users/${address}`, searchParams);
   const network = consoleNetwork(await searchParams, buildNetwork());
   const base = `/${config.slug}`;
-  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/users" />;
+  if (onExchange(network)) {
+    // The same rule on mainnet: first the note that somebody looked, then the data.
+    if (networkDatabaseReady(network)) await audit(network, session.passkeyId, 'view_user', { address });
+    return <ExchangeView base={base} network={network} view="/users" ask={{ wallet: address, one: true }} />;
+  }
   if (!networkDatabaseReady(network)) {
     return <ConsoleShell base={base} network={network} view="/users"><NotConfigured network={network} /></ConsoleShell>;
   }

@@ -3,9 +3,10 @@ import { memoryAdminStore } from './helpers/admin-console';
 
 /** The console hands the owner's signed request on. The passkey session opens the door, and the exchange server checks the signature. */
 const ORIGIN = 'https://probex.test';
-const h = vi.hoisted(() => ({ store: null as unknown, ask: vi.fn(), open: true }));
+const h = vi.hoisted(() => ({ store: null as unknown, ask: vi.fn(), market: vi.fn(), open: true }));
 vi.mock('@/lib/admin/store', async (original) => ({ ...(await original<object>()), sqlAdminStore: () => h.store }));
 vi.mock('@/lib/exchange/server', async (original) => ({ ...(await original<object>()), askExchange: h.ask, exchangeUrl: () => (h.open ? 'http://127.0.0.1:8797' : null) }));
+vi.mock('@/lib/exchange/testnet-market', () => ({ testnetMarket: h.market }));
 import { GET, POST } from '@/app/probex-console-internal/exchange/[step]/route';
 import { ADMIN_COOKIE, createSession } from '@/lib/admin/session';
 import { ExchangeUnavailable } from '@/lib/exchange/server';
@@ -44,5 +45,17 @@ describe('the request of the owner', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     h.ask.mockRejectedValueOnce(new ExchangeUnavailable('TimeoutError')); const r = await call('add', {});
     expect([r.status, await r.json()]).toEqual([503, { error: 'exchange_unavailable' }]); quiet.mockRestore();
+  });
+  it('asks for a plan, copies a testnet market and marks a message, each at its own path', async () => {
+    h.ask.mockResolvedValue({ status: 200, json: {} });
+    await call('fund', { usdc: '1' }); expect(h.ask).toHaveBeenLastCalledWith('desk/fund', '{"usdc":"1"}');
+    await call('mark', { id: 7, done: true, more: 1 }); expect(h.ask).toHaveBeenLastCalledWith('support/7', '{"done":true}');
+    h.market.mockResolvedValueOnce({ market: { question: 'Q' } }); await call('copy', { link: 'L' });
+    expect([h.market.mock.lastCall, h.ask.mock.lastCall]).toEqual([['L'], ['desk/copy', '{"question":"Q"}']]);
+    h.ask.mockClear();
+    h.market.mockResolvedValueOnce({ error: 'not_on_testnet' }); const gone = await call('copy', { link: 'L' }); expect([gone.status, await gone.json()]).toEqual([422, { error: 'not_on_testnet' }]);
+    for (const bad of [{ id: '../x', done: true }, { id: 1.5, done: true }, { id: 1, done: 'yes' }]) expect((await call('mark', bad)).status).toBe(400);
+    for (const step of ['fund', 'copy', 'mark']) expect((await call(step, {}, { cookie: 'x' })).status).toBe(404);
+    expect(h.ask).not.toHaveBeenCalled();
   });
 });

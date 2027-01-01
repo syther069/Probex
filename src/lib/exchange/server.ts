@@ -7,6 +7,7 @@
 import { after } from 'next/server';
 import { getNetwork } from '@/lib/networks';
 import { exchangeLocal } from './local';
+import { readActivity, readMessages, type Activity, type SupportMessage } from './desk';
 import { readAnalytics, readHealth, readMarket, readMarkets, type ExchangeHealth, type ExchangeMarket, type ExchangeNumbers } from './types';
 
 const HERE = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -141,6 +142,20 @@ export async function exchangeForConsole(): Promise<{ markets: unknown; health: 
   const [markets, health] = await Promise.all([ask('markets', (json) => { readMarkets(json); return json; }), ask('health', readHealth)]);
   finishWork();
   return { markets, health };
+}
+
+/** Who did what, for the console. Throws when it cannot be read. */
+export async function exchangeActivity(): Promise<Activity> {
+  const { status, json } = await askExchange('desk/activity');
+  if (status !== 200) throw new ExchangeUnavailable(String(status));
+  return readActivity(json);
+}
+
+/** What visitors wrote on the Support page, for the console. Throws when it cannot be read, also before its table is made. */
+export async function supportMessages(): Promise<SupportMessage[]> {
+  const { status, json } = await askExchange('support');
+  if (status !== 200) throw new ExchangeUnavailable(String(status));
+  return readMessages(json);
 }
 
 /** One market, or null when the exchange does not have it. */

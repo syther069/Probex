@@ -1,5 +1,5 @@
 /** The console pages a sign-in can lead back to, as paths below the private console path. The home page is the empty one. */
-const PAGE = /^(?:\/(?:settlement|creation|markets|trades|users|controls|report|costs|audit)|\/users\/0x[0-9a-fA-F]{40})?$/;
+const PAGE = /^(?:\/(?:settlement|creation|markets|trades|users|controls|report|costs|audit|support)|\/users\/0x[0-9a-fA-F]{40})?$/;
 
 /**
  * Where to go after a sign-in. The value comes from the address bar, so only a known console page passes, with its filters

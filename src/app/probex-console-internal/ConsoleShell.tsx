@@ -17,6 +17,7 @@ const VIEWS = [
   ['/report', 'X Intents report'],
   ['/costs', 'Costs'],
   ['/audit', 'Audit log'],
+  ['/support', 'Support'],
 ] as const;
 
 /** Header with the network switch and the view links. Testnet uses the warning colour, as the site's testnet banner does, so the two networks are never confused. */

@@ -9,12 +9,14 @@ use alloy::primitives::{Address, B256};
 use probex_core::{Market, Terms};
 use probex_server::history::Event;
 use probex_server::store::{Added, Inserted, Pending, Record, StoreError};
+use probex_server::support::{Message, NewMessage};
 use probex_server::{Closed, MemoryStore, PgStore, Store};
 use tokio::sync::Notify;
 
 type Answer<T> = Result<T, StoreError>;
 
 pub const TABLES: &str = include_str!("../../migrations/001_orders.sql");
+pub const SUPPORT: &str = include_str!("../../migrations/002_support.sql");
 pub const PLACE: (u64, Address) = (31_337, Address::repeat_byte(0xE5));
 
 #[derive(Clone)]
@@ -53,6 +55,7 @@ pub async fn new_schema() -> String {
 pub async fn new_tables() -> String {
     let url = new_schema().await;
     client(&url).await.batch_execute(TABLES).await.expect("the tables are made");
+    client(&url).await.batch_execute(SUPPORT).await.expect("the table of the messages is made");
     url
 }
 
@@ -85,6 +88,7 @@ macro_rules! every_method {
         order(hash: B256) -> Option<Record>,
         open_orders(market: B256) -> Vec<Record>,
         wallet_orders(wallet: Address, since: u64) -> Vec<Record>,
+        newest_orders(most: usize) -> Vec<Record>,
         traders(market: B256) -> Vec<Address>,
         close_order(who: u64, hash: B256, why: Closed) -> bool,
         update(hash: B256, filled: u128, closed: Option<Closed>) -> (),
@@ -96,6 +100,9 @@ macro_rules! every_method {
         take_turn(who: u64, time: Duration) -> bool,
         end_turn(who: u64) -> (),
         pending() -> Option<Pending>,
+        add_message(message: NewMessage) -> bool,
+        messages(most: usize) -> Vec<Message>,
+        mark_message(id: i64, done: bool) -> bool,
         }
     };
 }

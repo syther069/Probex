@@ -98,16 +98,16 @@ export class BadAnswer extends Error {}
 
 type Raw = Record<string, unknown>;
 const bad = (what: string): never => { throw new BadAnswer(what); };
-const object = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? v as Raw : bad('object'));
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : bad('list'));
-const text = (v: unknown): string => (typeof v === 'string' ? v : bad('text'));
-const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : bad('flag'));
-const int = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : bad('number'));
-const cents = (v: unknown): number => { const n = int(v); return n >= 1 && n <= 99 ? n : bad('price'); };
-const whole = (v: unknown): bigint => (typeof v === 'string' && /^\d{1,78}$/.test(v) ? BigInt(v) : bad('amount'));
-const hash = (v: unknown): Hex => (typeof v === 'string' && /^0x[0-9a-f]{64}$/.test(v) ? v as Hex : bad('hash'));
-const address = (v: unknown): Address => (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v) ? v as Address : bad('address'));
-const one = <const T extends string>(v: unknown, of: readonly T[]): T => (of.includes(v as T) ? v as T : bad('word'));
+export const object = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? v as Raw : bad('object'));
+export const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : bad('list'));
+export const text = (v: unknown): string => (typeof v === 'string' ? v : bad('text'));
+export const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : bad('flag'));
+export const int = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : bad('number'));
+export const cents = (v: unknown): number => { const n = int(v); return n >= 1 && n <= 99 ? n : bad('price'); };
+export const whole = (v: unknown): bigint => (typeof v === 'string' && /^\d{1,78}$/.test(v) ? BigInt(v) : bad('amount'));
+export const hash = (v: unknown): Hex => (typeof v === 'string' && /^0x[0-9a-f]{64}$/.test(v) ? v as Hex : bad('hash'));
+export const address = (v: unknown): Address => (typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v) ? v as Address : bad('address'));
+export const one = <const T extends string>(v: unknown, of: readonly T[]): T => (of.includes(v as T) ? v as T : bad('word'));
 const levels = (v: unknown): Level[] => list(v).map(object).map((l) => ({ cents: cents(l.cents), amount: whole(l.amount) }));
 
 export function readRules(v: unknown): ExchangeRules {

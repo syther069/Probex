@@ -11,6 +11,7 @@ use probex_core::{Market, Order, Refusal, Terms};
 use serde::{Deserialize, Serialize};
 
 use crate::history::{Event, What};
+use crate::support::{MOST_AN_HOUR, Message, NewMessage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
@@ -139,6 +140,8 @@ pub trait Store: Send + Sync {
     fn open_orders(&self, market: B256) -> impl Future<Output = Answer<Vec<Record>>> + Send;
     /// Open orders of a wallet, and those placed at or after `since`.
     fn wallet_orders(&self, wallet: Address, since: u64) -> impl Future<Output = Answer<Vec<Record>>> + Send;
+    /// The orders that were stored last, in every market, newest first. For the owner's console.
+    fn newest_orders(&self, most: usize) -> impl Future<Output = Answer<Vec<Record>>> + Send;
     /// Wallets that traded in this market, by the events and by their orders here: the events can be a moment behind, and
     /// the orders are gone when the store was lost.
     fn traders(&self, market: B256) -> impl Future<Output = Answer<Vec<Address>>> + Send;
@@ -166,6 +169,13 @@ pub trait Store: Send + Sync {
     fn pending(&self) -> impl Future<Output = Answer<Option<Pending>>> + Send;
     /// Replaces the note about the transaction under way. False, and nothing changes, when `who` does not have the turn.
     fn set_pending(&self, who: u64, pending: Option<Pending>) -> impl Future<Output = Answer<bool>> + Send;
+
+    /// Keeps what a visitor wrote to us. False, and nothing is kept, when too many came within an hour.
+    fn add_message(&self, message: NewMessage) -> impl Future<Output = Answer<bool>> + Send;
+    /// Newest first.
+    fn messages(&self, most: usize) -> impl Future<Output = Answer<Vec<Message>>> + Send;
+    /// Marks a message as done, or as open again. False when there is none.
+    fn mark_message(&self, id: i64, done: bool) -> impl Future<Output = Answer<bool>> + Send;
 }
 
 /// Everything in memory, for tests and for trying things out. Copies share it, as several servers share one database. Not for a
@@ -186,6 +196,7 @@ struct Memory {
     versions: HashMap<Address, u64>,
     turn: Option<(u64, Instant)>,
     pending: Option<Pending>,
+    messages: Vec<Message>,
 }
 
 impl MemoryStore {
@@ -337,6 +348,10 @@ impl Store for MemoryStore {
         Ok(self.lock().orders.iter().filter(mine).cloned().collect())
     }
 
+    async fn newest_orders(&self, most: usize) -> Answer<Vec<Record>> {
+        Ok(self.lock().orders.iter().rev().take(most).cloned().collect())
+    }
+
     async fn traders(&self, market: B256) -> Answer<Vec<Address>> {
         let m = self.lock();
         let mut out: Vec<Address> =
@@ -404,5 +419,26 @@ impl Store for MemoryStore {
         }
         m.pending = pending;
         Ok(true)
+    }
+
+    async fn add_message(&self, new: NewMessage) -> Answer<bool> {
+        let at = self.now().await?.as_secs().cast_signed();
+        let mut m = self.lock();
+        let lately = m.messages.iter().filter(|x| at - x.at < 3_600).count();
+        if lately >= MOST_AN_HOUR as usize {
+            return Ok(false);
+        }
+        let id = m.messages.len() as i64 + 1;
+        let NewMessage { kind, network, message, contact, wallet, link } = new;
+        m.messages.push(Message { id, at, kind, network, message, contact, wallet, link, done: false });
+        Ok(true)
+    }
+
+    async fn messages(&self, most: usize) -> Answer<Vec<Message>> {
+        Ok(self.lock().messages.iter().rev().take(most).cloned().collect())
+    }
+
+    async fn mark_message(&self, id: i64, done: bool) -> Answer<bool> {
+        Ok(self.lock().messages.iter_mut().find(|m| m.id == id).map(|m| m.done = done).is_some())
     }
 }

@@ -16,6 +16,8 @@ import { friendlyError } from '@/lib/v2-trade-ui';
 import { button } from '../ActionConfirm';
 import { Section, unixTime } from '../ConsoleShell';
 import NavLink from '../NavLink';
+import FundMarket from './FundMarket';
+import ImportMarkets, { Waiting } from './ImportMarkets';
 import { ArcNote, WordsNote } from './Settlement';
 import { SigningWallet } from './Sign';
 import { ConsoleState, rowsOf, useAnswer, useConsole, useMarketList, type Answer } from './useConsole';
@@ -64,13 +66,17 @@ export function ExactMarket({ draft: d, feeBps, now }: { draft: Draft; feeBps: n
 }
 
 type Checked = { draft: Draft; rules: ExchangeRules };
-function AddMarket({ listed, post, onAdded }: { listed: ReadonlySet<Hex>; post: Post; onAdded: (listed: Listed) => void }) {
+function AddMarket({ base, listed, post, onAdded }: { base: string; listed: ReadonlySet<Hex>; post: Post; onAdded: (listed: Listed) => void }) {
   const [form, setForm] = useState<Form>(EMPTY);
+  /** Testnet markets from pasted links that come after the one in the form. */
+  const [next, setNext] = useState<Form[]>([]);
   const [asked, setAsked] = useState(false);
   const [checked, setChecked] = useState<Checked | null>(null);
   const { arc } = useConsole();
   const rules = useQuery({ queryKey: ['exchange-rules'], queryFn: fetchRules, staleTime: 60_000, retry: 2 });
-  const request = useRequest((done) => { onAdded(done); setChecked(null); setForm(EMPTY); setAsked(false); });
+  /** The first of these goes into the form, and the others wait. */
+  const show = (forms: Form[]) => { setChecked(null); setForm(forms[0] ?? EMPTY); setNext(forms.slice(1)); setAsked(forms.length > 0); };
+  const request = useRequest((done) => { onAdded(done); show(next); });
   const draft = draftFrom(form);
   const now = arc?.now ?? 0;
   const problems = (() => {
@@ -94,6 +100,8 @@ function AddMarket({ listed, post, onAdded }: { listed: ReadonlySet<Hex>; post: 
     {request.said}
   </div>;
   return <div className="space-y-3">
+    <ImportMarkets base={base} onLoaded={(forms) => { request.reset(); show(forms); }} />
+    <Waiting count={next.length} onSkip={() => { request.reset(); show(next); }} />
     <p className={note}>The words, times and numbers of a market can never be changed. You see all of them again before you sign.</p>
     <label className="block text-xs">Category
       <select className={field} value={form.category} onChange={set('category')}><option value="">Choose</option>{CATEGORIES.map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}</select>
@@ -151,7 +159,7 @@ function Listing({ base, ids, words, health, lines, post, onAdded, onHidden }: {
   const listed = useMemo(() => new Set(ids), [ids]);
   const rows = arc ? rowsOf(arc, ids, words) : [];
   return <>
-    <Section title="Add a market">{blocked ? <p className="text-sm text-ink-2">{blocked}</p> : <AddMarket listed={listed} post={post} onAdded={onAdded} />}</Section>
+    <Section title="Add a market">{blocked ? <p className="text-sm text-ink-2">{blocked}</p> : <AddMarket base={base} listed={listed} post={post} onAdded={onAdded} />}</Section>
     <Section title={ids.length > 0 || health ? `On the list (${ids.length})` : 'On the list'}>
       {cannotHide && health ? <p className={note}>{cannotHide}</p> : null}
       {ids.length === 0 && health !== undefined ? <p className="text-sm text-ink-2">{health ? 'No market is on the list.' : 'Which markets are on the list is not known, because the exchange server does not answer.'}</p> : null}
@@ -159,6 +167,7 @@ function Listing({ base, ids, words, health, lines, post, onAdded, onHidden }: {
         <h3 className="font-semibold">{row.words?.question ?? 'The question is not known here'}</h3>
         <p className={note}>{STAGE_TITLE[row.stage]} · closes {unixTime(row.words?.closeTime ?? row.market.closeTime)} UTC<span className="mt-0.5 block font-mono [overflow-wrap:anywhere]">{row.id}</span></p>
         {lines[row.id] ?? null}
+        {row.stage === 'trading' && row.words && health ? <FundMarket base={base} market={row.words} /> : null}
         {row.market.status !== 'none' ? <p className={note}>It had a match, so it stays on the list. It can be paused under <NavLink className="underline" href={`${base}/controls?net=mainnet`}>Controls</NavLink>.</p>
           : !cannotHide && !old ? <HideMarket row={row} post={post} onHidden={onHidden} /> : null}
       </article>)}

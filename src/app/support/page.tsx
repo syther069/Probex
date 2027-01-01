@@ -4,6 +4,7 @@ import Card from '@/components/ui/Card';
 import { ArrowUpRight, Book, ChatLines, CheckCircle, Github, ShieldCheck, TriangleAlert, type Icon } from '@/components/ui/icons';
 import { GITHUB_URL, X_URL } from '@/lib/links';
 import SiteLink, { isDocsHref } from '@/components/ui/SiteLink';
+import SupportForm from './SupportForm';
 
 export const metadata: Metadata = {
   title: 'Support | Probex',
@@ -44,6 +45,7 @@ export default function SupportPage() {
           );
         })}
       </ul>
+      <SupportForm />
       <p className="mt-6 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
         We never ask for a seed phrase, a private key or a passkey code. Anyone who asks for one is not from Probex.
       </p>

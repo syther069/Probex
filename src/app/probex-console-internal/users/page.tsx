@@ -6,6 +6,7 @@ import { buildNetwork } from '@/lib/network-selection';
 import type { NetworkId } from '@/lib/networks';
 import { readOrNull } from '../ActionList';
 import { AddressLink, ConsoleShell, Loading, NotConfigured, Pager, Section, Table, Unread, usdc, when } from '../ConsoleShell';
+import { askOf } from '../exchange/ask';
 import ExchangeView, { onExchange } from '../exchange/ExchangeView';
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -27,7 +28,7 @@ export default async function ConsoleUsers({ searchParams }: Props) {
   const search = await searchParams;
   const network = consoleNetwork(search, buildNetwork());
   const base = `/${config.slug}`;
-  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/users" />;
+  if (onExchange(network)) return <ExchangeView base={base} network={network} view="/users" ask={askOf(search)} />;
   const page = pageParam(search);
   const raw = typeof search.q === 'string' ? search.q.trim() : '';
   const query = addressSearch(raw);
