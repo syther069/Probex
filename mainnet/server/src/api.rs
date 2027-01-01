@@ -45,6 +45,8 @@ const AT_ONCE: usize = 64;
 const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
 /// How old the list of markets may be.
 const FRESH: Duration = Duration::from_secs(2);
+/// The same while Arc does not answer.
+const STILL_GOOD: Duration = Duration::from_secs(30);
 /// How long a page waits for the newest events.
 const WAIT_FOR_HISTORY: Duration = Duration::from_secs(3);
 /// The same after a start or a long quiet time, which are usual on a host that ends programs nobody asks. Our site gives up
@@ -359,7 +361,15 @@ impl<S: Store + 'static, C: Chain + 'static> App<S, C> {
             return Ok(Arc::clone(list));
         }
         let pauses = self.service.clock.pauses();
-        let list = Arc::new(self.market_views().await?);
+        let list = match self.market_views().await {
+            Ok(list) => Arc::new(list),
+            // Arc says nothing for a moment. The list of a moment ago is better than none, and an order is checked again anyway.
+            Err(WorkError::Arc(e)) => match kept.as_ref() {
+                Some((at, _, list)) if self.younger(Some(*at), STILL_GOOD) => return Ok(Arc::clone(list)),
+                _ => return Err(WorkError::Arc(e)),
+            },
+            Err(e) => return Err(e),
+        };
         *kept = self.service.clock.made(pauses).map(|at| (at, changes, Arc::clone(&list)));
         Ok(list)
     }

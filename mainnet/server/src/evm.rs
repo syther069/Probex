@@ -9,7 +9,7 @@ use alloy::consensus::TxEip1559;
 use alloy::eips::eip2718::Encodable2718;
 use alloy::eips::{BlockId, BlockNumberOrTag};
 use alloy::network::TxSignerSync;
-use alloy::primitives::{Address, B256, Bytes, TxKind, U256, keccak256};
+use alloy::primitives::{Address, B256, Bytes, TxKind, U256, address, keccak256};
 use alloy::providers::{Provider, ProviderBuilder, RootProvider};
 use alloy::rpc::types::{Filter, Log, TransactionRequest};
 use alloy::signers::local::PrivateKeySigner;
@@ -33,6 +33,13 @@ sol! {
         function transfer(address to, uint256 value) external returns (bool);
         function transferFrom(address from, address to, uint256 value) external returns (bool);
     }
+    /// Reads many things with one question. It is at the same address on Arc mainnet and on many other chains.
+    interface Multicall3 {
+        struct Call3 { address target; bool allowFailure; bytes callData; }
+        struct Result { bool success; bytes returnData; }
+        function aggregate3(Call3[] calldata calls) external payable returns (Result[] memory returnData);
+        function getCurrentBlockTimestamp() external view returns (uint256 timestamp);
+    }
     interface SmartWallet {
         function isValidSignature(bytes32 hash, bytes signature) external view returns (bytes4);
     }
@@ -40,6 +47,12 @@ sol! {
 
 /// A node that does not answer must not hold up a request. No answer is an unclear one, and the next round goes on.
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+/// How long it waits before it asks again when the node says that it is asked too often. Our site gives up after 12 seconds.
+const PAUSES: [Duration; 4] =
+    [Duration::from_millis(150), Duration::from_millis(350), Duration::from_millis(800), Duration::from_millis(1_500)];
+const MULTICALL: Address = address!("0xcA11bde05977b3631167028862bE2a173976CA11");
+/// Markets in one question. Three calls each, far below what a node gives one question.
+const AT_ONCE: usize = 100;
 /// The gas the contract gives a smart wallet (`SIGNATURE_GAS`).
 const SIGNATURE_GAS: u64 = 300_000;
 /// Arc refuses a transaction above this.
@@ -55,6 +68,8 @@ pub struct EvmChain {
     exchange: Address,
     usdc: Address,
     chain_id: u64,
+    /// Whether `MULTICALL` is on this chain. A private one does not have it.
+    multicall: bool,
 }
 
 type Answer<T> = Result<T, ChainError>;
@@ -74,6 +89,19 @@ fn refused(e: &RpcError<TransportErrorKind>) -> EventsError {
     if too_often { EventsError::TooOften } else { unclear(e).into() }
 }
 
+/// Asks again after a moment while the node says "too often". For questions only: nothing is ever sent twice here.
+async fn patient<T, F: Future<Output = Result<T, RpcError<TransportErrorKind>>>>(
+    ask: impl Fn() -> F,
+) -> Result<T, RpcError<TransportErrorKind>> {
+    for pause in PAUSES {
+        match ask().await {
+            Err(e) if matches!(refused(&e), EventsError::TooOften) => tokio::time::sleep(pause).await,
+            answer => return answer,
+        }
+    }
+    ask().await
+}
+
 /// Says what kind of thing went wrong. Never the message of the connection, which holds the address of the node.
 fn unclear(e: &RpcError<TransportErrorKind>) -> ChainError {
     ChainError(match e {
@@ -88,6 +116,17 @@ fn odd(what: &str) -> ChainError {
 
 fn whole(x: U256) -> Answer<u128> {
     u128::try_from(x).map_err(|_| odd("an amount"))
+}
+
+fn market_now(m: &Exchange::MarketState, paused: bool) -> Answer<MarketNow> {
+    let status = match m.status {
+        0 => MarketStatus::New,
+        1 => MarketStatus::Open,
+        2 | 3 => MarketStatus::Settling,
+        4 => MarketStatus::Final(outcome(m.outcome)?),
+        _ => return Err(odd("the state of a market")),
+    };
+    Ok(MarketNow { status, locked: m.locked, paused })
 }
 
 fn outcome(number: u8) -> Answer<Outcome> {
@@ -142,14 +181,22 @@ impl EvmChain {
         let node: Url = config.rpc_url.parse().map_err(|_| ConfigError::Invalid("EXCHANGE_RPC_URL"))?;
         let provider = connect(&node).map_err(ConfigError::Arc)?;
         let arc = |e: RpcError<TransportErrorKind>| ConfigError::Arc(unclear(&e));
-        let chain_id = provider.get_chain_id().await.map_err(arc)?;
+        let chain_id = patient(|| async { provider.get_chain_id().await }).await.map_err(arc)?;
         check_network(chain_id, MAINNET_OPEN, &config)?;
-        if provider.get_code_at(config.exchange).await.map_err(arc)?.is_empty() {
+        if patient(|| async { provider.get_code_at(config.exchange).await }).await.map_err(arc)?.is_empty() {
             return Err(ConfigError::NoExchange);
         }
+        let multicall = !patient(|| async { provider.get_code_at(MULTICALL).await }).await.map_err(arc)?.is_empty();
         let provider = RwLock::new(provider);
-        let mut chain =
-            Self { provider, node, operator: config.operator, exchange: config.exchange, usdc: Address::ZERO, chain_id };
+        let mut chain = Self {
+            provider,
+            node,
+            operator: config.operator,
+            exchange: config.exchange,
+            usdc: Address::ZERO,
+            chain_id,
+            multicall,
+        };
         // The contract and this server must agree on what users sign.
         let sample = Order {
             wallet: chain.operator.address(),
@@ -174,8 +221,15 @@ impl EvmChain {
             return Err(ConfigError::NotOperator);
         }
         // The constructor writes down the first treasury. A later start would leave out matches and nobody would see it.
-        let made = chain.logs(config.first_block, config.first_block, vec![Exchange::TreasuryChanged::SIGNATURE_HASH]);
-        let first = made.await.map_err(|e| match e {
+        let made = || chain.logs(config.first_block, config.first_block, vec![Exchange::TreasuryChanged::SIGNATURE_HASH]);
+        let mut first = made().await;
+        for pause in PAUSES {
+            if matches!(first, Err(EventsError::TooOften)) {
+                tokio::time::sleep(pause).await;
+                first = made().await;
+            }
+        }
+        let first = first.map_err(|e| match e {
             EventsError::TooOften => ConfigError::Arc(ChainError("asked too often".to_owned())),
             EventsError::Other(e) => ConfigError::Arc(e),
         })?;
@@ -218,13 +272,15 @@ impl EvmChain {
 
     async fn ask_in<T: SolCall + Sync>(&self, block: BlockId, to: Address, call: &T) -> Answer<T::Return> {
         let request = TransactionRequest::default().to(to).input(call.abi_encode().into());
-        let out = self.provider().call(request).block(block).await.map_err(|e| unclear(&e))?;
+        let node = self.provider();
+        let out = patient(|| async { node.call(request.clone()).block(block).await }).await.map_err(|e| unclear(&e))?;
         T::abi_decode_returns(&out).map_err(|_| odd(T::SIGNATURE))
     }
 
     /// Tries a call. A refusal of the contract is an answer, a connection problem is an error.
     async fn attempt(&self, request: TransactionRequest) -> Answer<Result<Bytes, Bytes>> {
-        match self.provider().call(request).await {
+        let node = self.provider();
+        match patient(|| async { node.call(request.clone()).await }).await {
             Ok(out) => Ok(Ok(out)),
             Err(RpcError::ErrorResp(e)) => match e.as_revert_data() {
                 Some(data) => Ok(Err(data)),
@@ -249,7 +305,9 @@ impl Chain for EvmChain {
     }
 
     async fn now(&self) -> Answer<u64> {
-        let block = self.provider().get_block_by_number(BlockNumberOrTag::Latest).await.map_err(|e| unclear(&e))?;
+        let node = self.provider();
+        let newest = patient(|| async { node.get_block_by_number(BlockNumberOrTag::Latest).await });
+        let block = newest.await.map_err(|e| unclear(&e))?;
         Ok(block.ok_or_else(|| odd("the newest block"))?.header.timestamp)
     }
 
@@ -262,14 +320,46 @@ impl Chain for EvmChain {
     async fn market(&self, id: B256) -> Answer<MarketNow> {
         let m = self.ask(&Exchange::marketCall { marketId: id }).await?;
         let paused = self.ask(&Exchange::pausedCall {}).await? || self.ask(&Exchange::marketPausedCall { marketId: id }).await?;
-        let status = match m.status {
-            0 => MarketStatus::New,
-            1 => MarketStatus::Open,
-            2 | 3 => MarketStatus::Settling,
-            4 => MarketStatus::Final(outcome(m.outcome)?),
-            _ => return Err(odd("the state of a market")),
-        };
-        Ok(MarketNow { status, locked: m.locked, paused })
+        market_now(&m, paused)
+    }
+
+    async fn markets(&self, ids: &[B256]) -> Answer<(u64, Vec<MarketNow>)> {
+        if !self.multicall {
+            let now = self.now().await?;
+            let mut out = Vec::with_capacity(ids.len());
+            for id in ids {
+                out.push(self.market(*id).await?);
+            }
+            return Ok((now, out));
+        }
+        let (mut now, mut out) = (0, Vec::with_capacity(ids.len()));
+        // Also without a market: the time is asked for.
+        for some in ids.chunks(AT_ONCE).chain(ids.is_empty().then_some(ids)) {
+            let call = |target, call: Vec<u8>| Multicall3::Call3 { target, allowFailure: false, callData: call.into() };
+            let mut calls = vec![
+                call(MULTICALL, Multicall3::getCurrentBlockTimestampCall {}.abi_encode()),
+                call(self.exchange, Exchange::pausedCall {}.abi_encode()),
+            ];
+            for id in some {
+                calls.push(call(self.exchange, Exchange::marketCall { marketId: *id }.abi_encode()));
+                calls.push(call(self.exchange, Exchange::marketPausedCall { marketId: *id }.abi_encode()));
+            }
+            let count = calls.len();
+            let answers = self.ask_at(MULTICALL, &Multicall3::aggregate3Call { calls }).await?;
+            if answers.len() != count || answers.iter().any(|a| !a.success) {
+                return Err(odd("the answer about all markets"));
+            }
+            let bad = |_| odd("the answer about all markets");
+            let time = Multicall3::getCurrentBlockTimestampCall::abi_decode_returns(&answers[0].returnData).map_err(bad)?;
+            now = u64::try_from(time).map_err(|_| odd("the time"))?;
+            let all = Exchange::pausedCall::abi_decode_returns(&answers[1].returnData).map_err(bad)?;
+            for pair in answers[2..].chunks_exact(2) {
+                let m = Exchange::marketCall::abi_decode_returns(&pair[0].returnData).map_err(bad)?;
+                let one = Exchange::marketPausedCall::abi_decode_returns(&pair[1].returnData).map_err(bad)?;
+                out.push(market_now(&m, all || one)?);
+            }
+        }
+        Ok((now, out))
     }
 
     async fn limits(&self) -> Answer<LimitsNow> {
@@ -308,7 +398,8 @@ impl Chain for EvmChain {
     }
 
     async fn smart_wallet_signed(&self, wallet: Address, digest: B256, signature: &Bytes) -> Answer<bool> {
-        if self.provider().get_code_at(wallet).await.map_err(|e| unclear(&e))?.is_empty() {
+        let node = self.provider();
+        if patient(|| async { node.get_code_at(wallet).await }).await.map_err(|e| unclear(&e))?.is_empty() {
             return Ok(false);
         }
         let call = SmartWallet::isValidSignatureCall { hash: digest, signature: signature.clone() };
@@ -318,8 +409,10 @@ impl Chain for EvmChain {
             .gas_limit(SIGNATURE_GAS + 100_000)
             .input(call.abi_encode().into());
         // Any failure, running out of gas included, is a no: the contract would say the same.
-        let answer = match self.provider().call(request).await {
+        let answer = match patient(|| async { node.call(request.clone()).await }).await {
             Ok(out) => out,
+            // "Too often" says nothing about the signature.
+            Err(e) if matches!(refused(&e), EventsError::TooOften) => return Err(unclear(&e)),
             Err(RpcError::ErrorResp(_)) => return Ok(false),
             Err(e) => return Err(unclear(&e)),
         };
@@ -345,19 +438,21 @@ impl Chain for EvmChain {
     }
 
     async fn next_nonce(&self) -> Answer<u64> {
-        let done = self.provider().get_transaction_count(self.operator.address()).block_id(BlockId::latest());
+        let (node, operator) = (self.provider(), self.operator.address());
+        let done = patient(|| async { node.get_transaction_count(operator).block_id(BlockId::latest()).await });
         done.await.map_err(|e| unclear(&e))
     }
 
     async fn sign(&self, call: &Bytes, nonce: u64, above: Option<u128>) -> Answer<Signed> {
         let request = TransactionRequest::default().from(self.operator.address()).to(self.exchange).input(call.clone().into());
         // A copy may not estimate any more, for example when the first one was just mined. It then gets the most Arc allows.
-        let gas = match self.provider().estimate_gas(request).await {
+        let node = self.provider();
+        let gas = match patient(|| async { node.estimate_gas(request.clone()).await }).await {
             Ok(gas) => (gas + gas / 4).min(MOST_GAS),
             Err(_) if above.is_some() => MOST_GAS,
             Err(e) => return Err(unclear(&e)),
         };
-        let fees = self.provider().estimate_eip1559_fees().await.map_err(|e| unclear(&e))?;
+        let fees = patient(|| async { node.estimate_eip1559_fees().await }).await.map_err(|e| unclear(&e))?;
         let raise = |fee: u128| fee + fee / 4 + 1;
         let fee_per_gas = above.map_or(0, raise).max(fees.max_fee_per_gas).min(MOST_FEE_PER_GAS);
         let tip = above.map_or(0, |old| raise(old).min(fee_per_gas)).max(fees.max_priority_fee_per_gas).min(fee_per_gas);
@@ -394,7 +489,8 @@ impl Chain for EvmChain {
     }
 
     async fn head(&self) -> Answer<u64> {
-        self.provider().get_block_number().await.map_err(|e| unclear(&e))
+        let node = self.provider();
+        patient(|| async { node.get_block_number().await }).await.map_err(|e| unclear(&e))
     }
 
     async fn events(&self, from: u64, to: u64) -> Result<Vec<Event>, EventsError> {

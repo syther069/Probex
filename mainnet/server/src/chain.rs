@@ -126,6 +126,21 @@ pub trait Chain: Send + Sync {
     fn now(&self) -> impl Future<Output = Answer<u64>> + Send;
     fn order(&self, hash: B256, wallet: Address) -> impl Future<Output = Answer<OnChain>> + Send;
     fn market(&self, id: B256) -> impl Future<Output = Answer<MarketNow>> + Send;
+    /// The time of the newest block and the state of all these markets, in their order. A node can answer it in one go: asked one
+    /// by one, a page with many markets is more than Arc's public node allows (measured 1 January 2027).
+    fn markets(&self, ids: &[B256]) -> impl Future<Output = Answer<(u64, Vec<MarketNow>)>> + Send
+    where
+        Self: Sync,
+    {
+        async move {
+            let now = self.now().await?;
+            let mut out = Vec::with_capacity(ids.len());
+            for id in ids {
+                out.push(self.market(*id).await?);
+            }
+            Ok((now, out))
+        }
+    }
     fn limits(&self) -> impl Future<Output = Answer<LimitsNow>> + Send;
     fn tokens(&self, market: B256, wallet: Address) -> impl Future<Output = Answer<Tokens>> + Send;
     fn funds(&self, wallet: Address) -> impl Future<Output = Answer<Funds>> + Send;

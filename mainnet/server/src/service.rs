@@ -448,12 +448,16 @@ impl<S: Store, C: Chain> Service<S, C> {
             return self.go_on(me, pending).await;
         }
         let mut trouble = None;
-        for (id, market) in self.store.markets().await? {
+        let markets = self.store.markets().await?;
+        if markets.is_empty() || self.stopping() {
+            return Ok(Step::Nothing);
+        }
+        // When Arc does not answer at all, there is no point in asking about every market.
+        let now = self.chain.now().await?;
+        for (id, market) in markets {
             if self.stopping() {
                 return Ok(Step::Nothing);
             }
-            // When Arc does not answer at all, there is no point in asking about every market.
-            let now = self.chain.now().await?;
             match self.next_job(me, id, &market, now).await {
                 // Nothing of it is stored yet, so it is as if it was never planned.
                 Ok(Some(_)) if self.stopping() => return Ok(Step::Nothing),
@@ -470,6 +474,10 @@ impl<S: Store, C: Chain> Service<S, C> {
 
     /// The next match or payout of a market, signed but not stored.
     async fn next_job(&self, me: u64, id: B256, market: &Market, now: u64) -> Result<Option<Pending>, WorkError> {
+        // Nothing waits, so there is nothing to match and no reason to ask Arc about this market.
+        if now < market.tradingEnds && self.store.open_orders(id).await?.is_empty() {
+            return Ok(None);
+        }
         let there = self.chain.market(id).await?;
         if now >= market.tradingEnds {
             for r in self.store.open_orders(id).await? {

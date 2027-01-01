@@ -319,6 +319,8 @@ async fn the_analytics_agree_with_the_real_contract() {
     let a = numbers(&s).await;
     assert_eq!((a.money.expect("read").bonds.as_str(), a.trading.is_some()), ("100000000", true));
     assert!(a.settlements.expect("known").iter().all(|x| x.disputed.is_some() && x.result.is_none()));
+    // The contract takes a ruling only after the time to dispute, which is a day here.
+    net.at(start + 2 * 86_400 + 60).await;
     // The first ruling says NO, so the bond comes back. The second one says YES as proposed, and the bond is lost.
     for (id, outcome) in ids.iter().zip([2, 1]) {
         net.send(ARBITER, Some(exchange), Calls::ruleCall { marketId: *id, outcome }.abi_encode()).await;
@@ -440,4 +442,70 @@ async fn after_a_pause_arc_is_asked_over_a_new_connection() {
     let since = std::time::Instant::now();
     chain.now().await.expect("answers");
     assert!(since.elapsed() < Duration::from_secs(2) && wire.made() == before + 1);
+}
+
+/// Between the server and the chain: a node that refuses these questions, by their number, with Arc's "too often". It also counts
+/// the questions.
+async fn busy_node(chain: u16, refuse: impl Fn(usize) -> bool + Clone + Send + Sync + 'static) -> (String, Arc<Mutex<usize>>) {
+    let asked = Arc::new(Mutex::new(0));
+    let (count, http) = (Arc::clone(&asked), Client::new());
+    let answer = async move |body: String| {
+        let question: Value = serde_json::from_str(&body).expect("JSON");
+        let number = {
+            let mut count = count.lock().expect("lock");
+            *count += 1;
+            *count
+        };
+        if refuse(number) {
+            let error = json!({ "code": -32005, "message": "rate limit exceeded" });
+            return json!({ "jsonrpc": "2.0", "id": question["id"], "error": error }).to_string();
+        }
+        let sent = http.post(format!("http://127.0.0.1:{chain}")).header("content-type", "application/json").body(body);
+        sent.send().await.expect("answers").text().await.expect("text")
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let url = format!("http://{}", listener.local_addr().expect("has one"));
+    let app = axum::Router::new().fallback(answer);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, asked)
+}
+
+#[tokio::test]
+#[ignore = "needs anvil and the compiled contract"]
+async fn many_markets_are_one_question_and_a_busy_node_is_asked_again() {
+    let _one = ONE.lock().await;
+    let net = Net::start(8_546, 31_337).await;
+    let (_, exchange) = net.deploy().await;
+    let ids: Vec<_> = (1..=150u8).map(alloy::primitives::B256::repeat_byte).collect();
+    // A private chain has no Multicall3. Then it asks one by one, and the answer is the same.
+    let plain = EvmChain::start(net.config(exchange, OPERATOR)).await.expect("starts");
+    let (_, one_by_one) = plain.markets(&ids).await.expect("answers");
+    // The code of the one on Arc mainnet.
+    let code = include_str!("common/multicall3.hex").trim();
+    net.raw("anvil_setCode", json!(["0xcA11bde05977b3631167028862bE2a173976CA11", code])).await;
+    // Each question is refused twice before it is answered.
+    let (url, asked) = busy_node(net.port, |number| number % 3 != 0).await;
+    let mut config = net.config(exchange, OPERATOR);
+    config.rpc_url = url;
+    // First a node that refuses nothing.
+    let (quiet, _) = busy_node(net.port, |_| false).await;
+    let mut start = net.config(exchange, OPERATOR);
+    start.rpc_url = quiet;
+    let quick = EvmChain::start(start).await.expect("starts");
+    let (now, together) = quick.markets(&ids).await.expect("answers");
+    assert_eq!((together.len(), &together), (150, &one_by_one));
+    assert_eq!(now, quick.now().await.expect("answers"));
+    assert!(together.iter().all(|m| m.status == MarketStatus::New && !m.paused && m.locked == 0));
+    // The pauser stops one market, and then everything.
+    net.send(4, Some(exchange), Calls::setMarketPausedCall { marketId: ids[120], paused: true }.abi_encode()).await;
+    let paused = |all: Vec<probex_server::chain::MarketNow>| all.iter().filter(|m| m.paused).count();
+    assert_eq!(paused(quick.markets(&ids).await.expect("answers").1), 1);
+    net.send(4, Some(exchange), Calls::setPausedCall { paused: true }.abi_encode()).await;
+    assert_eq!(paused(quick.markets(&ids).await.expect("answers").1), 150);
+    assert!(quick.markets(&[]).await.expect("answers").0 > 0);
+    // The busy node: asked again until it answers. Two rounds for 150 markets, each refused twice.
+    let busy = EvmChain::start(config).await.expect("starts at a busy node too");
+    *asked.lock().expect("lock") = 0;
+    assert_eq!(paused(busy.markets(&ids).await.expect("answers").1), 150);
+    assert_eq!(*asked.lock().expect("lock"), 6);
 }

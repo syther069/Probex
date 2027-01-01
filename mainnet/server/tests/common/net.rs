@@ -42,6 +42,7 @@ sol! {
         function rule(bytes32 marketId, uint8 outcome) external;
         function sendFees() external;
         function setPaused(bool paused) external;
+        function setMarketPaused(bytes32 marketId, bool paused) external;
         function grantRole(bytes32 role, address account) external;
         function revokeRole(bytes32 role, address account) external;
     }

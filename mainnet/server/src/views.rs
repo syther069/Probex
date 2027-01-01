@@ -8,7 +8,7 @@ use probex_core::{LAUNCH_FEE_BPS, LOT, Market};
 use serde::Serialize;
 
 use crate::analytics::outcome_code;
-use crate::chain::{Chain, MarketStatus, Tokens};
+use crate::chain::{Chain, MarketNow, MarketStatus, Tokens};
 use crate::history::{Event, SideSums, WalletSums, What, market_sums, trade_of, wallet_sums};
 use crate::service::{MAX_BUYS_A_DAY, MAX_OPEN_ORDERS, MIN_BUY, Service, WorkError, day_before, most_it_takes};
 use crate::store::{Closed, Job, Pending, Record, Store};
@@ -459,24 +459,32 @@ impl<S: Store, C: Chain> Service<S, C> {
 
     /// Every market that has words. One without them is not shown, because nobody could read what it is about.
     pub async fn markets_view(&self) -> Answer<Vec<MarketView>> {
+        let all = self.store.all_markets().await?;
+        if all.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<B256> = all.iter().map(|(id, _)| *id).collect();
+        let (now, states) = self.chain.markets(&ids).await?;
         let mut out = Vec::new();
-        for (id, market) in self.store.all_markets().await? {
-            out.extend(self.view_of(id, &market).await?);
+        for ((id, market), there) in all.iter().zip(states) {
+            out.extend(self.view_of(*id, market, there, now).await?);
         }
         Ok(out)
     }
 
     pub async fn market_view(&self, id: B256) -> Answer<Option<MarketView>> {
         match self.store.market(id).await? {
-            Some(market) => self.view_of(id, &market).await,
+            Some(market) => {
+                let (now, states) = self.chain.markets(&[id]).await?;
+                let Some(there) = states.into_iter().next() else { return Ok(None) };
+                self.view_of(id, &market, there, now).await
+            }
             None => Ok(None),
         }
     }
 
-    async fn view_of(&self, id: B256, market: &Market) -> Answer<Option<MarketView>> {
+    async fn view_of(&self, id: B256, market: &Market, there: MarketNow, now: u64) -> Answer<Option<MarketView>> {
         let Some(terms) = self.store.terms(id).await? else { return Ok(None) };
-        let there = self.chain.market(id).await?;
-        let now = self.chain.now().await?;
         // Only when the events add up to what the contract holds: a part would look like the whole.
         let known = self.history_known() || there.status == MarketStatus::New;
         let sums = market_sums(&self.store.market_events(id).await?).filter(|s| known && s.locked == there.locked);

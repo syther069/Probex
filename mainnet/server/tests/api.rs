@@ -583,3 +583,17 @@ async fn without_its_store_the_server_accepts_and_sends_nothing_and_then_goes_on
     soon("the match", async || town.tokens(0).0 == 2 * TOKEN).await;
     assert_eq!(town.chain.lock().sends, 1);
 }
+
+#[tokio::test]
+async fn while_arc_says_nothing_the_list_of_a_moment_ago_is_shown() {
+    let s = Site::new().await;
+    let before = s.get("/v1/markets").await;
+    assert_eq!(before.0, 200);
+    s.town.chain.lock().offline = true;
+    // The list is good for two seconds in any case.
+    tokio::time::sleep(std::time::Duration::from_millis(2_200)).await;
+    assert_eq!(s.get("/v1/markets").await, before);
+    // One that just started has none, and says so instead of showing an empty list.
+    let fresh = App::start(s.town.server(7), Address::ZERO);
+    assert!(fresh.service.markets_view().await.is_err());
+}
