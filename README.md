@@ -53,12 +53,12 @@ A prediction market usually shows one number: what traders think. Probex puts a 
 ## How it works
 
 ```mermaid
-flowchart LR
-    A["Trader A<br>signs: YES at 60¢"] --> M["Matching<br>engine"]
-    B["Trader B<br>signs: NO at 40¢"] --> M
-    M --> C["Exchange on Arc<br>locks 1 USDC"]
-    C --> R["Result,<br>open to dispute"]
-    R --> P["Winner gets<br>1 USDC"]
+flowchart TB
+    A["Trader A signs<br>YES at 60¢"] --> M["Matching engine"]
+    B["Trader B signs<br>NO at 40¢"] --> M
+    M --> C["Exchange on Arc locks 1 USDC"]
+    C --> R["Result, open to dispute"]
+    R --> P["Winner gets 1 USDC"]
 ```
 
 1. **Sign.** You choose YES or NO, a price and an amount, and sign an EIP-712 order. Signing is free.

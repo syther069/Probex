@@ -4,15 +4,13 @@ Probex on Arc mainnet has three parts. Only one of them holds money.
 
 ```mermaid
 flowchart TB
-    U["Trader's wallet"] -->|"signs orders"| W["Web application<br>Next.js"]
-    W -->|"signed orders"| E["Matching engine<br>Rust"]
-    E <--> D[("Postgres<br>waiting orders, words of markets")]
-    E -->|"matchOrders, payOut"| X["ProbexExchange<br>Solidity, Arc mainnet"]
-    U -->|"approve, cancel, dispute, merge"| X
-    X -->|"payouts in USDC"| U
-    W -->|"reads"| X
-    F["AI forecasts"] --> W
+    U["Trader's wallet"] -->|"signed order"| W["Web application"]
+    W --> E["Matching engine"]
+    E --- D[("Postgres")]
+    E -->|"matches, payouts"| X["ProbexExchange"]
 ```
+
+A trader can also use the contract directly: approve USDC, cancel an order, dispute a result, turn a pair back into USDC, or start a payout.
 
 | Part | Code | Trusted with |
 |---|---|---|
