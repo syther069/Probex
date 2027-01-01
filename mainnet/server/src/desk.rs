@@ -255,8 +255,9 @@ pub fn copied(from: CopyFrom, now: u64) -> Copied {
         source_url: from.source_url.trim().to_owned(),
         trading_ends,
         close_time,
-        // A day to propose, a day to dispute, and two days for a ruling.
-        cancel_time: close_time + 4 * DAY,
+        // A week to propose, as on the test network: some markets close days before their result is known. Then a day to dispute
+        // and two days for a ruling.
+        cancel_time: close_time + 10 * DAY,
         dispute_window: DAY,
         bond: 50_000_000,
     };

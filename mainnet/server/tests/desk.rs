@@ -120,7 +120,7 @@ fn a_market_of_the_test_network_follows_the_rules_of_this_one() {
     assert_eq!((m.rule.as_str(), m.source_url.as_str()), ("YES if A wins. NO otherwise.", "https://league.example/a"));
     assert!(m.trading_ends <= START + 3_599 && m.trading_ends > START + 3_539 && m.trading_ends.is_multiple_of(60));
     assert!(m.close_time >= START + 7_201 && m.close_time < START + 7_261 && m.close_time.is_multiple_of(60));
-    assert_eq!((m.cancel_time - m.close_time, m.dispute_window, m.bond.as_str()), (4 * 86_400, 86_400, "50000000"));
+    assert_eq!((m.cancel_time - m.close_time, m.dispute_window, m.bond.as_str()), (10 * 86_400, 86_400, "50000000"));
 }
 
 #[test]
