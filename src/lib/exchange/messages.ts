@@ -3,7 +3,7 @@ const MESSAGES: Record<string, string> = {
   not_enough_usdc: 'Your wallet does not have enough USDC for this order and the ones that already wait.',
   not_enough_approval: 'The USDC permission is too low for this order. Try again, and approve the amount your wallet shows.',
   not_enough_tokens: 'You do not hold enough tokens for this sale. A sale that waits already counts.',
-  too_small: 'The smallest buy is 1 USDC.',
+  too_small: 'The smallest buy is 0.10 USDC.',
   too_large: 'This order is above the limit for one order. Choose a smaller amount.',
   day_limit: 'This wallet has reached the limit for buys in 24 hours. Selling still works.',
   too_many_orders: 'You have too many waiting orders. Cancel one first.',

@@ -71,7 +71,7 @@ async fn an_order_that_cannot_work_is_not_accepted_and_says_why() {
         (change(&|o| o.expiry = START), refused(Refusal::Expired)),
         (change(&|o| o.epoch = 1), refused(Refusal::Cancelled)),
         (change(&|o| o.maxFeeBps = LAUNCH_FEE_BPS - 1), refused(Refusal::FeeTooHigh)),
-        (change(&|o| o.amount = 199 * LOT), Err(Reject::TooSmall)),
+        (change(&|o| o.amount = 19 * LOT), Err(Reject::TooSmall)),
         (change(&|o| o.buy = SELL), Err(Reject::NotEnoughTokens)),
     ];
     for (o, answer) in cases {

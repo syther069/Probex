@@ -106,13 +106,20 @@ contract DeployProbexExchange is Script {
         );
     }
 
-    /// A second exchange by mistake would split the markets. The deploying wallet is new, so whatever it made is this one.
+    /// Two open exchanges would split the markets, and a second one by mistake is open. So every contract that the deploying
+    /// wallet made before must be an exchange that is paused.
     function checkNotDeployed(address deployer) public view {
         uint256 sent = vm.getNonce(deployer);
         require(sent < 20, "the deploying wallet is not new");
         for (uint256 i; i < sent; ++i) {
-            require(vm.computeCreateAddress(deployer, i).code.length == 0, "the deploying wallet has made a contract already");
+            address made = vm.computeCreateAddress(deployer, i);
+            require(made.code.length == 0 || _isPaused(made), "the deploying wallet made a contract that is not a paused exchange");
         }
+    }
+
+    function _isPaused(address exchange) internal view returns (bool) {
+        (bool ok, bytes memory answer) = exchange.staticcall(abi.encodeWithSignature("paused()"));
+        return ok && answer.length == 32 && uint256(bytes32(answer)) == 1;
     }
 
     /// A real Safe that needs at least 2 signatures. No module, because a module acts without signatures. No signer is one

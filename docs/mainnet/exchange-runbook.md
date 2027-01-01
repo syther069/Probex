@@ -244,7 +244,7 @@ the last payout, or the payouts must be made by hand from the console.
 
 | | Do | Why |
 |---|---|---|
-| 1 | Make a **new deploying wallet**, with about 1 USDC | The script refuses one that has made a contract |
+| 1 | **Pause the trial.** Then the same deploying wallet can be used, with about 0.40 USDC | The script refuses a wallet whose earlier exchange is not paused |
 | 2 | Keep the settings of the trial as `.env.exchange.trial`. In `.env.exchange` change the name to `opening`, the deploying wallet, the reviewed commit and the limits | The record of the trial stays as it is. The new one is `deployments/arc-5042-exchange-opening.json` |
 | 3 | Step 2 again, from the dry run on | The script stops as long as the trial is not paused |
 | 4 | Step 4 again: **a new, empty project** in Neon, now on the paid plan | One database belongs to one exchange. The old one is refused |
@@ -269,7 +269,7 @@ Measured on a private copy of Arc mainnet and on Arc's own node (estimates only,
 |---|---|---|
 | The contract | 5,410,049 | **0.14**. The wallet must hold 0.33, because the command allows twice the price of the moment |
 | Two Safes, used for both contracts | 295,898 each | 0.015 |
-| The contract of the opening | about the same | **0.14**, from a new deploying wallet with about 1 USDC |
+| The contract of the opening | about the same | **0.14** |
 
 | Each time | USDC | Paid by |
 |---|---|---|

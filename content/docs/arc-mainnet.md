@@ -25,7 +25,7 @@ The website has a few rules of its own:
 
 :::table
 Rule | Amount
-Smallest buy | 1 USDC
+Smallest buy | 0.10 USDC
 Waiting orders of one wallet | 20
 :::
 

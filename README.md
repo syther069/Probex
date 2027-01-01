@@ -102,7 +102,7 @@ Fees are 0.5% when USDC enters a market and 1% on each swap, which goes to the l
 |---|---|---|
 | Status | **Live** with test USDC | **Live** with real USDC, new and not audited by an outside firm |
 | Contracts | V2.1 YES/NO markets, each with its own pool | One [exchange](src/contracts/exchange) that matches the orders of two people ([record](deployments/arc-5042-exchange-trial.json)) |
-| Buy size | From 1 USDC | 1 to 10 USDC an order, 25 USDC in one market, 50 USDC in all markets |
+| Buy size | From 1 USDC | 0.10 to 10 USDC an order, 25 USDC in one market, 50 USDC in all markets |
 
 **What to know today**
 

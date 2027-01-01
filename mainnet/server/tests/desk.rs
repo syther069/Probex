@@ -22,7 +22,7 @@ fn both_sides_get_the_same_tokens_for_the_money_and_never_more_than_it() {
     let (yes, no, orders) = fund_orders(9_600_000, 50, 4, 10 * USDC).expect("fits");
     assert_eq!((yes, no), (48, 48));
     assert_eq!(orders, vec![(true, 48, 10 * USDC), (false, 48, 10 * USDC)]);
-    for usdc in [3 * USDC, 7_777_777, 50 * USDC, 180 * USDC] {
+    for usdc in [USDC / 2, 3 * USDC, 7_777_777, 50 * USDC, 180 * USDC] {
         for middle in [3, 20, 50, 77, 97] {
             for gap in [2, 4] {
                 let Ok((yes, no, orders)) = fund_orders(usdc, middle, gap, 10 * USDC) else { continue };
@@ -32,7 +32,7 @@ fn both_sides_get_the_same_tokens_for_the_money_and_never_more_than_it() {
                 let paid: u128 = orders.iter().map(|o| cost(o.2, o.1)).sum();
                 assert!(paid <= usdc && usdc - paid < 20_000, "{usdc} {middle} {gap}: {paid}");
                 for (_, cents, amount) in &orders {
-                    assert!((USDC..=10 * USDC).contains(&cost(*amount, *cents)) && amount % 10_000 == 0);
+                    assert!((USDC / 10..=10 * USDC).contains(&cost(*amount, *cents)) && amount % 10_000 == 0);
                 }
             }
         }
@@ -49,7 +49,7 @@ fn a_plan_that_cannot_work_says_why() {
     assert_eq!(why(10 * USDC, 98, 4), "bad_price");
     assert_eq!(why(10 * USDC, 0, 2), "bad_price");
     assert_eq!(why(10 * USDC, 255, 2), "bad_price");
-    assert_eq!(why(USDC, 50, 4), "fund_too_small");
+    assert_eq!(why(200_000, 50, 4), "fund_too_small");
     assert_eq!(why(0, 50, 4), "fund_too_small");
     assert_eq!(why(1_000_000 * USDC, 50, 4), "too_many_orders");
     assert_eq!(why(u128::MAX, 50, 4), "bad_amount");

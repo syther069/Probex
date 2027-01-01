@@ -158,7 +158,9 @@ TRIAL="$EX"; export EXCHANGE_SETTINGS="$WORK/opening.env" PROBEX_KEYSTORE=second
 (echo DEPLOY | "${D[@]}" --send > "$WORK/open.txt" 2>&1 && fail "sent while the trial is open"; said "$WORK/open.txt")
 [ "$(nonce "$(addr 701)")" = 0 ] || fail "it sent something"
 by 704 "setPaused(bool)" true
-(EXCHANGE_SETTINGS="$WORK/old-deployer.env" PROBEX_KEYSTORE=good "${D[@]}" > "$WORK/old.txt" 2>&1 && fail "the old deploying wallet was taken"; said "$WORK/old.txt")
+# The deploying wallet of the trial may go on, now that the trial is paused. Only looked at here; a new wallet sends below.
+EXCHANGE_SETTINGS="$WORK/old-deployer.env" PROBEX_KEYSTORE=good "${D[@]}" > "$WORK/old.txt" 2>&1 || { cat "$WORK/old.txt"; fail "the old deploying wallet was refused"; }
+echo "  the old deploying wallet may make the next one"
 echo DEPLOY | "${D[@]}" --send > "$WORK/second.txt" 2>&1 || { tail -30 "$WORK/second.txt"; fail "sending the second"; }
 sed -n '/^Sent:/,$p' "$WORK/second.txt"
 cmp "$RECORD" "$WORK/record.json" && echo "  the record of the trial did not change"

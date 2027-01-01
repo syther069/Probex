@@ -65,7 +65,7 @@ export default function ExchangeTradeSheet({ market, rules, limits, wallet, wall
     : raw === null ? 'Enter a valid amount with up to 6 decimals.'
       // The hint under the fields already asks for a price.
       : price === '' ? null
-        : small ? 'The smallest buy is 1 USDC.'
+        : small ? `The smallest buy is ${amountText(rules.minBuy, unit)}.`
           : !buy && raw > 0n && tokens === 0n ? 'The smallest sale is 0.01 tokens.'
             : orderProblem({ side, tokens, cents, market, rules, wallet, unit });
 

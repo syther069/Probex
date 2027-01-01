@@ -24,7 +24,7 @@ export function readPlan(v: unknown): FundPlan {
 
 const REFUSED: Record<string, string> = {
   not_proposer: 'Only the wallet with the PROPOSER role can fund a market.',
-  fund_too_small: 'This is too little. Each side needs at least 1 USDC, so start with about 3 USDC, and more when the price is far from 50.',
+  fund_too_small: 'This is too little. Each side needs at least 0.10 USDC, so start with about 0.50 USDC, and more when the price is far from 50.',
   too_many_orders: 'This needs more than 20 waiting orders, which is the most for one wallet. Choose a smaller amount, or take old orders back first.',
   bad_price: 'Choose a YES price further away from 0 and 100.', bad_gap: 'Choose another gap.', bad_amount: 'This amount cannot be used.',
   paused: 'This market is paused.', trading_ended: 'Trading in this market has ended.', unknown_market: 'The exchange server does not know this market.',

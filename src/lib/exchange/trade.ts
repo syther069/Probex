@@ -1,5 +1,6 @@
 /** The money maths of an order, the same whole-number rules as mainnet/core/src/matching.rs. Pure. */
 import type { Book, ExchangeMarket, ExchangeRules, Level, OrderView, WalletView } from './types';
+import { amountText } from './words';
 
 export type Token = 'YES' | 'NO';
 export type Side = { buy: boolean; yes: boolean };
@@ -15,7 +16,7 @@ const least = (a: bigint, b: bigint): bigint => (a < b ? a : b);
 
 /**
  * Tokens for an amount of USDC, in whole steps and never for more than it. One case goes up instead: when rounding down would
- * leave just less than the smallest order, as with 1 USDC at 37 cents.
+ * leave just less than the smallest order, as with 0.10 USDC at 37 cents.
  */
 export function tokensFor(usdc: bigint, cents: number, smallest: bigint): bigint {
   const tokens = usdc / cost(LOT, cents) * LOT;
@@ -88,7 +89,7 @@ export function orderProblem({ side, tokens, cents, market, rules, wallet, unit 
     if (tokens > free) return `You can sell ${Number(free / 10_000n) / 100} ${token}. ${wallet.yesOffered + wallet.noOffered > 0n ? 'The rest is already in a sale of yours that waits.' : ''}`.trim();
   } else {
     const price = cost(tokens, cents);
-    if (price < rules.minBuy) return `The smallest buy is ${usdc(rules.minBuy)}.`;
+    if (price < rules.minBuy) return `The smallest buy is ${amountText(rules.minBuy, unit)}.`;
     if (price > rules.orderLimit) return `One order can be for up to ${usdc(rules.orderLimit)}.`;
     if (!wallet) return null;
     if (wallet.boughtToday + price > rules.maxBuysADay) return `A wallet can buy for up to ${usdc(rules.maxBuysADay)} in 24 hours. This one can still buy for ${usdc(rules.maxBuysADay > wallet.boughtToday ? rules.maxBuysADay - wallet.boughtToday : 0n)}.`;

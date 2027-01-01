@@ -10,7 +10,7 @@ export default function Costs({ net }: { net: LandingNetwork }) {
   const rows = net.exchange ? [
     { name: 'Trading fee', detail: 'Paid by the newer order of a match. An order that waits and is taken pays none. You see it before you sign.', value: 'In the preview' },
     { name: 'Arc network fee', detail: `Signing an order is free. Letting the exchange use your ${currency} is one small transaction, before your first buy or a larger one.`, value: `In ${currency}` },
-    { name: 'One order', detail: 'The smallest buy is 1 USDC. The contract refuses a larger order.', value: `Up to ${order} ${currency}` },
+    { name: 'One order', detail: 'The smallest buy is 0.10 USDC. The contract refuses a larger order.', value: `Up to ${order} ${currency}` },
     { name: 'One market', detail: 'All bets in it together. When it is full, you can still trade with somebody who sells.', value: `Up to ${market} ${currency}` },
     { name: 'All markets together', detail: 'The most this contract can ever hold in bets. Nobody can raise it.', value: `Up to ${total} ${currency}` },
     { name: 'Cancelled market', detail: 'If a market cannot be settled, every YES and NO token pays half. That can be less than you paid.', value: `0.50 ${currency}` },

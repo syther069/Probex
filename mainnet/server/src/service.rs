@@ -23,7 +23,8 @@ use crate::history::Reading;
 use crate::store::{Closed, Inserted, Job, Pending, Record, Store, StoreError};
 
 /// Rules of the site. The contract does not know them.
-pub const MIN_BUY: u128 = 1_000_000;
+/// 0.10 USDC (owner's decision, 1 January 2027). A match costs the operator about 0.01 USDC whatever its size.
+pub const MIN_BUY: u128 = 100_000;
 pub const MAX_BUYS_A_DAY: u128 = 500_000_000;
 pub const MAX_OPEN_ORDERS: usize = 20;
 /// Bytes. Smart wallets with several owners need a few hundred.

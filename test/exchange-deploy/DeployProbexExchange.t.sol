@@ -277,8 +277,22 @@ contract DeployProbexExchangeTest is Test {
     function testRefusesASecondExchange() public {
         vm.setNonce(plan.deployer, 3);
         script.checkNotDeployed(plan.deployer); // other transactions do not matter
-        script.deploy(plan);
-        vm.expectRevert(bytes("the deploying wallet has made a contract already"));
+        address first = script.deploy(plan);
+        vm.expectRevert(bytes("the deploying wallet made a contract that is not a paused exchange"));
+        script.checkNotDeployed(plan.deployer);
+        // Once the first one is paused, the same wallet may make the next one. Open again, it may not.
+        vm.prank(plan.setup.pauser);
+        ProbexExchange(first).setPaused(true);
+        script.checkNotDeployed(plan.deployer);
+        vm.prank(plan.setup.pauser);
+        ProbexExchange(first).setPaused(false);
+        vm.expectRevert(bytes("the deploying wallet made a contract that is not a paused exchange"));
+        script.checkNotDeployed(plan.deployer);
+        // A contract of another kind, also one that answers everything or nothing, is never taken for a paused exchange.
+        vm.prank(plan.setup.pauser);
+        ProbexExchange(first).setPaused(true);
+        vm.etch(first, hex"00");
+        vm.expectRevert(bytes("the deploying wallet made a contract that is not a paused exchange"));
         script.checkNotDeployed(plan.deployer);
         address old = makeAddr("old wallet");
         vm.setNonce(old, 20);
