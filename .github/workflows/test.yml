@@ -120,7 +120,7 @@ jobs:
           # Every test again, and those that need a database or a chain.
           - part: Postgres and private chain
             run: |
-              FOUNDRY_PROFILE=arc forge build --root .. --skip test
+              (cd .. && FOUNDRY_PROFILE=arc forge build test/exchange/ExchangeBase.t.sol)
               eval "$(../scripts/ci/test-postgres.sh "$RUNNER_TEMP/postgres")"
               EXCHANGE_OUT="$GITHUB_WORKSPACE/out" cargo test --locked --no-fail-fast -- --include-ignored
     steps:

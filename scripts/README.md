@@ -14,6 +14,7 @@ Run them from the repository root. Anything that writes to a database or sends a
 | Command | What it does |
 |---|---|
 | `npm run audit:baseline` | Fails when a dependency has a known problem that nobody has reviewed |
+| `npm run check:settings -- --ask` | Checks the website's settings by name, never showing a value, and whether the exchange server, Arc and the databases answer. Every public build on Vercel does this first and stops when a setting is missing or wrong |
 | `npm run check:bundles` | Fails when a page has grown past its size limit. Run it after a build |
 
 ## Database
