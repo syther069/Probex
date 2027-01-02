@@ -10,9 +10,13 @@ import {
   sessionSetCookie,
 } from '@/lib/account-session';
 import { publicClient } from '@/lib/contracts';
+import { clientIp, rateLimiter } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+/** Every check of a signature asks Arc, so one visitor gets a few a minute. */
+const checks = rateLimiter(20, 60_000);
 
 const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404 });
 const unavailable = () => NextResponse.json({ error: 'Sign-in is temporarily unavailable' }, { status: 503 });
@@ -30,6 +34,7 @@ export async function POST(req: Request) {
   const now = new Date();
   const checked = checkSignInMessage(message, address, now);
   if (!checked.ok) return unauthorized(checked.reason);
+  if (!checks(clientIp(req))) return NextResponse.json({ error: 'Too many requests. Try again in a minute.' }, { status: 429, headers: { 'Retry-After': '60' } });
   let verified = false;
   try {
     // publicClient.verifyMessage handles ERC-1271 and ERC-6492 smart-account signatures.

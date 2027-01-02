@@ -3,7 +3,8 @@ import { usageReporter } from '@/lib/ai-usage-store';
 import { grokSearch, xaiConfigured } from '@/lib/xai';
 import { buildAskPrompt, cleanAnswer, validateHistory, validateQuestion, validateYesPrice } from '@/lib/ask-grok-shared';
 import { askEventStream, MAX_CITATIONS } from '@/lib/ask-grok-stream';
-import { clientIp, consumeAskQuota, loadAskContext } from '@/lib/ask-grok';
+import { consumeAskQuota, loadAskContext } from '@/lib/ask-grok';
+import { clientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';

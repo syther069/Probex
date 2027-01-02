@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import type { Hash } from 'viem';
-import { clientIp } from '@/lib/ask-grok';
 import { indexTarget } from '@/lib/market-index-targets';
 import { marketScope } from '@/lib/market-scope';
 import { apiNetwork } from '@/lib/network-selection';
-import { rateLimiter } from '@/lib/rate-limit';
+import { clientIp, rateLimiter } from '@/lib/rate-limit';
 import { networkClient } from '@/lib/router-trades';
 import { isTradeSaved, readTrade, saveTrade } from '@/lib/trade-records';
 

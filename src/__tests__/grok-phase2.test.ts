@@ -72,7 +72,7 @@ describe('crowd and price baselines', () => {
 });
 
 const m = vi.hoisted(() => ({ loadAskContext: vi.fn(), consumeAskQuota: vi.fn(), grokSearch: vi.fn() }));
-vi.mock('@/lib/ask-grok', () => ({ loadAskContext: m.loadAskContext, consumeAskQuota: m.consumeAskQuota, clientIp: () => '1.2.3.4' }));
+vi.mock('@/lib/ask-grok', () => ({ loadAskContext: m.loadAskContext, consumeAskQuota: m.consumeAskQuota }));
 vi.mock('@/lib/xai', async (orig) => ({ ...(await orig<typeof import('@/lib/xai')>()), grokSearch: m.grokSearch }));
 
 const ask = async (question: unknown) => {

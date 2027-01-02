@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
-import { clientIp } from '@/lib/ask-grok';
 import { askExchange, ExchangeUnavailable, finishPayouts, finishWork } from '@/lib/exchange/server';
 import { getNetwork, pagesOpen } from '@/lib/networks';
 import { networkEnv } from '@/lib/networks-server';
-import { rateLimiter } from '@/lib/rate-limit';
+import { clientIp, rateLimiter } from '@/lib/rate-limit';
 import { tradeBlocked } from '@/lib/trade-country';
 
 export const dynamic = 'force-dynamic';

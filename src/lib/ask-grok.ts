@@ -15,12 +15,6 @@ export function ipBucket(ip: string): string {
   return `ip:${createHash('sha256').update(`ask-grok:${ip}`).digest('hex').slice(0, 32)}`;
 }
 
-export function clientIp(request: Request): string {
-  return request.headers.get('x-real-ip')
-    ?? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    ?? 'unknown';
-}
-
 /**
  * Counts one question against the per-IP hourly and the global daily limit.
  * Returns a reason when over a limit (nothing else is counted in that case).

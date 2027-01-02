@@ -38,8 +38,8 @@ const MOST_MARKET_BODY: usize = 70_000;
 /// Requests in one minute from one address. The website's own server is one address, so these are for all its visitors.
 const READS_A_MINUTE: u32 = 3_000;
 const WRITES_A_MINUTE: u32 = 300;
-/// Requests that are worked on at once: this many readers, as many orders and cancels, and as many visitors of the numbers, who
-/// all wait for one reading, and as many who wait for the work to end. None of the four takes a place of another.
+/// Requests that are worked on at once: this many readers, as many orders, as many cancels, as many visitors of the numbers, who
+/// all wait for one reading, and as many who wait for the work to end. None of the five takes a place of another.
 const AT_ONCE: usize = 64;
 /// How long the answer to a new order waits for its match.
 const WAIT_FOR_MATCH: Duration = Duration::from_secs(8);
@@ -89,7 +89,7 @@ pub struct App<S, C> {
     analytics: tokio::sync::Mutex<Option<(Duration, Arc<AnalyticsView>)>>,
     callers: Mutex<HashMap<(IpAddr, Kind), (Duration, u32)>>,
     /// Places for each kind of request.
-    rooms: [Semaphore; 4],
+    rooms: [Semaphore; 5],
     /// When there is one, only who knows it gets an answer.
     secret: Option<Secret>,
     /// The program was told to end, and the worker has ended.
@@ -101,6 +101,8 @@ pub struct App<S, C> {
 enum Kind {
     Read,
     Write,
+    /// Apart from new orders: whoever floods us with those must never keep anybody from taking an order back.
+    Cancel,
     Numbers,
     Work,
 }
@@ -111,6 +113,7 @@ impl Kind {
             NUMBERS => Self::Numbers,
             WORK => Self::Work,
             _ if request.method().is_safe() => Self::Read,
+            path if path.starts_with("/v1/orders/") && path.ends_with("/cancel") => Self::Cancel,
             _ => Self::Write,
         }
     }
@@ -118,7 +121,7 @@ impl Kind {
     fn a_minute(self) -> u32 {
         match self {
             Self::Read | Self::Numbers => READS_A_MINUTE,
-            Self::Write | Self::Work => WRITES_A_MINUTE,
+            Self::Write | Self::Cancel | Self::Work => WRITES_A_MINUTE,
         }
     }
 }

@@ -4,6 +4,12 @@ import { revalidatePath } from 'next/cache';
 import { publicClient, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS, arcChain } from '@/lib/contracts';
 import { decodeEventLog, parseUnits, type Address } from 'viem';
 import { getSql } from '@/lib/db';
+import { clientIp, rateLimiter } from '@/lib/rate-limit';
+
+const MINUTE = 60_000;
+const perVisitor = rateLimiter(20, MINUTE);
+/** All visitors of this server together: each call that gets through reads Arc twice. */
+const overall = rateLimiter(120, MINUTE);
 
 export async function POST(
   req: Request,
@@ -52,15 +58,16 @@ export async function POST(
     }
     const expectedSide = direction === 'follow' ? 0 : 1;
 
+    if (!perVisitor(clientIp(req)) || !overall('all')) {
+      return NextResponse.json({ success: false, error: 'Too many requests. Try again in a minute.' }, { status: 429, headers: { 'Retry-After': '60' } });
+    }
+
     // Fetch and verify transaction receipt on-chain
     let receipt;
     try {
       receipt = await publicClient.getTransactionReceipt({ hash: txHash as Address });
-    } catch (err) {
-      return NextResponse.json({
-        success: false,
-        error: `Transaction receipt not found: ${err instanceof Error ? err.message : String(err)}`,
-      }, { status: 400 });
+    } catch {
+      return NextResponse.json({ success: false, error: 'Transaction receipt not found' }, { status: 400 });
     }
 
     if (!receipt || receipt.status !== 'success') {
@@ -79,6 +86,8 @@ export async function POST(
     // so the trader's portfolio is available as soon as the transaction is
     // finalized on Arc. Database failures must not turn a successful on-chain
     // trade into a failed UI result.
+    /** False when this very trade was saved before, so there is nothing new to show. */
+    let isNew = true;
     try {
       const stakedLog = receipt.logs.find((log) => {
         if (log.address.toLowerCase() !== ARCSIGNAL_ADDRESS.toLowerCase()) return false;
@@ -116,7 +125,7 @@ export async function POST(
         resolutionTime: bigint; followPool: bigint; fadePool: bigint; resolved: boolean; outcome: number;
       };
 
-      await sql.transaction((tx) => [
+      const saved = await sql.transaction((tx) => [
         tx`
           insert into markets_index
             (market_id, category, question, analysis_json, resolution_time, follow_pool, fade_pool,
@@ -159,11 +168,16 @@ export async function POST(
           on conflict (market_id, wallet_address, side) do update set
             amount = positions_index.amount + excluded.amount,
             last_staked_block = greatest(positions_index.last_staked_block, excluded.last_staked_block)
+          returning 1
         `,
       ], { isolationLevel: 'Serializable' });
+      isNew = saved[1]?.length !== 0;
     } catch (indexError) {
       console.warn('Immediate portfolio indexing failed; background indexer will retry:', indexError);
     }
+
+    // Sending an old trade again must not empty the caches of the whole site.
+    if (!isNew) return NextResponse.json({ success: true, revalidated: false, txHash });
 
     // Clear the memory cache in the Node process
     clearMarketCache();

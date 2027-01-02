@@ -418,6 +418,26 @@ async fn many_visitors_of_the_numbers_cause_one_reading_and_block_no_order() {
     assert_eq!(s.town.chain.lock().money_reads, 2);
 }
 
+/// The website's server is one address for all its visitors, so a flood of bad orders uses up the orders of everybody. Taking an
+/// order back must still work.
+#[tokio::test]
+async fn a_flood_of_orders_leaves_cancels_alone() {
+    let mut s = Site::new().await;
+    let o = s.town.order(0, true, true, 40, 300);
+    assert_eq!(s.place(0, &o).await.0, 201);
+    let mut refused = 0;
+    for _ in 0..300 {
+        refused += u32::from(s.post("/v1/orders", "rubbish".into()).await.0 == 429);
+    }
+    assert!(refused > 0, "the flood is stopped");
+    let next = s.town.order(1, true, true, 41, 300);
+    assert_eq!(s.place(1, &next).await, (429, json!({ "error": "too_many_requests" })));
+    let hash = order_hash(&o);
+    let body = json!({ "signature": s.town.sign_cancel(0, hash) }).to_string();
+    let (status, answer) = s.post(&format!("/v1/orders/{hash}/cancel"), body).await;
+    assert_eq!(status, 200, "{answer}");
+}
+
 /// What the owner's console asks: who sends the matches, how old the history is, and who traded in a market.
 #[tokio::test]
 async fn the_console_learns_the_operator_the_age_of_the_history_and_the_wallets_of_a_market() {

@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
+import { clientIp } from '@/lib/rate-limit';
 import { notFound, redirect } from 'next/navigation';
 import { NextResponse } from 'next/server';
-import { clientIp } from '@/lib/ask-grok';
 import { consoleConfig, type ConsoleConfig } from './config';
 import { signInPath } from './return-path';
 import { ADMIN_COOKIE, readSession } from './session';

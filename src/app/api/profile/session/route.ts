@@ -4,9 +4,13 @@ import {
   buildSignInMessage, checkSignInMessage, getSessionSecret, readSessionAddressFromRequest, sessionCookieValue, sessionSetCookie,
 } from '@/lib/account-session';
 import { publicClient } from '@/lib/contracts';
+import { clientIp, rateLimiter } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+/** Every check of a signature asks Arc, so one visitor gets a few a minute. */
+const checks = rateLimiter(20, 60_000);
 
 /**
  * Sign-in for a connected wallet: one free signature, then the same signed cookie Probex accounts use, for 30 days. It works
@@ -36,6 +40,7 @@ export async function POST(req: Request) {
   const now = new Date();
   const checked = checkSignInMessage(message, address, now);
   if (!checked.ok) return refuse(checked.reason, 401);
+  if (!checks(clientIp(req))) return refuse('Too many requests. Try again in a minute.', 429);
   // Also accepts smart contract wallets (ERC-1271 and ERC-6492).
   const verified = await publicClient.verifyMessage({ address, message, signature: signature as `0x${string}` }).catch(() => false);
   if (!verified) return refuse('Sign-in could not be verified', 401);

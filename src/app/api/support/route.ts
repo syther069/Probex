@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import { clientIp } from '@/lib/ask-grok';
 import { askExchange, ExchangeUnavailable } from '@/lib/exchange/server';
-import { rateLimiter } from '@/lib/rate-limit';
+import { clientIp, rateLimiter } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
