@@ -3,8 +3,10 @@ name: CI
 permissions:
   contents: read
 
+# Once per commit: a branch is checked through its pull request, and main when something lands on it.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -12,13 +14,42 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
 jobs:
+  # On its own: a new advisory about a package fails the run, but no longer keeps the tests from running.
+  audit:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+
+      # Reads package-lock.json only, so nothing has to be installed.
+      - name: Enforce production dependency audit baseline
+        run: npm run audit:baseline
+
   app:
-    name: Next application
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      NEXT_TELEMETRY_DISABLED: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Website tests
+            run: npm test -- --maxWorkers=100%
+          - name: Website lint and types
+            run: npm run lint && npm exec tsc -- --noEmit
+          - name: Website build
+            run: npm run build && npm run check:bundles
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -32,28 +63,24 @@ jobs:
       - name: Install exact dependencies
         run: npm ci
 
-      - name: Enforce production dependency audit baseline
-        run: npm run audit:baseline
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
 
-      - name: Run unit tests
-        run: npm test
-
-      - name: Run ESLint
-        run: npm run lint
-
-      - name: Run TypeScript
-        run: npm exec tsc -- --noEmit
-
-      - name: Build production application
-        run: npm run build
-
-      - name: Enforce bundle budgets
-        run: npm run check:bundles
-
-  check:
-    name: Foundry project
+  # The three parts together are all contract tests: the last one is everything the first two leave out.
+  contracts:
+    name: Contract tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: v2.1
+            tests: --match-path "test/v2_1/*"
+          - part: v3
+            tests: --match-path "test/v3/*"
+          - part: exchange and the rest
+            tests: --no-match-path "test/{v2_1,v3}/*"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -67,14 +94,57 @@ jobs:
         with:
           version: v1.7.1
 
-      - name: Show Forge version
-        run: forge --version
-
       - name: Run Forge fmt
+        if: matrix.part == 'v2.1'
         run: forge fmt --check src/contracts/v2 test/ArcSignalV2.t.sol test/ArcSignalV2.invariant.t.sol script/DeployArcSignalV2.s.sol
 
-      - name: Run Forge build
+      - name: Check contract sizes
+        if: matrix.part == 'v2.1'
         run: forge build --sizes --skip test
 
       - name: Run Forge tests
-        run: forge test -vvv
+        run: forge test -vvv ${{ matrix.tests }}
+
+  # The matching engine and the exchange server, with the real contract on a private chain and a throwaway Postgres.
+  # Nothing here knows a real network, key or database.
+  exchange:
+    name: Exchange server (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: in memory
+            run: cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --no-fail-fast
+          # Every test again, and those that need a database or a chain.
+          - part: Postgres and private chain
+            run: |
+              FOUNDRY_PROFILE=arc forge build --root .. --skip test
+              eval "$(../scripts/ci/test-postgres.sh "$RUNNER_TEMP/postgres")"
+              EXCHANGE_OUT="$GITHUB_WORKSPACE/out" cargo test --locked --no-fail-fast -- --include-ignored
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Foundry
+        if: matrix.part != 'in memory'
+        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09
+        with:
+          version: v1.7.1
+
+      - name: Install Rust
+        run: rustup toolchain install 1.95.0 --profile minimal --component clippy && rustup default 1.95.0
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            mainnet/target
+          key: rust-1.95.0-${{ matrix.part }}-${{ hashFiles('mainnet/Cargo.lock') }}
+
+      - name: Check and test
+        working-directory: mainnet
+        run: ${{ matrix.run }}

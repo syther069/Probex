@@ -44,6 +44,7 @@ Run them from the repository root. Anything that writes to a database or sends a
 | `node scripts/deploy/site-xai-key.mjs .env.local` | Gives the live site the xAI key of this computer as a secret, without showing it |
 | `bash scripts/deploy/site-database.sh` | Tries the tables of the website's mainnet database. With `--go` it makes them and gives the address to the live site |
 | `bash scripts/deploy/exchange-database.sh try` | Tries the tables of the exchange server on an empty database and takes them back |
+| `bash scripts/ci/test-postgres.sh <empty folder>` | Starts a throwaway Postgres on this computer for the Rust tests. CI uses it too |
 | `bash test/exchange-deploy/host.sh <empty folder>` | Tries that command against stand-ins for Vercel |
 | `bash test/exchange-deploy/practice.sh private <empty folder>` | Practises the whole deployment on a private chain. `fork` uses a private copy of Arc mainnet |
 | `bash scripts/deploy/deploy-v3.sh` | Simulates the version 3 deployment, which is not used. |

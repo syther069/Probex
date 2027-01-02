@@ -27,3 +27,20 @@ describe('no scheduled jobs', () => {
     expect(JSON.parse(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8'))).not.toHaveProperty('crons');
   });
 });
+
+describe('the test workflow', () => {
+  const jobs = (parse(readFileSync(join(DIR, 'test.yml'), 'utf8')) as { jobs: Record<string, { needs?: unknown; strategy?: { matrix: { include: Record<string, string>[] } }; steps: { run?: string }[] }> }).jobs;
+
+  it('no check waits for another one, so a dependency warning never hides the tests', () => {
+    for (const [name, job] of Object.entries(jobs)) expect(job.needs, name).toBeUndefined();
+    const withAudit = Object.entries(jobs).filter(([, job]) => job.steps.some((s) => s.run?.includes('audit:baseline')));
+    expect(withAudit.map(([name]) => name)).toEqual(['audit']);
+  });
+
+  it('runs every contract test: the last part is all that the others leave out', () => {
+    const parts = jobs.contracts.strategy!.matrix.include.map((p) => p.tests);
+    const named = parts.slice(0, -1).map((p) => /^--match-path "test\/(\w+)\/\*"$/.exec(p)?.[1]);
+    expect(named).not.toContain(undefined);
+    expect(parts.at(-1)).toBe(`--no-match-path "test/{${named.join(',')}}/*"`);
+  });
+});
