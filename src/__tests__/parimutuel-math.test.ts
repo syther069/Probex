@@ -104,8 +104,9 @@ describe('Parimutuel Math & Status Calculations', () => {
     });
 
     it('maps categories cleanly', () => {
-      expect(mapCategory('FOOTBALL')).toBe('FOOTBALL');
-      expect(mapCategory('football')).toBe('FOOTBALL');
+      expect(mapCategory('sports')).toBe('SPORTS');
+      // Finished markets from 2026 can still carry the old name.
+      expect(mapCategory('FOOTBALL')).toBe('SPORTS');
       expect(mapCategory('CRYPTO')).toBe('CRYPTO');
       expect(mapCategory('unknown')).toBe('CRYPTO');
     });

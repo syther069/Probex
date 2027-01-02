@@ -14,7 +14,6 @@ function usdcToNumber(value: string) {
 
 const UI_CATEGORY_BY_CANONICAL = {
   CRYPTO: 'crypto',
-  FOOTBALL: 'football',
   SPORTS: 'sports',
   POLITICS: 'politics',
   TECHNOLOGY: 'technology',
@@ -22,22 +21,13 @@ const UI_CATEGORY_BY_CANONICAL = {
   CULTURE: 'culture',
 } as const;
 
-function parseFootballTeams(question: string) {
-  const match = question.match(/^Will (.+?) beat (.+?) on /);
-  return {
-    homeTeam: match?.[1],
-    awayTeam: match?.[2],
-  };
-}
-
 export function toUiMarket(market: SerializableMarket): UiMarket {
   const category = UI_CATEGORY_BY_CANONICAL[market.category] ?? 'crypto';
-  const title = (market.question ?? market.marketId).replace(/\s*\[fixtureId:\d+\]\s*$/, '');
+  const title = market.question ?? market.marketId;
   const pools = {
     followPool: usdcToNumber(market.followPool),
     fadePool: usdcToNumber(market.fadePool),
   };
-  const teams = category === 'football' ? parseFootballTeams(title) : {};
 
   return {
     marketId: market.marketId,
@@ -74,10 +64,9 @@ export function toUiMarket(market: SerializableMarket): UiMarket {
     status: market.status,
     resolution_source: market.proof?.resolutionSourceHash
       ? `Committed source ${market.proof.resolutionSourceHash.slice(0, 10)}...`
-      : category === 'football' ? 'API-Football' : 'CoinGecko',
+      : 'CoinGecko',
     resolution_timestamp: market.resolvedAt,
     resolution_reason: market.resolutionReason,
     createdAt: market.analysis?.generatedAt ?? new Date().toISOString(),
-    ...teams,
   };
 }

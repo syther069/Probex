@@ -21,7 +21,7 @@ describe('probexMarketCategory', () => {
     expect(probexMarketCategory({ category: 'POLITICS', analysis: { source: 'kalshi' } })).toBe('politics');
   });
 
-  it('files football markets under Sports (there is no Football or World Cup category)', () => {
+  it('files finished markets with the old name Football under Sports', () => {
     expect(probexMarketCategory({ category: 'FOOTBALL', analysis: undefined })).toBe('sports');
   });
 });

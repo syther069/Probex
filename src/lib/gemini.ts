@@ -253,38 +253,6 @@ Return ONLY a valid JSON object with this exact structure:
 }`;
 }
 
-function buildFootballPrompt(
-  question: string,
-  resolutionCriteria: string,
-  matchTime: string,
-  fixtureData: MarketContext,
-): string {
-  return `You are a professional football analyst and prediction market specialist.
-
-Given the following match data:
-${JSON.stringify(fixtureData, null, 2)}
-
-Generate a prediction market analysis for:
-"${question}"
-
-Resolution criteria: ${resolutionCriteria}
-Match time: ${matchTime}
-
-Return ONLY a valid JSON object with this exact structure:
-{
-  "probability": <integer 0-100>,
-  "confidence": <integer 0-100>,
-  "prediction": <"YES" or "NO">,
-  "summary": "<2-3 sentence analysis>",
-  "bullCase": "<strongest case for YES>",
-  "bearCase": "<strongest case for NO>",
-  "keyFactors": ["<factor 1>", "<factor 2>", "<factor 3>"],
-  "riskFactors": ["<risk 1>", "<risk 2>"],
-  "sources": ["API-Football fixture data"],
-  "generatedAt": "${new Date().toISOString()}"
-}`;
-}
-
 export async function generateCryptoAnalysis(input: {
   question: string;
   resolutionCriteria: string;
@@ -293,17 +261,6 @@ export async function generateCryptoAnalysis(input: {
 }): Promise<AIAnalysis> {
   return generateAnalysis(
     buildCryptoPrompt(input.question, input.resolutionCriteria, input.resolutionTime, input.cryptoData)
-  );
-}
-
-export async function generateFootballAnalysis(input: {
-  question: string;
-  resolutionCriteria: string;
-  matchTime: string;
-  fixtureData: MarketContext;
-}): Promise<AIAnalysis> {
-  return generateAnalysis(
-    buildFootballPrompt(input.question, input.resolutionCriteria, input.matchTime, input.fixtureData)
   );
 }
 

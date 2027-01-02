@@ -35,7 +35,7 @@ const TOPICS: Record<string, MarketCategoryKey> = {
   ECONOMICS: 'economics',
   TECHNOLOGY: 'technology',
   SPORTS: 'sports',
-  FOOTBALL: 'sports',
+  FOOTBALL: 'sports', // the old name, on finished markets from 2026
   CULTURE: 'culture',
 };
 

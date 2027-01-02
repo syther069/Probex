@@ -56,26 +56,4 @@ describe('ArcSignal Market Calculations & Serialization', () => {
     const roi = (netPnl / stakeUsdc) * 100;
     expect(roi).toBe(50);
   });
-
-  it('handles football fixture title parsing accurately', () => {
-    const rawFootballMarket: SerializableMarket = {
-      marketId: 'MATCH-123-1700000000',
-      category: 'FOOTBALL',
-      question: 'Will Arsenal beat Chelsea on Sun, 16 Aug 2026 15:00:00 GMT? [fixtureId:123]',
-      resolutionTime: 1700009000,
-      followPool: '0',
-      fadePool: '0',
-      resolved: false,
-      outcome: 'UNRESOLVED',
-      status: 'OPEN',
-    };
-
-    const ui = toUiMarket(rawFootballMarket);
-
-    expect(ui.category).toBe('football');
-    expect(ui.homeTeam).toBe('Arsenal');
-    expect(ui.awayTeam).toBe('Chelsea');
-    expect(ui.resolution_source).toBe('API-Football');
-    expect(ui.title).toBe('Will Arsenal beat Chelsea on Sun, 16 Aug 2026 15:00:00 GMT?');
-  });
 });

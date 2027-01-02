@@ -1,4 +1,4 @@
-export type MarketCategory = 'CRYPTO' | 'FOOTBALL' | 'SPORTS' | 'POLITICS' | 'TECHNOLOGY' | 'ECONOMICS' | 'CULTURE';
+export type MarketCategory = 'CRYPTO' | 'SPORTS' | 'POLITICS' | 'TECHNOLOGY' | 'ECONOMICS' | 'CULTURE';
 export type MarketOutcome = 'FOLLOW' | 'FADE' | 'PENDING' | 'UNRESOLVED' | 'CANCELLED';
 export type MarketStatus = 'DRAFT' | 'OPEN' | 'CLOSED' | 'PENDING_RESOLUTION' | 'RESOLVED' | 'VOIDED';
 

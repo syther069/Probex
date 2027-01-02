@@ -35,7 +35,7 @@ describe('SimpleChart', () => {
 
   it('draws one path per line series in theme colours, skipping missing points', () => {
     const html = renderToStaticMarkup(
-      <LineSeriesChart data={data} series={[{ key: 'a', name: 'Crypto', color: 'ai' }, { key: 'b', name: 'Football', color: 'ink-2', dashed: true }]} yMax={100} unit="%" label="AI accuracy" />,
+      <LineSeriesChart data={data} series={[{ key: 'a', name: 'Crypto', color: 'ai' }, { key: 'b', name: 'Sports', color: 'ink-2', dashed: true }]} yMax={100} unit="%" label="AI accuracy" />,
     );
     expect(html).toContain('<svg');
     expect(html).toContain('role="img"');

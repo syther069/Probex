@@ -9,8 +9,7 @@ import {
   fetchFreshCryptoPrices,
   type CryptoData,
 } from '@/lib/coingecko';
-import { fetchUpcomingFixtures } from '@/lib/apifootball';
-import { generateCryptoAnalysis, generateFootballAnalysis } from '@/lib/gemini';
+import { generateCryptoAnalysis } from '@/lib/gemini';
 import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { MAINNET_CONSOLE_ONLY } from '@/lib/mainnet-launch';
 import { isMarketAutomationEnabled, isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
@@ -52,7 +51,6 @@ const LAUNCH_TIMEFRAMES = ['24h', '7d'];
 
 const V2_CATEGORY_IDS: Record<string, number> = {
   CRYPTO: 1,
-  FOOTBALL: 2,
   SPORTS: 2,
   POLITICS: 3,
   TECHNOLOGY: 4,
@@ -619,91 +617,6 @@ export async function POST(req: Request) {
     }
   } catch (err) {
     errors.push(`[CRYPTO] Price fetch failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
-
-  // FOOTBALL MARKETS
-  try {
-    if (process.env.API_FOOTBALL_KEY) {
-      const wcFixtures = await fetchUpcomingFixtures([1], 2026).catch(() => []);
-      const fixtures = wcFixtures.length >= 3 ? wcFixtures : await fetchUpcomingFixtures().catch(() => []);
-      const selected = fixtures.slice(0, 4);
-
-      for (const fixture of selected) {
-        const resolutionUnix = fixture.kickoffTime + 9000;
-        const hoursFromNow = Math.max(1, Math.ceil((resolutionUnix - Date.now() / 1000) / 3600));
-        const resolutionTime = resolutionTimestamp(hoursFromNow);
-        const kickoffLabel = new Date(fixture.kickoffTime * 1000).toUTCString();
-        const question = `Will ${fixture.homeTeam} beat ${fixture.awayTeam} on ${kickoffLabel}?`;
-        const marketId = `MATCH-${fixture.fixtureId}-${now}`;
-
-        try {
-          const analysis = await generateFootballAnalysis({
-            question,
-            resolutionCriteria: `Resolves YES if ${fixture.homeTeam} wins at full time. Resolves NO if draw or ${fixture.awayTeam} wins.`,
-            matchTime: kickoffLabel,
-            fixtureData: {
-              fixtureId: fixture.fixtureId,
-              homeTeam: fixture.homeTeam,
-              awayTeam: fixture.awayTeam,
-              kickoffTime: kickoffLabel,
-              round: fixture.round,
-              leagueName: fixture.leagueName,
-            },
-          });
-          const analysisWithOracle = {
-            ...analysis,
-            oracle: {
-              version: ORACLE_POLICY_VERSION,
-              settlementModel: 'ai-agreement-v1',
-              provider: 'api-football',
-              fixtureId: fixture.fixtureId,
-              leagueId: fixture.leagueId,
-              season: fixture.season,
-              criterion: 'home-win-full-time',
-              resolutionTimestamp: Number(resolutionTime),
-            },
-          };
-
-          const creation = await createConfiguredMarket({
-            legacyMarketId: marketId,
-            category: 'FOOTBALL',
-            question,
-            analysis: analysisWithOracle as Record<string, unknown>,
-            resolutionTime,
-            resolutionCriteria: `Resolves YES if ${fixture.homeTeam} wins at full time. Resolves NO if draw or ${fixture.awayTeam} wins.`,
-          });
-          created.push(`[V${creation.protocolVersion} FOOTBALL] ${question} (Tx: ${creation.hash})`);
-          if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
-            try {
-              await upsertGeneratedMarketIndex({
-                marketId: creation.marketId,
-                category: 'FOOTBALL',
-                question,
-                analysisJson: JSON.stringify(analysisWithOracle),
-                resolutionTime,
-                createdBlock: creation.blockNumber,
-                protocolVersion: creation.protocolVersion,
-                contractAddress: creation.contractAddress,
-                categoryId: creation.categoryId,
-                categoryVersion: creation.categoryVersion,
-                oraclePolicyId: creation.oraclePolicyId,
-                oraclePolicyVersion: creation.oraclePolicyVersion,
-                termsHash: creation.termsHash,
-                resolutionSourceHash: creation.resolutionSourceHash,
-              });
-            } catch (indexError) {
-              indexWarnings.push(
-                `[${creation.marketId}] immediate index update failed: ${indexError instanceof Error ? indexError.message : String(indexError)}`,
-              );
-            }
-          }
-        } catch (err) {
-          errors.push(`[FOOTBALL] ${fixture.homeTeam} vs ${fixture.awayTeam}: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      }
-    }
-  } catch (err) {
-    errors.push(`[FOOTBALL] Fixtures generation skipped/failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   // OPERATOR-APPROVED MARKETS FROM X TRENDS (drafted by Grok, approved by a human)

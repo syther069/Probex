@@ -47,7 +47,7 @@ export const SIGNAL_OPERATIONS_MIGRATION = [
   `insert into signal_generation_jobs (market_id, status)
     select market_id, 'scheduled' from markets_index
     where not resolved and status = 'OPEN' and resolution_time > extract(epoch from now())
-      and upper(category) in ('CRYPTO', 'FOOTBALL')
+      and upper(category) = 'CRYPTO'
     on conflict (market_id) do nothing`,
   // Mirrors db/migrations/004_signal_anchors.sql.
   `create table if not exists signal_anchor_batches (

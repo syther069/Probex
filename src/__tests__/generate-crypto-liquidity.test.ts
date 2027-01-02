@@ -44,9 +44,7 @@ const COINS = [coin('btc', 90_000), coin('eth', 3_000), coin('sol', 150), coin('
 vi.mock('@/lib/coingecko', () => ({ fetchCryptoMarkets: async () => COINS, fetchFreshCryptoPrices: async () => COINS }));
 vi.mock('@/lib/gemini', () => ({
   generateCryptoAnalysis: async () => ({ prediction: 'YES', probability: 60, confidence: 70 }),
-  generateFootballAnalysis: vi.fn(),
 }));
-vi.mock('@/lib/apifootball', () => ({ fetchUpcomingFixtures: async () => [] }));
 vi.mock('@/lib/indexed-markets', () => ({ upsertGeneratedMarketIndex: vi.fn() }));
 vi.mock('@/lib/market-source', () => ({ clearChainMarketSnapshotCache: vi.fn() }));
 vi.mock('@/lib/markets', () => ({ clearMarketCache: vi.fn() }));

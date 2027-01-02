@@ -930,7 +930,7 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                   <span>Data sources:</span>
                   {(market.data_sources && market.data_sources.length > 0
                     ? market.data_sources
-                    : [intentSource ? intentSource.name : market.category === 'football' ? 'API-Football' : 'CoinGecko price feed']
+                    : [intentSource ? intentSource.name : 'CoinGecko price feed']
                   ).map((src, i) => (
                     <span key={i} className="rounded-full border border-rule px-2 py-0.5 text-ink-2">{src}</span>
                   ))}
@@ -1004,10 +1004,10 @@ export default function MarketDetailClient({ market, resolutionEvidence, initial
                             : `This ${isV3 ? 'V3' : 'V2'} market is governed by category policy ${market.proof?.categoryId}.${market.proof?.categoryVersion}, oracle policy ${market.proof?.oraclePolicyId}.${market.proof?.oraclePolicyVersion}, and the resolution-source commitment stored on-chain. YES/NO token settlement follows the final oracle result.`
                           : market.category === 'crypto'
                           ? `The owner resolver verifies the configured market-data observation after the cutoff time. The question result is YES when the stated threshold condition is met and NO otherwise. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`
-                          : `The owner resolver checks the exact API-Football fixture recorded when this market was created. The question result uses the final 90-minute plus stoppage-time score. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
+                          : `The owner resolver checks the source recorded when this market was created. YES shares win on a YES result and NO shares on a NO result. (On chain this V1 contract records the sides as Follow = ${followToken}, Fade = ${followToken === 'YES' ? 'NO' : 'YES'}.)`}
                       </p>
                       <p className="border-t border-rule pt-2 text-xs text-ink-2">
-                        Expected source: <span className="text-ink">{intentSource?.name || market.resolution_source || (market.category === 'football' ? 'API-Football' : isV2 ? 'CoinGecko' : 'CoinGecko / Binance')}</span>
+                        Expected source: <span className="text-ink">{intentSource?.name || market.resolution_source || (isV2 ? 'CoinGecko' : 'CoinGecko / Binance')}</span>
                       </p>
                     </div>
                   </div>

@@ -5,11 +5,10 @@ import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { arcChain } from '@/lib/contracts';
 import { resolveArcRpcUrl } from '@/lib/arc-network';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
-import { fetchFixtureById } from '@/lib/apifootball';
-import { parseCryptoOracleSpec, parseFootballOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
+import { parseCryptoOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
 import { MARKET_SETTLEMENT_ABI, SETTLEMENT_ORACLE_V2_ABI } from '@/lib/settlement-oracle-abi';
 import {
-  acceptObservation, decideCryptoProposal, decideExternalProposal, decideFootballProposal, decideXIntentProposal, isMirroredAnalysis,
+  acceptObservation, decideCryptoProposal, decideExternalProposal, decideXIntentProposal, isMirroredAnalysis,
   needsObservation,
   type ProposalDecision,
 } from '@/lib/v2-settlement-keeper';
@@ -87,10 +86,6 @@ async function decide(market: V2SettlementMarket, now: number): Promise<{ decisi
     const settlement = await getExternalSettlementState(arcChain.id, market.marketId);
     return { decision: decideExternalProposal(settlement, mirroredOptions(now)), observation: null };
   }
-  if (market.category === 'FOOTBALL') {
-    const spec = parseFootballOracleSpec(market.analysisJson, market.closeTime);
-    return { decision: decideFootballProposal(spec.fixtureId, await fetchFixtureById(spec.fixtureId)), observation: null };
-  }
   const spec = parseCryptoOracleSpec(market.analysisJson, market.closeTime);
   const observation = await getCloseObservation(market.marketId);
   // A missing table (migration 013 not applied) reads as "no second source": manual review, never a proposal.
@@ -130,7 +125,7 @@ async function run(request: Request) {
     const results: { marketId: string; status: string; reason: string; txHash?: Hash }[] = [];
 
     // 1. Observe at close (crypto only), soonest close first.
-    for (const market of markets.filter((m) => m.category !== 'FOOTBALL' && !isMirroredAnalysis(m.analysisJson)
+    for (const market of markets.filter((m) => !isMirroredAnalysis(m.analysisJson)
       && !decideXIntentProposal(m.analysisJson))) {
       const now = Math.floor(Date.now() / 1000);
       let spec;

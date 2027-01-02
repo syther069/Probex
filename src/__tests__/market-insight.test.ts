@@ -92,7 +92,7 @@ describe('summarizeResolution', () => {
     expect(s.source).toBe('CoinGecko price at close (exact source is committed on-chain)');
   });
   it('falls back to a sensible source', () => {
-    expect(summarizeResolution({ isV2: false, category: 'football' }).source).toBe('API-Football');
+    expect(summarizeResolution({ isV2: false, category: 'sports' }).source).toBe('CoinGecko / Binance prices');
   });
 });
 

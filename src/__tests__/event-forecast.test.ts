@@ -8,7 +8,6 @@ vi.mock('@/lib/db', () => ({ getSql: () => mocks.query }));
 vi.mock('@/lib/signal-intelligence/repository', () => ({ getSignals: mocks.getSignals, storeSignal: mocks.storeSignal }));
 vi.mock('@/lib/coingecko', () => ({ fetchCryptoMarkets: mocks.fetchCryptoMarkets, fetchFreshCryptoPrices: mocks.fetchFreshCryptoPrices }));
 vi.mock('@/lib/gemini', () => ({ generateAnalysis: mocks.generateAnalysis }));
-vi.mock('@/lib/apifootball', () => ({ fetchFixtureById: vi.fn() }));
 vi.mock('@/lib/market-context', () => ({ loadMarketContext: mocks.loadMarketContext }));
 vi.mock('@/lib/xai', async (orig) => ({ ...(await orig<typeof import('@/lib/xai')>()), grokSearch: mocks.grokSearch }));
 

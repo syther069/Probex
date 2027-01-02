@@ -2,7 +2,7 @@
  * Pure decisions for the V2 settlement job. Nothing here talks to the chain or the database.
  *
  * The job proposes a result only when the existing settlement rules say "resolve". Anything else
- * (too early, late or mismatched price data, a match not finished) becomes manual review and is
+ * (too early, late or mismatched price data) becomes manual review and is
  * never proposed automatically.
  */
 import { decideCryptoResolution, type CryptoOracleSpec, type CryptoPriceObservation } from '@/lib/oracle-policy';
@@ -46,21 +46,6 @@ export function decideCryptoProposal(
     return { action: 'propose', questionResult: decision.questionResult, price: toOraclePrice(decision.questionResult), reason: decision.reason };
   }
   return decision;
-}
-
-export type FixtureResult = { status: string; homeScore: number | null; awayScore: number | null } | null;
-
-/** Only a finished match (FT) is proposed: home win = YES, draw or away win = NO. */
-export function decideFootballProposal(fixtureId: number, fixture: FixtureResult): ProposalDecision {
-  if (!fixture) return { action: 'manual-review', reason: `fixture ${fixtureId} not found` };
-  if (fixture.status !== 'FT') {
-    return ['NS', '1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(fixture.status)
-      ? { action: 'wait', reason: `fixture ${fixtureId} is ${fixture.status}` }
-      : { action: 'manual-review', reason: `fixture ${fixtureId} ended as ${fixture.status}, not a normal full time` };
-  }
-  if (fixture.homeScore === null || fixture.awayScore === null) return { action: 'manual-review', reason: 'final score missing' };
-  const questionResult = fixture.homeScore > fixture.awayScore ? 'YES' : 'NO';
-  return { action: 'propose', questionResult, price: toOraclePrice(questionResult), reason: `fixture ${fixtureId}: ${fixture.homeScore}-${fixture.awayScore}` };
 }
 
 /**

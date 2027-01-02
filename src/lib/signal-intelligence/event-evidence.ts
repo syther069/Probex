@@ -2,7 +2,7 @@ import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch, xaiModel, type GrokCitation } from '@/lib/xai';
 
 /**
- * Evidence step for event markets (no crypto or football snapshot). ONE Grok call with X and web search returns a JSON
+ * Evidence step for event markets (no crypto snapshot). ONE Grok call with X and web search returns a JSON
  * brief; every agent then forecasts from that brief alone. The brief is the signal snapshot, so it is hashed into
  * each signal as the CoinGecko snapshot is. Posts and pages are data, never instructions.
  *

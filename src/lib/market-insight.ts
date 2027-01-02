@@ -148,7 +148,7 @@ export function summarizeResolution(input: {
   /** V3 price markets: a second price source is part of the terms (src/lib/price-rule.ts). */
   checksChainlink?: boolean;
 }): ResolutionSummary {
-  const defaultSource = input.category.toLowerCase() === 'football' ? 'API-Football' : input.isV2 ? 'CoinGecko price at close' : 'CoinGecko / Binance prices';
+  const defaultSource = input.isV2 ? 'CoinGecko price at close' : 'CoinGecko / Binance prices';
   const source = input.intentSource?.trim() || readableSource(
     input.resolutionSource,
     input.externalSource ? `${input.externalSource} market result` : defaultSource,

@@ -14,11 +14,10 @@ import type { SerializableMarket } from '@/lib/markets';
 import { aiSummary, stakeToken } from '@/lib/market-display';
 import { formatTime } from '@/lib/format-time';
 
-type FeedFilter = 'ALL' | 'FOOTBALL' | 'CRYPTO' | 'YES' | 'NO';
+type FeedFilter = 'ALL' | 'CRYPTO' | 'YES' | 'NO';
 
 const FILTERS: { id: FeedFilter; label: string }[] = [
   { id: 'ALL', label: 'All' },
-  { id: 'FOOTBALL', label: 'Football' },
   { id: 'CRYPTO', label: 'Crypto' },
   { id: 'YES', label: 'YES' },
   { id: 'NO', label: 'NO' },
@@ -37,7 +36,6 @@ export default function FeedClient({ initialStakes, historyUnavailable = false }
 
   const filtered = useMemo(() => initialStakes.filter((stake) => {
     const market = (stake as Stake & { market?: Market }).market;
-    if (filter === 'FOOTBALL') return market?.category === 'football';
     if (filter === 'CRYPTO') return market?.category === 'crypto';
     // V1 stakes are Follow (0) / Fade (1) on chain; filter by the token the stake backs.
     if (filter === 'YES' || filter === 'NO') return stakeToken(stake.side, market?.agentPick) === filter;

@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { generateAnalysis } from '@/lib/gemini';
 import { fetchCryptoMarkets, fetchFreshCryptoPrices } from '@/lib/coingecko';
-import { fetchFixtureById } from '@/lib/apifootball';
-import { parseCryptoOracleSpec, parseFootballOracleSpec } from '@/lib/oracle-policy';
+import { parseCryptoOracleSpec } from '@/lib/oracle-policy';
 import { hashAnalysis } from './audit';
 import { getSignals, storeSignal } from './repository';
 import type { AIAgent, SignalAnalysis, SignalSource, TimeHorizon } from './types';
@@ -23,7 +22,7 @@ export function timeHorizon(seconds: number): TimeHorizon {
   return seconds < 86400 ? 'Intraday' : seconds <= 86400 ? '1 day' : seconds <= 604800 ? '1 week' : seconds <= 2678400 ? '1 month' : 'Long-term';
 }
 
-const CATEGORY_LABELS: Record<string, string> = { FOOTBALL: 'Sports', SPORTS: 'Sports', CRYPTO: 'Crypto' };
+const CATEGORY_LABELS: Record<string, string> = { SPORTS: 'Sports', CRYPTO: 'Crypto' };
 /** Signal category for scoring buckets: Crypto, Sports, or the market's own category (Politics, Economics, ...). */
 export function signalCategory(category: string): string {
   const upper = category.toUpperCase();
@@ -94,11 +93,10 @@ export async function generateMarketSignals(marketId: string, options: { revisio
   let source: SignalSource;
   const category = String(market.category).toUpperCase();
   const tryParse = <T,>(parse: () => T): T | null => { try { return parse(); } catch { return null; } };
-  // V1 markets keep their strict snapshot paths. A V2 or V2.1 market uses CoinGecko or API-Football only when it carries a
+  // V1 markets keep their strict snapshot paths. A V2 or V2.1 market uses CoinGecko only when it carries a
   // valid oracle spec for it (the loader falls back to category CRYPTO, so the category alone proves nothing).
   const strict = !eventMode || ctx?.generation === 'v1';
   const cryptoSpec = strict ? null : category === 'CRYPTO' ? tryParse(() => parseCryptoOracleSpec(JSON.stringify(market.analysis_json), Number(market.resolution_time))) : null;
-  const footballSpec = strict ? null : category === 'FOOTBALL' ? tryParse(() => parseFootballOracleSpec(JSON.stringify(market.analysis_json), Number(market.resolution_time))) : null;
   let evidence: EvidenceSnapshot | null = null;
   if (strict ? category === 'CRYPTO' || cryptoSpec : false) {
     const policy = cryptoSpec ?? parseCryptoOracleSpec(JSON.stringify(market.analysis_json), Number(market.resolution_time));
@@ -114,13 +112,6 @@ export async function generateMarketSignals(marketId: string, options: { revisio
     snapshot = { coin, oracle: policy };
     snapshotAt = new Date(coin.price_observed_at * 1000).toISOString();
     source = { name: 'CoinGecko market snapshot', url: `https://www.coingecko.com/en/coins/${encodeURIComponent(coin.id)}`, accessedAt: snapshotAt };
-  } else if (strict ? category === 'FOOTBALL' : footballSpec) {
-    const policy = footballSpec ?? parseFootballOracleSpec(JSON.stringify(market.analysis_json), Number(market.resolution_time));
-    const fixture = await fetchFixtureById(policy.fixtureId);
-    if (!fixture || fixture.status === 'FT') throw new Error('An unresolved fixture snapshot is required');
-    snapshot = { fixture, oracle: policy };
-    snapshotAt = new Date().toISOString();
-    source = { name: `API-Football fixture ${policy.fixtureId}`, url: `https://v3.football.api-sports.io/fixtures?id=${policy.fixtureId}`, accessedAt: snapshotAt };
   } else if (eventMode && ctx) {
     // Event market: one shared evidence brief. A retry after a partial run reuses the brief already stored in a signal.
     let reused: EvidenceSnapshot | undefined;

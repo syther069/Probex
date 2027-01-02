@@ -4,7 +4,6 @@ vi.mock('@/lib/db', () => ({ getSql: () => mocks.query }));
 vi.mock('@/lib/signal-intelligence/repository', () => ({ getSignals: mocks.getSignals, storeSignal: mocks.storeSignal }));
 vi.mock('@/lib/coingecko', () => ({ fetchCryptoMarkets: mocks.fetchCryptoMarkets, fetchFreshCryptoPrices: mocks.fetchFreshCryptoPrices }));
 vi.mock('@/lib/gemini', () => ({ generateAnalysis: mocks.generateAnalysis }));
-vi.mock('@/lib/apifootball', () => ({ fetchFixtureById: vi.fn() }));
 import { generateMarketSignals, timeHorizon } from '@/lib/signal-intelligence/generation';
 import { validateAnalysis } from '@/lib/signal-intelligence/audit';
 beforeEach(() => { vi.clearAllMocks(); vi.stubEnv('XAI_API_KEY', ''); vi.stubEnv('GROQ_API_KEY', 'test-groq'); vi.stubEnv('GEMINI_API_KEY', ''); vi.stubEnv('ENABLE_EVENT_FORECASTS', ''); });

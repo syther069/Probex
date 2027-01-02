@@ -82,7 +82,7 @@ describe('decideExternalProposal: the venue result, proposed through the same or
 import { isMirroredAnalysis } from '@/lib/v2-settlement-keeper';
 
 describe('isMirroredAnalysis', () => {
-  it('recognises new (source) and old (oracle.provider = venue) mirrored rows, not crypto or football', () => {
+  it('recognises new (source) and old (oracle.provider = venue) mirrored rows, not crypto', () => {
     expect(isMirroredAnalysis(JSON.stringify({ source: 'kalshi', venuePrice: 0.4 }))).toBe(true);
     expect(isMirroredAnalysis(JSON.stringify({ prediction: 'YES', oracle: { provider: 'polymarket' } }))).toBe(true);
     expect(isMirroredAnalysis(JSON.stringify({ oracle: { provider: 'coingecko', symbol: 'BTC' } }))).toBe(false);

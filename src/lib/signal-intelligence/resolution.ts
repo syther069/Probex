@@ -69,7 +69,7 @@ export async function reconcileSignals(deadline = Date.now() + 45_000, confirmed
       const resolution: SignalResolution = {
         status: result ? 'resolved' : 'cancelled', finalResult: result,
         resolvedAt: new Date(Number(block.timestamp) * 1000).toISOString(),
-        resolutionSourceUrl: provider === 'coingecko' ? 'https://www.coingecko.com/' : provider === 'api-football' ? 'https://www.api-football.com/' : null,
+        resolutionSourceUrl: provider === 'coingecko' ? 'https://www.coingecko.com/' : null,
         settlementTransactionHash: receipt.transactionHash,
       };
       for (const signal of signals.filter(s => s.marketId === marketId)) {

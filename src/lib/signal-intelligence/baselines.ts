@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getSql } from '@/lib/db';
+import { mapCategory } from '@/lib/parimutuel-math';
 import { hashAnalysis } from './audit';
 import { storeSignal } from './repository';
 import { timeHorizon } from './generation';
@@ -26,7 +27,7 @@ const AGENTS = {
 type Market = { marketId: string; question: string; category: string; closesAt: number };
 
 function category(c: string) {
-  return c.toUpperCase() === 'FOOTBALL' ? 'Sports' : 'Crypto';
+  return mapCategory(c) === 'SPORTS' ? 'Sports' : 'Crypto';
 }
 
 export function buildBaselineSignal(kind: keyof typeof AGENTS, market: Market, probability: number, evidence: {

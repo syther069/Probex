@@ -1,4 +1,4 @@
-export type MarketCategory = 'football' | 'crypto' | 'sports' | 'politics' | 'technology' | 'economics' | 'culture';
+export type MarketCategory = 'crypto' | 'sports' | 'politics' | 'technology' | 'economics' | 'culture';
 export type CryptoSubType = 'price' | 'listing' | 'onchain';
 export type StakeSide = 0 | 1;
 
@@ -82,11 +82,6 @@ export interface Market {
   resolution_price?: number;
   resolution_timestamp?: number;
   resolution_reason?: string;
-  league?: string;
-  homeTeam?: string;
-  awayTeam?: string;
-  homeScore?: number;
-  awayScore?: number;
   createdAt: string;
 }
 
@@ -111,12 +106,4 @@ export interface LeaderboardEntry {
   winRate: number;
   netProfit: number;
   marketsEntered: number;
-}
-
-export interface LiveMatch {
-  homeTeam: string;
-  awayTeam: string;
-  homeScore: number;
-  awayScore: number;
-  minute: number;
 }

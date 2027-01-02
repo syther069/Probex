@@ -3,13 +3,11 @@ import { createWalletClient, decodeEventLog, http, createPublicClient } from 'vi
 import { arcChain, ARCSIGNAL_ABI, ARCSIGNAL_ADDRESS } from '@/lib/contracts';
 import { activeArcNetwork, resolveArcRpcUrl } from '@/lib/arc-network';
 import { fetchFreshCryptoPrices } from '@/lib/coingecko';
-import { fetchFixtureById } from '@/lib/apifootball';
 import { authorizeCronRequest, cronSigner } from '@/lib/cron-auth';
 import { isMarketAutomationEnabled, isV1WriteAllowed, V1_WRITES_DISABLED_REASON } from '@/lib/automation-policy';
 import { getSql } from '@/lib/db';
 import {
   decideCryptoResolution,
-  parseFootballOracleSpec,
   parseCryptoOracleSpec,
   parseMarketPrediction,
   parseMarketTimeframe,
@@ -312,29 +310,6 @@ export async function POST(req: Request) {
           questionResult: decision.questionResult,
           prediction,
         };
-
-      } else if (categoryNorm === 'FOOTBALL') {
-        if (isExpired) {
-          const policy = parseFootballOracleSpec(market.analysisJson, Number(market.resolutionTime));
-          const prediction = parseMarketPrediction(market.analysisJson);
-          const fixture = await fetchFixtureById(policy.fixtureId);
-          if (fixture?.status === 'FT' && fixture.homeScore !== null && fixture.awayScore !== null) {
-            const questionResult = fixture.homeScore > fixture.awayScore ? 'YES' : 'NO';
-            shouldResolveNow = true;
-            outcome = resolvedOutcomeForPrediction(prediction, questionResult);
-            outcomeReason = `fixture ${policy.fixtureId}: ${fixture.homeScore}-${fixture.awayScore}; question=${questionResult}; prediction=${prediction}`;
-            evidence = {
-              provider: policy.provider,
-              observedValue: `${fixture.homeScore}-${fixture.awayScore}`,
-              observedAt: now,
-              decisionReason: outcomeReason,
-              questionResult,
-              prediction,
-            };
-          } else {
-            skipped.push(`${marketId}: reason=fixture_not_final (fixtureId=${policy.fixtureId})`);
-          }
-        }
       }
 
       if (!shouldResolveNow) {

@@ -14,7 +14,7 @@ const gate = (network: 'testnet' | 'mainnet', ready: boolean, pathname: string) 
 describe('prelaunch gating', () => {
   it('gates app pages, not docs or legal pages', () => {
     for (const p of ['/markets', '/market/42', '/portfolio', '/leaderboard', '/ai-leaderboard', '/feed', '/analytics',
-      '/world-cup', '/transaction/0xabc', '/profile', '/profile/0xabc']) {
+      '/transaction/0xabc', '/profile', '/profile/0xabc']) {
       expect(isPrelaunchGatedPath(p), p).toBe(true);
     }
     for (const p of ['/', '/docs', '/docs/contracts', '/guide', '/terms', '/privacy', '/support', '/status',
@@ -62,7 +62,7 @@ describe('prelaunch gating', () => {
     expect(live('/market/0xabc')).toBe('<p>TESTNET MARKETS</p>');
     expect(live('/portfolio')).toBe('<p>TESTNET MARKETS</p>');
     expect(live('/analytics')).toBe('<p>TESTNET MARKETS</p>');
-    for (const path of ['/leaderboard', '/feed', '/profile', '/transaction/0x1', '/world-cup']) {
+    for (const path of ['/leaderboard', '/feed', '/profile', '/transaction/0x1']) {
       expect(live(path), path).toContain('This page is not on mainnet yet');
       expect(live(path), path).toMatch(/<div data-only-network="testnet" hidden="">/);
     }

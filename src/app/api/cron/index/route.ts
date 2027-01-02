@@ -365,7 +365,7 @@ async function sync(req: Request) {
         // Scheduling is committed with the indexed market. The separate worker
         // leases one job at a time, so indexing never waits on model providers.
         for (const market of markets) {
-          if (!market.resolved && market.status === 'OPEN' && ['CRYPTO', 'FOOTBALL'].includes(market.category.toUpperCase())) {
+          if (!market.resolved && market.status === 'OPEN' && market.category.toUpperCase() === 'CRYPTO') {
             queries.push(tx`
               insert into signal_generation_jobs (market_id, status)
               select ${market.marketId}, 'scheduled'

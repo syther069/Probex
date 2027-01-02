@@ -24,7 +24,7 @@ We use the minimal data we collect strictly to:
 *   Maintain and improve the performance and security of the website.
 
 ## 4. Third-Party Services
-Probex may use Arc RPC providers, Neon, Vercel, Circle Modular Wallets, Gemini or Groq, API-Football, and ImgBB. A request is sent only when the related feature is used. Wallet and account providers process the requests needed to sign in, connect wallets and submit transactions. Review each provider's policy before using the feature.
+Probex may use Arc RPC providers, Neon, Vercel, Circle Modular Wallets, Gemini or Groq, and ImgBB. A request is sent only when the related feature is used. Wallet and account providers process the requests needed to sign in, connect wallets and submit transactions. Review each provider's policy before using the feature.
 
 ## 5. Security
 We use technical controls intended to reduce unauthorized access, including signed avatar-upload requests, replay and rate limits, restrictive response headers, and server-side secrets. No control eliminates all risk. You are responsible for your private keys and seed phrases; Probex will never ask for them.

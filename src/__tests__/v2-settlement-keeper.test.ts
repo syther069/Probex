@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { acceptObservation, decideCryptoProposal, decideFootballProposal, needsObservation, toOraclePrice } from '@/lib/v2-settlement-keeper';
+import { acceptObservation, decideCryptoProposal, needsObservation, toOraclePrice } from '@/lib/v2-settlement-keeper';
 import { v2DisputeBond } from '@/lib/v2-settlement-readiness';
 import type { CryptoOracleSpec } from '@/lib/oracle-policy';
 
@@ -23,13 +23,6 @@ describe('V2 result decisions', () => {
     expect(decideCryptoProposal(spec, null, CLOSE + 600)).toMatchObject({ action: 'manual-review', reason: expect.stringContaining('no price') });
     expect(decideCryptoProposal(spec, null, CLOSE - 60).action).toBe('wait');
   });
-  it('proposes football only at full time', () => {
-    expect(decideFootballProposal(1, { status: 'FT', homeScore: 2, awayScore: 1 })).toMatchObject({ action: 'propose', questionResult: 'YES' });
-    expect(decideFootballProposal(1, { status: 'FT', homeScore: 1, awayScore: 1 })).toMatchObject({ action: 'propose', questionResult: 'NO' });
-    expect(decideFootballProposal(1, { status: '2H', homeScore: 1, awayScore: 0 }).action).toBe('wait');
-    expect(decideFootballProposal(1, { status: 'PST', homeScore: null, awayScore: null }).action).toBe('manual-review');
-    expect(decideFootballProposal(1, null).action).toBe('manual-review');
-  });
   it('knows when to watch a close and which observations count', () => {
     expect(needsObservation(CLOSE, CLOSE - 200, 270, 300)).toBe(true);
     expect(needsObservation(CLOSE, CLOSE - 400, 270, 300)).toBe(false);
@@ -52,7 +45,6 @@ vi.mock('@/lib/v2-settlement-store', () => ({
   getV2SettlementMarkets: m.markets, getCloseObservation: m.getObs, storeCloseObservation: m.storeObs, recordSettlementAttempt: m.record,
 }));
 vi.mock('@/lib/coingecko', () => ({ fetchFreshCryptoPrices: vi.fn().mockResolvedValue([]) }));
-vi.mock('@/lib/apifootball', () => ({ fetchFixtureById: vi.fn() }));
 vi.mock('viem', async (orig) => ({
   ...(await orig<typeof import('viem')>()),
   createPublicClient: () => ({ getChainId: async () => 5042002, readContract: m.readContract, simulateContract: m.simulate, waitForTransactionReceipt: m.wait }),

@@ -66,7 +66,7 @@ export function networkCookie(id: NetworkId): string {
 }
 
 const GATED_PREFIXES = ['/markets', '/market', '/portfolio', '/leaderboard', '/ai-leaderboard', '/feed', '/analytics',
-  '/world-cup', '/transaction', '/profile'];
+  '/transaction', '/profile'];
 
 /** App pages that show the prelaunch panel instead of their content while mainnet is in prelaunch. */
 export function isPrelaunchGatedPath(pathname: string): boolean {
