@@ -117,12 +117,16 @@ jobs:
         include:
           - part: in memory
             run: cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --no-fail-fast
-          # Every test again, and those that need a database or a chain.
+          # Every test again, and those that need a database or a chain. In two parts, because the restarts take longest.
           - part: Postgres and private chain
-            run: |
+            tests: --test analytics --test anvil --test api --test config --test desk --test history --test listing --test paused --test postgres --test private --test restored --test service --test stop --test store --test work
+            run: &chain |
               (cd .. && FOUNDRY_PROFILE=arc forge build test/exchange/ExchangeBase.t.sol)
               eval "$(../scripts/ci/test-postgres.sh "$RUNNER_TEMP/postgres")"
-              EXCHANGE_OUT="$GITHUB_WORKSPACE/out" cargo test --locked --no-fail-fast -- --include-ignored
+              EXCHANGE_OUT="$GITHUB_WORKSPACE/out" cargo test --locked --no-fail-fast -p probex-server $TESTS -- --include-ignored
+          - part: stopped and started again
+            tests: --test restart
+            run: *chain
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -147,4 +151,6 @@ jobs:
 
       - name: Check and test
         working-directory: mainnet
+        env:
+          TESTS: ${{ matrix.tests }}
         run: ${{ matrix.run }}

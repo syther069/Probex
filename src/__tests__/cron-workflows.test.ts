@@ -37,6 +37,11 @@ describe('the test workflow', () => {
     expect(withAudit.map(([name]) => name)).toEqual(['audit']);
   });
 
+  it('runs every test file of the Rust server with the database and the chain', () => {
+    const named = jobs.exchange.strategy!.matrix.include.flatMap((p) => [...(p.tests ?? '').matchAll(/--test (\w+)/g)].map((m) => m[1])).sort();
+    expect(named).toEqual(readdirSync(join('mainnet', 'server', 'tests')).filter((f) => f.endsWith('.rs')).map((f) => f.slice(0, -3)).sort());
+  });
+
   it('runs every contract test: the last part is all that the others leave out', () => {
     const parts = jobs.contracts.strategy!.matrix.include.map((p) => p.tests);
     const named = parts.slice(0, -1).map((p) => /^--match-path "test\/(\w+)\/\*"$/.exec(p)?.[1]);

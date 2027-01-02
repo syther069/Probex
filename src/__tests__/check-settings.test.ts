@@ -37,6 +37,12 @@ describe('the settings of a public build', () => {
     for (const secret of [`0x${'a'.repeat(64)}`, 'xai-abc', 'postgres://u:p@h/d']) expect(problems({ NEXT_PUBLIC_NOTE: secret })).toEqual([expect.stringMatching(/^NEXT_PUBLIC_NOTE holds a secret/)]);
   });
 
+  it('a database driver that refuses an address at once is a warning, without the address', async () => {
+    const query = () => { throw new Error('cannot read postgres://user:hidden@bad host/db'); };
+    const said = await serviceWarnings({ DATABASE_URL_MAINNET: 'postgres://user:hidden@bad host/db' }, code, { query });
+    expect(said).toEqual(['The database of DATABASE_URL_MAINNET does not answer.']);
+  });
+
   it('never shows a value', async () => {
     const wrong = { ...good, EXCHANGE_URL: 'http://hidden.example', DATABASE_URL_MAINNET: 'mysql://hidden', ARC_RPC_URL: 'http://hidden', NEXT_PUBLIC_NOTE: `0x${'a'.repeat(64)}`, EXCHANGE_SITE_SECRET: 'hidden' };
     const ask = vi.fn().mockRejectedValue(new Error('connect to hidden.example failed'));

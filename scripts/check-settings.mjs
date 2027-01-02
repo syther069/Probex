@@ -96,7 +96,7 @@ export async function serviceWarnings(env, code, { ask = fetch, query } = {}) {
   }
   if (query) {
     for (const name of ['DATABASE_URL_MAINNET', 'DATABASE_URL_TESTNET', 'DATABASE_URL', 'DATABASE_URL_ACCOUNTS']) {
-      if (given(env, name)) checks.push(within(query(given(env, name))).then(() => undefined, () => { out.push(`The database of ${name} does not answer.`); }));
+      if (given(env, name)) checks.push(within((async () => query(given(env, name)))()).then(() => undefined, () => { out.push(`The database of ${name} does not answer.`); }));
     }
   }
   await Promise.all(checks);
@@ -110,7 +110,9 @@ async function main() {
   if (!live && !process.argv.includes('--ask')) return console.log('Settings: checked only before a public build. To check them here: npm run check:settings -- --ask');
   const problems = settingProblems(process.env, code);
   for (const problem of problems) console.error(`Settings: ${problem}`);
-  const query = await import('@neondatabase/serverless').then(({ neon }) => (url) => neon(url)`select 1`, () => undefined);
+  // Without the database driver the databases are not asked. That alone must not stop a build.
+  const driver = await import('../src/lib/open-database.ts').catch(() => null);
+  const query = driver ? (url) => driver.openDatabase(url, 'site')`select 1` : undefined;
   for (const warning of await serviceWarnings(process.env, code, { query })) console.warn(`Warning: ${warning}`);
   if (problems.length > 0) { console.error(`Settings: ${problems.length} to fix. Nothing was built.`); process.exitCode = 1; return undefined; }
   return console.log('Settings: everything that is needed is there.');
