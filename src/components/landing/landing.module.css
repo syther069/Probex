@@ -233,8 +233,9 @@ html:not(:global(.dark)):has(.landing) {
 }
 .sides span + span { color: rgb(var(--c-no)); background: rgb(var(--c-no-subtle)); }
 .sides b { margin-left: auto; font-family: var(--font-geist-mono), monospace; font-size: 19px; letter-spacing: -.04em; font-weight: 600; }
-.track { display: flex; gap: 4px; height: 6px; margin: 18px 0 14px; }
-.track div { border-radius: 9999px; background: rgb(var(--c-yes)); transition: width .3s var(--ease); }
+/* Both sides are as wide as the track and are pushed out of it, so a new price moves them without a new layout. */
+.track { position: relative; overflow: hidden; border-radius: 9999px; height: 6px; margin: 18px 0 14px; }
+.track div { position: absolute; inset: 0; border-radius: 9999px; background: rgb(var(--c-yes)); transition: transform .3s var(--ease); }
 .track div + div { background: rgb(var(--c-no)); }
 .forecast { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
 .forecast span { display: inline-flex; align-items: center; gap: 6px; }
@@ -346,7 +347,8 @@ html:not(:global(.dark)):has(.landing) {
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend b { font-weight: 650; }
 .ruler { position: relative; height: 10px; border-radius: 9999px; background: rgb(var(--c-sunken)); }
-.ruler div { height: 100%; border-radius: 9999px; background: rgb(var(--c-mark) / .7); transition: width .3s var(--ease); }
+.ruler div { height: 100%; overflow: hidden; border-radius: 9999px; }
+.ruler div b { display: block; height: 100%; border-radius: 9999px; background: rgb(var(--c-mark) / .7); transition: transform .3s var(--ease); }
 .ruler i, .ruler strong { position: absolute; top: -7px; bottom: -7px; border-left: 3px solid rgb(var(--c-ai)); border-radius: 2px; }
 .ruler strong { border-left: 2px dashed var(--ink); }
 .ticks { margin-top: 14px; font-size: 12px; color: var(--muted); }

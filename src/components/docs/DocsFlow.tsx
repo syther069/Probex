@@ -37,7 +37,7 @@ export default function DocsFlow({ label, steps }: Flow) {
         </Button>
       </figcaption>
       <div className={s.track} role="group" aria-label={label} style={{ '--n': steps.length } as CSSProperties}>
-        <div className={s.rail} aria-hidden><span style={{ width: `${(at / (steps.length - 1)) * 100}%` }} /></div>
+        <div className={s.rail} aria-hidden><span style={{ transform: `translateX(${(at / (steps.length - 1) - 1) * 100}%)` }} /></div>
         {steps.map((item, i) => {
           const Icon = ICONS[item.icon];
           return (

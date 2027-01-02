@@ -14,6 +14,7 @@ export async function POST(req: Request) {
 
     const resolveRes = await fetch(`${baseUrl}/api/cron/resolve`, {
       method: 'POST',
+      redirect: 'error',
       headers: { Authorization: `Bearer ${authorization.secret}` },
     });
     const resolveText = await resolveRes.text();
@@ -35,6 +36,7 @@ export async function POST(req: Request) {
     // index-v2 is read-only, so it takes the read-only secret; resolve and maintain-v2 take the signing secret.
     const v2IndexRes = await fetch(`${baseUrl}/api/cron/index-v2`, {
       method: 'POST',
+      redirect: 'error',
       headers: { Authorization: `Bearer ${process.env.CRON_SECRET?.trim() ?? ''}` },
     });
     const v2IndexText = await v2IndexRes.text();
@@ -55,6 +57,7 @@ export async function POST(req: Request) {
 
     const v2Res = await fetch(`${baseUrl}/api/cron/maintain-v2`, {
       method: 'POST',
+      redirect: 'error',
       headers: { Authorization: `Bearer ${authorization.secret}` },
     });
     const v2Text = await v2Res.text();

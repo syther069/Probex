@@ -142,8 +142,10 @@ describe('Landing page on mainnet', () => {
   it('draws no price where there is none: half and half would look like 50%', () => {
     const none = render([{ ...listed, exchange: { ...listed.exchange!, yesPrice: null } }], 'mainnet');
     expect(none).toContain('No price yet');
-    expect(none).not.toContain('width:50%');
-    expect(html).toContain('width:42%');
+    // Each side is pushed out of the track by what it does not have: YES at 42 is pushed 58 to the left.
+    expect(none).not.toContain('translateX(calc(-50%');
+    expect(none).toContain('translateX(calc(-100%');
+    expect(html).toContain('translateX(calc(-58%');
   });
 
   it('does not count markets it could not read', () => {

@@ -92,9 +92,9 @@ export function PriceBar({ model }: { model: DetailPriceModel }) {
         </span>
       </div>
       {yes !== null && (
-        <div className="flex h-2 w-full gap-1" title={model.display ? `${model.display.label}: ${model.display.text}` : undefined}>
-          <div className="rounded-full bg-yes transition-[width] duration-300 ease-out-expo" style={{ width: `${yes * 100}%` }} />
-          <div className="rounded-full bg-no transition-[width] duration-300 ease-out-expo" style={{ width: `${(1 - yes) * 100}%` }} />
+        <div className="relative h-2 w-full overflow-hidden rounded-full" title={model.display ? `${model.display.label}: ${model.display.text}` : undefined}>
+          <div className="absolute inset-0 rounded-full bg-yes transition-transform duration-300 ease-out-expo" style={{ transform: `translateX(calc(${(yes - 1) * 100}% - 2px))` }} />
+          <div className="absolute inset-0 rounded-full bg-no transition-transform duration-300 ease-out-expo" style={{ transform: `translateX(calc(${yes * 100}% + 2px))` }} />
         </div>
       )}
     </div>

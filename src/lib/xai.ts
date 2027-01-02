@@ -160,6 +160,7 @@ async function xaiPostWithKey(key: string, path: string, body: unknown, retries:
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify(body),
         signal,
+        redirect: 'error',
       });
       if (response.ok) {
         const json = await response.json();
@@ -340,6 +341,7 @@ export async function* grokSearchStream(input: GrokSearchInput): AsyncGenerator<
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ ...searchRequestBody(input), stream: true }),
       signal: input.signal,
+      redirect: 'error',
     });
   } catch (error) {
     await reportOnce({

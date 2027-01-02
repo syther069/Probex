@@ -67,6 +67,7 @@ export async function fetchPythAtClose(
   const response = await doFetch(`${HERMES_LATEST_URL}?ids%5B%5D=${id}&parsed=true`, {
     headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` },
     cache: 'no-store',
+    redirect: 'error',
     signal: AbortSignal.timeout(8_000),
   });
   if (!response.ok) throw new Error(`Pyth Hermes ${response.status}`);

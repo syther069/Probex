@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Info } from 'lucide-react';
 import NumberRoll from '@/components/ui/NumberRoll';
 import Tooltip from '@/components/ui/Tooltip';
@@ -6,6 +7,8 @@ import type { ScalePriceKind } from '@/lib/market-scale';
 
 const valid = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 const pct = (v: number) => Math.round(v * 100);
+/** Where a marker stands; `--at` is the same number for the slide to it (`.anim-slide`). */
+const at = (v: number) => ({ left: `${pct(v)}%`, '--at': pct(v) }) as CSSProperties;
 const asPct = (n: number) => `${Math.round(n)}%`;
 
 /** The sentence under the scale: how far the AI is from the market, in which direction, and why it matters. */
@@ -71,13 +74,13 @@ export default function GapCard({
         {showX && <Figure label="X leans" value={x} tone="x" hint="Share of relevant posts on X expecting YES. Not a forecast." />}
       </div>
 
-      <div className="relative mt-6 mb-4 h-2 rounded-full bg-sunken" aria-hidden>
+      <div className="relative mt-6 mb-4 h-2 rounded-full bg-sunken [container-type:inline-size]" aria-hidden>
         {bandFrom !== null && bandTo !== null && bandTo > bandFrom && (
           <span className="anim-grow absolute inset-y-0 rounded-full bg-ai/30" style={{ left: `${bandFrom}%`, width: `${bandTo - bandFrom}%`, animationDelay: '300ms' }} />
         )}
-        {p !== null && <span data-marker="market" className="anim-slide absolute -top-[6px] h-5 w-1 -translate-x-1/2 rounded-full bg-ink ring-2 ring-panel" style={{ left: `${pct(p)}%` }} />}
-        {a !== null && <span data-marker="ai" className="anim-slide absolute -top-[6px] h-5 w-1 -translate-x-1/2 rounded-full bg-ai ring-2 ring-panel" style={{ left: `${pct(a)}%`, animationDelay: '80ms' }} />}
-        {x !== null && <span data-marker="x" className="anim-slide absolute -top-[6px] h-5 w-1 -translate-x-1/2 rounded-full bg-info ring-2 ring-panel" style={{ left: `${pct(x)}%`, animationDelay: '160ms' }} />}
+        {p !== null && <span data-marker="market" className="anim-slide absolute -top-[6px] h-5 w-1 -translate-x-1/2 rounded-full bg-ink ring-2 ring-panel" style={at(p)} />}
+        {a !== null && <span data-marker="ai" className="anim-slide absolute -top-[6px] h-5 w-1 -translate-x-1/2 rounded-full bg-ai ring-2 ring-panel" style={{ ...at(a), animationDelay: '80ms' }} />}
+        {x !== null && <span data-marker="x" className="anim-slide absolute -top-[6px] h-5 w-1 -translate-x-1/2 rounded-full bg-info ring-2 ring-panel" style={{ ...at(x), animationDelay: '160ms' }} />}
       </div>
       <div className="flex justify-between font-mono text-[11px] text-ink-3 num" aria-hidden><span>0%</span><span>50%</span><span>100%</span></div>
 

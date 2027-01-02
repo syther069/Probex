@@ -24,7 +24,7 @@ export function SwitchingOverlayView({ step }: { step: SwitchStep }) {
           aria-valuenow={percent}
           className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-sunken"
         >
-          <div className="h-full rounded-full bg-cta transition-[width] duration-300" style={{ width: `${percent}%` }} />
+          <div className="h-full rounded-full bg-cta transition-transform duration-300" style={{ transform: `translateX(${percent - 100}%)` }} />
         </div>
         <p className="mt-3 text-[12px] text-ink-3">Step {step.index + 1} of 4</p>
       </div>

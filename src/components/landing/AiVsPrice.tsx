@@ -21,7 +21,7 @@ function Plot({ market, yes }: { market?: LandingMarket; yes: number | null }) {
         {ai !== null && <span className="text-ai"><Sparkles size={16} aria-hidden /> AI YES <b>{ai}%</b></span>}
       </div>
       <div className={s.ruler} aria-hidden>
-        {yes !== null && <div style={{ width: yes * 100 + '%' }} />}
+        {yes !== null && <div><b style={{ transform: `translateX(${yes * 100 - 100}%)` }} /></div>}
         {ai !== null && <i style={{ left: ai + '%' }} />}
         {take !== null && <strong style={{ left: value + '%' }} />}
       </div>

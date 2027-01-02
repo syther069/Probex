@@ -11,7 +11,7 @@ use probex_core::{Market, Order, Refusal, Terms};
 use serde::{Deserialize, Serialize};
 
 use crate::history::{Event, What};
-use crate::support::{MOST_AN_HOUR, Message, NewMessage};
+use crate::support::{MOST_AN_HOUR, Message, NewMessage, SAME_FOR};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
@@ -424,6 +424,13 @@ impl Store for MemoryStore {
     async fn add_message(&self, new: NewMessage) -> Answer<bool> {
         let at = self.now().await?.as_secs().cast_signed();
         let mut m = self.lock();
+        let same = |x: &Message| {
+            (&x.kind, &x.network, &x.message, &x.contact, &x.wallet, &x.link)
+                == (&new.kind, &new.network, &new.message, &new.contact, &new.wallet, &new.link)
+        };
+        if m.messages.iter().any(|x| at - x.at < SAME_FOR && same(x)) {
+            return Ok(true);
+        }
         let lately = m.messages.iter().filter(|x| at - x.at < 3_600).count();
         if lately >= MOST_AN_HOUR as usize {
             return Ok(false);

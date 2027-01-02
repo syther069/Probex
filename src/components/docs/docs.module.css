@@ -55,7 +55,7 @@
 /* A flow: round icons on one line, the chosen step explained below. */
 .track { position: relative; display: flex; justify-content: space-between; }
 .rail { position: absolute; top: 21px; left: calc(50% / var(--n)); right: calc(50% / var(--n)); height: 2px; border-radius: 9999px; background: rgb(var(--c-rule)); overflow: hidden; }
-.rail > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--c-mark)); transition: width .5s cubic-bezier(.22, 1, .36, 1); }
+.rail > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--c-mark)); transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
 .node { position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .dot {
   display: grid;

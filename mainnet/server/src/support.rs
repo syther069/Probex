@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub const KINDS: [&str; 5] = ["problem", "market", "money", "idea", "other"];
 /// How many messages are taken in an hour from everybody together. It keeps a flood out of the database.
 pub const MOST_AN_HOUR: i64 = 120;
+/// The very same message again within this many seconds is one that was sent twice. It is kept once.
+pub const SAME_FOR: i64 = 600;
 /// How many the console gets, the newest ones.
 pub const MOST_SHOWN: usize = 200;
 

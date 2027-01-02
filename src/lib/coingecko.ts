@@ -1,3 +1,5 @@
+import { askOutside } from '@/lib/outside';
+
 export interface CryptoData {
   id: string;
   symbol: string;
@@ -124,7 +126,7 @@ async function fetchBinanceFallback(): Promise<CryptoData[]> {
   ];
 
   const pairsParam = JSON.stringify(symbols.map((s) => s.pair));
-  const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(pairsParam)}`, {
+  const res = await askOutside(`https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(pairsParam)}`, {
     next: { revalidate: 60 },
   });
 
@@ -175,7 +177,7 @@ export async function fetchCryptoMarkets(): Promise<CryptoData[]> {
 
   try {
     const url = `${BASE_URL}/coins/markets?vs_currency=usd&ids=${MARKET_IDS}`;
-    const response = await fetch(url, {
+    const response = await askOutside(url, {
       headers: getHeaders(),
       next: { revalidate: 60 },
     });
@@ -213,10 +215,7 @@ export async function fetchCryptoMarkets(): Promise<CryptoData[]> {
 
 export async function fetchFreshCryptoPrices(): Promise<FreshCryptoPrice[]> {
   const url = `${BASE_URL}/simple/price?ids=${MARKET_IDS}&vs_currencies=usd&include_last_updated_at=true&precision=full`;
-  const response = await fetch(url, {
-    headers: getHeaders(),
-    cache: 'no-store',
-  });
+  const response = await askOutside(url, { headers: getHeaders(), cache: 'no-store' });
   if (!response.ok) {
     throw new Error(`CoinGecko current-price request failed with status ${response.status}`);
   }
@@ -278,7 +277,7 @@ export const coinGeckoPage = (symbol: string) => `https://www.coingecko.com/en/c
  */
 export async function fetchPriceAtClose(symbol: string, closeTime: number, maxDelaySeconds: number): Promise<{ price: number; observedAt: number } | null> {
   const url = `${BASE_URL}/coins/${coinId(symbol)}/market_chart/range?vs_currency=usd&from=${closeTime}&to=${closeTime + maxDelaySeconds}&precision=full`;
-  const response = await fetch(url, { headers: getHeaders(), cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+  const response = await askOutside(url, { headers: getHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error(`CoinGecko price-history request failed with status ${response.status}`);
   const { prices } = await response.json() as { prices?: unknown };
   if (!Array.isArray(prices)) throw new Error('Invalid CoinGecko price-history response format');

@@ -122,10 +122,10 @@ body {
   border-radius: 9999px;
 }
 
-/* Market detail: scale markers slide in from 0 to their inline `left`, bands grow from the left, and the live step
+/* Market detail: scale markers slide in from 0 to their inline `left` (`--at`, in percent of the scale, a container), bands grow from the left, and the live step
    pulses. Reduced motion is handled by the global rule above (1 ms, no repeat). */
 @keyframes scale-slide {
-  from { left: 0%; }
+  from { translate: calc(var(--at) * -1cqw) 0; }
 }
 
 @keyframes grow-x {

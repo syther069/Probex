@@ -195,8 +195,11 @@ async fn messages_are_kept_shown_marked_and_limited() {
     assert!(!store.mark_message(9_999, true).await.expect("answers"));
     assert!(store.messages(10).await.expect("answers")[1].done);
     assert_eq!(store.messages(1).await.expect("answers").len(), 1);
-    for _ in 2..MOST_AN_HOUR {
-        assert!(store.add_message(message("one of many")).await.expect("answers"));
+    // Pressed twice: the visitor hears that it is kept, and it is there once.
+    assert!(store.add_message(message("the first one")).await.expect("answers"));
+    assert_eq!(store.messages(10).await.expect("answers").len(), 2);
+    for n in 2..MOST_AN_HOUR {
+        assert!(store.add_message(message(&format!("one of many: {n}"))).await.expect("answers"));
     }
     assert!(!store.add_message(message("one too many")).await.expect("answers"));
 }

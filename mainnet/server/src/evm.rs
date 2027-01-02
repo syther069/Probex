@@ -15,7 +15,7 @@ use alloy::rpc::types::{Filter, Log, TransactionRequest};
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol;
 use alloy::sol_types::{SolCall, SolEvent, SolEventInterface};
-use alloy::transports::http::reqwest::{Client, Url};
+use alloy::transports::http::reqwest::{Client, Url, redirect::Policy};
 use alloy::transports::{RpcError, TransportErrorKind};
 use probex_core::{Exchange, Order, domain, order_digest};
 
@@ -75,7 +75,7 @@ pub struct EvmChain {
 type Answer<T> = Result<T, ChainError>;
 
 fn connect(node: &Url) -> Answer<RootProvider> {
-    let client = Client::builder().timeout(ANSWER_WITHIN).build().map_err(|_| odd("the connection"))?;
+    let client = Client::builder().timeout(ANSWER_WITHIN).redirect(Policy::none()).build().map_err(|_| odd("the connection"))?;
     Ok(ProviderBuilder::default().connect_reqwest(client, node.clone()))
 }
 

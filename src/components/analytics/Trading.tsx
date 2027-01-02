@@ -4,6 +4,7 @@ import { BarSeriesChart } from '@/components/ui/SimpleChart';
 import { Table, Td, Th, Tr } from '@/components/ui/Table';
 import type { Analytics, TradeDay } from '@/lib/analytics';
 import { formatShortDate } from '@/lib/format-time';
+import { tradeDaysInWords } from '@/lib/trade-days';
 import { Fold, InfoTip, MarketLink, PANEL, plural, RowHead } from './parts';
 import { TIPS, type Tips } from './tips';
 
@@ -22,6 +23,7 @@ function Days({ days, counted }: { days: TradeDay[] | null; counted: string }) {
           data={days.map((d) => ({ label: formatShortDate(d.day), value: d.usdc }))} color="cta" format={(v) => formatUsd(v, true)}
         />
       </div>
+      <p className="mt-3 text-sm leading-relaxed text-ink-2">{tradeDaysInWords(days)}</p>
       <Fold title="Show the days as a table" className="mt-2">
         <Table>
           <caption className="sr-only">Days with trades</caption>

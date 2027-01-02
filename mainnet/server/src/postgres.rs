@@ -23,7 +23,7 @@ use crate::chain::Outcome;
 use crate::clock::Clock;
 use crate::history::{Event, Match, What};
 use crate::store::{Added, Closed, Inserted, Pending, Record, Store, StoreError};
-use crate::support::{MOST_AN_HOUR, Message, NewMessage};
+use crate::support::{MOST_AN_HOUR, Message, NewMessage, SAME_FOR};
 
 /// The number in `exchange_about` this server works with.
 pub const VERSION: i32 = 1;
@@ -776,9 +776,12 @@ impl Store for PgStore {
     }
 
     async fn add_message(&self, m: NewMessage) -> Answer<bool> {
-        let sql = "insert into support_messages (kind, network, message, contact, wallet, link)
-            select $1, $2, $3, $4, $5, $6
-            where (select count(*) from support_messages where at > now() - interval '1 hour') < $7 returning 1";
+        let sql = "with same as (select 1 from support_messages where at > now() - make_interval(secs => $8)
+              and (kind, network, message, contact, wallet, link) = ($1, $2, $3, $4, $5, $6) limit 1),
+            added as (insert into support_messages (kind, network, message, contact, wallet, link)
+              select $1, $2, $3, $4, $5, $6 where not exists (select 1 from same)
+                and (select count(*) from support_messages where at > now() - interval '1 hour') < $7 returning 1)
+            select 1 from same union all select 1 from added";
         let params: Params = &[
             (&m.kind, Type::TEXT),
             (&m.network, Type::TEXT),
@@ -787,6 +790,7 @@ impl Store for PgStore {
             (&m.wallet, Type::TEXT),
             (&m.link, Type::TEXT),
             (&MOST_AN_HOUR, Type::INT8),
+            (&(SAME_FOR as f64), Type::FLOAT8),
         ];
         Ok(!self.ask(sql, params).await?.is_empty())
     }

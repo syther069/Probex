@@ -3,6 +3,7 @@ import type { AIAnalysis } from '@/lib/types';
 import { providerModelIdentity } from '@/lib/signal-intelligence/model-identity';
 import { usageReporter } from '@/lib/ai-usage-store';
 import { extractJson, grokSearch, parseResponsesOutput, xaiConfigured, xaiModel, xaiPost } from '@/lib/xai';
+import { askOutside } from '@/lib/outside';
 
 type MarketContext = Record<string, unknown>;
 export type AIProvider = 'gemini' | 'groq' | 'xai';
@@ -95,7 +96,7 @@ function parseAnalysisJson(raw: string, provider?: AIProvider): AIAnalysis {
 async function callGemini(apiKey: string, prompt: string) {
   const model = resolveGeminiModel();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const response = await fetch(url, {
+  const response = await askOutside(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
@@ -104,7 +105,7 @@ async function callGemini(apiKey: string, prompt: string) {
         responseMimeType: 'application/json',
       },
     }),
-  });
+  }, 60_000);
   if (!response.ok) {
     const errText = redact((await response.text()).slice(0, 500), apiKey);
     throw new AIAnalysisError(`Gemini API error ${response.status}: ${errText}`, 'gemini', !isPermanentGeminiStatus(response.status));
